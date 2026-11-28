@@ -551,6 +551,11 @@ export class FlightScene extends Phaser.Scene {
 
   /** Warzone HUD texts (siege v0). */
   private siegeTexts: Phaser.GameObjects.Text[] = [];
+  /** Warzone moments (owner, 28 November 2026): big centre text for the countdown, start and outcome. */
+  private warBig: Phaser.GameObjects.Text | null = null;
+  private warSub: Phaser.GameObjects.Text | null = null;
+  private lastWarPhase = '';
+  private warStartAt = -1e9;
 
   /**
    * Warzone (owner, 16 November 2026, placeholder look): the round panel at the top (phase,
@@ -559,15 +564,16 @@ export class FlightScene extends Phaser.Scene {
    */
   private drawSiege(w:number,h:number):void{
     if(!this.siegeTexts.length)this.siegeTexts=[0,1,2].map(()=>text(this,0,0,'',11,'#ffffff').setOrigin(.5,0).setDepth(955).setVisible(false));
-    this.siegeTexts.forEach(t=>t.setVisible(false));
+    this.siegeTexts.forEach(t=>t.setVisible(false));this.warBig?.setVisible(false);this.warSub?.setVisible(false);
     const sg=this.net.siege,L=this.net.layout;if(!sg||!L||this.net.status!=='open'||this.net.extracted)return;
     const [t1,t2,t3]=this.siegeTexts,box=objectiveBox(w,intents.touch,this.mobilePanel),g=this.overlay;
     const active=sg.phase==='war'||sg.phase==='release',role=this.net.clan===L.clan?'DEFEND NEXUS':'ATTACK NEXUS';
     const time=`${Math.floor(sg.left/60)}:${String(sg.left%60).padStart(2,'0')}`,ph=box.compact?38:48;
-    panel(g,box.x-box.w/2,box.y,box.w,ph,active?UI.uiDanger:UI.uiBorder);
+    if(sg.phase!=='over')panel(g,box.x-box.w/2,box.y,box.w,ph,active?UI.uiDanger:UI.uiBorder);
     const line=(t:Phaser.GameObjects.Text,y:number,message:string,size=11)=>t.setVisible(true).setPosition(box.x,y).setFontSize(size).setText(message).setColor('#dfe8ff');
-    const phase=sg.phase==='peace'?'WAITING FOR BOTH SIDES':sg.phase==='countdown'?`STARTS IN ${sg.left}s`:sg.phase==='over'?`${clanName(sg.winner).toUpperCase()} WINS`:`${time} · ${sg.tickets} TICKETS`;
-    line(t1,box.y+4,`${role} · ${phase}`,box.compact?10:11);
+    const phase=sg.phase==='peace'?'WAITING FOR BOTH SIDES':sg.phase==='countdown'?`STARTS IN ${sg.left}s`:sg.phase==='over'?`${clanName(sg.winner).toUpperCase()} WINS`:`⏱ ${time} · ATTACKER TICKETS ${sg.tickets}`;
+    line(t1,box.y+3,`${role} · ${phase}`,box.compact?11:13);
+    if(active&&(sg.left<=30||sg.tickets<=3))t1.setColor('#ffb394');
     if(active){
       const pct=(v:number,max:number)=>Math.round(100*Math.max(0,v)/Math.max(1,max));
       const detail=`TOWERS ${sg.turrets.filter(v=>v>0).length}/${sg.turrets.length} · SH ${sg.broken?'DOWN':pct(sg.shield,TUNE.siege.shieldHp)+'%'} · NEXUS ${pct(sg.treasury,TUNE.siege.treasuryHp)}%`;
@@ -580,6 +586,59 @@ export class FlightScene extends Phaser.Scene {
       line(t2,box.y+21,active?`NX ${Math.round(100*sg.treasury/Math.max(1,TUNE.siege.treasuryHp))}% · ${sg.tickets} TIX`:`C ${sg.crimson} · A ${sg.azure}`,10);
     }
     if(this.net.warDown){const secs=Math.max(0,Math.ceil((this.net.warDown.until-performance.now())/1000));line(t3,h*.42,secs?`RESPAWNING IN ${secs}`:'RESPAWNING…',16);}
+    this.drawWarMoments(sg,w,h,box.y+ph);
+    // The outcome summary replaces the status box.
+    if(sg.phase==='over')this.siegeTexts.forEach(t=>t.setVisible(false));
+  }
+
+  /**
+   * The Warzone's key moments, big and centred (owner, 28 November 2026): who is here before it starts,
+   * the countdown, an unmistakable start, and a summary of the outcome. Text only: play and input go on.
+   */
+  private drawWarMoments(sg:NonNullable<NetClient['siege']>,w:number,h:number,below:number):void{
+    if(!this.warBig){
+      this.warBig=text(this,0,0,'',48,'#ffffff').setOrigin(.5).setDepth(958).setAlign('center').setStroke('#081426',6);
+      this.warSub=text(this,0,0,'',15,'#dfe8ff').setOrigin(.5,0).setDepth(958).setAlign('center').setStroke('#081426',4);
+    }
+    const big=this.warBig!,sub=this.warSub!,now=performance.now(),g=this.overlay,L=this.net.layout!;
+    big.setVisible(false).setScale(1);sub.setVisible(false);
+    if(this.lastWarPhase==='countdown'&&sg.phase==='war')this.warStartAt=now;
+    this.lastWarPhase=sg.phase;
+    const defender=this.net.clan===L.clan,cx=w/2,small=w<700||h<500,cy=Math.max(h*(small?.24:.3),below+(small?34:44));
+    // Small screens put the detail line above a smaller title, keeping both clear of the ship.
+    const show=(title:string,colour:string,size:number,detail='',detailColour='#dfe8ff')=>{
+      big.setVisible(true).setText(title).setColor(colour).setFontSize(small?size*.6:size).setPosition(cx,cy);
+      if(!detail)return;
+      sub.setVisible(true).setText(detail).setColor(detailColour).setFontSize(small?12:15).setWordWrapWidth(Math.min(560,w-40));
+      if(small){sub.setPosition(cx,below+6);big.setPosition(cx,below+12+sub.displayHeight+big.displayHeight/2);}
+      else sub.setPosition(cx,cy+big.displayHeight/2+8);
+    };
+    const clanCss=(c:number)=>c===1?'#ff7a7f':'#7fc4ff';
+    if(sg.phase==='peace'){
+      show('WARZONE','#ffd98a',30,`Waiting for pilots: Crimson ${sg.crimson} · Azure ${sg.azure}\nThe war starts when both sides have at least one pilot`);
+    }else if(sg.phase==='countdown'){
+      const urgent=sg.left<=5;
+      show(String(sg.left),urgent?'#ff8a80':'#ffffff',urgent?72:60,`WAR STARTS IN · you ${defender?'DEFEND the Nexus':'ATTACK the Nexus'}`);
+      big.setScale(1+.12*Math.max(0,1-(now%1000)/300));
+    }else if(sg.phase==='war'&&now-this.warStartAt<3000){
+      const a=Math.min(1,(3000-(now-this.warStartAt))/600);
+      show('WAR!','#ff5a5a',64,defender?'Defend the Nexus: keep the towers and shield up':'Attack: destroy the towers, break the shield, destroy the Nexus');
+      big.setAlpha(a);sub.setAlpha(a);
+      if(now-this.warStartAt<350){g.fillStyle(0xff3a3a,.22*(1-(now-this.warStartAt)/350)).fillRect(0,0,w,h);}
+    }else if(sg.phase==='release'){
+      show(`${sg.left}`,'#ffd98a',40,'A side has no pilots left: the war ends if nobody returns');
+    }else if(sg.phase==='over'){
+      big.setAlpha(1);sub.setAlpha(1);
+      const won=sg.winner===this.net.clan,why=sg.reason==='treasury'?'NEXUS DESTROYED':sg.reason==='tickets'?'ATTACKERS OUT OF TICKETS':'THE DEFENCE HELD';
+      const k=sg.kills??[0,0],secs=sg.seconds??0,clock=`${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')}`;
+      const towers=sg.turrets.filter(v=>v<=0).length;
+      const pw=Math.min(520,w-32),ph=small?170:190,px=cx-pw/2,py=small?Math.max(12,h/2-ph/2):cy-52;
+      panel(g,px,py,pw,ph,sg.winner===1?0xe35c65:0x4aa8ff,true);
+      show(`${clanName(sg.winner).toUpperCase()} WINS`,clanCss(sg.winner),44,
+        `${won?'VICTORY':'DEFEAT'} · ${why}\nRound ${clock} · Kills: Crimson ${k[0]} · Azure ${k[1]}\nTowers destroyed ${towers}/${sg.turrets.length} · Shield ${sg.broken?'broken':'held'} · Nexus ${Math.round(100*Math.max(0,sg.treasury)/Math.max(1,TUNE.siege.treasuryHp))}%${sg.mvp?`\nTop pilot: ${sg.mvp} (${sg.mvpKills} kills)`:''}\nThe Warzone resets in ${sg.left} s`,
+        won?'#c7f1dd':'#ffd0c8');
+      big.setPosition(cx,py+(small?24:36));sub.setPosition(cx,py+(small?44:68));
+    }
   }
 
   /** Arrival warning (owner): what kind of planet this is and what to expect. */

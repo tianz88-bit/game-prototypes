@@ -40,6 +40,11 @@ export interface SiegeView {
   reason: string;
   crimson: number;
   azure: number;
+  /** Round summary (owner, 28 November 2026): kills by Crimson and Azure, the top pilot, round length. */
+  kills?: number[];
+  mvp?: string;
+  mvpKills?: number;
+  seconds?: number;
 }
 
 export type NetStatus = 'connecting' | 'open' | 'reconnecting' | 'lost' | 'full' | 'closed' | 'destroyed' | 'extracted';

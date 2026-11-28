@@ -156,7 +156,7 @@
     "levelEvolutionWeight": 3,
     "shieldPerLevel": 4,
     "shieldPassiveLevels": 16,
-    "balanceVersion": 6
+    "balanceVersion": 7
   },
   "missile": {
     "damage": 35,
@@ -271,8 +271,8 @@
     "roundSeconds": 300,
     "startCountdownSeconds": 20,
     "endCountdownSeconds": 10,
-    "botsPerSide": 2,
-    "overSeconds": 8,
+    "botsPerSide": 1,
+    "overSeconds": 12,
     "cooldownSeconds": 20
   },
   "interceptor": {
