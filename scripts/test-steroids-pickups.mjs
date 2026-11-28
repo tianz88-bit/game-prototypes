@@ -28,4 +28,17 @@ function tree(planet,rich=false,hot=false){const w=world();if(planet)w.setPlanet
  const ws2=new Socket();room.join(ws2,'Fighter');const q=[...room.players.values()][0];Object.assign(q.ship,{arrival:0,shield:0});room.world.damageShip(q.id,q.ship,1,0,q.ship.x,q.ship.y);
  room.dropped(q,ws2);room.step();assert.equal(q.ship.arrival??0,0,'hit just before dropping: still exposed');
  for(let i=0;i<net.disconnectSafeSeconds*hz+1;i++)room.step();assert(q.ship.arrival>0,'safe after disconnectSafeSeconds');room.stop();}
+// Warzone round flow (owner, 28 November 2026): countdown into war, one bot a side, defenders on a pad,
+// attackers at the gate, and round stats in the status frame for the outcome summary.
+{class Socket extends EventTarget{sent=[];send(v){this.sent.push(v)}close(){}}const room=new S.Room();room.setPlanet('warzone');room.setBots(true);
+ const d=new Socket(),a=new Socket();room.join(d,'Def',null,'1');room.join(a,'Att',null,'2');room.stop();
+ const L=room.world.layout,hz=room.tune.net.tickHz,frames=ws=>ws.sent.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='siege');
+ for(let i=0;i<(room.tune.siege.startCountdownSeconds+1)*hz&&room.siegePhase!=='war';i++)room.step();
+ const last=frames(d).at(-1);assert.equal(last.phase,'war','the countdown leads into war');assert.deepEqual(last.kills,[0,0]);assert.equal(typeof last.seconds,'number');
+ assert.equal(room.bots.size,2,'one bot a side');assert.deepEqual([...room.bots.keys()].map(id=>room.world.clanOf.get(id)).sort(),[1,2]);
+ const players=[...room.players.values()],def=players.find(p=>p.clan===L.clan),att=players.find(p=>p.clan!==L.clan);
+ const W=room.tune.world.width,H=room.tune.world.height,dist=(p,s)=>Math.hypot(S.wrapDelta(p.x,s.x,W),S.wrapDelta(p.y,s.y,H));
+ assert(L.pads.some(pad=>dist(pad,def.ship)<60),'defender starts on a landing pad');
+ assert(dist(L.gate,att.ship)<200,'attacker starts at the gate');
+ assert.equal(def.ship.hp,room.tune.ship.maxHp,'everyone starts the war at full hull');room.stop();}
 console.log('PASS pickup QoL: minerals-only 19 and rich hot 114 rewards, home fuel/ownership, Warzone/tutorial isolation, independent balances, short-range/wrapped/nearest magnet, spill locks, partial/full capacity, bot eligibility,400 cap, migration and actual Room movement/removal.');

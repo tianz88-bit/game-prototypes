@@ -233,6 +233,9 @@ export class Room {
     return n;
   }
 
+  /** Round summary (owner, 28 November 2026): kills per side, the top pilot and the round length. */
+  private warStats = { kills: [0, 0, 0], pilots: new Map<number, { name: string; kills: number }>(), startTick: 0, endTick: 0 };
+
   private setPhase(phase: SiegePhase, seconds = 0): void {
     this.siegePhase = phase;
     this.phaseUntil = this.tick + Math.round(seconds * this.tune.net.tickHz);
@@ -275,7 +278,10 @@ export class Room {
         this.world.clanOf.set(p.id, p.clan);
       }
     }
+    // A fair start: everyone at their side's spawn with full hull and shield.
+    for (const p of this.players.values()) if (p.down < 0) { p.ship.hp = hullCapacity(p.ship, this.tune); p.ship.shield = maxShield(p.ship, this.tune); }
     for (const clan of [1, 2]) for (let i = 0; i < sg.botsPerSide; i++) this.addWarBot(clan);
+    this.warStats = { kills: [0, 0, 0], pilots: new Map(), startTick: this.tick, endTick: 0 };
     this.setPhase('war');
   }
 
@@ -327,12 +333,12 @@ export class Room {
         else if (this.tick >= this.phaseUntil) this.beginWar();
         break;
       case 'war':
-        if (sg.phase === 'over') this.setPhase('over', t.overSeconds);
+        if (sg.phase === 'over') { this.warStats.endTick = this.tick; this.setPhase('over', t.overSeconds); }
         else if (!both) this.setPhase('release', t.endCountdownSeconds);
         break;
       case 'release':
         // A side with no pilots left: the session ends after the release countdown (owner).
-        if (sg.phase === 'over') this.setPhase('over', t.overSeconds);
+        if (sg.phase === 'over') { this.warStats.endTick = this.tick; this.setPhase('over', t.overSeconds); }
         else if (both) this.siegePhase = 'war';
         else if (this.tick >= this.phaseUntil) this.closeSession('A side left the war: no winner');
         break;
@@ -355,11 +361,13 @@ export class Room {
     }
   }
 
-  private siegeFrame(): { type: 'siege'; phase: SiegePhase; left: number; tickets: number; turrets: number[]; shield: number; broken: boolean; treasury: number; winner: number; reason: string; crimson: number; azure: number } {
+  private siegeFrame(): { type: 'siege'; phase: SiegePhase; left: number; tickets: number; turrets: number[]; shield: number; broken: boolean; treasury: number; winner: number; reason: string; crimson: number; azure: number; kills: number[]; mvp: string; mvpKills: number; seconds: number } {
     const sg = this.world.siege!;
     const hz = this.tune.net.tickHz;
     const until = this.siegePhase === 'war' || this.siegePhase === 'release' ? sg.endsAt : this.phaseUntil;
-    return { type: 'siege', phase: this.siegePhase, left: Math.max(0, Math.ceil((until - this.tick) / hz)), tickets: sg.tickets, turrets: sg.turretHp.map((v) => Math.round(v)), shield: Math.round(sg.shield), broken: sg.shieldBroken, treasury: Math.round(sg.treasury), winner: sg.winner, reason: sg.reason, crimson: this.humans(1), azure: this.humans(2) };
+    const ws = this.warStats, top = [...ws.pilots.values()].sort((a, b) => b.kills - a.kills)[0];
+    const seconds = ws.startTick ? Math.round(((ws.endTick || this.tick) - ws.startTick) / hz) : 0;
+    return { type: 'siege', phase: this.siegePhase, left: Math.max(0, Math.ceil((until - this.tick) / hz)), tickets: sg.tickets, turrets: sg.turretHp.map((v) => Math.round(v)), shield: Math.round(sg.shield), broken: sg.shieldBroken, treasury: Math.round(sg.treasury), winner: sg.winner, reason: sg.reason, crimson: this.humans(1), azure: this.humans(2), kills: [ws.kills[1], ws.kills[2]], mvp: top?.name ?? '', mvpKills: top?.kills ?? 0, seconds };
   }
   private planetSet = false;
 
@@ -519,7 +527,8 @@ export class Room {
     const id = this.allocateId();
     // Clan home planets (owner): members drop in by the landing pads, everyone else at the gate.
     const base = this.world.layout;
-    const spawn = !base ? this.world.addShip(id) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
+    // Warzone arrivals start where they fight from (owner, 28 November 2026): a pad, or the gate.
+    const spawn = !base ? this.world.addShip(id) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
     this.world.clanOf.set(id, clan);
     const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: crypto.randomUUID(), awayUntil: -1, clan, down: -1 };
     this.players.set(id, player);
@@ -829,6 +838,13 @@ export class Room {
       for (const d of ev.deaths) {
         const killer = d.killer ? (this.players.get(d.killer) ?? this.bots.get(d.killer)) : undefined;
         if (killer && !dead.has(killer.id)) killer.kills++;
+        if (killer && this.war && (this.siegePhase === 'war' || this.siegePhase === 'release')) {
+          const side = this.world.clanOf.get(killer.id) ?? 0;
+          if (side === 1 || side === 2) this.warStats.kills[side]++;
+          const rec = this.warStats.pilots.get(killer.id) ?? { name: killer.name, kills: 0 };
+          rec.kills++;
+          this.warStats.pilots.set(killer.id, rec);
+        }
       }
     }
     // Power changes all the time; the leaderboard hears about it twice a second at most.

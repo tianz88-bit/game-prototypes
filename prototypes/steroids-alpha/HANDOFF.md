@@ -1,5 +1,17 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-11-28 claude Warzone round flow and readability
+DID: Owner 28 Nov.
+- Big centred moments: a pre-war "WARZONE · waiting for pilots" status, a countdown number (red for the last 5 s), a "WAR!" banner with your role and goal plus a red flash for 3 s, a release warning, and an outcome summary.
+- The summary shows the winner in side colour, VICTORY or DEFEAT with the reason, round time, kills per side, towers destroyed, shield and Nexus state, top pilot and the reset countdown.
+- The status box reads "⏱ m:ss · ATTACKER TICKETS n", turning orange under 30 s or 3 tickets.
+- One bot a side; overSeconds 12 so the summary can be read.
+- Joining and the war start put defenders on a pad and attackers at the gate; war start refills hull and shield.
+FILES: server/src/room.ts (warStats, siegeFrame kills/mvp/seconds, warzone join spawn, fair start), src/net/client.ts (SiegeView fields), src/scenes/flight.ts (drawWarMoments; status box hidden during the summary), tune.json siege, sim/liveConfig.ts (epoch 7 takes siege botsPerSide and overSeconds).
+SEAM: The siege frame gains kills [crimson, azure], mvp, mvpKills and seconds. Text only: no input zones and no pause.
+CROSS: All gates pass. A new Room test covers the countdown into war, one bot a side, pad/gate spawns and full hull. Two-client Warzone browser run (desktop + 844x390 phone): waiting, countdown, war start, and a pinned staged summary checked with no errors.
+FOR codex: the big text is plain Phaser text with a stroke. Art polish is welcome; keep it clear of the status box and the ship.
+
 ## 2026-11-28 claude network: Singapore rooms, compact snapshots, netstats (protocol 37)
 DID: Owner 28 Nov.
 - Planet rooms are now named `planet:sg` with locationHint 'apac'. The old ':1' rooms hand over their clan treasury once.
@@ -107,11 +119,4 @@ FILES: Room, ship/world/live config, intents/Flight, evolution lab and capital r
 SEAM: Shared chassis-dependent refill for prediction/authority/HUD. New config factor upgrades earlier artillery records once. Wire layout is unchanged.
 CROSS: Build/typecheck, full simulation, live config, evolution lab and real browser controls pass.
 FOR claude: Deferred. Progression and fighter base stats are discussion only. Candidate includes the prior tutorial and pickup work.
-
-## 2026-11-19 codex tutorial revision
-DID: Four short lessons now require braking and accelerating through gates, shooting the marked rock, taking its ore, buying an upgrade, ramming after both gates in one dash, and completing warp out.
-FILES: TutorialGuide, Room, World practice rock, Flight guidance, and tutorial simulation regression.
-SEAM: Local Room exposes a per-tick tutorial observer with real World events. Tutorial progress no longer depends on render frames.
-CROSS: Tutorial-only world and room changes plus regression coverage. No additional wire fields.
-FOR claude: Deferred. Tutorial is on the resource pickups candidate branch. See CLAUDE_BACKLOG.md.
 
