@@ -1273,6 +1273,16 @@ assert.equal(S.cleanName(null), '');
   assert.deepEqual(S.decodeClient(S.encodeBuy(0, 2)), { type: S.MSG.BUY, item: 0, tier: 2 });
   const ship = { id: 9, x: 12.5, y: 300.25, heading: 1.5, travelHeading:1.25, speed: 260, dashCharge: 0.25, dashTime: 0, dashCd: 0.5, hp: 40, hullMax: 120, shield: 12.5, kx: -80, ky: 30.5, fireCd: 3, shots: 41, heat: 0.5, overheated: true, turrets: 3, shieldTier: 2, damageTier: 1, missileTier: 2, mineTier: 1, missileCharges: 1, mineCharges: 0, missileCd: 2.5, missileFireCd: 7, mineCd: 7.75, missileShots: 5, mineShots: 3, lockdown: 42.5, warping: true, warpDist: 1234.5, salvage: 87.5, chassis: 2, shieldCd: 1.5, fuel: 33.5, arrival: 1.25 , xp: 37.5, picks: 4 };
   assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship])), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, ships: [ship] });
+  // Other ships travel as compact quantized records (owner, 28 November 2026); our own stays exact.
+  {
+    const other = { ...ship, id: 10, x: 3999.9, y: 0.04, heading: -7.5, speed: -40.25, kx: 300.7, xp: 70000, hp: 12.34 };
+    const snap = S.decodeServer(S.encodeSnapshot(5, 4, [ship, other]));
+    assert.deepEqual(snap.ships[0], ship, 'own ship is exact');
+    const o = snap.ships[1];
+    near(o.x, 3999.9, 1 / 16, 'x to 1/16 px');near(o.y, 0.04, 1 / 16, 'y');near(Math.cos(o.heading - other.heading), 1, 1e-6, 'heading wraps');
+    near(o.speed, -40.25, 1 / 16, 'speed keeps its sign');near(o.hp, 12.3, 0.051, 'hp to 0.1');assert.equal(o.xp, 65535, 'xp clamps');assert.equal(o.id, 10);
+    assert(S.COMPACT_SHIP_BYTES < S.FULL_SHIP_BYTES / 1.8, 'compact records are about half the size');
+  }
   const rockRec = { id: 3, size: 1, x: 10.5, y: 20.25, vx: -30, vy: 12.5, t0: 900, hp: 30, family: 2 };
   assert.deepEqual(S.decodeServer(S.encodeAsteroids([rockRec])).asteroids, [rockRec]);
   assert.deepEqual(S.decodeServer(S.encodeGone([{ id: 3, x: 1.5, y: 2.5 }])).gone, [{ id: 3, x: 1.5, y: 2.5 }]);

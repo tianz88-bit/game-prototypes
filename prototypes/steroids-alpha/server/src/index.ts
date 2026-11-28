@@ -1,3 +1,4 @@
+import { netstatsRoute } from './netstats';
 import { authorizePublisher, readBounded } from './configAuth';
 import { parseRecord } from '../../sim/liveConfig';
 import {adminResponse} from './admin';
@@ -24,7 +25,19 @@ interface RoomStub {
 
 interface RoomNamespace {
   idFromName(name: string): unknown;
-  get(id: unknown): RoomStub;
+  get(id: unknown, options?: { locationHint?: string }): RoomStub;
+}
+
+/**
+ * Room placement (owner, 28 November 2026): players are in Singapore for now, so every planet room
+ * runs in Asia-Pacific. A Durable Object stays where it was first created, so the rooms take a new
+ * name to move; the old ':1' rooms only hand over their clan treasury (see PlanetRoom).
+ */
+const ROOM_REGION = 'apac';
+const ROOM_SUFFIX = 'sg';
+const LEGACY_SUFFIX = '1';
+function roomStub(env: Env, planet: string): RoomStub {
+  return env.PLANET_ROOMS.get(env.PLANET_ROOMS.idFromName(`${planet}:${ROOM_SUFFIX}`), { locationHint: ROOM_REGION });
 }
 
 interface Env extends AdminEnv {
@@ -106,21 +119,25 @@ export default {
       const counts: Record<string, number> = {};
       // Warzone round state for the stellar map (owner, 17 November 2026).
       const status: Record<string, { phase: string; left: number }> = {};
+      // Which Cloudflare data centre each room runs in, so placement can be checked from outside.
+      const colos: Record<string, string> = {};
       await Promise.all(
         PLANETS.map(async (p) => {
           try {
-            const r = await env.PLANET_ROOMS.get(env.PLANET_ROOMS.idFromName(`${p.id}:1`)).fetch(new Request(`https://internal/count?planet=${p.id}`));
-            const j = (await r.json()) as { players: number; siege?: { phase: string; left: number } | null };
+            const r = await roomStub(env, p.id).fetch(new Request(`https://internal/count?planet=${p.id}`));
+            const j = (await r.json()) as { players: number; siege?: { phase: string; left: number } | null; colo?: string };
             counts[p.id] = j.players;
+            if (j.colo) colos[p.id] = j.colo;
             if (j.siege) status[p.id] = j.siege;
           } catch {
             counts[p.id] = -1;
           }
         }),
       );
-      return Response.json({ planets: counts, status }, { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
+      return Response.json({ planets: counts, status, colos }, { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
     }
     if (url.pathname === '/account' || url.pathname === '/account/recover' || url.pathname === '/account/buy') return accountRoute(request, env, url.pathname);
+    if (url.pathname === '/netstats') return netstatsRoute(request, env.STASH, PLANETS.map((p) => p.id));
     if (url.pathname === '/health') {
       return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION });
     }
@@ -133,8 +150,7 @@ export default {
     if (url.searchParams.get('v') !== String(PROTOCOL_VERSION)) {
       return new Response('Client out of date, reload the page', { status: 409 });
     }
-    const stub = env.PLANET_ROOMS.get(env.PLANET_ROOMS.idFromName(`${planet}:1`));
-    return stub.fetch(request);
+    return roomStub(env, planet).fetch(request);
   },
 };
 
@@ -149,6 +165,17 @@ export class PlanetRoom {
   }
 
   private loaded = false;
+  private planetId = '';
+  private coloName: string | null = null;
+  /** The data centre this room runs in (Cloudflare's trace answers from where the request leaves). */
+  private async colo(): Promise<string> {
+    if (this.coloName !== null) return this.coloName;
+    try {
+      const text = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text();
+      this.coloName = /^colo=(\w+)$/m.exec(text)?.[1] ?? '';
+    } catch { this.coloName = ''; }
+    return this.coloName;
+  }
   constructor(private state: { storage: { get<T>(key: string): Promise<T | undefined>; put(key: string, value: unknown): Promise<void> } }, private env: Env) {
     const hp = Number(env.TEST_SHIP_HP);
     const db = env.STASH;
@@ -160,11 +187,15 @@ export class PlanetRoom {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       // The planet list asks every room; a room that has not served a pilot yet learns its planet here.
       const asked = PLANETS.find((p) => p.id === new URL(request.url).searchParams.get('planet'));
+      const path = new URL(request.url).pathname;
+      // A retired ':1' room hands its clan treasury to its Singapore successor once.
+      if (path === '/treasury') return Response.json({ treasury: (await this.state.storage.get<number>('treasury')) ?? 0 });
       if (asked) {
         this.room.setBots(asked.bots);
         this.room.setPlanet(asked.id);
+        this.planetId = asked.id;
       }
-      return Response.json({ players: this.room.playerCount, siege: this.room.siegeStatus() });
+      return Response.json({ players: this.room.playerCount, siege: this.room.siegeStatus(), colo: await this.colo() });
     }
     const pair = new WebSocketPair();
     const client = pair[0];
@@ -180,7 +211,16 @@ export class PlanetRoom {
     // Clan home planets keep their treasury across restarts (Durable Object storage).
     if (!this.loaded) {
       this.loaded = true;
-      this.room.setTreasury((await this.state.storage.get<number>('treasury')) ?? 0);
+      let treasury = await this.state.storage.get<number>('treasury');
+      if (treasury === undefined && planet) {
+        // First start of a moved room: take over the old room's treasury, then keep it here.
+        try {
+          const r = await this.env.PLANET_ROOMS.get(this.env.PLANET_ROOMS.idFromName(`${planet.id}:${LEGACY_SUFFIX}`)).fetch(new Request('https://internal/treasury'));
+          treasury = Number(((await r.json()) as { treasury?: number }).treasury) || 0;
+        } catch { treasury = 0; }
+        await this.state.storage.put('treasury', treasury);
+      }
+      this.room.setTreasury(treasury ?? 0);
       this.room.onTreasury = (total) => void this.state.storage.put('treasury', total);
     }
     this.room.join(server, url.searchParams.get('name'), url.searchParams.get('resume'), url.searchParams.get('clan'));

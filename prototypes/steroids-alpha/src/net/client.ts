@@ -17,6 +17,8 @@ import type { ShipInput, ShipState } from '../../sim/ship';
 import {evolutionBuild} from '../../sim/unlocks';
 import { loadSave } from '../save';
 import { CLOSE, MSG, PROTOCOL_VERSION, decodeServer, encodeBuy, encodeInput, encodePing } from '../../sim/protocol';
+import { NetStats } from './netStats';
+import { TUTORIAL } from '../../sim/planets';
 import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../../sim/protocol';
 import { angleDelta, wrap, wrapDelta } from '../../sim/wrap';
 import { TURRET_SIDE } from '../../sim/turrets';
@@ -196,6 +198,17 @@ export class NetClient {
   corrections = { snapshots: 0, count: 0, max: 0 };
   bytesIn = 0;
   snapshots = 0;
+  /** Anonymous connection health for /netstats (not the in-page tutorial). */
+  private readonly stats = new NetStats();
+  private statsTimer: ReturnType<typeof setInterval> | null = null;
+  private statsSent = false;
+
+  /** Report this run's connection health (partial every 2 minutes, final when the run ends). */
+  reportStats(final = false): void {
+    if (this.planet === TUTORIAL || this.statsSent) return;
+    if (final) { this.statsSent = true; if (this.statsTimer) clearInterval(this.statsTimer); }
+    this.stats.send(this.stats.summary({ planet: this.planet, corrections: this.corrections.count, maxCorrection: this.corrections.max, resumes: this.resumes, kBytes: this.bytesIn / 1024, close: this.closeInfo?.code ?? 0, touch: 'ontouchstart' in globalThis }));
+  }
 
   /** Clan home planet layout (null on open planets): docking is predicted like the server's. */
   readonly layout: BaseLayout | null;
@@ -253,6 +266,7 @@ export class NetClient {
       }
       this.ping();
       this.pingTimer = setInterval(() => this.ping(), clientTune.net.pingIntervalMs);
+      this.statsTimer ??= setInterval(() => this.reportStats(), 120000);
     });
     ws.addEventListener('message', (e) => {
       const data=e.data;
@@ -275,8 +289,11 @@ export class NetClient {
       const now = performance.now();
       if (final[e.code] || this.leaving || !this.resumeToken) {
         this.status = final[e.code] ?? 'closed';
+        this.reportStats(true);
         return;
       }
+      this.stats.drops++;
+      this.stats.resetGap();
       // Dropped: try to take the ship back until the room's grace period runs out.
       if (this.status !== 'reconnecting') this.resumeDeadline = now + this.graceSeconds * 1000;
       if (now >= this.resumeDeadline) {
@@ -294,6 +311,7 @@ export class NetClient {
   }
 
   close(): void {
+    this.reportStats(true);
     this.leaving = true;
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.ws?.close();
@@ -404,6 +422,7 @@ export class NetClient {
   private handle(msg: ServerMessage): void {
     if (msg.type === MSG.PONG) {
       this.rttMs = performance.now() - msg.clientTime;
+      this.stats.addRtt(this.rttMs);
       this.rttSmooth = this.rttSmooth ? this.rttSmooth + (this.rttMs - this.rttSmooth) * 0.2 : this.rttMs;
       return;
     }
@@ -468,6 +487,7 @@ export class NetClient {
       return;
     }
     this.snapshots++;
+    this.stats.addSnapshot(performance.now());
     this.serverTick = msg.tick;
     this.lastAck = msg.ackSeq;
     const now = performance.now();

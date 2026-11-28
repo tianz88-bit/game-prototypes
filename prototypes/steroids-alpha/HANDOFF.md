@@ -1,5 +1,16 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-11-28 claude network: Singapore rooms, compact snapshots, netstats (protocol 37)
+DID: Owner 28 Nov.
+- Planet rooms are now named `planet:sg` with locationHint 'apac'. The old ':1' rooms hand over their clan treasury once.
+- /planets reports each room's colo.
+- Snapshots: the receiver's own ship stays a full 114-byte record; other ships are compact quantized 59-byte records (an 8-ship snapshot is 42% smaller).
+- Anonymous per-run network health goes to POST /netstats (D1 table netstats, migration 0002). GET /netstats?hours=N returns aggregates only.
+FILES: sim/protocol.ts (COMPACT table, encode/decode), server/src/index.ts (roomStub, colo, treasury handover), server/src/netstats.ts, server/migrations/0002_netstats.sql, src/net/netStats.ts, src/net/client.ts (collector, reportStats).
+SEAM: Protocol 37. Remote ShipState values are quantized (x/y to 1/16 px, angles to about 0.0001 rad, HP to 0.1); never predict from a remote record. Telemetry is never sent from the tutorial and stores no account, name or IP, only country and colo.
+CROSS: All gates pass, including a compact round-trip test. Local two-client and bot-planet checks: remote ships decode, stats rows arrive and aggregate. Real colo and Singapore ping are only measurable after deploy.
+FOR codex: nothing required. If you add per-ship render fields, add them to the COMPACT table in sim/protocol.ts.
+
 ## 2026-11-28 claude perk balance, levels, cruisers, disconnects, Warzone allies (protocol 36)
 DID: Owner 21 Nov.
 - Levels: steeper curve (10 + 8 per level). All collected minerals count as XP, even past a full hold. Hold is 50 + 65 per level.
@@ -103,11 +114,4 @@ FILES: TutorialGuide, Room, World practice rock, Flight guidance, and tutorial s
 SEAM: Local Room exposes a per-tick tutorial observer with real World events. Tutorial progress no longer depends on render frames.
 CROSS: Tutorial-only world and room changes plus regression coverage. No additional wire fields.
 FOR claude: Deferred. Tutorial is on the resource pickups candidate branch. See CLAUDE_BACKLOG.md.
-
-## 2026-11-19 codex resource pickup candidate
-DID: Separate mineral/cargo drops, painted purple salvage and cyan fuel, matching icons and bounded authoritative magnet. Tested candidate, not live; unchanged mineral prices/generated totals.
-FILES: sim/pickups/world/liveConfig/protocol33, room/client, combat render/HUD/Flight, resource manifest/prep, lab draft/proof and pickup gate.
-SEAM: fuel PickupKind, mined metadata and optional pickups.move payload; snapshot-coalesced authority, wrapped interpolation. Paired client/Worker release required; no D1 migration.
-CROSS: minimal sim/net/server/tune/tests for explicit separate-drop choice. Type/build/sim/config/bank/rig pass;3 DPR2 headless layouts,400 pooled sprites, stable textures. No capture/live writes.
-FOR claude: deferred; read CLAUDE_BACKLOG pickup section. Preserve ownership/capacity/spill locks and prices. Prior bundled-cargo pace results are historical.
 

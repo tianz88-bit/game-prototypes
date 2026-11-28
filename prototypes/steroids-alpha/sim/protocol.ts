@@ -16,7 +16,8 @@ import type { Look } from './unlocks';
 //   PING      u8 type, f64 clientTimeMs
 // Server -> client
 //   WELCOME   u8 type, u16 yourId, u32 tick
-//   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, count x SHIP
+//   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, one full SHIP (the receiver's own), then count-1 compact
+//             quantized records for other ships (COMPACT below). Full SHIP:
 //             SHIP = u16 id, f32 x, f32 y, f32 heading, f32 speed, f32 dashTime, f32 dashCd,
 //                    f32 hp, f32 shield, f32 kx, f32 ky, u8 fireCd, u16 shots, f32 heat, u8 overheated, u8 turrets, u8 shieldTier, u8 damageTier, f32 dashCharge, f32 hullMax,
 //                    u8 missileTier, u8 mineTier, u8 missileCharges, u8 mineCharges, f32 missileCd, f32 mineCd,
@@ -33,7 +34,7 @@ import type { ShipInput, ShipState } from './ship';
 import type { Asteroid } from './asteroids';
 import type { ShotEvent } from './world';
 
-export const PROTOCOL_VERSION = 36;
+export const PROTOCOL_VERSION = 37;
 
 export const MSG = {
   INPUT: 1,
@@ -178,8 +179,55 @@ export function encodeWelcome(id: number, tick: number): ArrayBuffer {
   return buf;
 }
 
+/**
+ * Compact record for other ships (owner, 28 November 2026: smaller snapshots for mobile). The first
+ * ship in a snapshot is the receiver's own and stays full precision, because prediction replays from
+ * it; everyone else is drawn, not predicted, so their fields are quantized: [field, type, scale].
+ */
+type Q = 'u8' | 'u16' | 'i16' | 'ang';
+const COMPACT: readonly [keyof ShipState | 'id' | 'flags', Q, number][] = [
+  ['id', 'u16', 1], ['x', 'u16', 16], ['y', 'u16', 16], ['heading', 'ang', 1], ['travelHeading', 'ang', 1],
+  ['speed', 'i16', 16], ['dashTime', 'u8', 200], ['dashCd', 'u8', 10], ['dashCharge', 'u8', 200],
+  ['hp', 'u16', 10], ['shield', 'u16', 10], ['hullMax', 'u16', 10], ['kx', 'i16', 32], ['ky', 'i16', 32],
+  ['fireCd', 'u8', 1], ['shots', 'u16', 1], ['heat', 'u8', 200], ['flags', 'u8', 1],
+  ['turrets', 'u8', 1], ['shieldTier', 'u8', 1], ['damageTier', 'u8', 1], ['missileTier', 'u8', 1], ['mineTier', 'u8', 1],
+  ['missileCharges', 'u8', 1], ['mineCharges', 'u8', 1], ['chassis', 'u8', 1], ['picks', 'u8', 1],
+  ['missileCd', 'u8', 10], ['mineCd', 'u8', 10], ['missileShots', 'u16', 1], ['mineShots', 'u16', 1],
+  ['lockdown', 'u16', 10], ['warpDist', 'u16', 10], ['salvage', 'u16', 1], ['shieldCd', 'u8', 10],
+  ['fuel', 'u16', 10], ['arrival', 'u8', 50], ['missileFireCd', 'u16', 1], ['xp', 'u16', 1],
+];
+const Q_BYTES: Record<Q, number> = { u8: 1, u16: 2, i16: 2, ang: 2 };
+export const COMPACT_SHIP_BYTES = COMPACT.reduce((n, [, q]) => n + Q_BYTES[q], 0);
+export { SHIP_BYTES as FULL_SHIP_BYTES };
+
+function writeCompact(v: DataView, o: number, s: SnapshotShip): void {
+  for (const [key, q, scale] of COMPACT) {
+    const raw = key === 'flags' ? (s.overheated ? 1 : 0) | (s.warping ? 2 : 0) : Number((s as unknown as Record<string, unknown>)[key] ?? (key === 'travelHeading' ? s.heading : 0));
+    if (q === 'ang') v.setInt16(o, Math.round((Math.atan2(Math.sin(raw), Math.cos(raw)) / Math.PI) * 32767), true);
+    else {
+      const n = Math.round(raw * scale);
+      if (q === 'u8') v.setUint8(o, Math.max(0, Math.min(255, n)));
+      else if (q === 'u16') v.setUint16(o, Math.max(0, Math.min(65535, n)), true);
+      else v.setInt16(o, Math.max(-32768, Math.min(32767, n)), true);
+    }
+    o += Q_BYTES[q];
+  }
+}
+
+function readCompact(v: DataView, o: number): SnapshotShip {
+  const out: Record<string, unknown> = {};
+  for (const [key, q, scale] of COMPACT) {
+    const n = q === 'u8' ? v.getUint8(o) : q === 'u16' ? v.getUint16(o, true) : v.getInt16(o, true);
+    if (key === 'flags') { out.overheated = (n & 1) === 1; out.warping = (n & 2) === 2; }
+    else out[key] = q === 'ang' ? (n / 32767) * Math.PI : n / scale;
+    o += Q_BYTES[q];
+  }
+  out.chassis = Math.min(4, out.chassis as number);
+  return out as unknown as SnapshotShip;
+}
+
 export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip[]): ArrayBuffer {
-  const buf = new ArrayBuffer(11 + ships.length * SHIP_BYTES);
+  const buf = new ArrayBuffer(11 + (ships.length ? SHIP_BYTES + (ships.length - 1) * COMPACT_SHIP_BYTES : 0));
   const v = new DataView(buf);
   v.setUint8(0, MSG.SNAPSHOT);
   v.setUint32(1, tick >>> 0, true);
@@ -228,7 +276,9 @@ export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip
     v.setFloat32(o + 109, s.xp ?? 0, true);
     v.setUint8(o + 113, Math.min(255, s.picks ?? 0));
     o += SHIP_BYTES;
+    break; // only the receiver's own ship is full precision
   }
+  for (const s of ships.slice(1)) { writeCompact(v, o, s); o += COMPACT_SHIP_BYTES; }
   return buf;
 }
 
@@ -346,10 +396,10 @@ export function decodeServer(buf: ArrayBuffer): ServerMessage | null {
   if (type === MSG.PONG && v.byteLength === 9) return { type, clientTime: v.getFloat64(1, true) };
   if (type === MSG.SNAPSHOT && v.byteLength >= 11) {
     const count = v.getUint16(9, true);
-    if (v.byteLength !== 11 + count * SHIP_BYTES) return null;
+    if (v.byteLength !== 11 + (count ? SHIP_BYTES + (count - 1) * COMPACT_SHIP_BYTES : 0)) return null;
     const ships: SnapshotShip[] = [];
     let o = 11;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.min(1, count); i++) {
       ships.push({
         id: v.getUint16(o, true),
         x: v.getFloat32(o + 2, true),
@@ -394,6 +444,7 @@ export function decodeServer(buf: ArrayBuffer): ServerMessage | null {
       });
       o += SHIP_BYTES;
     }
+    for (let i = 1; i < count; i++) { ships.push(readCompact(v, o)); o += COMPACT_SHIP_BYTES; }
     return { type, tick: v.getUint32(1, true), ackSeq: v.getUint32(5, true), ships };
   }
   if (type === MSG.ASTEROIDS && v.byteLength >= 3) {
