@@ -16,7 +16,7 @@ const fronts = {
 const reverse = new URL('./art/reverse.webp', import.meta.url).href;
 const canvas=document.querySelector('canvas'), menu=document.querySelector('select');
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(34,1,.65,25);
-const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true});
+const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:false});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 const card=new THREE.Group();scene.add(card);
 const outline=new THREE.Shape();
