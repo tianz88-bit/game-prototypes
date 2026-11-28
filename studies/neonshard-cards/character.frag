@@ -1,0 +1,89 @@
+// kind: 0 Gemma, 1 Tee, 2 Claudia, 3 Seeker, 4 Roxxy, 5 Kimi, 6 Cid
+uniform sampler2D art,chamber,masks;
+uniform float kind,clockSec,activation,enabledMotion;
+uniform vec2 tilt;
+varying vec2 st;
+varying vec3 eye;
+vec2 uv(vec2 p){return vec2(p.x,1.-p.y);}
+vec3 ink(vec2 p){return texture2D(art,uv(p)).rgb;}
+vec3 maskAt(vec2 p){return texture2D(masks,uv(p)).rgb;}
+vec3 plate(vec2 p){return texture2D(chamber,uv(p)).rgb;}
+float band(float d,float w){return exp(-d*d/(w*w));}
+vec2 metric(vec2 p){return p*vec2(1.,1.5);}
+void main(){
+ vec2 p=uv(st); vec3 m=maskAt(p), base=ink(p);
+ float t=clockSec, a=activation, beat=sin(3.14159*a);
+ float idle=enabledMotion*(1.-cos(.91*t))*.5;
+ float push=smoothstep(.034,.11,min(p.x,1.-p.x))*smoothstep(.06,.15,p.y)*(1.-smoothstep(.78,.89,p.y));
+ vec2 drift=tilt*vec2(.018,.010)*push;
+ vec2 bg=p+drift, person=p-.68*drift,prop=p-1.18*drift;
+ vec3 light=vec3(0.),tint=vec3(.6,.7,1.);
+ float travel=tilt.x*.76+tilt.y*.32;
+
+ if(kind<.5){
+   // Rising grenade, with a prismatic pressure wave confined to the smoke.
+   vec2 center=vec2(.27,.092);prop.y+=.007*idle+.016*beat;
+   float spin=.18*idle+.5*beat;vec2 q=metric(prop-center);
+   prop=center+(mat2(cos(spin),-sin(spin),sin(spin),cos(spin))*q)/vec2(1.,1.5);
+   float r=length(metric(p-vec2(.8,.31)));
+   float smoke=band(r-a*.95,.11)*beat*(1.-m.g);
+   bg+=vec2(sin(p.y*24.),cos(p.x*19.))*.005*smoke;
+   light+=smoke*(.38+.31*cos(r*13.+vec3(0.,2.1,4.2)));tint=vec3(.87,.58,1.);
+ }else if(kind<1.5){
+   // Patrol behind the wall and a traveling glint along the chrome sword.
+   prop.x-=.013*idle+.017*beat;
+   float lane=(1.-smoothstep(.16,.28,p.x))*(1.-m.g);
+   light+=vec3(.16,.23,.32)*lane*band(p.y-.52+.55*(p.x-.1)-.15*sin(t*.75),.045)*enabledMotion;
+   float blade=band(p.x-(.80+.116*p.y),.013)*step(p.y,.44);
+   light+=vec3(.7,.82,1.)*blade*band(p.y-.44*(1.-a),.07)*beat;
+   tint=vec3(.88,.42,.51);
+ }else if(kind<2.5){
+   // Runner crosses amber station light; the reflection reaches her glasses.
+   prop.x-=.016*idle+.043*beat;prop.y+=.002*sin(t*4.)*enabledMotion;
+   float lens=band(p.y-.167+.13*(p.x-.44),.012)*band(p.x-.45,.052);
+   light+=vec3(1.,.69,.31)*lens*beat;
+   light+=vec3(.33,.19,.06)*(1.-m.g)*band(p.x-.76-.15*idle,.06)*(.3*idle+beat);
+   tint=vec3(1.,.73,.34);
+ }else if(kind<3.5){
+   // Whale surfaces; an answering scan traverses the glass at screen right.
+   prop+=vec2(-.008*idle-.014*beat,.008*idle+.01*beat);
+   float ray=band(p.y-(.56-.27*(p.x-.43)),.012)*smoothstep(.42,.62,p.x)*(1.-smoothstep(.73,.80,p.x));
+   light+=vec3(.2,.74,1.)*ray*band(p.x-(.43+.4*a),.09)*beat;
+   light+=vec3(.57,.95,.18)*smoothstep(.81,.87,p.x)*band(p.y-(.45+.20*a),.016)*beat;
+   tint=vec3(.24,.76,1.);
+ }else if(kind<4.5){
+   // Lens the rainy architecture around the displaced gravity well.
+   vec2 q=p-vec2(.433,.174);float r=length(metric(q));
+   float lens=band(r-.109,.038)*(.18*idle+.92*beat);
+   bg+=vec2(-q.y,q.x)*lens*.22;prop.y+=.006*idle;
+   light+=vec3(.6,.39,.70)*band(r-.094-.08*a,.008)*beat*(1.-m.g);
+   tint=vec3(.92,.38,.52);
+ }else if(kind<5.5){
+   // Ranks respond in sequence from the distant landing to the viewer.
+   float ranks=(1.-m.g)*smoothstep(.07,.25,abs(p.x-.5));
+   prop.y+=.004*idle;bg.y+=.002*idle*ranks;
+   light+=vec3(.24,.53,.98)*ranks*band(p.y-(.16+.50*a),.034)*beat;
+   light+=vec3(.88,.76,.50)*band(length(metric(p-vec2(.50,.088)))-.047,.011)*(.25*idle+beat);
+   tint=vec3(.48,.68,1.);
+ }else{
+   // Arm and body stay together. Only the shield recoils at contact.
+   float recoil=sin(a*18.)*exp(-a*6.)*step(.0001,a);
+   prop.x-=.019*recoil;prop.y+=.006*recoil;
+   float r=length(metric(p-vec2(.922,.437)));
+   light+=vec3(.45,.80,1.)*band(r-.22*a,.016)*beat*exp(-r*5.);
+   tint=vec3(.20,.9,1.);
+ }
+ float character=maskAt(person).g,feature=maskAt(prop).b;
+ vec3 anim=mix(plate(bg),ink(person),character);
+ anim=mix(anim,ink(prop),feature);
+ vec3 rest=mix(mix(plate(p),base,m.g),base,m.b);
+ vec3 c=base+m.r*(anim-rest);
+ float en=clamp(length(tilt)*1.2+.34*idle+.65*beat,0.,1.);
+ float phase=p.x*.81-p.y*.61-travel*.68+.08*sin(t*.49);
+ vec3 spectral=mix(tint,.58+.42*cos(6.283*(phase+vec3(.04,.73,.48))),.58);
+ float foil=band(phase-.11,.19)+.65*band(phase-.105,.032);
+ float stamp=(1.-m.r)*smoothstep(.14,.68,dot(base,vec3(.21,.72,.07)));
+ vec3 glow=m.r*light+spectral*en*(foil*stamp*.76+feature*band(phase,.18)*.34);
+ // Bounded screen blend preserves local contrast on pale printed surfaces.
+ gl_FragColor=vec4(clamp(c,0.,1.)+(1.-clamp(c,0.,1.))*(1.-exp(-max(glow,vec3(0.)))),1.);
+}

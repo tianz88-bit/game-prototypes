@@ -1,4 +1,14 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NEONSHARD · Card viewer</title>
-<style>*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 40%,#262638,#090a10 72%);color:#ededfa;font:16px system-ui;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}footer{display:flex;gap:12px;align-items:center;justify-content:center;padding:12px 8px 20px;flex-wrap:wrap}select,button{background:#20212c;color:white;border:1px solid #646575;border-radius:6px;padding:8px;font:inherit}small{color:#c4c3d3}</style>
-<canvas tabindex="0" aria-label="Card viewer. Drag or use the arrow keys to rotate."></canvas><footer><select aria-label="Choose a card"></select><button id="flip">Flip</button><button id="activate">Activate field</button><button id="motion">Pause motion</button><small>Drag to rotate · ← → to turn</small></footer>
-<script type="module" src="./viewer.js"></script></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEONSHARD · Card viewer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 42%,#242637,#090a10 72%);color:#f3f1fc;font:15px system-ui;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color-scheme:dark}
+header,footer,nav{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}header{padding:12px 12px 3px}footer{padding:5px 10px max(12px,env(safe-area-inset-bottom));flex-direction:column}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+select,button{background:#20212c;color:inherit;border:1px solid #575869;border-radius:7px;padding:8px 13px;font:inherit;min-height:38px;cursor:pointer}button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid #bca7ff}button[aria-pressed=true]{background:#423a59;border-color:#b7a1df}button:disabled{opacity:.45}output,small{color:#c5c1d3}output{font-variant-numeric:tabular-nums} [hidden]{display:none!important}
+</style></head><body>
+<header><select aria-label="Choose a card"></select><button id="mode" aria-pressed="false">Deck table</button></header>
+<canvas tabindex="0" aria-label="Card viewer. Drag to rotate. Tap to activate. In deck view tap a card to draw or inspect it."></canvas>
+<footer><nav id="inspect"><button id="flip">Flip</button><button id="activate">Activate</button><button id="auto" aria-pressed="false">Auto-rotate</button><button id="motion">Pause motion</button></nav>
+<nav id="table" aria-label="Deck actions" hidden><button data-action="shuffle">Shuffle</button><button data-action="stack">Stack</button><button data-action="draw">Draw</button><button data-action="fan">Fan hand</button><output aria-live="polite"></output></nav>
+<small id="hint">Drag to rotate · Tap the card to activate</small></footer>
+<script type="module" src="./viewer.js"></script></body></html>

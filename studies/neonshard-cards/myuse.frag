@@ -60,11 +60,12 @@ void main(){
  float broad=bell(phase-.12,.22), fine=bell(phase-.105,.035);
  float stamp=(1.-mask.r)*smoothstep(.15,.63,brightness);
  vec3 silver=mix(vec3(.85,.91,1.),spectrum,.74);
- result+=stamp*energy*(silver*(broad*.57+fine*.43)-original*broad*.22);
+ vec3 coating=stamp*energy*(silver*(broad*.57+fine*.43)-original*broad*.22);
  float curve=phase+.23*sin(3.9*p.x+2.*p.y);
  float interference=bell(curve-.06,.13)+.32*bell(curve+.11,.033);
- result+=mask.r*(1.-subject)*glass*energy*spectrum*interference*.49;
+ coating+=mask.r*(1.-subject)*glass*energy*spectrum*interference*.49;
  float caustic=bell((orbUV.x-orbCenter.x)*12.+(orbUV.y-orbCenter.y)*7.-travel*.23,.10);
- result+=orbMask*energy*caustic*mix(spectrum,vec3(.8,.94,1.),.36)*.67;
- gl_FragColor=vec4(result,1.);
+ coating+=orbMask*energy*caustic*mix(spectrum,vec3(.8,.94,1.),.36)*.67;
+ result=clamp(result,0.,1.);
+ gl_FragColor=vec4(result+(1.-result)*(1.-exp(-max(coating,vec3(0.)))),1.);
 }
