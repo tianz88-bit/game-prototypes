@@ -1,5 +1,8 @@
 ## Current milestone
 
+Network step (owner, 28 November 2026): planet rooms placed in Asia-Pacific for Singapore players, compact snapshots for other ships, and anonymous network telemetry (GET /netstats). Protocol 37. Next: read /netstats after a few days of play before choosing the next network step (lag compensation, delta snapshots, or regional planets).
+
+
 Perk balance, level curve, passive shield, cruiser retune, softer disconnects and Warzone allies: released in this session's PR (protocol 36). See HANDOFF 2026-11-28.
 
 Previously:
