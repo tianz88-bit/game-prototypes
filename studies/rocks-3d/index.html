@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rocks 3D Study</title>
+<style>
+/* Study shell: full-bleed WebGL stage, one compact control card, a hint line. */
+:root {
+  --ink: #e8f0ff;
+  --ink-soft: #9fb3d6;
+  --card: rgba(10, 20, 38, 0.78);
+  --line: rgba(127, 196, 255, 0.22);
+  --accent: #3b8bff;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; }
+body { overflow: hidden; background: #050b16; color: var(--ink); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; touch-action: none; user-select: none; }
+canvas { display: block; }
+#card { position: fixed; top: 10px; left: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); max-width: 260px; }
+#card h1 { margin: 0 0 6px; font-size: 14px; letter-spacing: .04em; }
+#stats { color: var(--ink-soft); font-variant-numeric: tabular-nums; margin-bottom: 8px; white-space: pre; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+button { font: inherit; color: var(--ink); background: rgba(59, 139, 255, .16); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; min-height: 32px; cursor: pointer; }
+button.on { background: var(--accent); border-color: var(--accent); }
+#hint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); color: var(--ink-soft); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; text-align: center; max-width: calc(100% - 32px); }
+#fire { position: fixed; right: 18px; bottom: 54px; width: 84px; height: 84px; border-radius: 50%; border: 2px solid #ff8a80; background: rgba(255, 90, 90, .18); color: #ffd0c8; font-weight: 700; display: none; }
+@media (pointer: coarse) { #fire { display: block; } }
+@media (max-width: 560px) { #card { max-width: calc(100% - 40px); } }
+</style>
+</head>
+<body>
+<div id="card">
+  <h1>ROCKS · 3D IN PHASER</h1>
+  <div id="stats">…</div>
+  <div class="row">
+    <button id="outline" class="on">Outline</button>
+    <button id="sun">Sun: cycle</button>
+    <button id="shadow" class="on">Shadows</button><button id="tumble" class="on">Tumble</button>
+  </div>
+</div>
+<div id="hint">Tap or click a rock to flash it. Ground, ship and labels are Phaser; the rocks are Three.js drawn inside Phaser's draw order.</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
