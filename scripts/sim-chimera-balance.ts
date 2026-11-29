@@ -1,7 +1,7 @@
 // Headless balance sim for chimera-reels. Runs the real combat and run code
 // (no rendering) and prints win rates and fight stats per starter and floor.
 // Launch with: node scripts/sim-chimera-balance.mjs [fightsPerCell]
-import { burn, createCombat, execute, executeMatches, makeFighter, pocket, pocketGroups, pocketRoom, tick, type Combat } from '../prototypes/chimera-reels/src/sim/combat';
+import { burn, createCombat, enemyScale, execute, executeMatches, makeFighter, pocket, pocketGroups, pocketRoom, tick, type Combat } from '../prototypes/chimera-reels/src/sim/combat';
 import { isMove, isTarget, STARTERS, type MonsterSpec } from '../prototypes/chimera-reels/src/sim/content';
 import { makeRng } from '../prototypes/chimera-reels/src/sim/rng';
 import { randomMonster } from '../prototypes/chimera-reels/src/sim/run';
@@ -33,7 +33,7 @@ function fight(player: MonsterSpec, floor: number, seed: number, policy: Policy,
   const r = tune.run;
   const enemySpec = randomMonster(rng, floor);
   const p = makeFighter('player', player);
-  const e = makeFighter('enemy', enemySpec, { hp: 1 + (floor - 1) * r.enemyHpPerFloor, atk: 1 + (floor - 1) * r.enemyAtkPerFloor });
+  const e = makeFighter('enemy', enemySpec, enemyScale(floor, p));
   const c = createCombat(p, e, rng);
   const dt = 1 / 30;
   let t = 0;

@@ -91,6 +91,12 @@ function describe(id: TileId): string {
   return '';
 }
 
+/** Fixed column tints (WHAT, WHERE, HOW): backgrounds and headers only; tiles keep their own colours. */
+const COLUMN_TINT = ['rgba(212,85,75,0.22)', 'rgba(75,159,212,0.22)', 'rgba(217,163,38,0.22)'];
+const COLUMN_HEAD = ['#ff9a8a', '#8fd0ff', '#ffd66b'];
+
+const pocketCount = (f: Fighter, id: TileId) => f.pocket.reduce((n, t) => n + (t.id === id ? 1 : 0), 0);
+
 const easeOutBack = (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
 
 export class Hud {
@@ -496,7 +502,7 @@ export class Hud {
         break;
       }
       case 'lost':
-        this.pop(e.side, 'MISSED SPIN', '#ff8a7a', 15, -26);
+        this.pop(e.side, 'ROLL LOST', '#ff8a7a', 15, -26);
         if (e.side === 'player') {
           this.missedFlash = 0.9;
           sfx.lost();
@@ -627,6 +633,9 @@ export class Hud {
       this.text(this.newRunArmed > 0 ? 'Tap again: lose save' : 'New run', r.x + r.w / 2, r.y + r.h / 2 + 1, 13, '#fff', 'center', '800');
     }
     if (t.best) this.text(`Best streak ${t.best}`, 195, 830, 11, '#a89fbc', 'center', '700');
+    // Build label, so this version and Prep are told apart at a glance.
+    this.rr({ x: 120, y: 664, w: 150, h: 18 }, 9, 'rgba(14,11,22,0.7)', 'rgba(255,224,138,0.5)', 1);
+    this.text('CHIMERAS! · real-time', 195, 673, 10, '#ffe08a', 'center', '800');
     if (fullscreenSupported()) {
       const r = Hud.FULLSCREEN;
       this.button(r, 'fullscreen', 'rgba(255,255,255,0.12)', false);
@@ -677,7 +686,21 @@ export class Hud {
   }
 
   /** A chunky slot tile: colour = category, icon, optional label, rarity border. */
-  private tile(r: Rect, id: TileId, o: { dim?: boolean; label?: boolean; broken?: boolean; scale?: number; alpha?: number; glow?: string; badge?: string }) {
+  /** A jagged crack across a rect centred on the origin (weak spots, broken parts). */
+  private crack(rr: Rect, color: string, width: number) {
+    const g = this.g;
+    g.save();
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.lineJoin = 'round';
+    g.beginPath();
+    const pts = [[-0.5, -0.38], [-0.18, -0.08], [-0.3, 0.12], [0.05, 0.02], [0.14, 0.3], [0.32, 0.12], [0.5, 0.4]];
+    pts.forEach(([px, py], i) => (i ? g.lineTo(px * rr.w, py * rr.h) : g.moveTo(px * rr.w, py * rr.h)));
+    g.stroke();
+    g.restore();
+  }
+
+  private tile(r: Rect, id: TileId, o: { dim?: boolean; label?: boolean; broken?: boolean; scale?: number; alpha?: number; glow?: string; badge?: string; cracked?: boolean; dup?: number }) {
     const g = this.g;
     g.save();
     g.globalAlpha = o.alpha ?? 1;
@@ -698,14 +721,27 @@ export class Hud {
     }
     if (o.glow) this.rr({ x: rr.x - 2, y: rr.y - 2, w: rr.w + 4, h: rr.h + 4 }, rad + 2, 'rgba(0,0,0,0)', o.glow, 2.5);
     const col = o.dim ? 'rgba(255,255,255,0.55)' : '#ffffff';
-    if (o.broken) this.text('X', 0, 1, Math.min(r.h * 0.5, 16), 'rgba(255,255,255,0.25)', 'center', '900');
-    else if (o.label && id !== 'blank') {
+    if (o.broken) {
+      // Broken part: grey tile with its icon faint under a crack.
+      if (id !== 'blank') drawIcon(g, id, 0, 0, Math.min(r.w, r.h) * 0.6, 'rgba(255,255,255,0.14)');
+      this.crack(rr, 'rgba(210,205,220,0.55)', 2.5);
+    } else if (o.label && id !== 'blank') {
       drawIcon(g, id, -r.w * 0.22, 0, r.h * 0.62, col);
       this.text(tileLabel(id), r.w * 0.12, 1, Math.min(13, r.h * 0.3), col, 'center', '800');
     } else drawIcon(g, id, 0, 0, Math.min(r.w, r.h) * 0.72, col);
+    // Target on the enemy weak spot: cracked outline.
+    if (o.cracked && !o.broken) {
+      this.rr(rr, rad, 'rgba(0,0,0,0)', '#ff7a5a', 2);
+      this.crack({ x: 0, y: 0, w: rr.w * 0.9, h: rr.h * 0.8 }, 'rgba(255,122,90,0.85)', 1.6);
+    }
     if (o.badge) {
       this.rr({ x: rr.x + rr.w - 22, y: rr.y + rr.h - 12, w: 24, h: 13 }, 4, 'rgba(10,8,18,0.85)');
       this.text(o.badge, rr.x + rr.w - 10, rr.y + rr.h - 5, 9, '#ffe08a', 'center', '800');
+    }
+    // Duplicate of a held pocket tile: "x2" (or x3) in the top-right corner.
+    if (o.dup && !o.broken) {
+      this.rr({ x: rr.x + rr.w - 24, y: rr.y + 2, w: 22, h: 13 }, 5, '#ffe24a');
+      this.text(`x${o.dup}`, rr.x + rr.w - 13, rr.y + 9, 9, '#1a1424', 'center', '900');
     }
     g.restore();
   }
@@ -745,6 +781,7 @@ export class Hud {
       g.rect(x - 3, P.reelY - 3, P.tileW + 6, h * 3 + 4);
       g.clip();
       this.rr({ x: x - 3, y: P.reelY - 3, w: P.tileW + 6, h: h * 3 + 4 }, 6, 'rgba(0,0,0,0.35)');
+      if (big) this.rr({ x: x - 3, y: P.reelY - 3, w: P.tileW + 6, h: h * 3 + 4 }, 6, COLUMN_TINT[reel]);
       const strip = f.strips[reel];
       const n = strip.length;
       if (spinning) {
@@ -764,8 +801,15 @@ export class Hud {
         const bounce = age < tune.feel.reelLandSec ? Math.sin(t * Math.PI) * (1 - t) * tune.feel.reelOvershoot * h : 0;
         reelWindow(f, reel).forEach((st, row) => {
           const pop = row === 1 && age < 0.25 ? 1 + 0.15 * Math.sin((age / 0.25) * Math.PI) : 1;
-          const glow = reel === 1 && st.id === weakTile && !st.broken ? `rgba(255,120,90,${0.6 + 0.4 * Math.sin(this.time * 8)})` : undefined;
-          this.tile({ x, y: P.reelY + row * h + bounce, w: P.tileW, h: P.tileH }, st.id, { dim: row !== 1, label: big, broken: st.broken, scale: pop, glow });
+          // Duplicates of held pocket tiles glow and show their stack size if kept.
+          const held = big && f.landed && st.id !== 'blank' && !st.broken ? pocketCount(f, st.id) : 0;
+          const dup = held ? Math.min(f.stackCap, held + 1) : 0;
+          const glow = dup ? `rgba(255,226,74,${0.65 + 0.35 * Math.sin(this.time * 9)})` : undefined;
+          // The middle row is the hero; the side rows are context (dimmed, full size).
+          this.tile({ x, y: P.reelY + row * h + bounce, w: P.tileW, h: P.tileH }, st.id, {
+            dim: row !== 1, alpha: row !== 1 && big ? 0.72 : 1, label: big, broken: st.broken, scale: pop, glow,
+            cracked: reel === 1 && st.id === weakTile, dup,
+          });
         });
       }
       const grad = g.createLinearGradient(0, P.reelY - 3, 0, P.reelY + h * 3);
@@ -790,15 +834,67 @@ export class Hud {
     g.roundRect(P.reelX[0] - 6, lineY - 4, P.reelX[2] + P.tileW - P.reelX[0] + 12, P.tileH + 9, 9);
     g.stroke();
     if (big) {
-      for (const [i, name] of ['WHAT', 'WHERE', 'HOW'].entries()) this.text(name, P.reelX[i] + P.tileW / 2, P.reelY - 7, 9, 'rgba(255,224,138,0.6)', 'center', '800');
+      for (const [i, name] of ['WHAT', 'WHERE', 'HOW'].entries()) this.text(name, P.reelX[i] + P.tileW / 2, P.reelY - 7, 9, COLUMN_HEAD[i], 'center', '800');
     }
+  }
+
+  /**
+   * The two middle-row badges: Execute (damage that reaches HP and where,
+   * shield-aware, LETHAL) on the right, Pocket (only when it matters:
+   * completes a super, or stores a duplicate) on the left.
+   */
+  private drawLineBadges(c: Combat, f: Fighter) {
+    if (!f.landed) return;
+    const P = L.player;
+    const h = P.tileH + P.gap;
+    const top = P.reelY + h - 1 - 4 - 9;
+    const ex = this.executeBadge(c, f);
+    if (ex) {
+      const w = Math.max(64, ex.text.length * 7 + 14);
+      const x = P.reelX[2] + P.tileW + 6 - w;
+      this.rr({ x, y: top, w, h: 16 }, 8, ex.fill, ex.edge, 1.5);
+      this.text(ex.text, x + w / 2, top + 8.5, 10, ex.color, 'center', '900');
+    }
+    const pk = this.pocketBadge(f);
+    if (pk) {
+      const label = `POCKET ${pk}`;
+      const pulse = 1 + 0.08 * Math.sin(this.time * 10);
+      const w = (label.length * 6.4 + 16) * pulse;
+      const x = P.reelX[0] - 2;
+      this.rr({ x, y: top, w, h: 16 }, 8, pk.includes('SUPER') ? '#ffe24a' : '#e0a83a', '#fff3b0', 1.5);
+      this.text(label, x + w / 2, top + 8.5, 9.5, '#1a1424', 'center', '900');
+    }
+  }
+
+  private executeBadge(c: Combat, f: Fighter): { text: string; fill: string; edge: string; color: string } | null {
+    const pv = previewExecute(c, 'player');
+    if (!pv) return null;
+    const foe = c.fighters.enemy;
+    const zone = ZONE_LABEL[pv.zone];
+    if (pv.hit.toHp >= foe.hp) return { text: `LETHAL ${pv.hit.toHp} > ${zone}`, fill: '#e2574c', edge: '#ffd0c8', color: '#fff' };
+    if (pv.hit.toHp === 0) return { text: `SHIELDED (${pv.hit.toShield})`, fill: 'rgba(20,40,60,0.95)', edge: '#9fe3ff', color: '#bfefff' };
+    const shield = pv.hit.toShield ? `, ${pv.hit.toShield} shield` : '';
+    const weak = pv.hit.weak;
+    return { text: `${pv.hit.toHp} > ${zone}${shield}`, fill: 'rgba(14,11,22,0.92)', edge: weak ? '#ffe24a' : 'rgba(255,224,138,0.6)', color: weak ? '#ffe24a' : '#fff' };
+  }
+
+  /** "> SUPER" when pocketing completes a move stack, "xN" when it stores a duplicate, else null. */
+  private pocketBadge(f: Fighter): string | null {
+    const plan = planPocket(f);
+    let best = 0;
+    for (const t of plan.store) {
+      const after = pocketCount(f, t.id) + plan.store.filter((u) => u.id === t.id).length;
+      if (isMove(t.id) && after >= 3 && f.stackCap >= 3) return '> SUPER';
+      if (pocketCount(f, t.id) > 0) best = Math.max(best, after);
+    }
+    return best ? `x${best}` : null;
   }
 
   private drawPocket(c: Combat, f: Fighter, side: Side, aimPart = -1) {
     const m = f.landed ? executeMatches(f) : null;
     const groups = pocketGroups(f);
     const n = f.pocketSize;
-    const cap = tune.pocket.stackCap;
+    const cap = f.stackCap;
     for (let i = 0; i < n; i++) this.rr(this.slotRect(side, i, n), side === 'player' ? 7 : 4, 'rgba(255,255,255,0.05)', 'rgba(255,255,255,0.13)', 1);
     groups.forEach((g, i) => {
       const slot = this.slotRect(side, i, n);
@@ -864,8 +960,16 @@ export class Hud {
     if (e.landed) this.text('deciding...', 374, 160, 10, '#e8c15a', 'right');
 
     this.bars(p, L.player.hpY, L.player.cdY);
-    if (this.missedFlash > 0) this.text('Too slow, spin lost!', 16, 530, 11, '#ff8a7a', 'left', '700');
+    // Banked rolls next to the spin meter.
+    const cap = tune.bank.maxRolls;
+    this.text('BANK', 16, 527, 9, '#a89fbc', 'left', '800');
+    for (let i = 0; i < cap; i++) {
+      const on = i < p.banked;
+      this.rr({ x: 46 + i * 14, y: 522, w: 10, h: 10 }, 5, on ? '#e8c15a' : 'rgba(255,255,255,0.1)', on ? '#fff3b0' : 'rgba(255,255,255,0.2)', 1);
+    }
+    if (this.missedFlash > 0) this.text('Bank full, a roll was lost!', 46 + cap * 14 + 6, 527, 10, '#ff8a7a', 'left', '700');
     this.drawReels(p, 'player', e);
+    if (!frozen) this.drawLineBadges(c, p);
     this.text(`Pocket ${pocketGroups(p).length}/${p.pocketSize} types, stacks of ${tune.pocket.stackCap}`, 16, L.player.pocketY - 9, 10, '#cfc7d9', 'left', '700');
     if (p.landed && p.pocket.length) this.text('tap tile = burn', 374, L.player.pocketY - 9, 10, '#e8c15a', 'right', '700');
     this.drawPocket(c, p, 'player');
@@ -922,6 +1026,11 @@ export class Hud {
     const pv = live ? previewExecute(c, 'player') : null;
     const hot = !!m && m.tier >= 3;
     this.button(ex, 'execute', !live ? '#3a2f3f' : hot ? '#e8a020' : '#d4554b', live);
+    const cue = live && !!this.pocketBadge(f);
+    if (cue) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.time * 9);
+      this.rr({ x: po.x - 3, y: po.y - 3, w: po.w + 6, h: po.h + 6 }, 18, 'rgba(0,0,0,0)', `rgba(255,226,74,${pulse})`, 3);
+    }
     this.button(po, 'pocket', live ? '#e0a83a' : '#3a3530', live);
     this.text('EXECUTE', ex.x + ex.w / 2, ex.y + 16, 15, live ? '#fff' : 'rgba(255,255,255,0.35)', 'center', '900');
     this.text('POCKET', po.x + po.w / 2, po.y + 16, 15, live ? '#1a1424' : 'rgba(255,255,255,0.35)', 'center', '900');
@@ -1043,9 +1152,19 @@ export class Hud {
     const last = run.last!;
     const label = last.won ? 'VICTORY' : last.yielded ? 'YIELDED' : 'DEFEAT';
     const color = last.won ? '#ffe08a' : last.yielded ? '#cfd6ff' : '#ff8a7a';
-    this.rr({ x: 50, y: 280, w: 290, h: 110 }, 18, 'rgba(14,11,22,0.92)', color, 2);
-    this.outlined(label, 195, 318, 36, color);
-    this.text(last.won ? `+${last.payout} gold   streak ${run.streak}` : last.yielded ? `${run.monster?.name} survives. Bet lost.` : `${run.monster?.name} is lost.`, 195, 360, 13, '#fff', 'center', '700');
+    this.rr({ x: 40, y: 272, w: 310, h: 140 }, 18, 'rgba(14,11,22,0.92)', color, 2);
+    this.outlined(label, 195, 310, 36, color);
+    const name = run.monster?.name ?? 'Your monster';
+    const bet = entryBet(run);
+    if (last.won) this.text(`+${last.payout} gold   streak ${run.streak}`, 195, 352, 13, '#fff', 'center', '700');
+    else if (last.yielded) {
+      // Say plainly what was lost and what happens next.
+      this.text(`Lost: the ${bet} gold entry bet. ${name} survives.`, 195, 348, 12, '#fff', 'center', '700');
+      this.text(run.gold >= bet ? `Next: retry floor ${run.floor} (bet ${bet}, you have ${run.gold}).` : `Next: run over, ${run.gold} gold is not enough for the ${bet} bet.`, 195, 372, 11, '#cfc7d9', 'center', '700');
+    } else {
+      this.text(`Lost: ${name} and the ${bet} gold entry bet.`, 195, 348, 12, '#fff', 'center', '700');
+      this.text(`Next: the run ends on floor ${run.floor}. Start a new run.`, 195, 372, 11, '#cfc7d9', 'center', '700');
+    }
     this.bigButton(last.won ? 'COLLECT' : 'CONTINUE', '');
   }
 

@@ -14,7 +14,7 @@ import {
   type Rarity,
   type TileId,
 } from './content';
-import { createCombat, makeFighter, yieldFight, type Combat } from './combat';
+import { createCombat, enemyScale, makeFighter, yieldFight, type Combat } from './combat';
 import { pickIndex, type Rng } from './rng';
 
 export type Screen = 'select' | 'prefight' | 'fight' | 'result' | 'loot' | 'levelup' | 'gameover';
@@ -118,10 +118,8 @@ export function chooseStarter(run: Run, index: number) {
 export function enterFight(run: Run) {
   if (run.screen !== 'prefight' || !run.monster || !run.enemy) return;
   run.gold -= entryBet(run);
-  const r = tune.run;
-  const f = run.floor - 1;
   const player = makeFighter('player', run.monster);
-  const enemy = makeFighter('enemy', run.enemy, { hp: 1 + f * r.enemyHpPerFloor, atk: 1 + f * r.enemyAtkPerFloor });
+  const enemy = makeFighter('enemy', run.enemy, enemyScale(run.floor, player));
   run.combat = createCombat(player, enemy, run.rng);
   run.screen = 'fight';
 }

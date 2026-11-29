@@ -24,6 +24,14 @@ original notes. Confirm or change them before build starts.
   to fix.
 - Agency stays exactly two verbs: Execute and Pocket. Every fix below
   serves those two, not a third system.
+- Pillars (owner, 2026-11-29). Every new feature is tested against them:
+  - **Autoplay:** the machine runs itself. Reels spin on their own
+    cooldown and the enemy acts on its own; the player never has to
+    drive the loop.
+  - **Educated agency:** few decisions, each with the information to
+    make it at a glance. The player can say why they won or lost.
+  - **Spectacle resolution:** outcomes play out in the arena (3D hits,
+    breaks, popups), not in numbers or the log.
 
 ## Core loop (first prototype)
 
@@ -124,9 +132,12 @@ Every monster should support 2 to 3 viable strategies (owner direction):
 - Pocket refunds a little of the next cooldown (`pocket.cooldownRefund`)
   so saving tiles does not cost a whole turn of tempo.
 - Floor 1 balance (playtest 2026-11-29): enemy cadence roughly equals
-  the player's; cap first-floor spike damage (no 100+ one-shot on a
+  the player's; no first-floor spike damage (no 100+ one-shot on a
   105 HP starter); the player gets a first turn before the enemy's
-  second attack. Values in `tune.json`.
+  second attack. Reached through floor 1 enemy values in `tune.json`,
+  not a hard damage cap, and checked with the strategy bots after
+  banking lands (banking removes most of the think-time cost the bots
+  model).
 - Verified with strategy bots in `scripts/sim-chimera-strategies.ts`.
 
 ### Speed and spinning
@@ -146,9 +157,14 @@ Every monster should support 2 to 3 viable strategies (owner direction):
   does not wait. Banking fixes lost turns, not lost HP: dawdling
   still costs health, the player is never robbed of an action.
 - Rejected: making a ready turn wait for the player. That is the
-  Prep direction. Instead the line locks briefly once ready (short
-  pulsing window, `tune.json`) so the tap lands on the row the
-  player saw; the reels keep their rhythm.
+  Prep direction. No line lock is needed: with banking the grid only
+  changes after the player decides, so a tap always lands on the row
+  the player saw.
+- **(proposed)** Full bank plays itself: when the bank is full and
+  another roll arrives, the oldest roll auto-plays instead of being
+  lost (Execute if its row has an attack, otherwise Pocket). Ignoring
+  the game still fights, badly; paying attention upgrades the play.
+  Not built until the owner confirms.
 
 ### The three reels
 
@@ -182,15 +198,18 @@ answers one question.
 ### Tile readability (2026-11-29)
 
 - The middle row is the hero: large, centred, high contrast. The
-  other two rows are context: dimmed, smaller.
+  other two rows are context: dimmed, but full size, because those six
+  tiles are exactly what Pocket stores.
 - Each row reads as a sentence, left to right: move icon, target
   icon, mutator icon. Icons first.
 - Column colour is fixed: WHAT one colour, WHERE a second, HOW a
-  third. Same colours every fight.
+  third, as a tint on the column background and header. Tiles keep
+  their own colours (move tiles by damage type), because damage type
+  matters against armour.
 - Duplicate tile (one already held in pocket): glow plus "x2" badge.
 - Target tile on the enemy weakspot: cracked outline.
 - Damage badge on the middle row itself (for example "34 > Head"),
-  not only on the Execute button.
+  not only on the Execute button (see Decision info).
 - Broken part tiles: grey with a crack overlay, unmistakable; the
   matching target tiles grey out too.
 - Cooldown ring or bar per monster: time to its next spin. Banked
@@ -240,19 +259,23 @@ Goal: the call is makeable in under a second, looking at one place:
 the middle row with its damage badge and pocket badge. All of this
 is visible on or next to the middle row.
 
-- Execute value: exact damage, target part, weak-spot bonus, and a
-  LETHAL flag when damage >= enemy HP.
-- Pocket value: what banks and what it becomes (for example
-  "Claw x2 > SUPER ready"). A tile that completes a super must
-  look exciting, not like passing.
-- Super proximity per move (for example "Claw 2/3 to SUPER").
-- Enemy shield in the preview: "18 dmg > 20 shield = 0 HP", so a
-  good row is never wasted on a shield.
-- Own part HP: which of your parts is about to break.
-- Banked rolls count: 3 banked means pocketing is cheap, 0 banked
-  means the next grid is still spinning in.
-- Pocket cue: when a duplicate appears, the Pocket button pulses
-  and the duplicate tile glows.
+The middle row carries at most two badges, to keep the screen calm
+(owner feedback: too much on screen):
+
+- **Execute badge:** damage that reaches HP and the target part
+  ("34 > Head"), counting the enemy shield ("12 > Head, 22 shield";
+  "SHIELDED" when nothing gets through), weak-spot hits highlighted,
+  and LETHAL when it would knock the enemy out.
+- **Pocket badge,** only when it matters: "> SUPER" when pocketing
+  completes a move stack of 3, "x2" when it stores a duplicate of a
+  held tile. A tile that completes a super must look exciting, not
+  like passing.
+- Pocket cue: when a duplicate appears, the Pocket button pulses and
+  the duplicate tile glows.
+- Banked rolls count next to the spin meter: 3 banked means pocketing
+  is cheap, 0 banked means the next grid is still spinning in.
+- Cut (owner-approved): per-move super proximity (the pocket stack
+  count already shows it) and own part HP (a different decision).
 
 ### Burn
 
@@ -309,8 +332,8 @@ is visible on or next to the middle row.
 - Weakspot: the part with the highest weak value takes extra damage.
   Total weak value adds hidden fragility (not shown on the HUD).
 - Feedback is in the arena, not only the log: floating damage
-  numbers, and a one-line reason on the spot when a hit is
-  shielded, resisted or fizzled.
+  numbers, and a one-line reason on the spot when a hit is shielded,
+  resisted or lands on the weak spot (fizzle exists only in Prep).
 
 ### Damage types
 

@@ -6,7 +6,7 @@
 // Launch: node scripts/sim-chimera-strategies.mjs [fightsPerCell]
 // Optional TUNE_PATCH='{"parts":{...}}' tries values without editing tune.json.
 import {
-  burn, createCombat, execute, executeMatches, isFlying, makeFighter, partForZone, pocket, pocketGroups, pocketRoom,
+  burn, createCombat, enemyScale, execute, executeMatches, isFlying, makeFighter, partForZone, pocket, pocketGroups, pocketRoom,
   previewBurn, previewExecute, shieldCap, tick, tilesFromPart, type Combat, type Side,
 } from '../prototypes/chimera-reels/src/sim/combat';
 import { isMove, isTarget, STARTERS, zoneOf, type MonsterSpec } from '../prototypes/chimera-reels/src/sim/content';
@@ -93,25 +93,29 @@ const BOTS: Record<Strategy, (c: Combat, side: Side) => void> = { rush, charge, 
 
 /**
  * Seconds a player of each style spends deciding after the reels land
- * (assumption about real play). The game slows the next cooldown while a
- * result waits, so planning has a real tempo cost. THINK=0 turns it off.
+ * (assumption about real play). The cooldown keeps running while a result
+ * waits and completed cooldowns are banked, so thinking costs tempo only
+ * when the bank overflows (and HP, since the enemy keeps acting).
+ * THINK=0 turns it off.
  */
 const THINK: Record<Strategy, number> = process.env.THINK === '0'
   ? { rush: 0, charge: 0, utility: 0 }
   : { rush: 0.25, charge: 1.0, utility: 1.2 };
 
-interface Tally { wins: number; fights: number; secs: number; supers: number; burns: number; knock: number }
-const tally = (): Tally => ({ wins: 0, fights: 0, secs: 0, supers: 0, burns: 0, knock: 0 });
+interface Tally {
+  wins: number; fights: number; secs: number; supers: number; burns: number; knock: number;
+  /** Floor-1 feel: biggest single enemy hit (share of player max HP), spikes, early double hits, cadence. */
+  maxHitPct: number; spikes: number; doubleFirst: number; enemyActs: number; playerActs: number; lost: number;
+}
+const tally = (): Tally => ({ wins: 0, fights: 0, secs: 0, supers: 0, burns: 0, knock: 0, maxHitPct: 0, spikes: 0, doubleFirst: 0, enemyActs: 0, playerActs: 0, lost: 0 });
 
 /** One fight. `enemyBot` null = the game's built-in enemy AI. */
 function fight(p: MonsterSpec, e: MonsterSpec, seed: number, playerBot: Strategy, enemyBot: Strategy | null, floor: number, t: Tally) {
   const rng = makeRng(seed);
-  const r = tune.run;
-  const c = createCombat(
-    makeFighter('player', p),
-    makeFighter('enemy', e, { hp: 1 + (floor - 1) * r.enemyHpPerFloor, atk: 1 + (floor - 1) * r.enemyAtkPerFloor }),
-    rng,
-  );
+  const player = makeFighter('player', p);
+  // Mirror matches (two bots) stay even; only fights against the built-in AI use floor scaling.
+  const scale = enemyBot === null ? enemyScale(floor, player) : { hp: 1, atk: 1 };
+  const c = createCombat(player, makeFighter('enemy', e, scale), rng);
   c.enemyAi = enemyBot === null;
   const dt = 1 / 30;
   const waited: Record<Side, number> = { player: 0, enemy: 0 };
@@ -130,8 +134,28 @@ function fight(p: MonsterSpec, e: MonsterSpec, seed: number, playerBot: Strategy
     tick(c, dt);
     drive('player', playerBot);
     if (enemyBot) drive('enemy', enemyBot);
+    for (const ev of c.events) if (ev.type === 'lost' && ev.side === 'player') t.lost++;
     c.events.length = 0;
   }
+  const maxHp = c.fighters.player.maxHp;
+  let spiked = false;
+  for (const l of c.log) {
+    if (l.side === 'enemy' && l.damage) {
+      const share = (l.damage - l.shielded) / maxHp;
+      t.maxHitPct = Math.max(t.maxHitPct, share);
+      if (share >= 0.6) {
+        spiked = true;
+        if (process.env.DIAG) SPIKES.push(`${l.tile} tier${l.tier} ${l.weak ? 'weak' : ''} ${l.mut}x${l.mutStack} ${l.damage}dmg ${Math.round(share * 100)}% at ${l.t.toFixed(0)}s`);
+      }
+    }
+  }
+  if (spiked) t.spikes++;
+  const hits = c.log.filter((l) => l.damage > 0 || l.miss);
+  const firstPlayer = hits.findIndex((l) => l.side === 'player');
+  const enemyBefore = (firstPlayer < 0 ? hits : hits.slice(0, firstPlayer)).filter((l) => l.side === 'enemy').length;
+  if (enemyBefore >= 2) t.doubleFirst++;
+  t.enemyActs += c.log.filter((l) => l.side === 'enemy' && l.kind === 'execute').length / Math.max(1, c.time);
+  t.playerActs += c.log.filter((l) => l.side === 'player' && l.kind === 'execute').length / Math.max(1, c.time);
   t.fights++;
   t.secs += c.time;
   if (c.winner === 'player') t.wins++;
@@ -149,6 +173,9 @@ function patchTune(target: Record<string, unknown>, patch: Record<string, unknow
     else target[k] = v;
   }
 }
+
+/** DIAG=1 lists the spike hits (what made them). */
+const SPIKES: string[] = [];
 
 const pct = (t: Tally) => `${Math.round((100 * t.wins) / t.fights)}%`;
 
@@ -171,6 +198,28 @@ export async function main(args: string[]) {
       return `${pct(t)} ${Math.round(t.secs / t.fights)}s ${(t.supers / t.fights).toFixed(2)} ${(t.burns / t.fights).toFixed(1)} ${(t.knock / t.fights).toFixed(1)}`.padStart(26);
     });
     console.log([name.padEnd(10), ...cells].join(''));
+  }
+
+  console.log(`\n1b) Floor-1 feel (Rush bot vs built-in AI), ${n} fights per starter`);
+  console.log('   biggest enemy hit as % of max HP, fights with a 60%+ hit, enemy acts twice before your first action, enemy/player execute rate, rolls lost per fight');
+  for (const [name, specs] of rows) {
+    const t = tally();
+    for (let i = 0; i < n; i++) {
+      const seed = 50000 + i;
+      fight(specs[i % specs.length], randomMonster(makeRng(seed * 7 + 1), 1), seed, 'rush', null, 1, t);
+    }
+    console.log(`${name.padEnd(10)} max hit ${Math.round(t.maxHitPct * 100)}%  spikes ${Math.round((100 * t.spikes) / t.fights)}%  double-first ${Math.round((100 * t.doubleFirst) / t.fights)}%  cadence ${(t.enemyActs / Math.max(1e-9, t.playerActs)).toFixed(2)}  lost ${(t.lost / t.fights).toFixed(2)}`);
+  }
+
+  if (process.env.DIAG) {
+    const counts = new Map<string, number>();
+    for (const sp of SPIKES) {
+      const k = sp.split(' ').slice(0, 4).join(' ');
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    console.log([...counts].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => `${v}x ${k}`).join('\n'));
+    console.log(SPIKES.slice(0, 12).join('\n'));
+    if (process.env.DIAG === 'only') return;
   }
 
   console.log(`\n2) Strategy vs strategy, mirror matches (same random common monster both sides), ${n} fights per cell`);
