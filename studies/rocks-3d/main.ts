@@ -5,7 +5,8 @@
 // display list, so the rocks sit above the Phaser ground and below Phaser ships, bullets and HUD.
 // Light comes from the game's own planetFrame() and sunState(), so day, dusk and night match the game.
 // Rocks are built in code (no committed art), sized by tune asteroid.radius, and follow the painted
-// rule: the body silhouette never shows smaller than the hitbox.
+// rule: the body silhouette never shows smaller than the hitbox. Rich rocks carry separate geode pieces
+// and gold veins in a shimmer material (owner, 29 November 2026).
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -40,10 +41,10 @@ three.setPixelRatio(1);
 const scene = new THREE.Scene();
 const cam = new THREE.OrthographicCamera(0, 1, 0, -1, -2000, 2000);
 cam.position.z = 1000;
-const sun = new THREE.DirectionalLight('#fff3dc', 2.6);
+const sun = new THREE.DirectionalLight('#fff3dc', 3.2);
 const ambient = new THREE.AmbientLight('#8796c4', 1);
 scene.add(sun, sun.target, ambient);
-const bands = new THREE.DataTexture(new Uint8Array([90, 150, 210, 255]), 4, 1, THREE.RedFormat);
+const bands = new THREE.DataTexture(new Uint8Array([70, 120, 170, 215, 255]), 5, 1, THREE.RedFormat);
 bands.minFilter = bands.magFilter = THREE.NearestFilter;
 bands.needsUpdate = true;
 // Outline: a back-facing copy pushed out along smoothed normals by a fixed number of screen pixels.
@@ -53,6 +54,9 @@ const outlineMat = new THREE.ShaderMaterial({
   fragmentShader: 'uniform vec3 ink; void main(){ gl_FragColor = vec4(ink, 1.0); }',
   side: THREE.BackSide,
 });
+// Crystals get a thinner line so small points keep their colour instead of reading as ink.
+const fineOutlineMat = outlineMat.clone();
+fineOutlineMat.uniforms.px.value = 1.3;
 const outlineMeshes: THREE.Mesh[] = [];
 
 // --- Procedural rocks ------------------------------------------------------------------------------
@@ -62,7 +66,30 @@ function rng(seed: number): () => number {
 }
 const randDir = (r: () => number) => new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize();
 
-interface RockModel { body: THREE.BufferGeometry; hull: THREE.BufferGeometry; extras: THREE.BufferGeometry | null; extrasHull: THREE.BufferGeometry | null; }
+// Shimmer for ore (gold veins, geode crystals): toon shading plus hard sun glints on facets that face
+// the half-vector between the sun and the top-down view (they flash as the rock tumbles), and a
+// per-facet twinkle that keeps going at night so ore stays readable in the dark.
+const shimmerUniforms = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 0, 1) }, uDay: { value: 1 } };
+function shimmerMaterial(): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: bands, emissive: '#ffffff', emissiveIntensity: 0 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, shimmerUniforms);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec3 uSun;\nuniform float uDay;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 hv = normalize(uSun + vec3(0.0, 0.0, 1.0));
+        float glint = smoothstep(0.9, 0.95, dot(normal, hv)) * uDay;
+        float seed = fract(sin(dot(floor(normal * 7.0 + 0.5), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float twinkle = pow(max(0.0, sin(uTime * (1.6 + seed * 2.4) + seed * 40.0)), 18.0);
+        totalEmissiveRadiance += diffuseColor.rgb * (glint * 1.1 + twinkle * (0.45 + 1.1 * (1.0 - uDay)) + 0.3 * (1.0 - uDay)) + vec3(glint * 0.55);`);
+  };
+  m.customProgramCacheKey = () => 'shimmer';
+  return m;
+}
+
+interface Part { body: THREE.BufferGeometry; hull: THREE.BufferGeometry; }
+interface GeodeSpot { geode: Part & { ore: Part }; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: number; }
+interface RockModel { rock: Part; veins: Part | null; geodes: GeodeSpot[]; }
 
 function colored(geo: THREE.BufferGeometry, col: THREE.Color): THREE.BufferGeometry {
   const n = geo.attributes.position.count, arr = new Float32Array(n * 3);
@@ -72,42 +99,75 @@ function colored(geo: THREE.BufferGeometry, col: THREE.Color): THREE.BufferGeome
 }
 
 /** Flat-faceted toon geometry plus a smooth copy for the outline hull. */
-function facetAndHull(g: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
+function facetAndHull(g: THREE.BufferGeometry): Part {
   const body = g.toNonIndexed();
   body.computeVertexNormals();
   const h = g.clone();
   for (const name of ['normal', 'uv', 'color']) if (h.getAttribute(name)) h.deleteAttribute(name);
   const hull = mergeVertices(h, 1e-4);
   hull.computeVertexNormals();
-  return [body, hull];
+  return { body, hull };
 }
 
-/**
- * A chunky faceted rock of unit hitbox radius (lumps and craters), and for rich rocks raised gold
- * veins (tubes walked across the surface) and gold crystal outcrops rooted near the rim.
- */
-function rockModel(seed: number, stage: number, family: number, rich: boolean): RockModel {
-  const r = rng(seed * 7919 + stage * 31 + family * 3 + (rich ? 101 : 0));
-  const lumps = Array.from({ length: 5 }, () => ({ d: randDir(r), k: 0.08 + r() * 0.18 }));
-  // Chisel cuts: random planes that shave the blob into the broad flat planes of the painted rocks.
-  const cuts = Array.from({ length: stage === 2 ? 4 : 7 }, () => ({ n: randDir(r), d: 0.72 + r() * 0.16 }));
-  const craters = Array.from({ length: stage === 2 ? 1 : 2 }, () => ({ d: new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, 0.7 + r() * 0.6).normalize(), size: 0.3 + r() * 0.15 }));
-  const stretch = 1 + r() * 0.18, squash = 0.74 + r() * 0.12, turn = r() * Math.PI, up = new THREE.Vector3(0, 0, 1);
-  const shape = (d: THREE.Vector3): THREE.Vector3 => {
-    const u = d.clone().normalize();
-    let rad = 0.9;
-    for (const l of lumps) rad += l.k * Math.max(0, u.dot(l.d)) ** 3;
-    for (const c of craters) { const a = u.angleTo(c.d); if (a < c.size) rad -= 0.14 * Math.cos((a / c.size) * Math.PI * 0.5); }
-    u.multiplyScalar(rad);
-    for (const c of cuts) { const over = u.dot(c.n) - c.d; if (over > 0) u.addScaledVector(c.n, -over); }
-    return u.set(u.x * stretch, u.y, u.z * squash).applyAxisAngle(up, turn);
-  };
-  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, stage === 2 ? 1 : 2);
+/** A low-poly blob: jittered icosahedron shaved by random planes into broad angular facets. */
+function chiselled(r: () => number, cuts: number, cutDepth: number): THREE.BufferGeometry {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 1);
   g.deleteAttribute('normal');
   g.deleteAttribute('uv');
   g = mergeVertices(g);
+  const planes = Array.from({ length: cuts }, () => ({ n: randDir(r), d: cutDepth + r() * 0.18 }));
   const p = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { const q = shape(v.fromBufferAttribute(p, i)); p.setXYZ(i, q.x, q.y, q.z); }
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).multiplyScalar(0.88 + r() * 0.24);
+    for (const c of planes) { const over = v.dot(c.n) - c.d; if (over > 0) v.addScaledVector(c.n, -over); }
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  return g;
+}
+
+const CRUST = new THREE.Color('#efe4cc'), CAVITY = new THREE.Color('#3b2446');
+/**
+ * A cracked-open geode (separate piece, attaches to any rock): an angular lump whose top (+y) is
+ * cut flat, a pale crust ring round a dark cavity, and a fan of shimmering crystal points.
+ */
+function geodeModel(seed: number, shell: THREE.Color): Part & { ore: Part } {
+  const r = rng(seed * 104729 + 17);
+  const g = chiselled(r, 5, 0.72);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.3) p.setY(i, 0.3); // the broken-open face
+  const { body, hull } = facetAndHull(g);
+  const bp = body.attributes.position as THREE.BufferAttribute, colors = new Float32Array(bp.count * 3);
+  for (let f = 0; f < bp.count; f += 3) {
+    let cy = 0, cx = 0, cz = 0;
+    for (let k = 0; k < 3; k++) { cx += bp.getX(f + k) / 3; cy += bp.getY(f + k) / 3; cz += bp.getZ(f + k) / 3; }
+    const top = cy > 0.299, col = top ? (Math.hypot(cx, cz) < 0.5 ? CAVITY : CRUST) : shell;
+    for (let k = 0; k < 3; k++) col.toArray(colors, (f + k) * 3);
+  }
+  body.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const parts: THREE.BufferGeometry[] = [];
+  const count = 6 + Math.floor(r() * 3);
+  for (let k = 0; k < count; k++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.42, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const h = (0.75 - d * 0.6) * (0.7 + r() * 0.5), w = 0.11 + r() * 0.06;
+    const prism = new THREE.CylinderGeometry(w, w * 1.1, h * 0.55, 5, 1);
+    prism.translate(0, h * 0.275, 0);
+    const tip = new THREE.ConeGeometry(w, h * 0.45, 5, 1);
+    tip.translate(0, h * 0.55 + h * 0.225, 0);
+    const one = mergeGeometries([colored(prism, r() < 0.35 ? LEMON : GOLD), colored(tip, CREAM)])!;
+    one.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(z * 1.1 + (r() - 0.5) * 0.3, 0, -x * 1.1 + (r() - 0.5) * 0.3)));
+    one.translate(x, 0.26, z);
+    parts.push(one);
+  }
+  return { body, hull, ore: facetAndHull(mergeGeometries(parts)!) };
+}
+
+/** An angular rock of unit hitbox radius; rich rocks add raised gold veins and geode sockets. */
+function rockModel(seed: number, stage: number, family: number, rich: boolean): RockModel {
+  const r = rng(seed * 7919 + stage * 31 + family * 3 + (rich ? 101 : 0));
+  const stretch = 1 + r() * 0.18, squash = 0.74 + r() * 0.12, turn = r() * Math.PI, up = new THREE.Vector3(0, 0, 1);
+  const g = chiselled(r, stage === 2 ? 6 : 10, 0.66);
+  const p = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).set(v.x * stretch, v.y, v.z * squash).applyAxisAngle(up, turn); p.setXYZ(i, v.x, v.y, v.z); }
   // Hitbox rule: in every top-down direction the silhouette reaches at least 1.04 hitbox radii.
   let reach = Infinity;
   for (let k = 0; k < 64; k++) {
@@ -118,78 +178,81 @@ function rockModel(seed: number, stage: number, family: number, rich: boolean): 
   }
   const fit = 1.04 / reach;
   g.scale(fit, fit, fit);
-  const surf = (d: THREE.Vector3) => shape(d).multiplyScalar(fit);
+  // Surface point along a direction: the furthest vertex reach there (good enough on a convex-ish rock).
+  const surf = (d: THREE.Vector3): THREE.Vector3 => {
+    const u = d.clone().normalize();
+    let m = 0;
+    for (let i = 0; i < p.count; i++) m = Math.max(m, v.fromBufferAttribute(p, i).dot(u));
+    return u.multiplyScalar(m);
+  };
   colored(g, new THREE.Color(FAMILIES[family].color));
-  const [body, hull] = facetAndHull(g);
-  if (!rich) return { body, hull, extras: null, extrasHull: null };
-  const parts: THREE.BufferGeometry[] = [];
-  const grow = stage === 0 ? 1 : stage === 1 ? 1.3 : 1.6; // small fragments carry proportionally bigger ore
-  // Gold veins: jagged cracks walked across the upper surface from one start, forking once, drawn as
-  // thick gold tubes sunk into the rock so they read as filled cracks rather than wires on top.
-  const vein = (start: THREE.Vector3, steps: number, width: number) => {
+  const rock = facetAndHull(g);
+  if (!rich) return { rock, veins: null, geodes: [] };
+  const grow = stage === 0 ? 1 : stage === 1 ? 1.25 : 1.5; // small fragments carry proportionally bigger ore
+  // Gold veins: jagged cracks walked over the upper surface from one start, as thick shimmering tubes.
+  const tubes: THREE.BufferGeometry[] = [];
+  const start = new THREE.Vector3(r() - 0.5, r() - 0.5, 1).normalize();
+  for (let k = 0; k < (stage === 0 ? 3 : 2); k++) {
     let d = start.clone(), heading = new THREE.Vector3().crossVectors(d, randDir(r)).normalize();
-    const path = new THREE.CurvePath<THREE.Vector3>();
-    let prev = surf(d).multiplyScalar(0.995);
+    const path = new THREE.CurvePath<THREE.Vector3>(), steps = stage === 2 ? 3 : 4 + Math.floor(r() * 2);
+    let prev = surf(d).multiplyScalar(0.99);
     for (let i = 0; i < steps; i++) {
       heading.applyAxisAngle(d, (r() - 0.5) * 1.6);
       d = d.clone().applyAxisAngle(heading, 0.22 + r() * 0.12).normalize();
       heading = new THREE.Vector3().crossVectors(d, new THREE.Vector3().crossVectors(heading, d)).normalize();
-      const next = surf(d).multiplyScalar(0.995);
+      const next = surf(d).multiplyScalar(0.99);
       path.add(new THREE.LineCurve3(prev, next));
       prev = next;
     }
-    parts.push(colored(new THREE.TubeGeometry(path, steps * 3, width, 6, false), GOLD));
-    return d;
-  };
-  const start = new THREE.Vector3(r() - 0.5, r() - 0.5, 1).normalize();
-  for (let k = 0; k < (stage === 0 ? 3 : 2); k++) vein(start, stage === 2 ? 3 : 4 + Math.floor(r() * 2), (k ? 0.06 : 0.08) * grow);
-  // Crystal outcrops: chunky hex prisms with cream tips, rooted near the rim so tips break the silhouette.
-  for (let gi = 0; gi < (stage === 0 ? 2 : 1); gi++) {
-    const a = r() * Math.PI * 2, dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.5 + r() * 0.3).normalize();
-    const root = surf(dir).multiplyScalar(0.9);
-    const count = 2 + Math.floor(r() * 3);
-    for (let k = 0; k < count; k++) {
-      const h = (0.38 + r() * 0.3) * grow, w = (0.1 + r() * 0.05) * grow;
-      const prism = new THREE.CylinderGeometry(w, w * 1.15, h, 6, 1);
-      prism.translate(0, h / 2, 0);
-      const tip = new THREE.ConeGeometry(w, w * 1.6, 6, 1);
-      tip.translate(0, h + w * 0.8, 0);
-      const one = mergeGeometries([colored(prism, LEMON), colored(tip, CREAM)])!;
-      const axis = dir.clone().add(new THREE.Vector3((r() - 0.5) * 1.1, (r() - 0.5) * 1.1, (r() - 0.5) * 0.4)).normalize();
-      one.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis));
-      one.translate(root.x + (r() - 0.5) * 0.14 * grow, root.y + (r() - 0.5) * 0.14 * grow, root.z);
-      parts.push(one);
-    }
+    tubes.push(colored(new THREE.TubeGeometry(path, steps * 3, (k ? 0.055 : 0.075) * grow, 5, false), GOLD));
   }
-  const [extras, extrasHull] = facetAndHull(mergeGeometries(parts)!);
-  return { body, hull, extras, extrasHull };
+  // Geodes: separate pieces sunk into the rock near its rim, opened face pointing outward.
+  const shell = new THREE.Color(FAMILIES[family].color).multiplyScalar(0.8);
+  const geodes: GeodeSpot[] = [];
+  for (let k = 0; k < (stage === 0 ? 2 : 1); k++) {
+    const a = r() * Math.PI * 2, dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.45 + r() * 0.35).normalize();
+    geodes.push({
+      geode: geodeModel(seed * 10 + k + family * 1000 + stage * 100, shell),
+      position: surf(dir).multiplyScalar(0.9),
+      quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
+      scale: (stage === 0 ? 0.5 : 0.46) * grow,
+    });
+  }
+  return { rock, veins: facetAndHull(mergeGeometries(tubes)!), geodes };
 }
 
-interface Rock { group: THREE.Group; spin: THREE.Group; shadow: THREE.Mesh; mat: THREE.MeshToonMaterial; x: number; y: number; vx: number; vy: number; radius: number; spinRate: number; wobble: number; phase: number; flash: number; }
+interface Rock { group: THREE.Group; spin: THREE.Group; shadow: THREE.Mesh; mats: THREE.MeshToonMaterial[]; x: number; y: number; vx: number; vy: number; radius: number; spinRate: number; wobble: number; phase: number; flash: number; }
 const rocks: Rock[] = [];
 const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
 const shadowGeo = new THREE.CircleGeometry(1, 28);
+function addPart(parent: THREE.Object3D, part: Part, mat: THREE.Material, line: THREE.Material = outlineMat): THREE.Mesh {
+  const mesh = new THREE.Mesh(part.body, mat), hull = new THREE.Mesh(part.hull, line);
+  mesh.add(hull);
+  outlineMeshes.push(hull);
+  parent.add(mesh);
+  return mesh;
+}
 function addRock(seed: number, stage: number, family: number, rich: boolean, x: number, y: number): void {
   const m = rockModel(seed, stage, family, rich), radius = TUNE.asteroid.radius[stage];
-  const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: bands, emissive: '#ffffff', emissiveIntensity: 0 });
+  const stone = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: bands, emissive: '#ffffff', emissiveIntensity: 0 });
+  const ore = shimmerMaterial();
   const group = new THREE.Group(), spin = new THREE.Group();
   group.add(spin);
   group.scale.setScalar(radius);
-  spin.add(new THREE.Mesh(m.body, mat));
-  const hull = new THREE.Mesh(m.hull, outlineMat);
-  spin.add(hull);
-  outlineMeshes.push(hull);
-  if (m.extras && m.extrasHull) {
-    spin.add(new THREE.Mesh(m.extras, mat));
-    const ch = new THREE.Mesh(m.extrasHull, outlineMat);
-    spin.add(ch);
-    outlineMeshes.push(ch);
+  addPart(spin, m.rock, stone);
+  if (m.veins) addPart(spin, m.veins, ore);
+  for (const spot of m.geodes) {
+    const geode = addPart(spin, spot.geode, stone);
+    geode.position.copy(spot.position);
+    geode.quaternion.copy(spot.quaternion);
+    geode.scale.setScalar(spot.scale);
+    addPart(geode, spot.geode.ore, ore, fineOutlineMat);
   }
   const shadow = new THREE.Mesh(shadowGeo, shadowMat);
   shadow.renderOrder = -1;
   scene.add(group, shadow);
   const r = rng(seed * 13 + 5), a = r() * Math.PI * 2, speed = TUNE.asteroid.speedMin + r() * (TUNE.asteroid.speedMax - TUNE.asteroid.speedMin);
-  rocks.push({ group, spin, shadow, mat, x, y, vx: Math.cos(a) * speed * 0.5, vy: Math.sin(a) * speed * 0.5, radius, spinRate: (r() - 0.5) * 0.9, wobble: 0.12 + r() * 0.14, phase: r() * 6, flash: 0 });
+  rocks.push({ group, spin, shadow, mats: [stone, ore], x, y, vx: Math.cos(a) * speed * 0.5, vy: Math.sin(a) * speed * 0.5, radius, spinRate: (r() - 0.5) * 0.9, wobble: 0.12 + r() * 0.14, phase: r() * 6, flash: 0 });
 }
 
 // --- Phaser scene: ground below, Extern (Three rocks) in the middle, ship and labels above ----------
@@ -274,8 +337,11 @@ class RocksScene extends Phaser.Scene {
     // down flattens every facet into one band); the game's day and night still come from daylight.
     const hl = Math.hypot(s.x, s.y) || 1, elev = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(s.z, -1, 1)), 0.3, 0.8);
     sun.position.set((s.x / hl) * Math.cos(elev), (-s.y / hl) * Math.cos(elev), Math.sin(elev)).multiplyScalar(500);
-    sun.intensity = 2.6 * frame.daylight;
-    ambient.intensity = 0.55 + 0.75 * frame.brightness;
+    sun.intensity = 3.2 * frame.daylight;
+    shimmerUniforms.uTime.value = this.t;
+    shimmerUniforms.uSun.value.copy(sun.position).normalize();
+    shimmerUniforms.uDay.value = frame.daylight;
+    ambient.intensity = 0.5 + 0.35 * frame.brightness; // low fill so facets keep their contrast
     const tint = Math.round(255 * frame.brightness);
     this.ground.setTint(Phaser.Display.Color.GetColor(tint, tint, Math.min(255, tint + 20)));
     this.ground.tilePositionX += dt * 12;
@@ -291,7 +357,7 @@ class RocksScene extends Phaser.Scene {
         rock.spin.rotation.set(Math.sin(rock.phase * 0.7) * rock.wobble, Math.cos(rock.phase * 0.5) * rock.wobble, rock.spin.rotation.z + rock.spinRate * dt);
       }
       rock.flash = Math.max(0, rock.flash - dt * 6);
-      rock.mat.emissiveIntensity = rock.flash > 0.5 ? 0.85 : 0;
+      for (const m of rock.mats) m.emissiveIntensity = rock.flash > 0.5 ? 0.85 : 0;
       rock.shadow.visible = showShadows && frame.daylight > 0.02;
       rock.shadow.position.set(rock.x + off.x * rock.radius * 0.55, -(rock.y + off.y * rock.radius * 0.55), -rock.radius * 3);
       rock.shadow.scale.set(rock.radius * 0.95, rock.radius * 0.8, 1);
