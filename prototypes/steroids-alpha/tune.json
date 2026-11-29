@@ -259,6 +259,17 @@
     "turretBulletSpeed": 850,
     "turretTurnRate": 2.5
   },
+  "arena": {
+    "teamSize": 5,
+    "lobbyCountdownSeconds": 30,
+    "fullLobbySeconds": 3,
+    "waitSeconds": 15,
+    "startCountdownSeconds": 5,
+    "roundSeconds": 300,
+    "respawnSeconds": 5,
+    "overSeconds": 12,
+    "spawnSpread": 350
+  },
   "siege": {
     "turretHp": 110,
     "turretRadius": 30,

@@ -9,11 +9,18 @@ export const PLANETS = [
   { id: 'azure', label: 'Azure Home', colour: 0x24507a, bots: false, clan: 2 },
   // Siege v0 (owner, 16 November 2026): Azure defends a base here, Crimson attacks.
   { id: 'warzone', label: 'Warzone', colour: 0x6a3a1c, bots: false, clan: 2 },
+  // Arena (owner, 29 November 2026): 5v5 team deathmatch. A lobby, then a fresh room per match.
+  { id: 'arena', label: 'Arena', colour: 0x4a2e66, bots: false, clan: 0 },
 ] as const;
 
 /** Siege v0 (owner, 16 November 2026): the Warzone planet, a clan base defended by Azure (clan 2). */
 export const WARZONE = PLANETS[4];
 export const isWarPlanet = (planet: string): boolean => planet === WARZONE.id;
+/** Arena (owner, 29 November 2026): team deathmatch; reached through its lobby, never joined directly. */
+export const ARENA = 'arena';
+export const isArenaPlanet = (planet: string): boolean => planet === ARENA;
+/** Sides fight (allies, friendly fire off): the Warzone and the Arena. */
+export const isTeamPlanet = (planet: string): boolean => isWarPlanet(planet) || isArenaPlanet(planet);
 
 /**
  * Tutorial planet (owner, 16 November 2026): single player, runs entirely in the browser (a local

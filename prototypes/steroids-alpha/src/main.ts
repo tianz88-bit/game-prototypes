@@ -7,6 +7,7 @@ import { MenuScene } from './scenes/menu';
 import { FlightScene } from './scenes/flight';
 import { HangarScene } from './scenes/hangar';
 import { RigReviewScene } from './scenes/rigReview';
+import { ArenaLobbyScene } from './scenes/arenaLobby';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { shipArtStatus } from './render/shipArt';
 import { rockCoverage } from './render/rockPainted';
@@ -32,7 +33,7 @@ const game = new Phaser.Game({
   // Phaser input is off: all input goes through the intent layer.
   input: { mouse: false, touch: false, keyboard: false, gamepad: false },
   render: { antialias: true, roundPixels: false },
-  scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene],
+  scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene],
 });
 
 game.events.once(Phaser.Core.Events.READY, () => {
@@ -102,6 +103,9 @@ if (DEBUG) {
       renderTune: () => clientTune.render,
       scheme: () => intents.scheme,
       light: () => flight()?.lighting() ?? null,
+      arena: () => flight()?.net.arena ?? null,
+      /** Debug only: pin a staged Arena state on this client, to review the summary without a full round. */
+      stageArena: (v: unknown) => { const n = flight()?.net; if (n) Object.defineProperty(n, 'arena', { get: () => v, set: () => {}, configurable: true }); },
       rocks: () => flight()?.rockMode() ?? null,
       roster: () => [...(flight()?.net.roster.values() ?? [])],
       board: () => flight()?.boardOrder() ?? [],

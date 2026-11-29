@@ -333,6 +333,8 @@ export class MenuScene extends Phaser.Scene {
         }
         if (action?.kind === 'warp') {
           writeSave({ name }); goImmersive(intents.touch);
+          // The Arena starts in its lobby (owner, 29 November 2026), never straight in a room.
+          if (action.planet === 'arena') { this.scene.start('arena-lobby'); return; }
           this.scene.start('flight', { planet: action.planet }); return;
         }
         continue;

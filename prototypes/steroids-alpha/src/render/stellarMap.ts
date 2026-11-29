@@ -28,6 +28,8 @@ export function warLabel(st: WarStatus | null | undefined): { text: string; open
 /** Territory rules are the existing game rules; no generated populations or resource estimates. */
 export function planetIntel(id: PlanetId, clan: number): { relation: string; colour: number; resources: string; note: string } {
   const p = PLANETS.find(p => p.id === id)!;
+  if (p.id === 'arena') return { relation: 'TEAM DEATHMATCH', colour: 0xc9a0ff, resources: 'Minerals level you up · nothing banks',
+    note: '5v5: Crimson vs Azure. Pick a side in the lobby; most kills when the timer ends wins.' };
   if (p.id === 'warzone') return { relation: 'CLAN WAR', colour: 0xff9a6a, resources: 'Temporary minerals · no banked rewards',
     note: 'Crimson attacks; Azure defends the Nexus. Destroy towers and shields to reach the Nexus. The map locks during battle.' };
   if (p.clan) {
@@ -89,10 +91,10 @@ export class StellarMap {
     this.orbit.lineStyle(1, metal.steel, .24);
     this.orbit.strokeEllipse(w / 2, bodyTop + bodyHeight * .48, width * .85, bodyHeight * .55);
     PLANETS.forEach((p, i) => {
-      // Five destinations (Warzone added 16 November 2026): a row of five, or a 2-2-1 grid when narrow.
-      const x = narrow ? left + width * (i === 4 ? .5 : i % 2 ? .73 : .27) : left + width * [.11, .3, .5, .7, .89][i];
-      const y = narrow ? bodyTop + bodyHeight * [.1,.1,.42,.42,.74][i] : bodyTop+bodyHeight*(compact?.35:[.48,.29,.56,.36,.5][i]);
-      const tint: [number, number, number] = p.id === 'warzone' ? [1.4, .78, .5] : p.clan === 1 ? [1.35, .72, .74] : p.clan === 2 ? [.55, .82, 1.55] : p.id === 'alpha' ? [.8, .95, 1.08] : [1, .84, 1];
+      // Six destinations (Arena added 29 November 2026): a row of six, or a 2-2-2 grid when narrow.
+      const x = narrow ? left + width * (i % 2 ? .73 : .27) : left + width * [.09, .25, .42, .58, .75, .91][i];
+      const y = narrow ? bodyTop + bodyHeight * [.1,.1,.42,.42,.74,.74][i] : bodyTop+bodyHeight*(compact?.35:[.48,.29,.56,.36,.5,.3][i]);
+      const tint: [number, number, number] = p.id === 'arena' ? [1.15, .8, 1.45] : p.id === 'warzone' ? [1.4, .78, .5] : p.clan === 1 ? [1.35, .72, .74] : p.clan === 2 ? [.55, .82, 1.55] : p.id === 'alpha' ? [.8, .95, 1.08] : [1, .84, 1];
       const ground = new PlanetGround(scene, 202, tint, p.id==='warzone'?'warzone':undefined);
       const globe = { id: p.id, x, y, w: radius * 2 + 22, h: radius * 2 + 42, radius, ground };
       this.planets.push(globe);

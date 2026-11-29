@@ -127,7 +127,7 @@ export interface WorldEvents {
   deaths: DeathEvent[];
   /** Hits on ships: where the hit landed, and whether the shield took it (for the shield effect). */
   /** by: the attacker (0 = none), so a client knows which ships it has hit (target health bar). */
-  hits: { id: number; x: number; y: number; shielded: boolean; hull: boolean; broke?: boolean; by: number }[];
+  hits: { id: number; x: number; y: number; shielded: boolean; hull: boolean; broke?: boolean; by: number; dmg?: number }[];
   /** Health boosts dropped, and boosts taken (by = ship id) or expired (by = 0). */
   pickups: Pickup[];
   pickupsGone: { id: number; by: number }[];
@@ -195,7 +195,7 @@ export class World {
    * other. Bullets and missiles pass through allies, mines ignore them, and rams and bumps do no damage.
    */
   allies(a: number, b: number): boolean {
-    if (!this.siege || !a || !b || a === b) return false;
+    if ((!this.siege && !this.teamMode) || !a || !b || a === b) return false;
     const ca = this.clanOf.get(a) ?? 0;
     return ca > 0 && ca === (this.clanOf.get(b) ?? 0);
   }
@@ -217,6 +217,8 @@ export class World {
   layout: BaseLayout | null = null;
   /** Each ship's clan (0: none). Set by the room on joining. */
   readonly clanOf = new Map<number, number>();
+  /** Arena (owner, 29 November 2026): clanOf holds match sides, and sides are allies as in the Warzone. */
+  teamMode = false;
   private baseAim: number[] = [];
   private baseCd: number[] = [];
   private baseBurst:number[]=[];
@@ -1154,7 +1156,7 @@ export class World {
     const breaks = saves && damage >= s.shield;
     const absorbed = mode === 'hull' ? 0 : saves ? damage : Math.min(s.shield, damage);
     const toHull = mode === 'hull' ? damage : mode === 'shield' ? (s.shield > 0 ? 0 : damage) : inGrace ? 0 : damage - absorbed;
-    this.events.hits.push({ id, x: atX, y: atY, shielded: s.shield > 0 || inGrace, hull: !this.invulnerable && toHull > 0, broke: breaks, by: attacker });
+    this.events.hits.push({ id, x: atX, y: atY, shielded: s.shield > 0 || inGrace, hull: !this.invulnerable && toHull > 0, broke: breaks, by: attacker, dmg: this.invulnerable ? 0 : absorbed + Math.min(Math.max(0, s.hp), toHull) });
     if (this.invulnerable) return;
     s.shield = Math.max(0, s.shield - absorbed);
     if (breaks) {

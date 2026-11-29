@@ -1,4 +1,4 @@
-import { isClanId, isWarPlanet,TUTORIAL } from '../../sim/planets';
+import { ARENA, isClanId, isWarPlanet,TUTORIAL } from '../../sim/planets';
 import { bundledRecord } from '../../sim/liveConfig';
 import type { ConfigRecord } from '../../sim/liveConfig';
 // One running planet room: the authority for every ship on that planet.
@@ -95,6 +95,11 @@ interface Player {
   down: number;
 }
 
+/** Arena match flow (owner, 29 November 2026). */
+export type ArenaPhase = 'waiting' | 'countdown' | 'live' | 'over' | 'closed';
+/** One pilot's Arena record (bots included). */
+export interface ArenaPilot { id: number; name: string; side: number; kills: number; deaths: number; damage: number; bot: boolean }
+
 /** Warzone round flow (owner, 16 November 2026). */
 export type SiegePhase = 'peace' | 'countdown' | 'war' | 'release' | 'over' | 'cooldown';
 
@@ -132,7 +137,7 @@ export class Room {
     const ships=[...this.players.values(),...this.bots.values()].map(p=>p.ship);
     const wallets=ships.map(s=>mineralBalance(s,this.tune));
     this.config=record;
-    for(const group of ['grip','ship','weapon','turret','shop','missile','mine','bots','warp','salvage','hotZone','sparrow','interceptor','battlecruiser','missileCruiser','ciws','heavyTower','asteroid','planet','base'] as const)Object.assign(this.tune[group],structuredClone(record.data.tune[group]));
+    for(const group of ['arena','grip','ship','weapon','turret','shop','missile','mine','bots','warp','salvage','hotZone','sparrow','interceptor','battlecruiser','missileCruiser','ciws','heavyTower','asteroid','planet','base'] as const)Object.assign(this.tune[group],structuredClone(record.data.tune[group]));
     ships.forEach((s,i)=>{s.hullMax=this.tune.ship.maxHp+Math.min(wallets[i],Math.max(0,this.tune.ship.powerCap-this.tune.ship.maxHp));s.hp=Math.min(hullCapacity(s,this.tune),s.hp);s.shield=Math.min(maxShield(s,this.tune),s.shield);});
     for(const p of this.players.values()){
       p.ship.speed=Math.max(this.tune.ship.minSpeed,Math.min(this.tune.ship.maxSpeed,p.ship.speed));
@@ -369,6 +374,233 @@ export class Room {
     const seconds = ws.startTick ? Math.round(((ws.endTick || this.tick) - ws.startTick) / hz) : 0;
     return { type: 'siege', phase: this.siegePhase, left: Math.max(0, Math.ceil((until - this.tick) / hz)), tickets: sg.tickets, turrets: sg.turretHp.map((v) => Math.round(v)), shield: Math.round(sg.shield), broken: sg.shieldBroken, treasury: Math.round(sg.treasury), winner: sg.winner, reason: sg.reason, crimson: this.humans(1), azure: this.humans(2), kills: [ws.kills[1], ws.kills[2]], mvp: top?.name ?? '', mvpKills: top?.kills ?? 0, seconds };
   }
+
+  // --- Arena (owner, 29 November 2026): 5v5 team deathmatch, one room per match ---
+  // The lobby (arenaLobby.ts) picks the sides and hands this room one seat ticket per pilot. The match
+  // waits for its pilots (arena.waitSeconds at most), fills empty seats with bots when the host asked,
+  // counts down, then runs arena.roundSeconds: the side with more kills wins, equal kills is a draw.
+  // Pilots respawn at their side's spawn keeping level and cards; carried minerals drop on death and
+  // nothing banks. After the summary everyone goes back to the lobby and the room closes for good.
+  private arena: { match: string; seats: Map<string, { name: string; side: number }>; bots: boolean } | null = null;
+  arenaPhase: ArenaPhase = 'waiting';
+  private arenaUntil = -1;
+  private arenaKills = [0, 0, 0];
+  private arenaStats = new Map<number, ArenaPilot>();
+  private arenaKey = '';
+  private arenaBotRespawns: { side: number; name: string; at: number }[] = [];
+  private arenaSeconds = 0;
+  /** Progression a destroyed Arena pilot keeps for the respawn (level, cards, chassis). */
+  private arenaKeep = new Map<number, Partial<ShipState>>();
+
+  get isArena(): boolean {
+    return !!this.arena;
+  }
+
+  /** Called once by the Durable Object before any pilot connects. False if already set up. */
+  setupArena(match: string, seats: { ticket: string; name: string; side: number }[], bots: boolean): boolean {
+    if (this.arena) return false;
+    this.setPlanet(ARENA);
+    this.manualBots = true;
+    this.world.teamMode = true;
+    this.arena = { match, bots, seats: new Map(seats.filter((x) => x.side === 1 || x.side === 2).map((x) => [String(x.ticket), { name: cleanName(x.name) || 'Pilot', side: x.side }])) };
+    this.arenaPhase = 'waiting';
+    this.arenaUntil = -1;
+    return true;
+  }
+
+  /** Where a pilot of this side (re)enters the Arena: two spawns facing each other across the centre. */
+  private arenaSpawn(id: number, side: number): ShipState {
+    const W = this.tune.world.width, H = this.tune.world.height, d = this.tune.arena.spawnSpread;
+    const s = this.world.addShipNear(id, W / 2 + (side === 1 ? -d : d), H / 2, 120);
+    s.heading = s.travelHeading = side === 1 ? 0 : Math.PI;
+    return s;
+  }
+
+  private arenaRecord(id: number, name: string, side: number, bot: boolean): ArenaPilot {
+    let r = this.arenaStats.get(id);
+    if (!r) this.arenaStats.set(id, (r = { id, name, side, kills: 0, deaths: 0, damage: 0, bot }));
+    return r;
+  }
+
+  private addArenaBot(side: number, name?: string): void {
+    const id = this.allocateId();
+    const used = new Set([...this.bots.values()].map((b) => b.name));
+    const botName = name ?? `BOT ${BOT_NAMES.find((n) => !used.has(`BOT ${n}`)) ?? id}`;
+    const ship = this.arenaSpawn(id, side);
+    this.world.botIds.add(id);
+    this.world.clanOf.set(id, side);
+    this.bots.set(id, { id, name: botName, kills: 0, brain: { ...newBrain(Math.random), bornAt: this.tick }, ship });
+    this.arenaRecord(id, botName, side, true);
+    this.broadcastRoster();
+  }
+
+  /** Host's choice: bots bring the smaller side up to the bigger one (at least one each). */
+  private fillArenaBots(): void {
+    if (!this.arena?.bots) return;
+    const count = (side: number) => [...this.players.values()].filter((p) => p.clan === side).length + [...this.bots.keys()].filter((id) => this.world.clanOf.get(id) === side).length;
+    const target = Math.min(this.tune.arena.teamSize, Math.max(1, count(1), count(2)));
+    for (const side of [1, 2]) for (let n = count(side); n < target; n++) this.addArenaBot(side);
+  }
+
+  private setArenaPhase(phase: ArenaPhase, seconds = 0): void {
+    this.arenaPhase = phase;
+    this.arenaUntil = this.tick + Math.round(seconds * this.tune.net.tickHz);
+  }
+
+  /** Every ship protected and holding fire (before the start and during the summary). */
+  private holdArenaFire(on: boolean): void {
+    for (const [id, s] of this.world.ships) {
+      if (on) { s.arrival = Math.max(s.arrival ?? 0, 0.5); this.world.quiet.add(id); }
+      else { s.arrival = 0; this.world.quiet.delete(id); }
+    }
+  }
+
+  /** The round starts: everyone at their spawn with full hull and shield, scores at zero. */
+  private beginArena(): void {
+    this.holdArenaFire(false);
+    for (const p of this.players.values()) {
+      if (p.down >= 0) { this.arenaRespawn(p); continue; }
+      const at = this.arenaSpawn(p.id, p.clan);
+      Object.assign(p.ship, { x: at.x, y: at.y, heading: at.heading, travelHeading: at.heading, kx: 0, ky: 0 });
+      this.world.ships.set(p.id, p.ship);
+      p.ship.hp = hullCapacity(p.ship, this.tune);
+      p.ship.shield = maxShield(p.ship, this.tune);
+      p.ship.arrival = 0;
+      p.kills = 0;
+    }
+    for (const b of this.bots.values()) b.kills = 0;
+    this.arenaKills = [0, 0, 0];
+    for (const r of this.arenaStats.values()) Object.assign(r, { kills: 0, deaths: 0, damage: 0 });
+    this.arenaSeconds = 0;
+    this.setArenaPhase('live', this.tune.arena.roundSeconds);
+    this.broadcastRoster();
+  }
+
+  private endArena(): void {
+    this.arenaSeconds = this.tune.arena.roundSeconds;
+    this.holdArenaFire(true);
+    this.setArenaPhase('over', this.tune.arena.overSeconds);
+  }
+
+  /** The match is done: everyone back to the lobby, the room closes and takes no one else. */
+  private closeArena(result: string): void {
+    this.arenaPhase = 'closed';
+    for (const p of [...this.players.values()]) {
+      this.send(p, JSON.stringify({ type: 'arenaEnd', result }));
+      const ws = p.ws;
+      this.leave(p.id);
+      try { ws.close(CLOSE.ARENA_OVER, result); } catch { /* already closed */ }
+    }
+    for (const b of [...this.bots.keys()]) this.removeBot(b);
+    this.arenaBotRespawns = [];
+    this.stop();
+  }
+
+  /** A destroyed Arena pilot waits arena.respawnSeconds, then comes back at their side's spawn. */
+  private arenaDown(p: Player): void {
+    const s = p.ship;
+    this.arenaKeep.set(p.id, { chassis: s.chassis, turrets: s.turrets, shieldTier: s.shieldTier, damageTier: s.damageTier, missileTier: s.missileTier, mineTier: s.mineTier, xp: s.xp, picks: s.picks, missileCharges: s.missileCharges, mineCharges: s.mineCharges });
+    this.world.removeShip(p.id);
+    const seconds = this.tune.arena.respawnSeconds;
+    p.down = this.tick + Math.max(1, Math.round(seconds * this.tune.net.tickHz));
+    this.send(p, JSON.stringify({ type: 'warDown', seconds }));
+  }
+
+  private arenaRespawn(p: Player): void {
+    p.ship = this.arenaSpawn(p.id, p.clan);
+    Object.assign(p.ship, this.arenaKeep.get(p.id) ?? {});
+    p.ship.hp = hullCapacity(p.ship, this.tune);
+    p.ship.shield = maxShield(p.ship, this.tune);
+    this.world.clanOf.set(p.id, p.clan);
+    if (this.arenaPhase !== 'live') { p.ship.arrival = 0.5; this.world.quiet.add(p.id); }
+    p.down = -1;
+    p.queue = [];
+    p.cardsKey = undefined;
+    this.send(p, JSON.stringify({ type: 'warUp' }));
+  }
+
+  /** Kills, deaths and damage dealt to the other side, from one tick's events. */
+  private scoreArena(ev: WorldEvents): void {
+    if (!this.arena || this.arenaPhase !== 'live') return;
+    const side = (id: number) => this.world.clanOf.get(id) ?? this.players.get(id)?.clan ?? 0;
+    for (const h of ev.hits) {
+      if (!h.by || !h.dmg || side(h.by) === side(h.id)) continue;
+      const r = this.arenaStats.get(h.by);
+      if (r) r.damage += h.dmg;
+    }
+    for (const d of ev.deaths) {
+      const victim = this.arenaStats.get(d.id), vs = victim?.side ?? side(d.id);
+      if (victim) victim.deaths++;
+      const killer = d.killer ? this.arenaStats.get(d.killer) : undefined;
+      if (killer && killer.side !== vs && (killer.side === 1 || killer.side === 2)) {
+        killer.kills++;
+        this.arenaKills[killer.side]++;
+      }
+    }
+  }
+
+  /** Most kills, then most damage, then fewest deaths. Nobody until someone has a kill. */
+  private arenaMvp(): ArenaPilot | null {
+    const top = [...this.arenaStats.values()].sort((a, b) => b.kills - a.kills || b.damage - a.damage || a.deaths - b.deaths || a.id - b.id)[0];
+    return top && top.kills > 0 ? top : null;
+  }
+
+  private stepArena(): void {
+    if (!this.arena || this.arenaPhase === 'closed') return;
+    const a = this.tune.arena, hz = this.tune.net.tickHz;
+    for (const p of this.players.values()) if (p.down >= 0 && this.tick >= p.down) this.arenaRespawn(p);
+    this.arenaBotRespawns = this.arenaBotRespawns.filter((r) => {
+      if (this.tick < r.at) return true;
+      if (this.arenaPhase === 'live') this.addArenaBot(r.side, r.name);
+      return false;
+    });
+    switch (this.arenaPhase) {
+      case 'waiting':
+        if (this.arenaUntil < 0) this.arenaUntil = this.tick + Math.round(a.waitSeconds * hz);
+        this.holdArenaFire(true);
+        if (this.arena.seats.size === 0 || this.tick >= this.arenaUntil) {
+          this.fillArenaBots();
+          this.holdArenaFire(true);
+          this.setArenaPhase('countdown', a.startCountdownSeconds);
+        }
+        break;
+      case 'countdown':
+        this.holdArenaFire(true);
+        if (this.tick >= this.arenaUntil) this.beginArena();
+        break;
+      case 'live':
+        this.arenaSeconds = Math.min(a.roundSeconds, a.roundSeconds - (this.arenaUntil - this.tick) / hz);
+        if (this.tick >= this.arenaUntil) this.endArena();
+        break;
+      case 'over':
+        this.holdArenaFire(true);
+        if (this.tick >= this.arenaUntil) {
+          const k = this.arenaKills;
+          this.closeArena(k[1] === k[2] ? `Draw ${k[1]}-${k[2]}` : `${k[1] > k[2] ? 'Crimson' : 'Azure'} wins ${Math.max(k[1], k[2])}-${Math.min(k[1], k[2])}`);
+        }
+        break;
+    }
+    const frame = this.arenaFrame();
+    const key = JSON.stringify(frame);
+    if (key !== this.arenaKey && (this.tick % 8 === 0 || frame.phase !== JSON.parse(this.arenaKey || '{}').phase)) {
+      this.arenaKey = key;
+      this.broadcast(key);
+    }
+  }
+
+  arenaFrame(): { type: 'arena'; phase: ArenaPhase; left: number; kills: number[]; winner: number; mvp: number; seconds: number; pilots: ArenaPilot[] } {
+    const hz = this.tune.net.tickHz, k = this.arenaKills, mvp = this.arenaMvp();
+    const over = this.arenaPhase === 'over' || this.arenaPhase === 'closed';
+    return {
+      type: 'arena', phase: this.arenaPhase,
+      left: Math.max(0, Math.ceil((this.arenaUntil - this.tick) / hz)),
+      kills: [k[1], k[2]],
+      winner: !over ? 0 : k[1] === k[2] ? 0 : k[1] > k[2] ? 1 : 2,
+      mvp: mvp?.id ?? 0,
+      seconds: Math.round(this.arenaSeconds),
+      pilots: [...this.arenaStats.values()].map((r) => ({ ...r, damage: Math.round(r.damage) })),
+    };
+  }
   private planetSet = false;
 
   setBots(enabled: boolean): void {
@@ -449,7 +681,7 @@ export class Room {
         // Warzone bots: the ordinary bot brain, which fights the other clan at war (sim/bots.ts).
         const { input, buy } = botThink(b.id, b.ship, this.world, b.brain, this.tune, Math.random, brains);
         if (buy) this.world.buy(b.id, buy.item, buy.tier);
-        this.world.stepShip(b.id, input);
+        this.world.stepShip(b.id, this.arena ? { ...input, warp: false } : input);
       }
       return;
     }
@@ -488,7 +720,7 @@ export class Room {
   }
 
   /** Attach a freshly accepted socket. Returns false (and closes it) when the room is full. */
-  join(ws: CfSocket, requestedName?: string | null, resume?: string | null, requestedClan?: string | number | null): boolean {
+  join(ws: CfSocket, requestedName?: string | null, resume?: string | null, requestedClan?: string | number | null, ticket?: string | null): boolean {
     if (resume) {
       const back = [...this.players.values()].find((p) => p.resume === resume);
       if (!back) {
@@ -503,7 +735,18 @@ export class Room {
       ws.close(CLOSE.ROOM_FULL, 'room full');
       return false;
     }
-    const clan = isClanId(Number(requestedClan)) ? Number(requestedClan) : 0;
+    // Arena: only the pilots the lobby seated, each once, and not after the match.
+    let seat: { name: string; side: number } | undefined;
+    if (this.arena) {
+      seat = ticket ? this.arena.seats.get(ticket) : undefined;
+      if (!seat || this.arenaPhase === 'over' || this.arenaPhase === 'closed') {
+        ws.close(CLOSE.ARENA_TICKET, 'no seat in this match');
+        return false;
+      }
+      this.arena.seats.delete(ticket!);
+      requestedName = seat.name;
+    }
+    const clan = seat ? seat.side : isClanId(Number(requestedClan)) ? Number(requestedClan) : 0;
     // Warzone: clan pilots only, and nobody new once the war has begun (owner: lockdown).
     if (this.war) {
       if (!clan) {
@@ -528,10 +771,14 @@ export class Room {
     // Clan home planets (owner): members drop in by the landing pads, everyone else at the gate.
     const base = this.world.layout;
     // Warzone arrivals start where they fight from (owner, 28 November 2026): a pad, or the gate.
-    const spawn = !base ? this.world.addShip(id) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
+    const spawn = seat ? this.arenaSpawn(id, clan) : !base ? this.world.addShip(id) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
     this.world.clanOf.set(id, clan);
     const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: crypto.randomUUID(), awayUntil: -1, clan, down: -1 };
     this.players.set(id, player);
+    if (seat) {
+      this.arenaRecord(id, player.name, clan, false);
+      if (this.arenaPhase !== 'live') { spawn.arrival = 0.5; this.world.quiet.add(id); }
+    }
     this.lingerUntil = -1;
     this.attach(player, ws);
     return true;
@@ -717,6 +964,8 @@ export class Room {
   private leave(id: number, destroyed = false): void {
     if (!this.players.delete(id)) return;
     this.world.removeShip(id);
+    // The last human left an Arena match: it ends there (bots never play on alone).
+    if (this.arena && this.players.size === 0 && this.arenaPhase !== 'closed') this.closeArena('Everyone left');
     // Destroyed with nobody else here: keep the planet (and its bots) running for a respawn.
     if (this.players.size === 0 && destroyed && this.botsEnabled && this.bots.size > 0) this.lingerUntil = this.tick + Math.round(this.tune.bots.lingerSeconds * this.tune.net.tickHz);
     if (this.players.size === 0 && this.tick >= this.lingerUntil) this.empty();
@@ -774,7 +1023,7 @@ export class Room {
       if (p.awayUntil < 0 || p.droppedAt === undefined || p.droppedAt < 0) continue;
       if (this.tick >= p.awayUntil) {
         const home = !!this.world.layout && !this.world.siege;
-        const share = p.ship.lockdown <= 0 && !this.world.siege ? Math.floor(bankedMinerals(p.ship, this.tune, home, 0) * net.disconnectBankShare) : 0;
+        const share = p.ship.lockdown <= 0 && !this.world.siege && !this.arena ? Math.floor(bankedMinerals(p.ship, this.tune, home, 0) * net.disconnectBankShare) : 0;
         if (share > 0) void this.bankRun(p, share);
         this.leave(p.id);
         continue;
@@ -783,6 +1032,7 @@ export class Room {
       if (away >= (p.hotDrop ? net.disconnectSafeSeconds : 0)) p.ship.arrival = Math.max(p.ship.arrival ?? 0, 0.5);
     }
     this.stepSiege();
+    this.stepArena();
     for (const p of this.players.values()) if (p.down < 0) this.stepPlayer(p);
     this.stepBots();
     if (this.players.size === 0) {
@@ -798,6 +1048,7 @@ export class Room {
       this.send(p, JSON.stringify({ type: 'cards', cards, picks: p.ship.picks }));
     }
     const ev = this.world.drain();
+    this.scoreArena(ev);
     if (this.tutorial && this.onTutorialTick) {
       for (const p of this.players.values()) this.onTutorialTick(p.id, p.ship, ev);
     }
@@ -865,6 +1116,12 @@ export class Room {
     for (const id of dead) {
       if (!this.bots.has(id)) continue;
       const warClan = this.war ? this.world.clanOf.get(id) ?? 0 : 0;
+      if (this.arena) {
+        const side = this.world.clanOf.get(id) ?? 0, name = this.bots.get(id)!.name;
+        this.removeBot(id);
+        this.arenaBotRespawns.push({ side, name, at: this.tick + Math.max(1, Math.round(this.tune.arena.respawnSeconds * this.tune.net.tickHz)) });
+        continue;
+      }
       this.removeBot(id);
       if (warClan) this.warBotRespawns.push({ clan: warClan, at: this.tick + Math.max(1, Math.round((warClan === this.world.layout!.clan ? this.tune.siege.defenderRespawnSeconds : 0) * this.tune.net.tickHz)) });
       if (!this.manualBots) this.botRespawnAt.push(this.tick + Math.round(this.tune.bots.respawnSeconds * this.tune.net.tickHz));
@@ -875,6 +1132,10 @@ export class Room {
       if (!p) continue;
       if (this.war && (this.siegePhase === 'war' || this.siegePhase === 'release')) {
         this.downInWar(p);
+        continue;
+      }
+      if (this.arena) {
+        this.arenaDown(p);
         continue;
       }
       this.leave(id, true);
@@ -945,6 +1206,15 @@ export class Room {
   private broadcastBounty(): void {
     const humans = [...this.players.values()].filter((p) => p.ship.hp > 0);
     let leader = 0;
+    // Arena: the marker follows the current MVP (bots included), so the other side knows who to hunt.
+    if (this.arena) {
+      const mvp = this.arenaPhase === 'live' ? this.arenaMvp() : null;
+      leader = mvp && this.world.ships.get(mvp.id) ? mvp.id : 0;
+      this.bountyId = leader;
+      const ms = this.world.ships.get(leader);
+      this.broadcast(JSON.stringify({ type: 'bounty', id: leader, x: ms ? Math.round(ms.x) : 0, y: ms ? Math.round(ms.y) : 0 }));
+      return;
+    }
     if (humans.length >= 2) {
       const top = Math.max(...humans.map((p) => p.ship.hullMax));
       const holder = this.players.get(this.bountyId);
@@ -1006,7 +1276,7 @@ export class Room {
       const mine = (input?.mine ?? false) || p.owedMine;
       p.owedMissile = false;
       p.owedMine = false;
-      this.world.stepShip(p.id, { ...p.last, dash, warp, missile, mine });
+      this.world.stepShip(p.id, { ...p.last, dash, warp: warp && !this.arena, missile, mine });
     }
   }
 
