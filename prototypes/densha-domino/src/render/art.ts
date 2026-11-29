@@ -18,8 +18,11 @@ export function preloadArt(scene: Phaser.Scene): void {
     if(!Array.isArray(manifest))return;
     const catalog:Record<string,Record<string,string>>=sets.sets;
     const requested=new URLSearchParams(location.search).get('artSet')??sets.defaultSet;
-    const active=Object.prototype.hasOwnProperty.call(catalog,requested)?catalog[requested]:catalog[sets.defaultSet];
     const files=new Map(manifest.map(entry=>[entry.path,entry]));
+    let set=Object.prototype.hasOwnProperty.call(catalog,requested)?requested:sets.defaultSet;
+    if(set==='long-deck'&&!Object.values(catalog[set]).every(path=>files.has(path)))set='classic';
+    const active=catalog[set];
+    scene.registry.set('dd_art_set',set);
     // optional: loaded when the zip has them (new art in progress); the release check only requires shared and sets.
     for(const [key,path] of Object.entries({...sets.optional,...sets.shared,...active})){
       const entry=files.get(path);
@@ -30,6 +33,9 @@ export function preloadArt(scene: Phaser.Scene): void {
 }
 
 export function hasArt(scene: Phaser.Scene,key: string): boolean {return scene.textures.exists(key);}
+export function isLongDeckArt(scene: Phaser.Scene): boolean {
+  return scene.registry.get('dd_art_set')==='long-deck'&&hasArt(scene,'dd_family');
+}
 function frames(scene: Phaser.Scene,key:string,boxes:number[][]): void {
   if(!hasArt(scene,key))return;
   const texture=scene.textures.get(key);
@@ -75,9 +81,10 @@ export function registerArt(scene: Phaser.Scene): void {
   }
 }
 
-export function bodyCell(vertical: boolean, headDir: number, count: number, index: number): number {
+export function bodyCell(vertical: boolean, headDir: number, count: number, index: number, separateTail = false): number {
   const offset = vertical ? 8 : 0;
   if (count === 1) return offset + (headDir < 0 ? 3 : 7);
   const headIndex = headDir < 0 ? 0 : count - 1;
+  if (separateTail && index === count - 1 - headIndex) return offset + (headDir < 0 ? 4 : 2);
   return offset + (index === headIndex ? (headDir < 0 ? 0 : 6) : 1);
 }
