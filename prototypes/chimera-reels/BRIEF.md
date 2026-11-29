@@ -12,6 +12,19 @@ Mobile-first, portrait, web. Built with Three.js (see Stack).
 Items marked **(proposed)** are Claude's resolution of gaps in the
 original notes. Confirm or change them before build starts.
 
+## Direction (2026-11-29)
+
+- Slot-first, real-time, low agency. This version is the slot game:
+  the machine spins, the player reacts. No planning phase, no
+  multi-action queue, no enemy-plan puzzle.
+- The Prep variant (`chimera-reels-prep`) drifted into Slay-the-Spire
+  territory (queue actions, read enemy plan, counter it, manage stash
+  burns, spend gold on EV decisions). Too strategic for slot players.
+  That variant stays as-is for comparison; this version is the one
+  to fix.
+- Agency stays exactly two verbs: Execute and Pocket. Every fix below
+  serves those two, not a third system.
+
 ## Core loop (first prototype)
 
 1. Pick a starter chimera.
@@ -109,8 +122,11 @@ Every monster should support 2 to 3 viable strategies (owner direction):
 - Starter intent: Skyreave Rush + Utility, Tuskrel Charge + Rush,
   Bulwark Utility + Charge.
 - Pocket refunds a little of the next cooldown (`pocket.cooldownRefund`)
-  so saving tiles does not cost a whole turn of tempo, and deciding slows
-  the next cooldown less (`decideCooldownRate`).
+  so saving tiles does not cost a whole turn of tempo.
+- Floor 1 balance (playtest 2026-11-29): enemy cadence roughly equals
+  the player's; cap first-floor spike damage (no 100+ one-shot on a
+  105 HP starter); the player gets a first turn before the enemy's
+  second attack. Values in `tune.json`.
 - Verified with strategy bots in `scripts/sim-chimera-strategies.ts`.
 
 ### Speed and spinning
@@ -120,10 +136,19 @@ Every monster should support 2 to 3 viable strategies (owner direction):
 - After a spin the player has two buttons: **Execute** or **Pocket**.
   The only other combat input is tapping pocketed tiles to Burn them.
 - There is no decision timer and the fight does not pause. The
-  cooldown for the next spin keeps running while the player decides,
-  but at a reduced rate (`tune.json`; a rate of 0 stops it). If it still
-  finishes before the player chooses, the undecided spin is lost and
-  the reels spin again.
+  cooldown keeps counting at full rate while the player decides.
+  Each completed cooldown banks one roll (`bank.maxRolls` in
+  `tune.json`, default 3); a banked roll beyond the cap is lost.
+  Deciding consumes one banked roll at a time: after Execute or
+  Pocket, the next banked roll slides in with a quick reel-stop
+  animation. `decideCooldownRate` is removed.
+- The enemy acts on its own cooldown in real time. Enemy damage
+  does not wait. Banking fixes lost turns, not lost HP: dawdling
+  still costs health, the player is never robbed of an action.
+- Rejected: making a ready turn wait for the player. That is the
+  Prep direction. Instead the line locks briefly once ready (short
+  pulsing window, `tune.json`) so the tap lands on the row the
+  player saw; the reels keep their rhythm.
 
 ### The three reels
 
@@ -153,6 +178,23 @@ answers one question.
 - Tiles show an icon plus a small text label. Labels may be dropped
   later once the icon set is learned. Icons are placeholder shapes drawn
   in code until the owner supplies art.
+
+### Tile readability (2026-11-29)
+
+- The middle row is the hero: large, centred, high contrast. The
+  other two rows are context: dimmed, smaller.
+- Each row reads as a sentence, left to right: move icon, target
+  icon, mutator icon. Icons first.
+- Column colour is fixed: WHAT one colour, WHERE a second, HOW a
+  third. Same colours every fight.
+- Duplicate tile (one already held in pocket): glow plus "x2" badge.
+- Target tile on the enemy weakspot: cracked outline.
+- Damage badge on the middle row itself (for example "34 > Head"),
+  not only on the Execute button.
+- Broken part tiles: grey with a crack overlay, unmistakable; the
+  matching target tiles grey out too.
+- Cooldown ring or bar per monster: time to its next spin. Banked
+  roll count shown next to the player's spin meter.
 
 ### Execute
 
@@ -191,6 +233,26 @@ answers one question.
   their stack if it has room, or take a free type slot; anything else is
   discarded. Duplicates of held tiles are stored first, then move,
   target and mutator tiles. The Pocket button shows "store N / lose N".
+
+### Execute vs Pocket: decision info (2026-11-29)
+
+Goal: the call is makeable in under a second, looking at one place:
+the middle row with its damage badge and pocket badge. All of this
+is visible on or next to the middle row.
+
+- Execute value: exact damage, target part, weak-spot bonus, and a
+  LETHAL flag when damage >= enemy HP.
+- Pocket value: what banks and what it becomes (for example
+  "Claw x2 > SUPER ready"). A tile that completes a super must
+  look exciting, not like passing.
+- Super proximity per move (for example "Claw 2/3 to SUPER").
+- Enemy shield in the preview: "18 dmg > 20 shield = 0 HP", so a
+  good row is never wasted on a shield.
+- Own part HP: which of your parts is about to break.
+- Banked rolls count: 3 banked means pocketing is cheap, 0 banked
+  means the next grid is still spinning in.
+- Pocket cue: when a duplicate appears, the Pocket button pulses
+  and the duplicate tile glows.
 
 ### Burn
 
@@ -246,6 +308,9 @@ answers one question.
   cancelled. The part visibly comes off the 3D model.
 - Weakspot: the part with the highest weak value takes extra damage.
   Total weak value adds hidden fragility (not shown on the HUD).
+- Feedback is in the arena, not only the log: floating damage
+  numbers, and a one-line reason on the spot when a hit is
+  shielded, resisted or fizzled.
 
 ### Damage types
 
@@ -291,6 +356,8 @@ yield the player retries the same floor if gold covers the bet.
 - Game over when gold cannot cover the next entry bet.
 - Defeated enemies drop a part that can replace one of yours (later in
   scope order).
+- Defeat screen states plainly what was lost (gold, monster) and
+  what happens next.
 
 ## Title screen and saving
 
@@ -300,6 +367,8 @@ yield the player retries the same floor if gold covers the bet.
 - Tap to start a new run, or to continue a saved run (the title shows
   the monster, floor and gold). "New run" replaces a save and needs a
   second tap.
+- The title screen labels the build ("Chimeras!" vs "Prep") so the
+  two versions are distinguishable at a glance.
 - Fullscreen on phones: the first tap on a touch device asks for
   fullscreen (browsers require a user gesture); the title screen has a
   Fullscreen toggle where the browser supports it. iPhone Safari has no
@@ -380,6 +449,9 @@ yield the player retries the same floor if gold covers the bet.
    steps 2, 4 and 5.
 10. Parts viewer, random-roll starter, rarity with floor gating and
     placeholder rare and epic parts, reel blank rules.
+11. Slot-first fixes (2026-11-29): banked rolls, tile readability,
+    Execute vs Pocket decision info, Floor 1 balance, in-arena
+    feedback, defeat screen, title build label.
 
 Feel (spin timing, hit stops, recoil, break effects) is tuned before any
 later step is added.
