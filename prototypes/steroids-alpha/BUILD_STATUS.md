@@ -17,6 +17,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 ## What was implemented
 
 - 3D asteroids: src/render/rocks3d.ts draws every rock as a chiselled low-poly stone (one belt colour, painted grain, 5 toon bands, navy outline) through a Phaser Extern sharing the WebGL2 context. Mineral rocks: smaller core, 2-3 geodes with 3-5 big crystals, gold veins; ore uses a shimmer material (sun glints, twinkle, night glow). Damage shows cracks at 70% and 35% health, hits flash white, smaller rocks tumble faster, shadows follow the sun.
+- Rock hits flash white with a small pop (160 ms). Tutorial Dash & Ram lesson: no rings, ram the target ship twice to destroy it (0/2 counter); landed rams refund the dash and repair the pilot.
 - Mineral-rich rocks collide at asteroid.richRadiusFactor (0.85) of the normal radius, through sim asteroidRadius() used by world, bots and client prediction.
 
 - One currency: minerals. Ordinary planets no longer spawn salvage cargo. Minerals carried out on warp bank as credits at salvage.bankRate (1); clan home planets at salvage.homeBankRate (0). Home fuel and the treasury are unchanged.
