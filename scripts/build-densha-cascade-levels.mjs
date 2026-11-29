@@ -19,7 +19,9 @@ if (!isMainThread) {
   // Cascade levels relax three thresholds: the cascade itself is the reason to reposition.
   const tight = { ...R.TIGHT_RULES, minSetupChains: 1, allowReverseSingles: mode === 'B' ? 2 : 0, minSingleExit: 0.2, minTraps: 3, minDensity: 0.33 };
   let seed = workerData.seed;
-  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  // mulberry32. The old (seed * 1103515245 + 12345) % 2^31 lost precision in doubles and cycled after about
+  // 10,000 to 19,000 draws, so each worker only ever saw a few hundred distinct boards.
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = (n) => Math.floor(rnd() * n);
   const until = Date.now() + workerData.minutes * 60000;
   let attempt = 0;

@@ -1,3 +1,10 @@
+# Feel and tutorial fixes (29 November 2026, owner review)
+
+- No screen shake: it read as a mistake. Big chains keep the short hit-stop on the last exit.
+- Chain zoom: each train that joins a chain pushes the camera in a little more (tune feel.chainZoomStep, capped at chainZoomMax), and it eases back out when the move ends. Replaces the old single zoom swell.
+- Stars meter drains: full at the start, shrinking as moves are used; a star sits where the bar ends at each threshold and stays lit while the bar reaches it.
+- Tutorial teaches backing up: new level 5 "Back It Up" (91 of 101 levels needed a reverse, none of the tutorial did). B is nose to tail with C, so its forward swipe does nothing ("No room!", no move used); backing B up makes the gap and puts it in A's path, then one bump clears all three. Found with scripts/find-densha-lesson.mjs. Double Departure is now level 6, Kyoto Crossing level 7, the pack levels 8 to 102. Saves keep stars by level number, so testers' stars from level 5 on shift by one.
+
 # Juice and feel pass (23 November 2026, owner request)
 
 - Icon buttons: menu (grid) and restart (circular arrow) are icon-only; Undo and Hint carry an icon and a small play badge while they cost an ad (hidden for Pass holders). Codex is drawing the art versions (loose/icon-<name>.webp); vector placeholders until then.
@@ -9,7 +16,7 @@
 
 # Setup chains: tried and stopped (23 November 2026, owner decision)
 
-Goal was a "setup chain": one honk that moves 3+ trains and clears none, parking them for the final payoff. Under the current rules this is close to impossible to build: a honked train always drives toward its face until stopped; if a prop stops it, its face is blocked for good and it can never join the payoff, so the stoppers must be trains that refuse at that moment and clear later. Evidence: 1 in 116 setup moves in the pack; backward search from all 95 levels found 0 valid versions; about 1 in 4,000 random dense boards had one in the shortest solution; the cascade designer (scripts/build-densha-cascade-levels.mjs, both train-stopper and prop-parking modes) produced 0 levels in 40 minutes on 4 cores. Stopped as the limit of the current mechanics. The tools (setupChains label, seekSetupChain, cascade builders) stay for a future mechanic that lets trains park, such as stations, switches or sidings.
+Goal was a "setup chain": one honk that moves 3+ trains and clears none, parking them for the final payoff. Under the current rules this is close to impossible to build: a honked train always drives toward its face until stopped; if a prop stops it, its face is blocked for good and it can never join the payoff, so the stoppers must be trains that refuse at that moment and clear later. Evidence: 1 in 116 setup moves in the pack; backward search from all 95 levels found 0 valid versions; about 1 in 4,000 random dense boards had one in the shortest solution; the cascade designer (scripts/build-densha-cascade-levels.mjs, both train-stopper and prop-parking modes) produced 0 levels in 40 minutes on 4 cores. Stopped as the limit of the current mechanics. Correction (29 November 2026): the cascade designer's random generator cycled after about 10,000 to 19,000 draws, so each worker only tried a few hundred distinct boards; its 0-in-40-minutes result was not a real test. The generator is fixed; a rerun would give real evidence. The tools (setupChains label, seekSetupChain, cascade builders) stay for a future mechanic that lets trains park, such as stations, switches or sidings.
 
 # Tools over hand-made content (23 November 2026, owner decision)
 

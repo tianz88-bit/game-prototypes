@@ -57,13 +57,14 @@ const COACH: Record<number, string[]> = {
   1: ['Bump to honk'],
   2: ['Follow the face'],
   3: ['Open a gap'],
-  4: ['Other chain first'],
+  4: ['Back it up'],
+  5: ['Other chain first'],
 };
 
 /** Guided wrong move: on these levels the glove first points at a move that fails; the board then rewinds for free. */
 const TRAPS: Record<number, { letter: string; dir: Dir }> = {
   3: { letter: 'A', dir: -1 },
-  4: { letter: 'D', dir: 1 },
+  5: { letter: 'D', dir: 1 },
 };
 
 /** HUD card height and the space kept for the Menu and Restart corner buttons. */
@@ -315,6 +316,7 @@ export class GameScene extends Phaser.Scene {
         goto: (n: number) => this.startLevel(n),
         next: () => { this.save.unlockAll = true; this.bus.emit({ type: 'next' }); },
         setPass: (on: boolean) => { this.save.pass = on; this.refreshHud(); },
+        zoom: () => this.cameras.main.zoom / PIXEL_RATIO,
         showGoals: () => this.children.list.filter((o) => o.name.startsWith('goal-')).map((o) => { (o as Phaser.GameObjects.Container).setAlpha(1).setScale(1); return o.name + ':' + o.type; }),
         menuOpen: () => this.phase === 'menu',
         coach: () => this.coach.text,
@@ -401,6 +403,7 @@ export class GameScene extends Phaser.Scene {
     this.level = LEVELS[this.levelIndex];
     // Drop anything still scheduled from the previous round so it cannot move the new trains.
     this.playToken++;
+    this.chainZoomTween?.stop(); this.cameras.main.setZoom(PIXEL_RATIO);
     this.goalBalls.killAll();
     this.comboArt?.destroy();this.comboArt=undefined;
     this.timers.forEach((t) => t.remove(false));
@@ -576,8 +579,9 @@ export class GameScene extends Phaser.Scene {
     const near = this.limit - this.taps <= 2;
     this.hudTaps.setText(`Moves ${this.taps} / ${this.par}` + (near ? `  ·  ${Math.max(0, this.limit - this.taps)} left` : '')).setColor(near ? '#c0405e' : '#74435c');
     this.trainsText.setText(`× ${left}`);
-    // Moves bar: fills as moves are used; a star sits on each threshold (3 at par, 2 at par + starSlack,
-    // 1 at the limit) and stays lit while the moves are within it.
+    // Stars meter (owner, 29 November 2026: it read backwards): starts full and drains as moves are used. A star
+    // sits where the bar ends at each threshold (3 at par, 2 at par + starSlack, 1 at the limit) and stays lit while
+    // the bar still reaches it.
     const g = this.starsG;
     g.clear();
     const barW = BAR_W, x0 = -barW / 2, y = 11, limit = Math.max(1, this.limit);
@@ -585,13 +589,13 @@ export class GameScene extends Phaser.Scene {
     // an equal share of the rest.
     const extra = Math.max(1, limit - this.par);
     const at = (m: number) => m <= this.par ? 0.62 * m / Math.max(1, this.par) : Math.min(1, 0.62 + 0.38 * (m - this.par) / extra);
-    const fill = at(this.taps), stars = this.starsFor(this.taps);
+    const fill = 1 - at(this.taps), stars = this.starsFor(this.taps);
     const color = this.taps <= this.par ? 0x5fb08a : this.taps <= this.par + tune.rules.starSlack ? 0xf0a640 : 0xd9546e;
     g.fillStyle(0x74435c, 0.14).fillRoundedRect(x0, y - 4, barW, 8, 4);
     if (fill > 0) g.fillStyle(color, 1).fillRoundedRect(x0, y - 4, Math.max(8, barW * fill), 8, 4);
     const marks = [this.par, this.par + tune.rules.starSlack, limit];
     marks.forEach((m, i) => {
-      const mx = x0 + barW * at(m) - (i === 2 ? 7 : 0);
+      const mx = x0 + barW * (1 - at(m)) + (i === 2 ? 7 : 0);
       this.drawStar(g, mx, y, 8, 3 - i <= stars ? 0xffd04a : 0xb9b0bd);
     });
     if (this.lastTrainsLeft >= 0 && left < this.lastTrainsLeft) {
@@ -1066,7 +1070,7 @@ export class GameScene extends Phaser.Scene {
         at(start, () => {
           if(!movingTrains.has(e.train)){
             movingTrains.add(e.train);
-            if(movingTrains.size>=2)this.showCombo(movingTrains.size);
+            if(movingTrains.size>=2){this.showCombo(movingTrains.size);this.chainZoom(movingTrains.size);}
           }
           v.setTravel(e.dir);
           let scored=false;
@@ -1153,7 +1157,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private hitStopUntil=0;
-  /** One train out: "×n" at the tunnel and a note that climbs a pentatonic scale with n. */
+  /** One train out: "×n" at the tunnel and a note that climbs a pentatonic scale with n; the last exit of a big chain holds for a beat. */
   private exitPop(n:number,final:boolean,x:number,y:number):void {
     const f=tune.feel;
     const steps=[0,2,4,7,9],k=n-1,semi=Math.floor(k/5)*12+steps[k%5];
@@ -1168,7 +1172,6 @@ export class GameScene extends Phaser.Scene {
     label.once('destroy',()=>this.tweens.killTweensOf(label));
     if(!big)return;
     this.hitStopUntil=performance.now()+f.hitStopMs;
-    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)this.cameras.main.shake(f.shakeMs,Math.min(.012,f.shakeBase+f.shakePerExit*n));
     if(!this.sfx.sample('win',1))this.sfx.tone(freq*1.5,.22,'sine',.15,undefined,.03);
   }
 
@@ -1228,10 +1231,8 @@ export class GameScene extends Phaser.Scene {
   private afterPlay(links: number, exits: number): void {
     this.visualState=this.state.slice();for(const v of this.views.values())v.rest();
     void exits;
-    if (links >= tune.feel.bigChainTrains) {
-      if (!isCleared(this.state)) this.sfx.cleared();
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.celebrateChain();
-    }
+    if (links >= tune.feel.bigChainTrains && !isCleared(this.state)) this.sfx.cleared();
+    this.chainZoomOut();
     if (isCleared(this.state)) return this.win();
     if (this.taps >= this.limit) return this.fail();
     // Guided wrong move: after the failing move, rewind for free and show the right one.
@@ -1325,6 +1326,12 @@ export class GameScene extends Phaser.Scene {
       this.coach.setText(trapActive?'Try this':offPath?'No gap! Restart':gapOpen?'Now honk!':'Open a gap');
     }
     if(this.levelIndex===4){
+      // Back It Up: B has no run-up against C; a forward swipe shows "No room!". Backing it up is the lesson.
+      const b=byLetter('B');
+      const backed=!!b&&this.state[b.id]!==GONE&&this.state[b.id]<b.start;
+      this.coach.setText(backed?'Now bump!':'Back it up');
+    }
+    if(this.levelIndex===5){
       const a=byLetter('A');
       const firstChainDone=!a||this.state[a.id]===GONE;
       offPath=!trapActive&&!firstChainDone&&moved('D');
@@ -1595,16 +1602,22 @@ export class GameScene extends Phaser.Scene {
 
   // -------------------------------------------------------------------- fx
 
-  private celebrateChain(): void {
+  /** Chain zoom (owner, 29 November 2026): each train that joins a chain pushes the camera in a little more,
+   * capped; chainZoomOut eases back once the move has played out. Zoom is around the screen centre. */
+  private chainZoomTween?: Phaser.Tweens.Tween;
+  private chainZoom(step: number): void {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const f = tune.feel, zoom = PIXEL_RATIO * Math.min(f.chainZoomMax, 1 + (step - 1) * f.chainZoomStep);
     const camera = this.cameras.main;
-    if (this.tweens.isTweening(camera)) return;
-    this.tweens.add({
-      targets: camera,
-      zoom: PIXEL_RATIO * tune.feel.chainSwellZoom,
-      duration: tune.feel.chainSwellMs,
-      ease: 'Sine.InOut',
-      yoyo: true
-    });
+    if (zoom <= camera.zoom) return;
+    this.chainZoomTween?.stop();
+    this.chainZoomTween = this.tweens.add({ targets: camera, zoom, duration: f.chainZoomInMs, ease: 'Quad.Out' });
+  }
+  private chainZoomOut(): void {
+    const camera = this.cameras.main;
+    if (camera.zoom === PIXEL_RATIO) return;
+    this.chainZoomTween?.stop();
+    this.chainZoomTween = this.tweens.add({ targets: camera, zoom: PIXEL_RATIO, duration: tune.feel.chainZoomOutMs, ease: 'Sine.InOut' });
   }
 
   private say(text: string): void {

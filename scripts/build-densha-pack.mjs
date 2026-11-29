@@ -88,7 +88,7 @@ if (!isMainThread) {
   if (failed.length) throw new Error(`${failed.length} slots failed: ${failed.map((r) => r.slot).join(', ')}`);
 
   // Proofs for the six fixed levels (tutorial and Kyoto Crossing): the best optimal plan from the full search.
-  const fixed = LEVEL_SOURCES.slice(0, 6).map((src, k) => {
+  const fixed = LEVEL_SOURCES.map((src, k) => {
     const level = parseLevel(src.name, src.rows, src.axis, src.head ?? HEAD_DIRECTIONS[src.name]);
     const a = analyze(level, undefined, 400000);
     if (!a) throw new Error(`fixed level ${src.name} has no solution`);

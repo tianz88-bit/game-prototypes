@@ -61,17 +61,22 @@ export const LEVEL_SOURCES: LevelSource[] = [
   // 4. Mind the Gap: a honked train needs room in front of its face. Train B faces up into C, so swiping A
   // first stalls (and A then shows "No room!"). Move C out to open a gap, then A's honk sends B off.
   { name: 'Mind the Gap', rows: ['.....', '.CC..', '.B...', '.B.AA', '.b...'], head: { A: -1, B: -1, C: -1 } },
-  // 5. Double Departure: two chains. A's chain clears B, which opens a gap in front of C's face for D's chain.
+  // 5. Back It Up (owner, 29 November 2026: the tutorial never taught reversing, yet 91 of 101 levels need it).
+  // B sits nose to tail with C, so swiping it forward does nothing: no run-up. Backing B up (away from its face)
+  // parks it under the teapot, which makes the gap and puts it in A's path; then A's bump sends B into C and all
+  // three leave together. Found by scripts/find-densha-lesson.mjs: the reverse is the only optimal first move.
+  { name: 'Back It Up', rows: ['b....', '..AA.', 'B....', 'C....', '.....'], axis: { A: 'h', B: 'v', C: 'v' }, head: { A: -1, B: 1, C: 1 } },
+  // 6. Double Departure: two chains. A's chain clears B, which opens a gap in front of C's face for D's chain.
   { name: 'Double Departure', rows: ['......', '.AA.B.', '....C.', 'DD..C.', '......'], axis: { B: 'h' }, head: { A: 1, B: 1, C: -1, D: 1 } },
-  // 6. Kyoto Crossing, rebuilt (owner request, 20 November 2026) to meet the level 6+ rules: two setup moves,
+  // 7. Kyoto Crossing, rebuilt (owner request, 20 November 2026) to meet the level 6+ rules: two setup moves,
   // a 3-train chain, then the original six-train finale. 9 trains, so clearing them one by one runs out of moves.
   { name: 'Kyoto Crossing', rows: ['II..G..', '..#DG..', '...DG.C', '...D...', '..A..F.', 'HsAEEFB', 'H....F.'],
     axis: { B: 'h', C: 'h', G: 'v', H: 'v', I: 'h' }, head: { A: 1, B: 1, C: 1, D: -1, E: 1, F: -1, G: -1, H: -1, I: 1 } },
 ];
 
-/** Levels 1 to 5 teach one concept each (swipe, honk, head facing, gap needed, two chains); level 6 is Kyoto
- * Crossing. Levels 7 to 101 come from the generated pack (scripts/build-densha-pack.mjs), ordered by difficulty. */
-export const FIXED_LEVELS = 6;
+/** Levels 1 to 6 teach one concept each (swipe, honk, head facing, gap needed, backing up, two chains); level 7
+ * is Kyoto Crossing. Levels 8 to 102 come from the generated pack (scripts/build-densha-pack.mjs), ordered by difficulty. */
+export const FIXED_LEVELS = 7;
 export const ALL_SOURCES: LevelSource[] = [...LEVEL_SOURCES.slice(0, FIXED_LEVELS), ...PACK];
 
 export const LEVELS: Level[] = ALL_SOURCES.map((s) => {
