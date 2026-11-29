@@ -2,6 +2,7 @@ import { missileRefillSeconds } from '../../sim/ship';
 import {resourceGlyph} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
 import { drawCombatImpact, drawShieldShatter,drawRamAttack } from '../render/combatEffects';
+import { EnergyFx } from '../render/energyFx';
 import { shipDestructionPose,SHIP_SMALL_BLASTS,SHIP_DESTRUCTION_MS } from '../render/shipDestruction';
 import type { CombatImpact } from '../render/combatEffects';
 import {drawEvolve,drawWarpCharge,drawWarpLaunch,drawCapitalEscort,shipTagClearance,EVOLVE_ART_MS,WARP_LAUNCH_ART_MS} from '../render/progressionArt';
@@ -78,6 +79,7 @@ const TARGET_BAR_MS = 5000;
 const PLANET_TINT: Record<number, [number, number, number]> = { 1: [1.35, 0.72, 0.74], 2: [0.55, 0.82, 1.55] };
 
 export class FlightScene extends Phaser.Scene {
+  private energyFx!: EnergyFx;
   net!: NetClient;
   private planet!: PlanetId;
   private ground!: PlanetGround;
@@ -249,6 +251,7 @@ export class FlightScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
     this.world = this.add.graphics().setDepth(15);
+    this.energyFx = new EnergyFx(this);
     this.ordnanceCues = this.add.graphics().setDepth(27);
     // 3D rocks on WebGL2 (owner, 29 November 2026); painted, then pixel rocks, otherwise.
     this.rocks = rocks3dAvailable(this) ? new Rocks3D(this) : paintedRocksReady() ? new PaintedRocks(this) : new PixelRocks(this);
@@ -375,6 +378,7 @@ export class FlightScene extends Phaser.Scene {
     this.view = { cx, cy, w, h, k: (intents.touch ? Math.min(h, w * 1.05) : h) / clientTune.render.referenceHeight * this.orbit.zoom };
     this.ground.update(w, h, this.view.k, this.frame);
 
+    this.energyFx.begin();
     this.turretGfx.clear();
     const alive = new Set<number>();
     // Live ships follow snapshots; departure briefly retains only a cached visual after extraction.
@@ -465,6 +469,7 @@ export class FlightScene extends Phaser.Scene {
     }
     this.drawShipDeaths();
     this.drawWorld();
+    this.energyFx.end();
     this.landingGfx.clear();
     this.landingSparks=this.landingSparks.filter(s=>this.time.now-s.at<LANDING_SPARK_MS);
     for(const spark of this.landingSparks){const at=this.toScreen(spark.x,spark.y);if(at.visible)drawLandingSpark(this.landingGfx,at.x,at.y,at.scale,this.time.now-spark.at,spark.heading);}
@@ -848,17 +853,21 @@ export class FlightScene extends Phaser.Scene {
 
   private drawShipDeaths():void {
     for(const [id,d] of this.dyingShips){
-      const age=this.time.now-d.at,pose=shipDestructionPose(age),s=d.state;
+      const age=this.time.now-d.at,pose=shipDestructionPose(age),s=d.state,capital=isCapital(s.chassis);
       const at=this.toScreen(s.x,s.y),r=shipRadius(s.hullMax,TUNE,s.chassis);
       at.scale*=powerGrowth(s.hullMax,TUNE)*pose.scale;
       d.ship.update({...at,brightness:this.objectLight(clientTune.render.nightShipDim)*pose.brightness,shadowX:at.x,shadowY:at.y,shadowAlpha:this.frame.daylight,landed:pose.progress,destroying:true},s,this.time.now,{thrust:0,turn:0,aim:s.heading});
       while(d.blasts<SHIP_SMALL_BLASTS.length&&age>=SHIP_SMALL_BLASTS[d.blasts]){
-        const n=d.blasts++,angle=n*2.4+id,spread=r*.65*(1-pose.progress*.4);
-        if(age-SHIP_SMALL_BLASTS[n]<200)this.effects.push({x:s.x+Math.cos(angle)*spread,y:s.y+Math.sin(angle)*spread,at:this.time.now,r:Math.max(12,r*.3),ms:300,colour:0xffad65,combat:'missile'});
+        const n=d.blasts++,angle=n*2.4+id;
+        const along=capital?r*(.68-n*.34):0, sideways=capital?r*(n%2?.25:-.25):0;
+        const spread=capital?0:r*.47*(1-pose.progress*.4);
+        const x=s.x+Math.cos(s.heading)*along-Math.sin(s.heading)*sideways+Math.cos(angle)*spread;
+        const y=s.y+Math.sin(s.heading)*along+Math.cos(s.heading)*sideways+Math.sin(angle)*spread;
+        if(age-SHIP_SMALL_BLASTS[n]<200)this.effects.push({x,y,at:this.time.now,r:Math.max(10,r*(capital?.38:.22)),ms:capital?325:210,colour:0xffad65,combat:'missile'});
         this.shipDeathSmall++;
       }
       if(pose.finished){
-        this.explosions.push(new Explosion(s.x,s.y,Math.random,Math.min(3,Math.max(1,Math.sqrt(chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius)*powerGrowth(s.hullMax,TUNE)))));
+        this.explosions.push(new Explosion(s.x,s.y,Math.random,Math.min(3,Math.max(1,Math.sqrt(chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius)*powerGrowth(s.hullMax,TUNE))),capital));
         if(this.net.roster.get(d.killer)?.look?.killfx==='nova')this.effects.push({x:s.x,y:s.y,at:this.time.now,r:180,ms:800,colour:0xc68aff});
         d.ship.destroy();this.dyingShips.delete(id);this.shipDeathFinals++;
       }
@@ -1771,7 +1780,8 @@ export class FlightScene extends Phaser.Scene {
       x.update(dt);
       const at = this.toScreen(x.x, x.y);
       if (!at.visible) continue;
-      const t = x.age / Explosion.LIFE;
+      const t = x.age / x.life;
+      this.energyFx.burst(at.x, at.y, (x.capital?178:148) * at.scale * x.scale, t, 0xff733c);
       g.lineStyle(Math.max(1,1.6*at.scale),0xffd18b,Math.max(0,.45-t));
       for(let i=0;i<6;i++){g.beginPath();g.arc(at.x,at.y,(20+220*t)*at.scale*x.scale,i*Math.PI/3,i*Math.PI/3+.5);g.strokePath();}
       for (const s of x.sparks) {
@@ -1779,6 +1789,14 @@ export class FlightScene extends Phaser.Scene {
         if (a <= 0) continue;
         const p = this.toScreen(x.x + s.x, x.y + s.y);
         if (!p.visible) continue;
+        if(s.hot){
+          const behind=this.toScreen(x.x+s.x-s.vx*.066*a,x.y+s.y-s.vy*.066*a);
+          if(behind.visible){
+            g.lineStyle(Math.max(1,s.w*p.scale*.85),s.colour,a*.90).lineBetween(p.x,p.y,behind.x,behind.y);
+            g.fillStyle(0xfff4d8,a*.94).fillCircle(p.x,p.y,Math.max(.8,s.w*p.scale*.22));
+          }
+          continue;
+        }
         g.fillStyle(s.colour, a);
         const c = Math.cos(s.angle);
         const sn = Math.sin(s.angle);
@@ -1804,7 +1822,11 @@ export class FlightScene extends Phaser.Scene {
       const k = (this.time.now - e.at) / e.ms;
       if(e.progression==='evolve'){drawEvolve(g,at,k,e.r,e.palette);continue;}
       if(e.progression==='warp'){drawWarpLaunch(g,at,k,e.r,e.palette);continue;}
-      if(e.combat){drawCombatImpact(g,at,k,e.combat,e.r,e.colour);continue;}
+      if(e.combat){
+        if(e.combat==='missile'||e.combat==='mine'||e.combat==='nova'||e.combat==='ram')
+          this.energyFx.burst(at.x,at.y,e.r*at.scale*.94,k,e.colour);
+        drawCombatImpact(g,at,k,e.combat,e.r,e.colour);continue;
+      }
       if(e.shatter){drawShieldShatter(g,at,k,e.r);continue;}
       if(e.sparkAngle!==undefined){drawHitSpark(g,{...at,scale:at.scale*clientTune.render.hitSparkScale},k,e.sparkAngle,e.x+e.y);continue;}
       g.lineStyle(3, e.colour, (1 - k) * (e.chips ? .4 : 1));
@@ -1844,8 +1866,10 @@ export class FlightScene extends Phaser.Scene {
           head.x+=dx;head.y+=dy;tail.x+=dx;tail.y+=dy;
         }
       }
-      if(!this.combatSprites.bullet({...head,scale:head.scale*size},tail,b.mine,!!b.small,b.look??0))
-        drawBullet(g,{...head,scale:head.scale*size},tail,b.mine,!!b.small,b.look??0);
+      const bolt={...head,scale:head.scale*size};
+      const light=b.mine?(b.look===1?0xa7a0ff:0x54cdff):(b.tower?0xffae6d:0xff745d);
+      this.energyFx.bolt(bolt,tail,light,!!b.small,!!b.tower);
+      drawBullet(g,bolt,tail,b.mine,!!b.small,b.look??0,!!b.tower);
     }
     // Missiles and mines. Missiles are carried forward from the last snapshot so they fly smoothly.
     const tNow = performance.now();

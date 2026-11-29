@@ -1,5 +1,7 @@
 ## Current milestone
 
+Owner approved the emissive laser, booster and explosion effects for the live client. The Arena, 3D rocks, Warzone and network changes below are included in the release baseline.
+
 Arena (owner, 29 November 2026): a 5v5 team deathmatch planet with a lobby, side choice with auto-balance, host bots checkbox, a fresh room per match, 5-minute rounds, team kill score, MVP and a summary. See HANDOFF 2026-11-29.
 
 3D asteroids (owner, 29 November 2026): cel-shaded Three.js rocks inside the Phaser scene on WebGL2, mineral rocks with geodes and shimmering gold, mineral hitbox 15% smaller. Painted rocks remain the fallback. See HANDOFF 2026-11-29.
@@ -17,6 +19,8 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+
+- Procedural ship bolts, narrow CIWS tracers and broad tower lances. Nozzle plumes bend behind turns with distinct brake, cruise and MAX states. Blast rings and hot streaks fade into regular-blended debris. Fighter blasts finish quickly while capital ships break up section by section. A bounded WebGL quad pool uses a shared shader and atlas with baked masks as fallback.
 
 - Arena: Warp map entry, lobby screen, per-match rooms with seat tickets, team spawns, respawn keeping level and cards, mining without banking, no warp, live MVP (♛ and the bounty marker), round summary and return to the lobby. Rules in tune.json arena.
 
@@ -74,5 +78,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Verify the published combat effects on desktop and phones.
 
 Playtest the Arena with real pilots on phones (spawn distance, round length, bot pressure). Then decide on room codes and an in-match Leave button.
