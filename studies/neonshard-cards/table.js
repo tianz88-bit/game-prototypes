@@ -5,7 +5,9 @@ export function createTable(THREE, names, createCard, camera, controls, inspect,
   let fanned=false, running=null;
   const buttons=[...controls.querySelectorAll('[data-action]')];
   const status=controls.querySelector('output');
-  const smooth=t=>t*t*(3-2*t);
+  const easeOut=t=>1-(1-t)**3;
+  const progress=(time,start,length)=>Math.min(1,Math.max(0,(time-start)/length));
+  const blend=(from,to,t)=>from.map((v,j)=>THREE.MathUtils.lerp(v,to[j],easeOut(t)));
   function dimensions(){
     const width=2*camera.position.z*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
     const height=width/camera.aspect;
@@ -40,21 +42,25 @@ export function createTable(THREE, names, createCard, camera, controls, inspect,
   function perform(action){
     if(running)return;
     const start=snapshot(),oldOrder=[...deck,...hand],split=Math.ceil(oldOrder.length/2);
-    let moving=null;
+    let moving=null, riffle=null, cut=0;
     if(action==='draw'){if(!deck.length)return;moving=deck.pop();hand.push(moving)}
     if(action==='fan'){if(!hand.length)hand.push(...deck.splice(0).reverse());fanned=!fanned}
     if(action==='stack'||action==='shuffle'){
       deck.splice(0,deck.length,...oldOrder);hand.length=0;fanned=false;
       if(action==='shuffle'){
-        const left=deck.splice(0,split),right=deck.splice(0);
-        while(left.length||right.length){
-          const pile=Math.random()*(left.length+right.length)<left.length?left:right;
-          deck.push(pile.shift());
+        const left=oldOrder.slice(0,split), right=oldOrder.slice(split);
+        const packets=Math.random()<.5?[left,right]:[right,left];
+        riffle=[];
+        for(let i=0;i<split;i++){
+          for(const packet of packets)if(i<packet.length)riffle.push(packet[i]);
         }
-        if(deck.every((n,i)=>n===oldOrder[i]))deck.push(deck.shift());
+        // Deck order runs bottom to top. Transfer the upper packet underneath once.
+        cut=Math.floor(oldOrder.length/2);
+        deck.splice(0,deck.length,...riffle.slice(cut),...riffle.slice(0,cut));
       }
     }
-    running={action,start,oldOrder,moving,time:0,duration:action==='shuffle'?1.45:.80};
+    const durations={draw:.28,fan:.34,stack:.32,shuffle:1.18};
+    running={action,start,oldOrder,moving,riffle,cut,split,time:0,duration:durations[action]};
     controls.querySelector('[data-action=fan]').textContent=fanned?'Square hand':'Fan hand';
     if(!motionAllowed()){running=null;layout()}
     refresh();
@@ -65,18 +71,43 @@ export function createTable(THREE, names, createCard, camera, controls, inspect,
     const raw=motionAllowed()?Math.min(1,anim.time/anim.duration):1, dest=poses(),{scale}=dimensions();
     for(const [n,m] of objects){
       const from=anim.start.get(n),to=dest.get(n),i=anim.oldOrder.indexOf(n);
-      let t=raw;
-      if(anim.action==='stack'||anim.action==='fan')t=Math.min(1,Math.max(0,(raw-.016*i)/.88));
-      const p=from.map((v,j)=>THREE.MathUtils.lerp(v,to[j],smooth(t)));
+      let p;
       if(anim.action==='shuffle'){
-        // Gather, split the two packets, riffle alternately, then square.
-        const gather=smooth(Math.min(1,raw/.28)), side=i<4?-1:1;
-        const merge=Math.max(0,Math.min(1,(raw-.50-.024*(i%4))/.31));
-        const spread=smooth(Math.max(0,Math.min(1,(raw-.23)/.23)))*(1-smooth(merge));
-        for(let j=0;j<7;j++)p[j]=THREE.MathUtils.lerp(from[j],to[j],gather);
-        p[0]+=side*scale*1.13*spread;p[5]+=side*.12*spread;
-        p[2]+=.20*spread+.24*Math.sin(Math.PI*merge);p[3]+=.23*Math.sin(Math.PI*merge);
-      }else if(n===anim.moving){p[2]+=.58*Math.sin(Math.PI*t);p[5]-=.20*Math.sin(Math.PI*t)}
+        const time=raw*anim.duration, rank=anim.riffle.indexOf(n);
+        const side=i<anim.split?-1:1, local=i<anim.split?i:i-anim.split;
+        const unit=.022, rise=.005;
+        const stackPose=rank=>[0,to[1]+(rank-deck.indexOf(n))*rise,rank*unit,0,Math.PI,-.07,scale];
+        const packet=stackPose(local);
+        packet[0]=side*scale*1.15;packet[5]+=side*.09;
+        const merged=stackPose(rank);
+        if(time<.19){
+          p=blend(from,packet,progress(time,0,.19));
+        }else if(time<.78){
+          // Each card leaves its packet in the same alternating order used by the deck.
+          const step=progress(time,.20+rank*.056,.13);
+          p=blend(packet,merged,step);
+          p[2]+=.16*Math.sin(Math.PI*step);
+        }else{
+          const top=rank>=anim.cut;
+          const apart=progress(time,.78,.14);
+          const swap=progress(time,.92,.09);
+          const close=progress(time,1.01,.17);
+          // Separate horizontally before swapping depth, then seat the two packets.
+          const sideTravel=(top?1.7:-.65)*scale*easeOut(apart)*(1-easeOut(close));
+          p=blend(merged,to,swap);
+          p[0]+=sideTravel;
+          p[1]+=(top?.18:-.05)*scale*easeOut(apart)*(1-easeOut(close));
+          p[5]+=(top?.09:-.035)*easeOut(apart)*(1-easeOut(close));
+        }
+      }else{
+        const stagger=anim.action==='draw'?0:.045*i/Math.max(1,anim.oldOrder.length-1);
+        const t=progress(anim.time,stagger,anim.duration-(anim.action==='draw'?0:.045));
+        p=blend(from,to,t);
+        if(n===anim.moving){
+          const lift=Math.sin(Math.PI*easeOut(t));
+          p[2]+=.45*lift;p[5]-=.14*lift;
+        }
+      }
       pose(m,p);
     }
     if(raw===1){running=null;layout();refresh()}
