@@ -50,12 +50,21 @@ export function drawPickup(g: Phaser.GameObjects.Graphics, at: {x: number; y: nu
   g.lineBetween(sx-r*.18,sy,sx+r*.18,sy);g.lineBetween(sx,sy-r*.25,sx,sy+r*.25);
 }
 
-/** Stable shot families: lance, paired tracer, and a compact drone bolt. */
-export function drawBullet(g:Phaser.GameObjects.Graphics,head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,small:boolean,look:number):void {
+/** Projected streaks. CIWS is narrow, ship bolts have a tapered core, and towers fire broad lances. */
+export function drawBullet(g:Phaser.GameObjects.Graphics,head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,small:boolean,look:number,tower=false):void {
   const dx=head.x-tail.x,dy=head.y-tail.y,n=Math.max(.001,Math.hypot(dx,dy)),sx=-dy/n,sy=dx/n;
   const colour=own?0x79e2ff:0xffad79,k=head.scale,w=Math.max(1,(small?1.6:3)*k);
   g.lineStyle(w+2*k,colour,.16);g.lineBetween(head.x,head.y,tail.x,tail.y);
-  if(small){g.lineStyle(w,colour,1);g.lineBetween(head.x,head.y,tail.x,tail.y);g.fillStyle(0xf2f9de,1);g.fillCircle(head.x,head.y,Math.max(1,2*k));}
+  if(tower){
+    const rearX=head.x-dx*1.65,rearY=head.y-dy*1.65,frontX=head.x+dx*.27,frontY=head.y+dy*.27;
+    g.fillStyle(0xff832e,.86).fillTriangle(rearX,rearY,head.x-sx*7*k,head.y-sy*7*k,frontX,frontY);
+    g.fillTriangle(rearX,rearY,head.x+sx*7*k,head.y+sy*7*k,frontX,frontY);
+    g.lineStyle(Math.max(1.5,4.6*k),0xffe6aa,1).lineBetween(rearX+dx*.33,rearY+dy*.33,frontX,frontY);
+  }
+  else if(small){
+    g.lineStyle(Math.max(.7,k),colour,.8).lineBetween(head.x,head.y,tail.x,tail.y);
+    g.lineStyle(Math.max(.7,.85*k),0xf5fdff,1).lineBetween(head.x,head.y,head.x-dx*.40,head.y-dy*.40);
+  }
   else if(look===1){
     g.lineStyle(Math.max(1,k),colour,1);
     for(const side of [-1,1])g.lineBetween(head.x+sx*side*2*k,head.y+sy*side*2*k,tail.x+sx*side*2*k,tail.y+sy*side*2*k);

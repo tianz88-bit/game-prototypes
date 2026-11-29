@@ -18,6 +18,7 @@ import { PALETTES } from './palette';
 import { hoverLightTexture } from './hoverLight';
 import { ThrusterVFX,exhaustSpeedBand } from './thrusters';
 import type { NozzleOrigin, ThrusterInput } from './thrusters';
+import { energyFxFor } from './energyFx';
 
 const SHIP_DEPTH = 20;
 
@@ -65,6 +66,7 @@ export class ShipView {
   private sizeRatio = 1;
   private lastBrightness = -1;
   private exhaust = new ThrusterVFX();
+  private exhaustHeading: [number | null, number | null] = [null, null];
   /** Shield impacts: the direction the hit came from (screen radians) and when. */
   private shieldHits: { angle: number; at: number }[] = [];
   private shieldGfx: Phaser.GameObjects.Graphics;
@@ -304,8 +306,10 @@ export class ShipView {
     this.exhaust.lifeScale = clientTune.render.exhaustLifeScale;
     this.exhaust.update(dt, demand, nozzles, clientTune.render.thrusterTopSpeedStretch, clientTune.render.thrusterDashStretch);
     const g = this.exhaustGfx;
+    const energy = at.visible && !at.warpForeground && !at.destroying ? energyFxFor(this.scene) : undefined;
     g.clear();
     const s = at.scale;
+    if (!energy || demand.off) this.exhaustHeading = [null, null];
     const rect = (cx: number, cy: number, w: number, h: number, a: number, oy = 0): void => {
       // A rotated rectangle as four points; oy shifts it along its own length (for the flash blocks).
       const c = Math.cos(a);
@@ -320,6 +324,17 @@ export class ShipView {
     };
     for(let i=0;i<nozzles.length && !demand.off;i++){
       const n=nozzles[i],a=n.angle*Math.PI/180,len=n.width*(this.exhaust.strong[i]?1.5: .7)*(boosting?1.6:1);
+      if (energy) {
+        const hot = boosting || this.exhaust.strong[i] || demand.speedBand === 'fast';
+        const slow = demand.speedBand === 'slow' && !hot;
+        const flavour = hot ? 0x64caff : slow ? 0xa98eff : 0x51dec0;
+        const colour = hot ? this.exhaust.palette?.[0] ?? flavour : flavour;
+        const previous = this.exhaustHeading[i] ?? a;
+        const lag = Phaser.Math.Clamp(Phaser.Math.Angle.Wrap(previous - a), -.95, .95);
+        this.exhaustHeading[i] = a + lag * Math.exp(-dt * 12);
+        energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(hot?2.7:slow?.85:1.45),
+          n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour, (hot?.95:slow?.36:.50)*(at.opacity??1));
+      }
       g.fillStyle(0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
       g.fillStyle(0xe8fdff,.85);rect(n.x,n.y,n.width*.24,n.width*.38,a,n.width*.12);
     }
@@ -337,6 +352,7 @@ export class ShipView {
       const t = f.age / f.life;
       const size = Math.min(f.width,18*(f.particleScale??1)) * (0.8 + t * 1.2);
       const a = (f.angle * Math.PI) / 180;
+      energy?.burst(at.x+f.x*s,at.y+f.y*s,size*s*2.4,t,0x70d9ff);
       g.fillStyle(0x73cfff, (1 - t) * 0.85);
       rect(f.x, f.y, size, size * 0.5, a, size * 0.25);
       g.fillStyle(0xf0fcff, (1 - t) * 0.85);

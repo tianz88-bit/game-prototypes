@@ -3,6 +3,7 @@
 // through the planet projection like everything else. Pure: no Phaser.
 
 export interface Spark {
+  hot: boolean;
   /** Offset from the blast centre, world units. */
   x: number;
   y: number;
@@ -19,20 +20,23 @@ export interface Spark {
 export class Explosion {
   age = 0;
   readonly sparks: Spark[] = [];
-  static readonly LIFE = 1.4;
+  readonly life: number;
 
   constructor(
     readonly x: number,
     readonly y: number,
     random: () => number = Math.random,
     readonly scale=1,
+    readonly capital=false,
   ) {
-    for (let i = 0; i < 90; i++) {
+    this.life = capital ? 1.65 : 1.15;
+    for (let i = 0; i < (capital ? 90 : 62); i++) {
       const a = random() * Math.PI * 2;
-      const hot = i < 66;
+      const hot = i < (capital ? 66 : 46);
       const speed = (hot ? 120 + random() * 260 : 50 + random() * 110) * (0.6 + random() * 0.6);
       const q = random();
       this.sparks.push({
+        hot,
         x: Math.cos(a) * 6,
         y: Math.sin(a) * 6,
         vx: Math.cos(a) * speed,
@@ -41,7 +45,7 @@ export class Explosion {
         h: hot ? 10 + random() * 18 : 6 + random() * 10,
         angle: a,
         spin: (random() - 0.5) * (hot ? 2 : 10),
-        life: hot ? 0.5 + random() * 0.6 : 0.9 + random() * 0.5,
+        life: hot ? 0.34 + random() * (capital ? .64 : .46) : this.life * (.74 + random() * .26),
         colour: hot ? (q < 0.3 ? 0xfff6d8 : q < 0.7 ? 0xffb347 : 0xff6a2b) : q < 0.5 ? 0x3d3a45 : 0x5a5363,
       });
       const spark=this.sparks[this.sparks.length-1];spark.x*=scale;spark.y*=scale;spark.vx*=scale;spark.vy*=scale;spark.w*=scale;spark.h*=scale;
@@ -49,7 +53,7 @@ export class Explosion {
   }
 
   get done(): boolean {
-    return this.age >= Explosion.LIFE;
+    return this.age >= this.life;
   }
 
   update(dt: number): void {
