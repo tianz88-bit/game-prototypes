@@ -55,7 +55,8 @@ void main(){
  }else if(kind<5.5){
    // Ranks respond in sequence from the distant landing to the viewer.
    float ranks=(1.-m.g)*smoothstep(.07,.25,abs(p.x-.5));
-   bg.y+=.002*idle*ranks;
+   bg=p+.25*drift;
+   bg.y+=.0005*idle*ranks;
    light+=vec3(.24,.53,.98)*ranks*band(p.y-(.16+.50*a),.034)*beat;
    light+=vec3(.88,.76,.50)*band(length(metric(p-vec2(.50,.088)))-.047,.011)*(.25*idle+beat);
    tint=vec3(.48,.68,1.);
