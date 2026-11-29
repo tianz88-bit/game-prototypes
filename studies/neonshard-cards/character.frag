@@ -102,7 +102,7 @@ void main(){
    c=mix(c,movedOrbit,m.r*orbit);
  }
  // Evaluate on the moving silhouette so the narrow outer rim stays attached on tilt.
- vec2 pixel=vec2(2./1024.,2./1536.);
+ vec2 pixel=(kimi?2.:5.)/vec2(1024.,1536.);
  float around=max(max(maskAt(person+vec2(pixel.x,0.)).g,maskAt(person-vec2(pixel.x,0.)).g),
                   max(maskAt(person+vec2(0.,pixel.y)).g,maskAt(person-vec2(0.,pixel.y)).g));
  float rim=max(around-character,0.)*m.r*(1.-feature);
@@ -118,7 +118,7 @@ void main(){
    float reflection=band(p.x-railX,.013)*band(p.y-.536,.026)*m.r;
    c+=(1.-clamp(c,0.,1.))*vec3(1.,.69,.35)*reflection*.24;
  }else{
-   c+=rim*tint*.20;
+   c+=rim*tint*.46;
  }
  float dust=foregroundDust(p,t*enabledMotion)*m.r;
  c+=(1.-clamp(c,0.,1.))*tint*dust;
