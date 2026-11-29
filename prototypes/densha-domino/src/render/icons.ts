@@ -28,13 +28,9 @@ export const iconKey = (kind: IconKind): string => 'icon_' + kind;
  */
 export function makeIcon(scene: Phaser.Scene, kind: IconKind, size: number, color = 0xfffaf0): Phaser.GameObjects.Image | Phaser.GameObjects.Graphics | Phaser.GameObjects.Container {
   if (hasArt(scene, iconKey(kind))) {
-    // The art is plum on transparent: filled with the requested colour, except the ad badge, which sits on a
-    // cream disc so it reads on any button.
+    // Icons are white silhouettes, filled with the requested colour; the ad badge is a finished gold badge, used as is.
     const image = scene.add.image(0, 0, iconKey(kind)).setDisplaySize(size, size);
-    if (kind !== 'ad') return image.setTintFill(color);
-    const disc = scene.add.graphics().fillStyle(0xfff9ee, 1).fillCircle(0, 0, size * 0.55);
-    image.setDisplaySize(size * 0.8, size * 0.8);
-    return scene.add.container(0, 0, [disc, image]);
+    return kind === 'ad' ? image.setDisplaySize(size * 1.1, size * 1.1) : image.setTintFill(color);
   }
   const g = scene.add.graphics();
   const s = size / 24; // drawn on a 24-unit grid centred on 0

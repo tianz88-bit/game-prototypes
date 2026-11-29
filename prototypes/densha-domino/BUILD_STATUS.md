@@ -1,5 +1,5 @@
 ## Current milestone
-Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain zoom that steps in with each train joining a chain and eases out after, a stars meter that drains instead of fills, and a new tutorial level 5 "Back It Up" that teaches reversing (102 levels now). Live after the pin update. Earlier: juice pass, Kenney sounds and Codex's belt, sparkle, steam, dust and backdrop art are live; icons and tunnel glow use the drawn versions while Codex redraws them.
+Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain zoom that steps in with each train joining a chain and eases out after, a stars meter that drains instead of fills, and a new tutorial level 5 "Back It Up" that teaches reversing (102 levels now). Live after the pin update. Earlier: juice pass, Kenney sounds and Codex's belt, sparkle, steam, dust and backdrop art are live; Codex's redrawn icons (bold white silhouettes, gold ad badge, new blocked-signal icon), stronger tunnel glow and slatted belt (R2 zip of 24 November, SHA-256 8c65bf6f..., sounds kept) are merged from Codex's branch (ad632522) and switched back on.
 
 ## What was implemented
 - Screen shake removed; the hit-stop on the last exit of a big chain stays.
