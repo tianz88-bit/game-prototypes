@@ -90,7 +90,9 @@ void main(){
  anim=mix(anim,ink(prop),feature);
  vec3 rest=mix(mix(plate(p),base,m.g),base,m.b);
  // Retain part of the printed scenery and expose the graded plate at neutral tilt.
- vec3 c=base+m.r*(anim-rest+.72*(rest-base));
+ bool kimi=kind>4.5 && kind<5.5;
+ float backgroundMix=kimi?.94:.72;
+ vec3 c=base+m.r*(anim-rest+backgroundMix*(rest-base));
  // Carry the orb rim and its luminous orbit together. Using the registered
  // background residual also reconstructs translucent rain between the arcs.
  if(kind>3.5 && kind<4.5){
@@ -104,7 +106,20 @@ void main(){
  float around=max(max(maskAt(person+vec2(pixel.x,0.)).g,maskAt(person-vec2(pixel.x,0.)).g),
                   max(maskAt(person+vec2(0.,pixel.y)).g,maskAt(person-vec2(0.,pixel.y)).g));
  float rim=max(around-character,0.)*m.r*(1.-feature);
- c+=rim*tint*.20;
+ if(kimi){
+   // The eclipse catches only silhouette edges that face up toward it.
+   vec2 towardEclipse=normalize(metric(vec2(.5,.091)-person)+vec2(.00001));
+   float facing=max(maskAt(person-pixel*towardEclipse).g-character,0.);
+   float upper=1.-smoothstep(.36,.51,person.y);
+   c+=rim*tint*.10+facing*upper*m.r*vec3(.98,.97,1.)*.30;
+   // A single warm out-of-focus rail reflection grazes the outer sleeve,
+   // before the rail reaches her fingers.
+   float railX=.716+.48*(p.y-.536);
+   float reflection=band(p.x-railX,.013)*band(p.y-.536,.026)*m.r;
+   c+=(1.-clamp(c,0.,1.))*vec3(1.,.69,.35)*reflection*.24;
+ }else{
+   c+=rim*tint*.20;
+ }
  float dust=foregroundDust(p,t*enabledMotion)*m.r;
  c+=(1.-clamp(c,0.,1.))*tint*dust;
  float en=clamp(length(tilt)*1.2+.34*idle+.65*beat,0.,1.);
