@@ -21,54 +21,46 @@ void main(){
  float travel=tilt.x*.76+tilt.y*.32;
 
  if(kind<.5){
-   // Rising grenade, with a prismatic pressure wave confined to the smoke.
-   vec2 center=vec2(.27,.092);prop.y+=.007*idle+.016*beat;
-   float spin=.18*idle+.5*beat;vec2 q=metric(prop-center);
-   prop=center+(mat2(cos(spin),-sin(spin),sin(spin),cos(spin))*q)/vec2(1.,1.5);
+   // Prismatic pressure wave through the smoke.
    float r=length(metric(p-vec2(.8,.31)));
    float smoke=band(r-a*.95,.11)*beat*(1.-m.g);
    bg+=vec2(sin(p.y*24.),cos(p.x*19.))*.005*smoke;
    light+=smoke*(.38+.31*cos(r*13.+vec3(0.,2.1,4.2)));tint=vec3(.87,.58,1.);
  }else if(kind<1.5){
-   // Patrol behind the wall and a traveling glint along the chrome sword.
-   prop.x-=.013*idle+.017*beat;
+   // Light travels along the patrol lane and the chrome sword.
    float lane=(1.-smoothstep(.16,.28,p.x))*(1.-m.g);
    light+=vec3(.16,.23,.32)*lane*band(p.y-.52+.55*(p.x-.1)-.15*sin(t*.75),.045)*enabledMotion;
    float blade=band(p.x-(.80+.116*p.y),.013)*step(p.y,.44);
    light+=vec3(.7,.82,1.)*blade*band(p.y-.44*(1.-a),.07)*beat;
    tint=vec3(.88,.42,.51);
  }else if(kind<2.5){
-   // Runner crosses amber station light; the reflection reaches her glasses.
-   prop.x-=.016*idle+.043*beat;prop.y+=.002*sin(t*4.)*enabledMotion;
+   // Amber station light catches her glasses.
    float lens=band(p.y-.167+.13*(p.x-.44),.012)*band(p.x-.45,.052);
    light+=vec3(1.,.69,.31)*lens*beat;
    light+=vec3(.33,.19,.06)*(1.-m.g)*band(p.x-.76-.15*idle,.06)*(.3*idle+beat);
    tint=vec3(1.,.73,.34);
  }else if(kind<3.5){
-   // Whale surfaces; an answering scan traverses the glass at screen right.
-   prop+=vec2(-.008*idle-.014*beat,.008*idle+.01*beat);
+   // The scan traverses the glass beside the whale.
    float ray=band(p.y-(.56-.27*(p.x-.43)),.012)*smoothstep(.42,.62,p.x)*(1.-smoothstep(.73,.80,p.x));
    light+=vec3(.2,.74,1.)*ray*band(p.x-(.43+.4*a),.09)*beat;
    light+=vec3(.57,.95,.18)*smoothstep(.81,.87,p.x)*band(p.y-(.45+.20*a),.016)*beat;
    tint=vec3(.24,.76,1.);
  }else if(kind<4.5){
-   // Lens the rainy architecture around the displaced gravity well.
+   // Lens the rainy architecture around the gravity well.
    vec2 q=p-vec2(.433,.174);float r=length(metric(q));
    float lens=band(r-.109,.038)*(.18*idle+.92*beat);
-   bg+=vec2(-q.y,q.x)*lens*.22;prop.y+=.006*idle;
+   bg+=vec2(-q.y,q.x)*lens*.22;
    light+=vec3(.6,.39,.70)*band(r-.094-.08*a,.008)*beat*(1.-m.g);
    tint=vec3(.92,.38,.52);
  }else if(kind<5.5){
    // Ranks respond in sequence from the distant landing to the viewer.
    float ranks=(1.-m.g)*smoothstep(.07,.25,abs(p.x-.5));
-   prop.y+=.004*idle;bg.y+=.002*idle*ranks;
+   bg.y+=.002*idle*ranks;
    light+=vec3(.24,.53,.98)*ranks*band(p.y-(.16+.50*a),.034)*beat;
    light+=vec3(.88,.76,.50)*band(length(metric(p-vec2(.50,.088)))-.047,.011)*(.25*idle+beat);
    tint=vec3(.48,.68,1.);
  }else{
-   // Arm and body stay together. Only the shield recoils at contact.
-   float recoil=sin(a*18.)*exp(-a*6.)*step(.0001,a);
-   prop.x-=.019*recoil;prop.y+=.006*recoil;
+   // Light expands from the shield impact.
    float r=length(metric(p-vec2(.922,.437)));
    light+=vec3(.45,.80,1.)*band(r-.22*a,.016)*beat*exp(-r*5.);
    tint=vec3(.20,.9,1.);
