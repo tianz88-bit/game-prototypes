@@ -80,6 +80,12 @@ void main(){
    vec3 movedOrbit=plate(bg)+ink(prop)-plate(prop);
    c=mix(c,movedOrbit,m.r*orbit);
  }
+ // Evaluate on the moving silhouette so the narrow outer rim stays attached on tilt.
+ vec2 pixel=vec2(2./1024.,2./1536.);
+ float around=max(max(maskAt(person+vec2(pixel.x,0.)).g,maskAt(person-vec2(pixel.x,0.)).g),
+                  max(maskAt(person+vec2(0.,pixel.y)).g,maskAt(person-vec2(0.,pixel.y)).g));
+ float rim=max(around-character,0.)*m.r*(1.-feature);
+ c+=rim*tint*.20;
  float en=clamp(length(tilt)*1.2+.34*idle+.65*beat,0.,1.);
  float phase=p.x*.81-p.y*.61-travel*.68+.08*sin(t*.49);
  vec3 spectral=mix(tint,.58+.42*cos(6.283*(phase+vec3(.04,.73,.48))),.58);
