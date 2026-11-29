@@ -65,17 +65,21 @@ export interface Fighter {
   strips: [StripTile[], StripTile[], StripTile[]];
   reelPos: [number, number, number];
   cooldown: number;
-  /** Cooldown already paid off by Quick beyond 100%, applied after the next landing. */
-  quickBank: number;
   spinLeft: number;
   spinTotal: number;
   /** This spin lands a super (the move reel lands last, slowly). */
   tease: boolean;
   /** A landed result is waiting for Execute or Pocket. */
   landed: boolean;
+  /** Completed cooldowns waiting behind the current decision (capped at `bank.maxRolls`). */
+  banked: number;
+  /** The current spin is a banked roll sliding in (short spin). */
+  quick: boolean;
   pocket: PocketTile[];
-  /** Number of tile types the pocket can hold; each type stacks up to the stack cap. */
+  /** Number of tile types the pocket can hold; each type stacks up to `stackCap`. */
   pocketSize: number;
+  /** Most tiles of one type the pocket holds (3 allows supers; floor 1 enemies get 2). */
+  stackCap: number;
   aiWait: number;
 }
 
@@ -145,7 +149,28 @@ function shuffle<T>(rng: Rng, list: T[]): T[] {
   return list;
 }
 
-export interface FighterScale { hp: number; atk: number }
+/** Enemy scaling. `speedTo`/`speedPull` blend the enemy's speed towards a target (floor 1 cadence). */
+export interface FighterScale { hp: number; atk: number; speedTo?: number; speedPull?: number; stackCap?: number }
+
+/**
+ * Scaling for an enemy on `floor`: HP and attack grow per floor. Floor 1 is
+ * gentler (`run.floor1`): lower enemy attack, so stacked multipliers do not
+ * one-shot a starter, with more enemy HP to keep the fight's length, and enemy speed pulled towards the player's, so both
+ * act at a similar cadence. Floor 1 enemies can cap their stacks below 3,
+ * so they cannot build supers.
+ */
+export function enemyScale(floor: number, player: Fighter): FighterScale {
+  const r = tune.run;
+  const f = floor - 1;
+  const first = floor === 1 ? r.floor1 : null;
+  return {
+    hp: (1 + f * r.enemyHpPerFloor) * (first?.enemyHp ?? 1),
+    atk: (1 + f * r.enemyAtkPerFloor) * (first?.enemyAtk ?? 1),
+    speedTo: player.stats.speed,
+    speedPull: first?.speedMatch ?? 0,
+    stackCap: first?.enemyStackCap,
+  };
+}
 
 export function makeFighter(side: Side, spec: MonsterSpec, scale: FighterScale = { hp: 1, atk: 1 }): Fighter {
   let hp = 0;
@@ -177,6 +202,7 @@ export function makeFighter(side: Side, spec: MonsterSpec, scale: FighterScale =
   pocketSize += soul.pocket;
   hp = Math.round(hp * scale.hp);
   stats.atk *= scale.atk;
+  if (scale.speedTo !== undefined) stats.speed += (scale.speedTo - stats.speed) * (scale.speedPull ?? 0);
   const breakMult = tune.armour[armour].breakMult;
   const parts: PartState[] = SLOTS.map((slot) => {
     const id = spec.build[slot];
@@ -189,7 +215,8 @@ export function makeFighter(side: Side, spec: MonsterSpec, scale: FighterScale =
     shield: Math.round(hp * (soul.startShieldPct ?? 0)), shieldMult: Math.max(0.2, shieldMult),
     stats, armour, parts, strips: [[], [], []], reelPos: [0, 0, 0],
     cooldown: tune.timing.baseCooldownSec * (side === 'player' ? 0.35 : 0.55),
-    quickBank: 0, spinLeft: 0, spinTotal: 0, tease: false, landed: false, pocket, pocketSize, aiWait: 0,
+    banked: 0, quick: false, spinLeft: 0, spinTotal: 0, tease: false, landed: false, pocket, pocketSize, aiWait: 0,
+    stackCap: scale.stackCap ?? tune.pocket.stackCap,
   };
 }
 
@@ -369,7 +396,7 @@ export function stackIndex(f: Fighter, id: TileId): number {
 
 /** What Pocket would store and discard right now, without changing anything. */
 export function planPocket(f: Fighter) {
-  const cap = tune.pocket.stackCap;
+  const cap = f.stackCap;
   const tiles = visibleTiles(f).filter((t) => !t.line && t.id !== 'blank' && !t.broken);
   const counts = new Map(pocketGroups(f).map((g) => [g.id, g.count] as [TileId, number]));
   // Duplicates of held tiles first, then move, target and mutator tiles.
@@ -389,7 +416,7 @@ export function planPocket(f: Fighter) {
 
 /** How many more tiles the pocket could take (free stack space plus empty type slots). */
 export function pocketRoom(f: Fighter): number {
-  const cap = tune.pocket.stackCap;
+  const cap = f.stackCap;
   const groups = pocketGroups(f);
   return groups.reduce((s, g) => s + Math.max(0, cap - g.count), 0) + Math.max(0, f.pocketSize - groups.length) * cap;
 }
@@ -443,6 +470,7 @@ function breakPart(c: Combat, f: Fighter, index: number) {
   f.pocket = f.pocket.filter((t) => t.part !== index);
   const cancelled = f.landed;
   f.landed = false;
+  if (cancelled) nextRoll(c, f);
   c.events.push({ type: 'break', side: f.side, part: index, cancelled });
 }
 
@@ -503,11 +531,8 @@ function applyQuick(f: Fighter, stack: number) {
 
 /** Cut the next cooldown by a share of the base; anything past zero carries over. */
 function cutCooldown(f: Fighter, share: number) {
+  // Past zero, the overflow completes cooldowns (banked rolls) on the next tick.
   f.cooldown -= tune.timing.baseCooldownSec * share;
-  if (f.cooldown < 0) {
-    f.quickBank += -f.cooldown;
-    f.cooldown = 0;
-  }
 }
 
 function gainShield(c: Combat, f: Fighter, amount: number): number {
@@ -558,6 +583,7 @@ export function execute(c: Combat, side: Side): boolean {
     c.events.push({ type: 'miss', side: other(side), reason: 'WHIFF' });
   }
   checkEnd(c);
+  nextRoll(c, f);
   return true;
 }
 
@@ -578,8 +604,9 @@ export function pocket(c: Combat, side: Side): boolean {
   // Optional tempo refund for pocketing (`pocket.cooldownRefund`, 0 = none).
   // Hoarder doubles the refund.
   const refund = tune.pocket.cooldownRefund * (soulStats(f.soul).refundMult ?? 1);
-  f.cooldown = Math.max(0, f.cooldown - tune.timing.baseCooldownSec * refund);
+  cutCooldown(f, refund);
   f.landed = false;
+  nextRoll(c, f);
   return true;
 }
 
@@ -634,23 +661,45 @@ function checkEnd(c: Combat) {
 
 // ---------------------------------------------------------------- time
 
-function startSpin(c: Combat, f: Fighter) {
-  if (f.landed) c.events.push({ type: 'lost', side: f.side });
+/**
+ * Spin the reels. A banked roll uses a short spin (`bank.slideSpinSec`,
+ * a quick reel stop) since its cooldown already ran out.
+ */
+function startSpin(c: Combat, f: Fighter, banked = false) {
   f.landed = false;
   buildStrips(c, f);
   const m = executeMatches(f);
   f.tease = m.tier >= 3 && isTarget(m.target);
-  const t = tune.timing;
-  f.spinTotal = t.spinSec + 2 * t.reelStaggerSec + (f.tease ? t.superTeaseSec : 0);
+  f.quick = banked;
+  f.spinTotal = spinLength(f) + (f.tease ? tune.timing.superTeaseSec : 0);
   f.spinLeft = f.spinTotal;
   c.events.push({ type: 'spin', side: f.side, tease: f.tease });
+}
+
+const spinLength = (f: Fighter) => (f.quick ? tune.bank.slideSpinSec : tune.timing.spinSec + 2 * tune.timing.reelStaggerSec);
+
+/** After a decision: the next banked roll slides in, or the machine waits for the cooldown. */
+function nextRoll(c: Combat, f: Fighter) {
+  if (c.winner || f.landed || f.spinLeft > 0 || f.banked <= 0) return;
+  f.banked--;
+  startSpin(c, f, true);
+}
+
+/** A cooldown ran out: spin now if the machine is idle, otherwise bank the roll (or lose it past the cap). */
+function cooldownDone(c: Combat, f: Fighter) {
+  if (!f.landed && f.spinLeft <= 0) startSpin(c, f);
+  else if (f.banked < tune.bank.maxRolls) f.banked++;
+  else c.events.push({ type: 'lost', side: f.side });
 }
 
 /** Seconds after spin start at which a reel lands. On a tease the move reel lands last. */
 export function reelLandTime(f: Fighter, reel: ReelIndex): number {
   const t = tune.timing;
-  if (f.tease) return reel === 0 ? t.spinSec + 2 * t.reelStaggerSec + t.superTeaseSec : t.spinSec + (reel - 1) * t.reelStaggerSec;
-  return t.spinSec + reel * t.reelStaggerSec;
+  const base = spinLength(f);
+  const stagger = f.quick ? base / 4 : t.reelStaggerSec;
+  const first = base - 2 * stagger;
+  if (f.tease) return reel === 0 ? base + t.superTeaseSec : first + (reel - 1) * stagger;
+  return first + reel * stagger;
 }
 
 export function tick(c: Combat, dt: number) {
@@ -670,14 +719,17 @@ export function tick(c: Combat, dt: number) {
         f.spinLeft = 0;
         f.landed = true;
         f.aiWait = 0;
-        f.cooldown = Math.max(0, tune.timing.baseCooldownSec - f.quickBank);
-        f.quickBank = Math.max(0, f.quickBank - tune.timing.baseCooldownSec);
         c.events.push({ type: 'land', side });
       }
       continue;
     }
-    f.cooldown -= dt * f.stats.speed * (f.landed ? tune.timing.decideCooldownRate : 1);
-    if (f.cooldown <= 0) startSpin(c, f);
+    // The cooldown runs at full rate between spins, decisions included; each
+    // time it completes the machine gets one roll (spun now, or banked).
+    f.cooldown -= dt * f.stats.speed;
+    while (f.cooldown <= 0 && !c.winner) {
+      f.cooldown += tune.timing.baseCooldownSec;
+      cooldownDone(c, f);
+    }
   }
   enemyThink(c, dt);
 }

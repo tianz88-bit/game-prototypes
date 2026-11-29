@@ -1,7 +1,6 @@
 {
   "timing": {
     "baseCooldownSec": 3.2,
-    "decideCooldownRate": 0.7,
     "spinSec": 0.7,
     "reelStaggerSec": 0.22,
     "superTeaseSec": 0.7,
@@ -77,6 +76,10 @@
     "scale": { "slash": 0.8, "crush": 1, "pierce": 0.9, "exotherm": 0.8, "breakMult": 1.2 },
     "plate": { "slash": 0.7, "crush": 0.9, "pierce": 0.7, "exotherm": 1.1, "breakMult": 1.6 }
   },
+  "bank": {
+    "maxRolls": 3,
+    "slideSpinSec": 0.35
+  },
   "pocket": {
     "defaultSize": 6,
     "stackCap": 3,
@@ -109,6 +112,7 @@
     "payoutMult": 1.8,
     "enemyHpPerFloor": 0.08,
     "enemyAtkPerFloor": 0.05,
+    "floor1": { "enemyAtk": 0.7, "enemyHp": 1.25, "speedMatch": 0.2, "enemyStackCap": 2 },
     "offerCount": 3
   },
   "feel": {
