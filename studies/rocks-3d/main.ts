@@ -15,10 +15,12 @@ import type { PlanetFrame } from '../../prototypes/steroids-alpha/src/render/pla
 import { TUNE } from '../../prototypes/steroids-alpha/sim/tune';
 
 const DPR = Math.min(window.devicePixelRatio || 1, 2); // DPR rule: sharp on phones, capped
+// Muted stone families (owner, 29 November 2026): greyed versions of the painted ochre, lavender and
+// teal, so rocks read as stone and the gold ore carries the colour.
 const FAMILIES = [
-  { name: 'ochre', color: '#d08a5e' },
-  { name: 'lavender', color: '#8d86c2' },
-  { name: 'teal', color: '#4f8ea6' },
+  { name: 'ochre', color: '#a98d74' },
+  { name: 'lavender', color: '#8b8698' },
+  { name: 'teal', color: '#71898b' },
 ];
 const GOLD = new THREE.Color('#f5c331');
 const LEMON = new THREE.Color('#ffe066');
@@ -69,6 +71,40 @@ const randDir = (r: () => number) => new THREE.Vector3(r() * 2 - 1, r() * 2 - 1,
 // Shimmer for ore (gold veins, geode crystals): toon shading plus hard sun glints on facets that face
 // the half-vector between the sun and the top-down view (they flash as the rock tumbles), and a
 // per-facet twinkle that keeps going at night so ore stays readable in the dark.
+// Stone: toon shading with a painted grain (stepped blotches and pale specks from 3D value noise in
+// the object's own space, so the pattern sticks to the rock as it tumbles) on top of the facet colours.
+const NOISE = `
+  float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float vnoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }`;
+function stoneMaterial(): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: bands, emissive: '#ffffff', emissiveIntensity: 0 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float n = vnoise(vObj * 4.5) * 0.6 + vnoise(vObj * 12.0) * 0.4;
+        diffuseColor.rgb *= 1.0 - 0.16 * smoothstep(0.6, 0.63, n) + 0.1 * (1.0 - smoothstep(0.32, 0.35, n));`);
+  };
+  m.customProgramCacheKey = () => 'stone';
+  return m;
+}
+
+/** Slight per-facet colour drift, so flat faces of the same stone are not all one swatch. */
+function varyFaces(body: THREE.BufferGeometry, r: () => number, amount: number): void {
+  const c = body.attributes.color as THREE.BufferAttribute;
+  for (let f = 0; f < c.count; f += 3) {
+    const k = 1 + (r() - 0.5) * 2 * amount, warm = (r() - 0.5) * amount * 0.5;
+    for (let v = 0; v < 3; v++) c.setXYZ(f + v, c.getX(f + v) * k * (1 + warm), c.getY(f + v) * k, c.getZ(f + v) * k * (1 - warm));
+  }
+}
+
 const shimmerUniforms = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 0, 1) }, uDay: { value: 1 } };
 function shimmerMaterial(): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: bands, emissive: '#ffffff', emissiveIntensity: 0 });
@@ -145,10 +181,10 @@ function geodeModel(seed: number, shell: THREE.Color): Part & { ore: Part } {
   }
   body.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const parts: THREE.BufferGeometry[] = [];
-  const count = 6 + Math.floor(r() * 3);
+  const count = 3 + Math.floor(r() * 3); // 3 to 5 crystals per cluster
   for (let k = 0; k < count; k++) {
-    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.42, x = Math.cos(a) * d, z = Math.sin(a) * d;
-    const h = (0.75 - d * 0.6) * (0.7 + r() * 0.5), w = 0.11 + r() * 0.06;
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.34, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const h = 0.3 + r() * 0.75 - d * 0.4, w = 0.12 + r() * 0.06; // stubs to long spikes
     const prism = new THREE.CylinderGeometry(w, w * 1.1, h * 0.55, 5, 1);
     prism.translate(0, h * 0.275, 0);
     const tip = new THREE.ConeGeometry(w, h * 0.45, 5, 1);
@@ -187,6 +223,7 @@ function rockModel(seed: number, stage: number, family: number, rich: boolean): 
   };
   colored(g, new THREE.Color(FAMILIES[family].color));
   const rock = facetAndHull(g);
+  varyFaces(rock.body, r, 0.07);
   if (!rich) return { rock, veins: null, geodes: [] };
   const grow = stage === 0 ? 1 : stage === 1 ? 1.25 : 1.5; // small fragments carry proportionally bigger ore
   // Gold veins: jagged cracks walked over the upper surface from one start, as thick shimmering tubes.
@@ -221,7 +258,7 @@ function rockModel(seed: number, stage: number, family: number, rich: boolean): 
   return { rock, veins: facetAndHull(mergeGeometries(tubes)!), geodes };
 }
 
-interface Rock { group: THREE.Group; spin: THREE.Group; shadow: THREE.Mesh; mats: THREE.MeshToonMaterial[]; x: number; y: number; vx: number; vy: number; radius: number; spinRate: number; wobble: number; phase: number; flash: number; }
+interface Rock { group: THREE.Group; spin: THREE.Group; shadow: THREE.Mesh; mats: THREE.MeshToonMaterial[]; x: number; y: number; vx: number; vy: number; radius: number; spinRate: number; tumbleRate: number; wobble: number; phase: number; flash: number; }
 const rocks: Rock[] = [];
 const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
 const shadowGeo = new THREE.CircleGeometry(1, 28);
@@ -232,9 +269,11 @@ function addPart(parent: THREE.Object3D, part: Part, mat: THREE.Material, line: 
   parent.add(mesh);
   return mesh;
 }
+/** Tumble speed by size (owner): small fragments spin fastest, parents slowest. */
+const TUMBLE = [0.5, 1, 1.9];
 function addRock(seed: number, stage: number, family: number, rich: boolean, x: number, y: number): void {
   const m = rockModel(seed, stage, family, rich), radius = TUNE.asteroid.radius[stage];
-  const stone = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: bands, emissive: '#ffffff', emissiveIntensity: 0 });
+  const stone = stoneMaterial();
   const ore = shimmerMaterial();
   const group = new THREE.Group(), spin = new THREE.Group();
   group.add(spin);
@@ -252,7 +291,7 @@ function addRock(seed: number, stage: number, family: number, rich: boolean, x: 
   shadow.renderOrder = -1;
   scene.add(group, shadow);
   const r = rng(seed * 13 + 5), a = r() * Math.PI * 2, speed = TUNE.asteroid.speedMin + r() * (TUNE.asteroid.speedMax - TUNE.asteroid.speedMin);
-  rocks.push({ group, spin, shadow, mats: [stone, ore], x, y, vx: Math.cos(a) * speed * 0.5, vy: Math.sin(a) * speed * 0.5, radius, spinRate: (r() - 0.5) * 0.9, wobble: 0.12 + r() * 0.14, phase: r() * 6, flash: 0 });
+  rocks.push({ group, spin, shadow, mats: [stone, ore], x, y, vx: Math.cos(a) * speed * 0.5, vy: Math.sin(a) * speed * 0.5, radius, spinRate: (r() < 0.5 ? -1 : 1) * (0.25 + r() * 0.25) * TUMBLE[stage], tumbleRate: TUMBLE[stage], wobble: 0.12 + r() * 0.14, phase: r() * 6, flash: 0 });
 }
 
 // --- Phaser scene: ground below, Extern (Three rocks) in the middle, ship and labels above ----------
@@ -353,7 +392,7 @@ class RocksScene extends Phaser.Scene {
       if (rock.y < -m) rock.y += H + 2 * m; else if (rock.y > H + m) rock.y -= H + 2 * m;
       rock.group.position.set(rock.x, -rock.y, 0);
       if (tumble) {
-        rock.phase += dt;
+        rock.phase += dt * rock.tumbleRate;
         rock.spin.rotation.set(Math.sin(rock.phase * 0.7) * rock.wobble, Math.cos(rock.phase * 0.5) * rock.wobble, rock.spin.rotation.z + rock.spinRate * dt);
       }
       rock.flash = Math.max(0, rock.flash - dt * 6);
