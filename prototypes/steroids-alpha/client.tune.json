@@ -42,6 +42,7 @@
     "hoverLightHeight": 60,
     "hoverLightOpacity": 0.5,
     "nightObjectDim": 0.1,
+    "rocks3d": 1,
     "nightShipDim": 0.3,
     "thrusterTurnDegPerSec": 30,
     "thrusterAccel": 30,

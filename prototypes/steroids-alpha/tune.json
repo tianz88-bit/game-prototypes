@@ -358,6 +358,7 @@
     "richMax": 2,
     "richMineralFactor": 3,
     "richHpFactor": 2,
+    "richRadiusFactor": 0.85,
     "richRespawnSeconds": 20,
     "pickupVersion": 1,
     "pickupMagnetReach": 64,

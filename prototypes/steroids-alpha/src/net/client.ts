@@ -9,7 +9,7 @@ import type { BaseLayout } from '../../sim/clanBase';
 //  - other ships: buffered snapshots, drawn interpDelayMs in the past and interpolated.
 import { TUNE, stepSeconds } from '../../sim/tune';
 import { copyShip, muzzleShot, stepShip, shipVelocity } from '../../sim/ship';
-import { asteroidPos } from '../../sim/asteroids';
+import { asteroidPos, asteroidRadius } from '../../sim/asteroids';
 import { richCrystalHit } from '../render/crystalChipMotion';
 import type { CrystalChipEvent } from '../render/crystalChipMotion';
 import type { Asteroid } from '../../sim/asteroids';
@@ -636,7 +636,7 @@ export class NetClient {
   private stepBullets(deltaMs: number): void {
     const dt = deltaMs / 1000;
     const tick = this.asteroidTick();
-    const rocks = [...this.asteroids.values()].map((a) => ({ p: asteroidPos(a, tick, TUNE), r: TUNE.asteroid.radius[a.size] }));
+    const rocks = [...this.asteroids.values()].map((a) => ({ p: asteroidPos(a, tick, TUNE), r: asteroidRadius(a, TUNE) }));
     const ships = this.remoteRender().map((r) => r.s);
     this.bullets = this.bullets.filter((b) => {
       b.x = wrap(b.x + b.vx * dt, W);
