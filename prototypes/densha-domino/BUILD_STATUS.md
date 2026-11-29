@@ -19,7 +19,7 @@ Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain 
 - Train head redesign (pointier Shinkansen nose, head coloured to contrast with the track) briefed to Codex; art and R2 upload wait on the owner's approval.
 - BRIEF.md did not cover reversing in the tutorial; the new level 5 is my design from the owner's note. Owner to confirm the lesson and its place (before Double Departure).
 - Setup chains: the evidence that stopped them came partly from the cascade designer, whose generator was broken. Rerun it before treating the idea as closed?
-- 3D art: waiting on the owner's choices (rendered sprites vs real-time, the three dev dependency, who makes the art, board style).
+- 3D trains: tried as a study (Three.js cab with a Shinkansen nose, rendered in the board view) and dropped by the owner on 29 November 2026; trains stay 2D and Codex owns the art. No 3D code or dependency was added to the repo.
 - itch.io demo length (levels 1 to 20 proposed) not built. BRIEF.md may need it.
 
 ## Known issues
@@ -29,4 +29,4 @@ Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain 
 - Generated levels have par 4 to 6 only.
 
 ## Next proposed step
-Owner plays the live build: the zoom feel, the draining meter and level 5. Then decide on the cascade rerun and the 3D art questions.
+Owner plays the live build: the zoom feel, the draining meter and level 5. Codex's v2 Shinkansen cab art (owner-picked) waits on the owner's R2 upload approval; after the upload, redeploy and verify levels 1, 5 and 12. Decide whether to rerun the fixed cascade designer.
