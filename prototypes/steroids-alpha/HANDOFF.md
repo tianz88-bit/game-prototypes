@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-11-29 claude 3D asteroids (Three.js inside Phaser)
+DID: Owner 29 Nov, from studies/rocks-3d. Asteroids are cel-shaded 3D rocks drawn by Three.js through a Phaser Extern on a shared WebGL2 context (same depth as painted rocks). One belt stone with grain; mineral rocks have a small core, attached geodes (3-5 big crystals) and gold veins in a shimmer material; damage shows cracks, hits flash; small rocks tumble faster. Mineral rock hitbox is asteroid.richRadiusFactor 0.85 smaller (owner choice), via sim asteroidRadius().
+FILES: src/render/rocks3d.ts (new), src/main.ts (WebGL2 context), src/scenes/flight.ts (renderer pick, radius, rockMode hook), sim/asteroids.ts, sim/world.ts, sim/bots.ts, src/net/client.ts, tune.json, client.tune.json render.rocks3d, sim/liveConfig.ts, root package.json (three 0.187.0 pinned).
+SEAM: rock renderer contract unchanged (begin/draw/end). New live switch clientTune.render.rocks3d (0/1); ?rocks3d=0 forces painted rocks. Without WebGL2, painted rocks as before.
+CROSS: src/render/rocks3d.ts and flight rock wiring are codex lane. Gates pass; tutorial browser check desktop + phone (3D and ?rocks3d=0) with no console errors.
+FOR codex: rock look now lives in rocks3d.ts (colours, bands, outline px, geode sizes). Painted rock art remains the fallback; please keep it loading.
+
 ## 2026-11-28 claude Warzone round flow and readability
 DID: Owner 28 Nov.
 - Big centred moments: a pre-war "WARZONE · waiting for pilots" status, a countdown number (red for the last 5 s), a "WAR!" banner with your role and goal plus a red flash for 3 s, a release warning, and an outcome summary.
@@ -112,11 +119,3 @@ FILES: Tune, shared World/ship/config, evolution lab and balance/pickup/sim regr
 SEAM: Economy epoch3 migrates epoch2 buy prices and evolution entry; fighter shield bonus uses shared maxShield and current regen cap. Mining factor scales minerals independently of resource cargo.
 CROSS: Type/build, sim/config/bank/evolution and 10 matched seeds per goal. Median first purchase 6.25→7.5s, full shop 139→155s, owned cruisers ~70→79s.
 FOR claude: Deferred. Perfect-hit max Falcon vs fresh Sparrow 1.07→1.33s. Candidate only; included in paired release branch.
-
-## 2026-11-19 codex missile fixes
-DID: Fighters launch from desktop/touch HUD or keyboard even when a late input is discarded. Artillery turns sooner after launch and returns forward with no lock. Cruiser reload is 12s per missile.
-FILES: Room, ship/world/live config, intents/Flight, evolution lab and capital regression.
-SEAM: Shared chassis-dependent refill for prediction/authority/HUD. New config factor upgrades earlier artillery records once. Wire layout is unchanged.
-CROSS: Build/typecheck, full simulation, live config, evolution lab and real browser controls pass.
-FOR claude: Deferred. Progression and fighter base stats are discussion only. Candidate includes the prior tutorial and pickup work.
-

@@ -64,6 +64,8 @@ import type { Look } from '../../sim/unlocks';
 import { drawOrdnance, drawExplosionCore, drawBullet, drawDrone, drawHitSpark } from '../render/worldArt';
 import { PixelRocks } from '../render/rockPixels';
 import { PaintedRocks, paintedRocksReady } from '../render/rockPainted';
+import { Rocks3D, rocks3dAvailable } from '../render/rocks3d';
+import { asteroidRadius } from '../../sim/asteroids';
 
 const W = TUNE.world.width;
 const H = TUNE.world.height;
@@ -91,7 +93,7 @@ export class FlightScene extends Phaser.Scene {
   private world!: Phaser.GameObjects.Graphics;
   private ordnanceCues!: Phaser.GameObjects.Graphics;
   /** Painted rocks (owner art); the pixel rocks only if that art failed to load. */
-  private rocks!: PixelRocks | PaintedRocks;
+  private rocks!: PixelRocks | PaintedRocks | Rocks3D;
   private hullBorder!: Phaser.GameObjects.Graphics;
   private hullHitAt=-1e9;
   private missileTrails = new Map<number, {x:number;y:number;at:number}[]>();
@@ -209,6 +211,7 @@ export class FlightScene extends Phaser.Scene {
       this.combatSprites?.destroy();
       this.crystalChips?.destroy();
       this.buildingRigs?.destroy();
+      if(this.rocks instanceof Rocks3D)this.rocks.destroy();
       for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
       for(const ship of this.ships.values())ship.destroy();
       this.ships.clear();this.orbitalUi.clear();
@@ -231,6 +234,7 @@ export class FlightScene extends Phaser.Scene {
     this.buildingRigs?.destroy();
     for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
     for(const ship of this.ships.values())ship.destroy();
+    if(this.rocks instanceof Rocks3D)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
     this.siegeTexts=[];
     this.orbitalUi.clear();
@@ -243,7 +247,8 @@ export class FlightScene extends Phaser.Scene {
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
     this.world = this.add.graphics().setDepth(15);
     this.ordnanceCues = this.add.graphics().setDepth(27);
-    this.rocks = paintedRocksReady() ? new PaintedRocks(this) : new PixelRocks(this);
+    // 3D rocks on WebGL2 (owner, 29 November 2026); painted, then pixel rocks, otherwise.
+    this.rocks = rocks3dAvailable(this) ? new Rocks3D(this) : paintedRocksReady() ? new PaintedRocks(this) : new PixelRocks(this);
     this.turretGfx = this.add.graphics().setDepth(23);
     this.orbitGfx=this.add.graphics().setDepth(899);
     this.landingGfx=this.add.graphics().setDepth(26).setBlendMode(Phaser.BlendModes.ADD);
@@ -737,6 +742,11 @@ export class FlightScene extends Phaser.Scene {
   private objectLight(dim = clientTune.render.nightObjectDim): number {
     const night = 1 - (this.frame.brightness - 0.3) / 0.7;
     return 1 - dim * Math.max(0, Math.min(1, night));
+  }
+
+  /** Which rock renderer is in use, and how many 3D rocks are drawn (test hook). */
+  rockMode(): { mode: string; drawn: number } {
+    return this.rocks instanceof Rocks3D ? { mode: 'rocks3d', drawn: this.rocks.count() } : { mode: this.rocks instanceof PaintedRocks ? 'painted' : 'pixel', drawn: 0 };
   }
 
   /** World position to screen, through the planet projection. scale is screen pixels per world unit there. */
@@ -1650,7 +1660,7 @@ export class FlightScene extends Phaser.Scene {
     const light = this.objectLight();
     this.rocks.begin();
     for (const { a, x, y } of this.net.asteroidRender()) {
-      const r = TUNE.asteroid.radius[a.size];
+      const r = asteroidRadius(a, TUNE);
       if (!this.toScreen(x, y).visible) continue;
       const flash = now - (this.net.asteroidHitAt.get(a.id) ?? -1e9) < 90;
       const full = TUNE.asteroid.hp[a.size] * (a.rich ? TUNE.asteroid.richHpFactor : 1);

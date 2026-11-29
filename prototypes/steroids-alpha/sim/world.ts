@@ -6,7 +6,7 @@ import type {PickupKind} from './pickups';
 import type { Tune } from './tune';
 import { walletCap, damageScale, primaryDamageScale, maxShield, mineralBalance, hullCapacity, shieldRegen, shipVelocity, muzzleShot, newShip, shipRadius, stepShip } from './ship';
 import type { AssistTarget, ShipInput, ShipState } from './ship';
-import { asteroidMass, asteroidPos, splitAsteroid } from './asteroids';
+import { asteroidMass, asteroidPos, asteroidRadius, splitAsteroid } from './asteroids';
 import type { Asteroid } from './asteroids';
 import { wrap, wrapDelta, angleDelta } from './wrap';
 import { TURRET_SIDE, turretCount, turretPosition } from './turrets';
@@ -339,7 +339,7 @@ export class World {
       let clear = Infinity;
       for (const rock of this.asteroids.values()) {
         const p = asteroidPos(rock, this.tick, t);
-        clear = Math.min(clear, Math.hypot(wrapDelta(x, p.x, t.world.width), wrapDelta(y, p.y, t.world.height)) - t.asteroid.radius[rock.size]);
+        clear = Math.min(clear, Math.hypot(wrapDelta(x, p.x, t.world.width), wrapDelta(y, p.y, t.world.height)) - asteroidRadius(rock, t));
       }
       if (clear > best.clear) best = { x, y, clear };
     }
@@ -352,7 +352,7 @@ export class World {
     let clear = Infinity;
     for (const rock of this.asteroids.values()) {
       const p = asteroidPos(rock, this.tick, t);
-      clear = Math.min(clear, Math.hypot(wrapDelta(x, p.x, t.world.width), wrapDelta(y, p.y, t.world.height)) - t.asteroid.radius[rock.size]);
+      clear = Math.min(clear, Math.hypot(wrapDelta(x, p.x, t.world.width), wrapDelta(y, p.y, t.world.height)) - asteroidRadius(rock, t));
     }
     return clear;
   }
@@ -522,7 +522,7 @@ export class World {
       if (!spent) {
         for (const a of this.asteroids.values()) {
           const p = pos.get(a.id);
-          if (!p || !hits(b.x, b.y, p.x, p.y, t.asteroid.radius[a.size] + t.weapon.bulletRadius)) continue;
+          if (!p || !hits(b.x, b.y, p.x, p.y, asteroidRadius(a, t) + t.weapon.bulletRadius)) continue;
           this.damageAsteroid(a, p, b.damage, b.vx, b.vy, pos, true, b.owner);
           spent = true;
           break;
@@ -649,7 +649,7 @@ export class World {
       for (const a of this.asteroids.values()) {
         const p = pos.get(a.id);
         const sr = shipRadius(s.hullMax, t, s.chassis);
-        if (!p || !this.sweptHit(id, s, p.x, p.y, t.asteroid.radius[a.size] + sr)) continue;
+        if (!p || !this.sweptHit(id, s, p.x, p.y, asteroidRadius(a, t) + sr)) continue;
         let dx = wrapDelta(p.x, s.x, W);
         let dy = wrapDelta(p.y, s.y, H);
         const len = Math.hypot(dx, dy);
@@ -767,7 +767,7 @@ export class World {
         for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !this.allies(id, oid)) consider(o.x, o.y, 0, 2,'s'+oid);
         for (const a of this.asteroids.values()) {
           const p = pos.get(a.id);
-          if (p) consider(p.x, p.y, t.asteroid.radius[a.size], 0,'a'+a.id);
+          if (p) consider(p.x, p.y, asteroidRadius(a, t), 0,'a'+a.id);
         }
         const target = best as Target | null;
         if(capital&&!target&&st.left[i]>0){st.left[i]=0;st.lock[i]='';st.cd[i]=Math.ceil(c.pauseSeconds*t.net.tickHz);}
@@ -1003,7 +1003,7 @@ export class World {
         if (!hit) {
           for (const a of this.asteroids.values()) {
             const p = pos.get(a.id);
-            if (!p || rel(o, p.x, p.y).d > t.asteroid.radius[a.size] + t.missile.radius*(o.heavy?t.missileCruiser.radiusFactor:1)) continue;
+            if (!p || rel(o, p.x, p.y).d > asteroidRadius(a, t) + t.missile.radius*(o.heavy?t.missileCruiser.radiusFactor:1)) continue;
             this.damageAsteroid(a, p, o.damage, Math.cos(o.heading), Math.sin(o.heading), pos, false, o.owner);
             hit = true;
             break;
@@ -1300,7 +1300,7 @@ export class World {
     // also leave fuel for the clan treasury; nowhere else leaves a second cargo.
     const hot = this.inHotZone(at.x, at.y) ? this.tune.hotZone.mineralMultiplier : 1;
     const fuel = this.layout && !this.siege ? this.tune.salvage.perMineral : 0;
-    this.spillMinerals(at.x, at.y, this.tune.asteroid.mineralYield[a.size] * (a.rich ? this.tune.asteroid.richMineralFactor : 1), this.tune.asteroid.radius[a.size] * 0.5, 0, fuel, this.tune.asteroid.miningMineralFactor * hot);
+    this.spillMinerals(at.x, at.y, this.tune.asteroid.mineralYield[a.size] * (a.rich ? this.tune.asteroid.richMineralFactor : 1), asteroidRadius(a, this.tune) * 0.5, 0, fuel, this.tune.asteroid.miningMineralFactor * hot);
     if ((!this.tutorial||this.tutorialMinerals)&&this.rng() < this.tune.asteroid.healthDropChance) this.addPickup(at.x, at.y, 'heal', 0);
     for (const child of splitAsteroid(a, at, dirX, dirY, damage, this.tick, () => this.newAsteroidId(), this.rng, this.tune)) {
       this.asteroids.set(child.id, child);

@@ -1,5 +1,7 @@
 ## Current milestone
 
+3D asteroids (owner, 29 November 2026): cel-shaded Three.js rocks inside the Phaser scene on WebGL2, mineral rocks with geodes and shimmering gold, mineral hitbox 15% smaller. Painted rocks remain the fallback. See HANDOFF 2026-11-29.
+
 Warzone round flow (owner, 28 November 2026): waiting status, big countdown, WAR! start, timer and attacker tickets, one bot a side, pad/gate spawns, outcome summary. See HANDOFF 2026-11-28.
 
 
@@ -13,6 +15,9 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+
+- 3D asteroids: src/render/rocks3d.ts draws every rock as a chiselled low-poly stone (one belt colour, painted grain, 5 toon bands, navy outline) through a Phaser Extern sharing the WebGL2 context. Mineral rocks: smaller core, 2-3 geodes with 3-5 big crystals, gold veins; ore uses a shimmer material (sun glints, twinkle, night glow). Damage shows cracks at 70% and 35% health, hits flash white, smaller rocks tumble faster, shadows follow the sun.
+- Mineral-rich rocks collide at asteroid.richRadiusFactor (0.85) of the normal radius, through sim asteroidRadius() used by world, bots and client prediction.
 
 - One currency: minerals. Ordinary planets no longer spawn salvage cargo. Minerals carried out on warp bank as credits at salvage.bankRate (1); clan home planets at salvage.homeBankRate (0). Home fuel and the treasury are unchanged.
 - Run levels replace the mineral shop (shop.levelUp 1). Collected minerals are XP and are never spent. Level n needs levelXpBase 6 + levelXpGrowth 3.5 x (n-1) more XP (785 for level 20).
@@ -32,6 +37,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Three.js 0.187.0 (pinned) shares Phaser's WebGL2 context; main.ts creates the context and passes it to Phaser. Three renders inside an Extern's render(), between pipelines.clear() and pipelines.rebind(), with resetState() on both sides. No WebGL2, ?rocks3d=0 or clientTune.render.rocks3d 0 keeps painted rocks.
+
 - Protocol 35: ship records gain xp (f32) and picks (u8). The server sends {type:'cards'} to the pilot when the offer changes. BUY(card, picks) is a pick, and the pick count stops double taps.
 - The room fills World.evolutionsOwned from the account's unlocks. The old pre-mission equip slot no longer gates evolutions.
 - Economy epoch 5 (shop.balanceVersion 5): older live records adopt the economy on parse, so no settings publish is needed.
@@ -39,11 +46,15 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- BRIEF.md does not cover the 3D rock look or the smaller mineral hitbox (owner decisions, 29 November 2026); the brief may need updating.
+
 - With 4 bots, long runs die often (about 50% of all-in runs in the headless sims). A bot-pressure pass may be needed after playtesting.
 - Should pushing past 3:00 pay clearly more than bailing early (for example a visible haul bonus)? Undecided.
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- 3D rocks were checked in headless Chromium with software WebGL only. Real-phone frame rate with the shared WebGL2 context is not measured yet; the live switch render.rocks3d can turn them off without a deploy.
 
 - The menu previews use a sample local account and fixture population counts.
 - Headless pace numbers come from scripted pilots, not human playtests.
@@ -51,4 +62,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Review menu, Hangar, and Warp map on PC and folded phone before release.
+Playtest the 3D rocks on real phones (frame rate, readability at night, mineral hitbox feel). If draw calls bite in busy fields, batch rock meshes.
