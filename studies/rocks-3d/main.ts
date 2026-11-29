@@ -15,13 +15,10 @@ import type { PlanetFrame } from '../../prototypes/steroids-alpha/src/render/pla
 import { TUNE } from '../../prototypes/steroids-alpha/sim/tune';
 
 const DPR = Math.min(window.devicePixelRatio || 1, 2); // DPR rule: sharp on phones, capped
-// Muted stone families (owner, 29 November 2026): greyed versions of the painted ochre, lavender and
-// teal, so rocks read as stone and the gold ore carries the colour.
-const FAMILIES = [
-  { name: 'ochre', color: '#a98d74' },
-  { name: 'lavender', color: '#8b8698' },
-  { name: 'teal', color: '#71898b' },
-];
+// One belt stone for every rock (owner, 29 November 2026): the gold ore carries the colour. The
+// family index stays so fragments and variants keep their identity in data.
+const STONE = '#8b847c';
+const FAMILIES = [{ name: 'ochre', color: STONE }, { name: 'lavender', color: STONE }, { name: 'teal', color: STONE }];
 const GOLD = new THREE.Color('#f5c331');
 const LEMON = new THREE.Color('#ffe066');
 const CREAM = new THREE.Color('#fff6c8');
@@ -181,10 +178,10 @@ function geodeModel(seed: number, shell: THREE.Color): Part & { ore: Part } {
   }
   body.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const parts: THREE.BufferGeometry[] = [];
-  const count = 3 + Math.floor(r() * 3); // 3 to 5 crystals per cluster
+  const count = 3 + Math.floor(r() * 3); // 3 to 5 big crystals per cluster
   for (let k = 0; k < count; k++) {
-    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.34, x = Math.cos(a) * d, z = Math.sin(a) * d;
-    const h = 0.3 + r() * 0.75 - d * 0.4, w = 0.12 + r() * 0.06; // stubs to long spikes
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.28, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const h = 0.6 + r() * 0.9 - d * 0.3, w = 0.17 + r() * 0.08; // chunky, from short to long
     const prism = new THREE.CylinderGeometry(w, w * 1.1, h * 0.55, 5, 1);
     prism.translate(0, h * 0.275, 0);
     const tip = new THREE.ConeGeometry(w, h * 0.45, 5, 1);
@@ -212,7 +209,9 @@ function rockModel(seed: number, stage: number, family: number, rich: boolean): 
     for (let i = 0; i < p.count; i++) m = Math.max(m, p.getX(i) * cx + p.getY(i) * cy);
     reach = Math.min(reach, m);
   }
-  const fit = 1.04 / reach;
+  // Mineral rocks show a smaller stone core (owner); their geodes ring the rim and carry the
+  // silhouette out to the hitbox instead.
+  const fit = (rich ? 0.8 : 1.04) / reach;
   g.scale(fit, fit, fit);
   // Surface point along a direction: the furthest vertex reach there (good enough on a convex-ish rock).
   const surf = (d: THREE.Vector3): THREE.Vector3 => {
@@ -246,13 +245,14 @@ function rockModel(seed: number, stage: number, family: number, rich: boolean): 
   // Geodes: separate pieces sunk into the rock near its rim, opened face pointing outward.
   const shell = new THREE.Color(FAMILIES[family].color).multiplyScalar(0.8);
   const geodes: GeodeSpot[] = [];
-  for (let k = 0; k < (stage === 0 ? 2 : 1); k++) {
-    const a = r() * Math.PI * 2, dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.45 + r() * 0.35).normalize();
+  const n = stage === 0 ? 3 : 2, a0 = r() * Math.PI * 2;
+  for (let k = 0; k < n; k++) {
+    const a = a0 + (k / n) * Math.PI * 2 + (r() - 0.5) * 0.5, dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.25 + r() * 0.3).normalize();
     geodes.push({
       geode: geodeModel(seed * 10 + k + family * 1000 + stage * 100, shell),
-      position: surf(dir).multiplyScalar(0.9),
+      position: surf(dir).multiplyScalar(0.85),
       quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
-      scale: (stage === 0 ? 0.5 : 0.46) * grow,
+      scale: [0.5, 0.56, 0.62][stage],
     });
   }
   return { rock, veins: facetAndHull(mergeGeometries(tubes)!), geodes };
@@ -461,4 +461,4 @@ let fps = 60, last = performance.now();
 })(performance.now());
 
 // Handle for the Playwright check.
-Object.assign(window, { __rocks: { setSun, fps: () => Math.round(fps), info: () => ({ ...three.info.render }), frame: () => frame } });
+Object.assign(window, { __rocks: { coverage: () => rocks.map((rk) => { rk.group.updateMatrixWorld(true); const box = new THREE.Box3(); let min = Infinity; const pts: THREE.Vector3[] = []; rk.spin.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || m.material === outlineMat || m.material === fineOutlineMat) return; const pos = m.geometry.attributes.position; for (let i = 0; i + 2 < pos.count; i += 3) { const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(pos, i + k).applyMatrix4(m.matrixWorld)); for (let e = 0; e < 3; e++) for (let q = 0; q <= 8; q++) pts.push(t[e].clone().lerp(t[(e + 1) % 3], q / 8)); } }); const bins = new Array(36).fill(0); for (const p of pts) { const dx = p.x - rk.group.position.x, dy = p.y - rk.group.position.y, b = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2)) * 36) % 36; bins[b] = Math.max(bins[b], Math.hypot(dx, dy)); } min = Math.min(...bins); void box; /* drawn reach per 10 degree slice, as a share of the hitbox radius */ return +(min / rk.radius).toFixed(2); }), setSun, fps: () => Math.round(fps), info: () => ({ ...three.info.render }), frame: () => frame } });
