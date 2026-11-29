@@ -19,7 +19,11 @@ export class BootScene extends Phaser.Scene {
     const { w, h } = logicalSize();
     const label = text(this, w / 2, h / 2, 'Loading ships…', 16, '#8fa2c8').setOrigin(0.5);
     versionStamp(this);
-    this.load.on(Phaser.Loader.Events.PROGRESS, (p: number) => label.setText(`Loading ships… ${Math.round(p * 100)}%`));
+    this.load.on(Phaser.Loader.Events.PROGRESS, (p: number) => {
+      const progress = Math.round(p * 100);
+      label.setText(`Loading ships… ${progress}%`);
+      window.dispatchEvent(new CustomEvent('steroids:loading', { detail: progress }));
+    });
     // A missing part is not fatal: prepareShipArt() falls back to placeholder shapes.
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => console.warn('Ship art failed to load:', file.key));
     queueShipArt(this);

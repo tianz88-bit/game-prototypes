@@ -22,9 +22,11 @@ placeContainer(app);
 // Phaser's context, and Three.js needs WebGL2. Phaser takes the context as given; the attributes match
 // the ones Phaser asks for itself. Without WebGL2 Phaser picks as before and rocks stay painted.
 const canvas = document.createElement('canvas');
-const gl2 = new URLSearchParams(location.search).get('rocks3d') === '0' ? null : canvas.getContext('webgl2', { alpha: false, depth: true, antialias: true, premultipliedAlpha: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'default' });
+const rendererOptions = new URLSearchParams(location.search);
+const forceCanvas = rendererOptions.get('renderer') === 'canvas';
+const gl2 = forceCanvas || rendererOptions.get('rocks3d') === '0' ? null : canvas.getContext('webgl2', { alpha: false, depth: true, antialias: true, premultipliedAlpha: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'default' });
 const game = new Phaser.Game({
-  ...(gl2 ? { type: Phaser.WEBGL, canvas, context: gl2 as unknown as CanvasRenderingContext2D } : { type: Phaser.AUTO }),
+  ...(gl2 ? { type: Phaser.WEBGL, canvas, context: gl2 as unknown as CanvasRenderingContext2D } : { type: forceCanvas ? Phaser.CANVAS : Phaser.AUTO }),
   parent: 'app',
   width: Math.round(logicalSize().w * DPR),
   height: Math.round(logicalSize().h * DPR),
@@ -39,6 +41,12 @@ const game = new Phaser.Game({
 game.events.once(Phaser.Core.Events.READY, () => {
   intents.attach(game.canvas);
 });
+function reportFirstGameFrame(): void {
+  if (!game.scene.isActive('menu') && !game.scene.isActive('flight') && !game.scene.isActive('rig-review')) return;
+  game.events.off(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
+  window.dispatchEvent(new Event('steroids:ready'));
+}
+game.events.on(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
 
 let lastLayout = { ...logicalSize(), sideways: sideways() };
 function fit(): void {

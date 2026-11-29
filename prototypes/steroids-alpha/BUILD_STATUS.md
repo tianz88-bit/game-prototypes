@@ -1,5 +1,7 @@
 ## Current milestone
 
+Mobile startup recovery for the itch client. A visible loading screen remains until the first game frame. A graphics startup error or stall retries once with Canvas. A failed retry exposes a Reload game button.
+
 Owner approved the emissive laser, booster and explosion effects for the live client. The Arena, 3D rocks, Warzone and network changes below are included in the release baseline.
 
 Arena (owner, 29 November 2026): a 5v5 team deathmatch planet with a lobby, side choice with auto-balance, host bots checkbox, a fresh room per match, 5-minute rounds, team kill score, MVP and a summary. See HANDOFF 2026-11-29.
