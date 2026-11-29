@@ -82,24 +82,12 @@ void main(){
    vec3 movedOrbit=plate(bg)+ink(prop)-plate(prop);
    c=mix(c,movedOrbit,m.r*orbit);
  }
- // Evaluate on the moving silhouette so the narrow outer rim stays attached on tilt.
- vec2 pixel=(kimi?2.:5.)/vec2(1024.,1536.);
- float around=max(max(maskAt(person+vec2(pixel.x,0.)).g,maskAt(person-vec2(pixel.x,0.)).g),
-                  max(maskAt(person+vec2(0.,pixel.y)).g,maskAt(person-vec2(0.,pixel.y)).g));
- float rim=max(around-character,0.)*m.r*(1.-feature);
  if(kimi){
-   // The eclipse catches only silhouette edges that face up toward it.
-   vec2 towardEclipse=normalize(metric(vec2(.5,.091)-person)+vec2(.00001));
-   float facing=max(maskAt(person-pixel*towardEclipse).g-character,0.);
-   float upper=1.-smoothstep(.36,.51,person.y);
-   c+=rim*tint*.10+facing*upper*m.r*vec3(.98,.97,1.)*.30;
    // A single warm out-of-focus rail reflection grazes the outer sleeve,
    // before the rail reaches her fingers.
    float railX=.716+.48*(p.y-.536);
    float reflection=band(p.x-railX,.013)*band(p.y-.536,.026)*m.r;
    c+=(1.-clamp(c,0.,1.))*vec3(1.,.69,.35)*reflection*.24;
- }else{
-   c+=rim*tint*.46;
  }
  float en=clamp(length(tilt)*1.2+.34*idle+.65*beat,0.,1.);
  float phase=p.x*.81-p.y*.61-travel*.68+.08*sin(t*.49);
