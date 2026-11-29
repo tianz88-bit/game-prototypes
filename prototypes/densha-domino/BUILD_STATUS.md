@@ -2,6 +2,7 @@
 Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain zoom that steps in with each train joining a chain and eases out after, a stars meter that drains instead of fills, and a new tutorial level 5 "Back It Up" that teaches reversing (102 levels now). Live after the pin update. Earlier: juice pass, Kenney sounds and Codex's belt, sparkle, steam, dust and backdrop art are live; Codex's redrawn icons (bold white silhouettes, gold ad badge, new blocked-signal icon), stronger tunnel glow and slatted belt (R2 zip of 24 November, SHA-256 8c65bf6f..., sounds kept) are merged from Codex's branch (ad632522) and switched back on.
 
 ## What was implemented
+- Undo fix (owner report, 29 November): trains restored by an undo slid back with some carriages missing. Cars hide while off screen and only re-check while the view is dirty; the rewind now keeps the view dirty while it slides (TrainView.touch), as do the intro, fold/rotate resume and the first-input skip. Verified by pixel diff of the same board before and after an undo.
 - Screen shake removed; the hit-stop on the last exit of a big chain stays.
 - Chain zoom: +1.2% per train joining a chain, capped at 5%, 160 ms in, 420 ms back out when the move ends; reset on level change. Off with reduced motion.
 - Stars meter: starts full and drains; stars at the par, par + 1 and limit points stay lit while the bar reaches them.
@@ -15,6 +16,7 @@ Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain 
 - Removed the unused tune keys for shake and the old chain swell; added chainZoomStep, chainZoomMax, chainZoomInMs, chainZoomOutMs.
 
 ## Open questions
+- Train head redesign (pointier Shinkansen nose, head coloured to contrast with the track) briefed to Codex; art and R2 upload wait on the owner's approval.
 - BRIEF.md did not cover reversing in the tutorial; the new level 5 is my design from the owner's note. Owner to confirm the lesson and its place (before Double Departure).
 - Setup chains: the evidence that stopped them came partly from the cascade designer, whose generator was broken. Rerun it before treating the idea as closed?
 - 3D art: waiting on the owner's choices (rendered sprites vs real-time, the three dev dependency, who makes the art, board style).

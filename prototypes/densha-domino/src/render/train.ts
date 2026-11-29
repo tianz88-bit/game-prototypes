@@ -84,6 +84,8 @@ export class TrainView {
   brake(dir:Dir=this.gaze):void {this.travel=null;this.react('brake',dir,tune.feel.brakeMs*2);}
   /** Compatibility for externally driven anticipation; no whole-train tilt or hopping. */
   pose(k:number,_stretch:number,_squash:number,_skew:number,_tilt:number):void {if(k>0)this.react('ack',this.gaze,tune.feel.spookMs);}
+  /** Recompute car layout and on-screen visibility next frame (the container was moved from outside, e.g. undo rewind). */
+  touch():void {this.dirty=true;}
   rest():void {this.dirty=true;this.travel=null;this.awake=false;this.reaction=null;this.history=[];}
   private band(g:Phaser.GameObjects.Graphics,end:Dir,head:boolean,lit:boolean):void {
     const v=this.def.axis==='v';g.lineStyle(lit?3.5:2.8,lit?0xff8327:0xf5e4c4,1);g.beginPath();

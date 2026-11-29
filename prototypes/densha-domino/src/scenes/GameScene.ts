@@ -317,6 +317,7 @@ export class GameScene extends Phaser.Scene {
         next: () => { this.save.unlockAll = true; this.bus.emit({ type: 'next' }); },
         setPass: (on: boolean) => { this.save.pass = on; this.refreshHud(); },
         zoom: () => this.cameras.main.zoom / PIXEL_RATIO,
+        viewInfo: () => [...this.views.values()].map((v) => ({ id: v.def.id, x: v.container.x, y: v.container.y, visible: v.container.visible, alpha: v.container.alpha, active: v.container.active && !!v.container.parentContainer })),
         showGoals: () => this.children.list.filter((o) => o.name.startsWith('goal-')).map((o) => { (o as Phaser.GameObjects.Container).setAlpha(1).setScale(1); return o.name + ':' + o.type; }),
         menuOpen: () => this.phase === 'menu',
         coach: () => this.coach.text,
@@ -476,7 +477,7 @@ export class GameScene extends Phaser.Scene {
     order.forEach((v, i) => {
       const y = v.container.y;
       v.container.setY(y - this.cs * 0.7).setAlpha(0);
-      this.introTweens.push(this.tweens.add({ targets: v.container, y, alpha: 1, delay: i * f.introStaggerMs, duration: f.introMs * 0.6, ease: 'Back.Out' }));
+      this.introTweens.push(this.tweens.add({ targets: v.container, y, alpha: 1, delay: i * f.introStaggerMs, duration: f.introMs * 0.6, ease: 'Back.Out', onComplete: () => v.touch() }));
     });
     [this.cardLevel, this.cardScore, this.cardTrains].forEach((card, i) => {
       card.setAlpha(0);
@@ -493,6 +494,7 @@ export class GameScene extends Phaser.Scene {
       if (this.state[id] < 0) continue;
       const c = v.centre(this.state[id], this.ox, this.oy);
       v.container.setPosition(c.x, c.y).setAlpha(1);
+      v.touch();
     }
     for (const card of [this.cardLevel, this.cardScore, this.cardTrains]) card.setAlpha(1);
   }
@@ -534,6 +536,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         const c = v.centre(this.state[id], this.ox, this.oy);
         v.container.setPosition(c.x, c.y);
+        v.touch();
       }
     }
     this.readyStateKey = '';
@@ -960,7 +963,9 @@ export class GameScene extends Phaser.Scene {
       }
       if (Math.abs(start.x - to.x) + Math.abs(start.y - to.y) < 1) continue;
       v.container.setPosition(start.x, start.y);
-      this.introTweens.push(this.tweens.add({ targets: v.container, x: to.x, y: to.y, duration: f.undoRewindMs, ease: 'Cubic.InOut' }));
+      // Cars hide while off screen and only re-check when the view is dirty, so keep it dirty while it slides back.
+      v.touch();
+      this.introTweens.push(this.tweens.add({ targets: v.container, x: to.x, y: to.y, duration: f.undoRewindMs, ease: 'Cubic.InOut', onUpdate: () => v.touch(), onComplete: () => v.touch() }));
     }
   }
 
