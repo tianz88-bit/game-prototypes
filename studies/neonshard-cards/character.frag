@@ -70,7 +70,8 @@ void main(){
  vec3 anim=mix(plate(bg),ink(person),character);
  anim=mix(anim,ink(prop),feature);
  vec3 rest=mix(mix(plate(p),base,m.g),base,m.b);
- vec3 c=base+m.r*(anim-rest);
+ // Retain part of the printed scenery and expose the graded plate at neutral tilt.
+ vec3 c=base+m.r*(anim-rest+.72*(rest-base));
  // Carry the orb rim and its luminous orbit together. Using the registered
  // background residual also reconstructs translucent rain between the arcs.
  if(kind>3.5 && kind<4.5){
