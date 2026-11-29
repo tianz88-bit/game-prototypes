@@ -10,25 +10,6 @@ vec3 maskAt(vec2 p){return texture2D(masks,uv(p)).rgb;}
 vec3 plate(vec2 p){return texture2D(chamber,uv(p)).rgb;}
 float band(float d,float w){return exp(-d*d/(w*w));}
 vec2 metric(vec2 p){return p*vec2(1.,1.5);}
-float dustHash(float seed){return fract(sin(seed)*4375.5453);}
-float foregroundDust(vec2 p,float time){
- vec2 velocity=vec2(.00055,.0019);
- if(kind>3.5&&kind<4.5)velocity.y=-.002;
- if(kind<.5 || (kind>4.5&&kind<5.5))velocity=vec2(.0018,-.00055);
- float sum=0.;
- for(int i=0;i<14;i++){
-   float id=float(i), seed=id*7.31+kind*37.6+1.;
-   vec2 cell=vec2(mod(id,4.),floor(id/4.));
-   vec2 jitter=vec2(dustHash(seed),dustHash(seed+2.71));
-   vec2 center=(cell+.17+.66*jitter)/4.+velocity*time*(.8+.3*jitter.x);
-   vec2 delta=metric(fract(p-center+.5)-.5);
-   bool nearDot=mod(id,3.)<.5;
-   float radius=nearDot?mix(.030,.050,jitter.y):mix(.008,.013,jitter.y);
-   float q=dot(delta,delta)/(radius*radius);
-   sum+=nearDot?.09*exp(-q):.075*(1.-smoothstep(.18,1.,q));
- }
- return sum;
-}
 void main(){
  vec2 p=uv(st); vec3 m=maskAt(p), base=ink(p);
  float t=clockSec, a=activation, beat=sin(3.14159*a);
@@ -120,8 +101,6 @@ void main(){
  }else{
    c+=rim*tint*.46;
  }
- float dust=foregroundDust(p,t*enabledMotion)*m.r;
- c+=(1.-clamp(c,0.,1.))*tint*dust;
  float en=clamp(length(tilt)*1.2+.34*idle+.65*beat,0.,1.);
  float phase=p.x*.81-p.y*.61-travel*.68+.08*sin(t*.49);
  vec3 spectral=mix(tint,.58+.42*cos(6.283*(phase+vec3(.04,.73,.48))),.58);
