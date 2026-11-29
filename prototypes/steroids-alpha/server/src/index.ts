@@ -7,8 +7,15 @@ export { PlanetConfig } from './configStore';
 // Steroids-Alpha server: a Worker that routes /ws/<planet> to that planet's room.
 // v1 runs one room per planet; the matchmaker (more rooms when full) comes later.
 import { PROTOCOL_VERSION } from '../../sim/protocol';
-import { PLANETS, isPlanetId } from '../../sim/planets';
+import { ARENA, PLANETS, isPlanetId } from '../../sim/planets';
+
+/** Arena rooms: one lobby, and one room per match named by a random match id. */
+const ARENA_LOBBY = 'arena-lobby';
+const MATCH_ID = /^[a-z0-9]{12}$/;
+const arenaRoom = (match: string): string => `arena-${match}`;
 import { Room, acceptBinary } from './room';
+import { ArenaLobby } from './arenaLobby';
+import type { ArenaSeat } from './arenaLobby';
 import { accountFor, balanceOf, buyUnlock, createAccount, creditExtraction, ownedUnlocks, recoverAccount } from './bank';
 import { claimMarker, effectiveOwned, unclaimedLegacy, unlockById, unlockPrice } from '../../sim/unlocks';
 import { TUNE } from '../../sim/tune';
@@ -124,6 +131,12 @@ export default {
       await Promise.all(
         PLANETS.map(async (p) => {
           try {
+            if (p.id === ARENA) {
+              // The Arena's count is the pilots waiting in its lobby.
+              const r = await roomStub(env, ARENA_LOBBY).fetch(new Request('https://internal/arena/count'));
+              counts[p.id] = ((await r.json()) as { players: number }).players;
+              return;
+            }
             const r = await roomStub(env, p.id).fetch(new Request(`https://internal/count?planet=${p.id}`));
             const j = (await r.json()) as { players: number; siege?: { phase: string; left: number } | null; colo?: string };
             counts[p.id] = j.players;
@@ -142,13 +155,21 @@ export default {
       return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION });
     }
 
-    const planet = url.pathname.match(/^\/ws\/([a-z]+)$/)?.[1];
+    const arenaLobby = url.pathname === '/arena/lobby';
+    const planet = arenaLobby ? ARENA : url.pathname.match(/^\/ws\/([a-z]+)$/)?.[1];
     if (!isPlanetId(planet)) return new Response('Not found', { status: 404 });
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Expected a WebSocket upgrade', { status: 426 });
     }
     if (url.searchParams.get('v') !== String(PROTOCOL_VERSION)) {
       return new Response('Client out of date, reload the page', { status: 409 });
+    }
+    // Arena: the lobby, or a match room by its id (seat tickets are checked by the room).
+    if (arenaLobby) return roomStub(env, ARENA_LOBBY).fetch(request);
+    if (planet === ARENA) {
+      const match = url.searchParams.get('match') ?? '';
+      if (!MATCH_ID.test(match)) return new Response('Not found', { status: 404 });
+      return roomStub(env, arenaRoom(match)).fetch(request);
     }
     return roomStub(env, planet).fetch(request);
   },
@@ -182,8 +203,27 @@ export class PlanetRoom {
     this.room = new Room(Number.isFinite(hp) && hp > 0 ? hp : undefined,()=>void this.refreshConfig(), db ? (secret, amount, runId) => creditExtraction(db, secret, amount, runId) : undefined, db ? async (secret) => { const a = await accountFor(db, secret); return a ? ownedUnlocks(db, a) : null; } : undefined);
   }
 
+  /** The Arena lobby, when this object is it (created by its first visitor). */
+  private lobby: ArenaLobby | null = null;
+  private arenaLobby(): ArenaLobby {
+    return (this.lobby ??= new ArenaLobby(async (seats: ArenaSeat[], bots: boolean) => {
+      const match = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+      const r = await roomStub(this.env, arenaRoom(match)).fetch(new Request('https://internal/arena/setup', { method: 'POST', body: JSON.stringify({ match, seats, bots }) }));
+      return r.ok ? match : null;
+    }));
+  }
+
   async fetch(request: Request): Promise<Response> {
     await this.refreshConfig();
+    const path0 = new URL(request.url).pathname;
+    if (path0 === '/arena/count') return Response.json({ players: this.lobby?.count ?? 0 });
+    if (path0 === '/arena/setup' && request.method === 'POST') {
+      // A new match room: seats from the lobby (an internal call; the public Worker never routes here).
+      const body = (await request.json()) as { match?: unknown; seats?: unknown; bots?: unknown };
+      const seats = Array.isArray(body.seats) ? (body.seats as ArenaSeat[]).slice(0, 2 * TUNE.arena.teamSize) : [];
+      this.room.setBots(false);
+      return this.room.setupArena(String(body.match ?? ''), seats, body.bots === true) ? Response.json({ ok: true }) : Response.json({ ok: false }, { status: 409 });
+    }
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       // The planet list asks every room; a room that has not served a pilot yet learns its planet here.
       const asked = PLANETS.find((p) => p.id === new URL(request.url).searchParams.get('planet'));
@@ -202,6 +242,16 @@ export class PlanetRoom {
     const server = pair[1];
     acceptBinary(server);
     const url = new URL(request.url);
+    if (url.pathname === '/arena/lobby') {
+      this.arenaLobby().join(server, url.searchParams.get('name'), url.searchParams.get('clan'));
+      return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+    }
+    if (url.pathname === `/ws/${ARENA}`) {
+      // Only a match room set up by the lobby seats pilots; anything else is refused.
+      if (!this.room.isArena) server.close(4011, 'no seat in this match');
+      else this.room.join(server, url.searchParams.get('name'), url.searchParams.get('resume'), url.searchParams.get('clan'), url.searchParams.get('ticket'));
+      return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+    }
     // The planet this room serves (from /ws/<planet>): Planet A has bots, Planet B does not.
     const planet = PLANETS.find((p) => url.pathname === `/ws/${p.id}`);
     if (planet) {

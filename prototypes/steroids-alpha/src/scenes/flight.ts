@@ -44,7 +44,7 @@ import { clientTune } from '../clientTune';
 import { intents } from '../input/intents';
 import { NetClient, closeReason } from '../net/client';
 import type { NetFx } from '../net/client';
-import { CLANS, clanName, planetClan, isWarPlanet } from '../../sim/planets';
+import { CLANS, clanName, planetClan, isWarPlanet, isArenaPlanet, isTeamPlanet } from '../../sim/planets';
 import { isDocked, padUnder, insideDome } from '../../sim/clanBase';
 import { fitCamera, text, versionStamp } from './common';
 import { ShipView } from '../render/shipView';
@@ -174,8 +174,11 @@ export class FlightScene extends Phaser.Scene {
     super('flight');
   }
 
-  init(data: { planet: PlanetId }): void {
+  /** Arena: the match and seat ticket from the lobby, and our side. */
+  private arenaSeat: { match: string; ticket: string; side: number } | null = null;
+  init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number }): void {
     this.planet = data.planet;
+    this.arenaSeat = isArenaPlanet(data.planet) && data.match && data.ticket ? { match: data.match, ticket: data.ticket, side: data.side === 2 ? 2 : 1 } : null;
   }
 
   /** When this run started (for the run history). */
@@ -197,7 +200,7 @@ export class FlightScene extends Phaser.Scene {
     this.mobilePanel = null;
     this.ships.clear();
     // The tutorial planet plays against a room running in this page (src/tutorial).
-    this.net = this.planet === TUTORIAL ? new NetClient(this.planet, loadSave().name ?? '', 0, localTransport) : new NetClient(this.planet, loadSave().name ?? '', loadSave().clan ?? 0);
+    this.net = this.planet === TUTORIAL ? new NetClient(this.planet, loadSave().name ?? '', 0, localTransport) : this.arenaSeat ? new NetClient(this.planet, loadSave().name ?? '', this.arenaSeat.side, undefined, this.arenaSeat) : new NetClient(this.planet, loadSave().name ?? '', loadSave().clan ?? 0);
     this.explosions = [];
     this.effects = [];
     this.hullHitAt=-1e9;
@@ -499,7 +502,15 @@ export class FlightScene extends Phaser.Scene {
     } else if (this.net.status === 'lost') {
       // The ship was lost while the connection was down (or the server restarted): drop in again.
       if (intents.consume('primary') || intents.consume('warp') || intents.drainTaps().length) {
-        this.scene.restart({ planet: this.planet });
+        // An Arena seat is single use: a lost Arena ship goes back to the lobby instead.
+        if (isArenaPlanet(this.planet)) this.scene.start('arena-lobby');
+        else this.scene.restart({ planet: this.planet });
+        return;
+      }
+    } else if (isArenaPlanet(this.planet) && (this.net.status === 'closed' || this.net.status === 'full')) {
+      // Arena (owner, 29 November 2026): the match is over (or our seat is gone): back to its lobby.
+      if (this.net.closeInfo?.code === CLOSE.ARENA_OVER || intents.drainTaps().length) {
+        this.scene.start('arena-lobby');
         return;
       }
     } else if (this.net.status === 'closed' || this.net.status === 'full') {
@@ -596,6 +607,68 @@ export class FlightScene extends Phaser.Scene {
     if(sg.phase==='over')this.siegeTexts.forEach(t=>t.setVisible(false));
   }
 
+  private arenaStartAt = -1e9;
+  private lastArenaPhase = '';
+  /**
+   * Arena (owner, 29 November 2026): the status box (phase, round timer, team kills), big moments
+   * (countdown, FIGHT!, the summary with the winner and MVP) and the respawn countdown. Display only.
+   */
+  private drawArena(w:number,h:number):void{
+    if(!isArenaPlanet(this.planet))return;
+    if(!this.siegeTexts.length)this.siegeTexts=[0,1,2].map(()=>text(this,0,0,'',11,'#ffffff').setOrigin(.5,0).setDepth(955).setVisible(false));
+    if(!this.warBig){
+      this.warBig=text(this,0,0,'',48,'#ffffff').setOrigin(.5).setDepth(958).setAlign('center').setStroke('#081426',6);
+      this.warSub=text(this,0,0,'',15,'#dfe8ff').setOrigin(.5,0).setDepth(958).setAlign('center').setStroke('#081426',4);
+    }
+    const big=this.warBig!,sub=this.warSub!;
+    this.siegeTexts.forEach(t=>t.setVisible(false));big.setVisible(false).setScale(1).setAlpha(1);sub.setVisible(false).setAlpha(1);
+    const av=this.net.arena;if(!av||this.net.status!=='open')return;
+    const [t1,t2,t3]=this.siegeTexts,box=objectiveBox(w,intents.touch,this.mobilePanel),g=this.overlay,now=performance.now();
+    const k=av.kills,mine=this.net.clan,live=av.phase==='live',ph=box.compact?38:48;
+    const clock=(s:number)=>`${Math.floor(s/60)}:${String(Math.max(0,s)%60).padStart(2,'0')}`;
+    const sideCss=(c:number)=>c===1?'#ff7a7f':'#7fc4ff';
+    if(this.lastArenaPhase==='countdown'&&live)this.arenaStartAt=now;
+    this.lastArenaPhase=av.phase;
+    const line=(t:Phaser.GameObjects.Text,y:number,message:string,size=11)=>t.setVisible(true).setPosition(box.x,y).setFontSize(size).setText(message).setColor('#dfe8ff');
+    if(av.phase!=='over'){
+      panel(g,box.x-box.w/2,box.y,box.w,ph,live?UI.uiDanger:UI.uiBorder);
+      const phase=av.phase==='waiting'?`WAITING FOR PILOTS · ${av.left}s`:av.phase==='countdown'?`STARTS IN ${av.left}s`:`⏱ ${clock(av.left)}`;
+      line(t1,box.y+3,box.w<260?phase:`ARENA · ${clanName(mine).toUpperCase()} · ${phase}`,box.compact?11:13);
+      if(live&&av.left<=30)t1.setColor('#ffb394');
+      line(t2,box.y+(box.compact?21:28),`${box.w<260?'C':'CRIMSON'} ${k[0]}  –  ${k[1]} ${box.w<260?'A':'AZURE'}${av.mvp===this.net.myId?' · ♛ YOU':''}`,box.compact?10:12);
+    }
+    if(this.net.warDown){const secs=Math.max(0,Math.ceil((this.net.warDown.until-now)/1000));line(t3,h*.42,secs?`RESPAWNING IN ${secs}`:'RESPAWNING…',16);}
+    // Big, centred moments; small screens put the detail line above a smaller title.
+    const small=w<700||h<500,cx=w/2,below=box.y+ph,cy=Math.max(h*(small?.24:.3),below+(small?34:44));
+    const show=(title:string,colour:string,size:number,detail='',detailColour='#dfe8ff')=>{
+      big.setVisible(true).setText(title).setColor(colour).setFontSize(small?size*.6:size).setPosition(cx,cy);
+      if(!detail)return;
+      sub.setVisible(true).setText(detail).setColor(detailColour).setFontSize(small?12:15).setWordWrapWidth(Math.min(560,w-40));
+      if(small){sub.setPosition(cx,below+6);big.setPosition(cx,below+12+sub.displayHeight+big.displayHeight/2);}
+      else sub.setPosition(cx,cy+big.displayHeight/2+8);
+    };
+    if(av.phase==='countdown'){
+      const urgent=av.left<=3;
+      show(String(av.left),urgent?'#ff8a80':'#ffffff',urgent?72:60,`TEAM DEATHMATCH · you fly for ${clanName(mine).toUpperCase()}`,sideCss(mine));
+      big.setScale(1+.12*Math.max(0,1-(now%1000)/300));
+    }else if(live&&now-this.arenaStartAt<3000){
+      const a=Math.min(1,(3000-(now-this.arenaStartAt))/600);
+      show('FIGHT!','#ff5a5a',64,`Most kills in ${clock(TUNE.arena.roundSeconds)} wins`);
+      big.setAlpha(a);sub.setAlpha(a);
+      if(now-this.arenaStartAt<350)g.fillStyle(0xff3a3a,.22*(1-(now-this.arenaStartAt)/350)).fillRect(0,0,w,h);
+    }else if(av.phase==='over'){
+      const mvp=av.pilots.find(p=>p.id===av.mvp),me=av.pilots.find(p=>p.id===this.net.myId);
+      const title=av.winner?`${clanName(av.winner).toUpperCase()} WINS`:'DRAW';
+      const verdict=!av.winner?'DRAW':av.winner===mine?'VICTORY':'DEFEAT';
+      const pw=Math.min(520,w-32),pht=small?170:200,px=cx-pw/2,py=small?Math.max(12,h/2-pht/2):cy-52;
+      panel(g,px,py,pw,pht,av.winner===1?0xe35c65:av.winner===2?0x4aa8ff:UI.uiBorder,true);
+      show(title,av.winner?sideCss(av.winner):'#ffd98a',44,
+        `${verdict} · Kills: Crimson ${k[0]} · Azure ${k[1]}\n${mvp?`MVP ♛ ${mvp.name} · ${mvp.kills} kill${mvp.kills===1?'':'s'} · ${mvp.damage} damage`:'No MVP: nobody scored'}\n${me?`You: ${me.kills} kill${me.kills===1?'':'s'} · ${me.deaths} death${me.deaths===1?'':'s'} · ${me.damage} damage`:''}\nBack to the Arena lobby in ${av.left}s`,
+        verdict==='VICTORY'?'#c7f1dd':verdict==='DEFEAT'?'#ffd0c8':'#dfe8ff');
+      big.setPosition(cx,py+(small?24:36));sub.setPosition(cx,py+(small?44:68));
+    }
+  }
+
   /**
    * The Warzone's key moments, big and centred (owner, 28 November 2026): who is here before it starts,
    * the countdown, an unmistakable start, and a summary of the outcome. Text only: play and input go on.
@@ -650,6 +723,7 @@ export class FlightScene extends Phaser.Scene {
   private arrivalNote(): string {
     const home = planetClan(this.planet);
     if (this.planet === TUTORIAL) return '';
+    if (isArenaPlanet(this.planet)) return `ARENA · TEAM DEATHMATCH · ${clanName(this.net.clan).toUpperCase()}\nMost kills when the timer ends wins. Nothing banks here`;
     if (isWarPlanet(this.planet)) return this.net.clan === home ? 'WARZONE · YOU DEFEND\nKeep the Nexus alive; you cannot fire from inside your shield' : 'WARZONE · YOU ATTACK\nDestroy the towers, break the shield, destroy the Nexus';
     if (this.planet === 'alpha') return 'LAWLESS SPACE\nBots will hunt you down';
     if (!home) return 'SATELLITE\nFarm and fight; no turrets, no shields';
@@ -687,7 +761,7 @@ export class FlightScene extends Phaser.Scene {
       const d = this.net.deposited;
       note = 'DOCKED · REPAIRING' + (d && performance.now() - d.at < 3000 ? `\n+${d.amount} fuel to the ${clanName(this.net.clan)} Nexus` : '');
     }
-    this.banner.setVisible(!this.urgentMessage&&!this.tipActive&&!intents.helpHeld&&!isWarPlanet(this.planet)&&!!note && this.net.status==='open' && !this.net.death && !this.net.extracted).setText(note).setPosition(hintBox(w,h,intents.touch).x,h-54);
+    this.banner.setVisible(!this.urgentMessage&&!this.tipActive&&!intents.helpHeld&&!isTeamPlanet(this.planet)&&!!note && this.net.status==='open' && !this.net.death && !this.net.extracted).setText(note).setPosition(hintBox(w,h,intents.touch).x,h-54);
     styleClanBanner(this.banner,layout?.clan??0,this.net.clan===layout?.clan,!!this.net.docked,w,intents.touch);
     this.banner.setWordWrapWidth(hintBox(w,h,intents.touch).w-20,true);
     this.treasuryText.setVisible(false);
@@ -1041,7 +1115,8 @@ export class FlightScene extends Phaser.Scene {
   private drawWarp(p: ShipState | null, w: number, h: number): void {
     const g = this.overlay;
     intents.warpButton = null;
-    const alive = !!p && !this.net.death && !this.net.extracted && this.net.status === 'open';
+    // The Arena has no warp: the match ends on the timer and everyone returns to the lobby.
+    const alive = !!p && !this.net.death && !this.net.extracted && this.net.status === 'open' && !isArenaPlanet(this.planet);
     this.warpText.setVisible(alive);
     if (!p || !alive) return;
     const header = flightHeader(w,intents.touch);
@@ -1339,7 +1414,7 @@ export class FlightScene extends Phaser.Scene {
     g.clear();
     intents.uiZones = [];
     const p = this.net.predicted;
-    this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.planet === TUTORIAL || isWarPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
+    this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
     this.drawMobileNav(p,w);
     this.drawShop(p);
     this.drawKeyHints(p, w, h);
@@ -1350,6 +1425,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawHotZone(p, w, h);
     this.drawBaseMarkers(p, w, h);
     this.drawSiege(w, h);
+    this.drawArena(w, h);
     const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution);
     this.tipActive=!!tip;
     if (this.planet === TUTORIAL && (this.net.death || this.net.extracted)) guide.hide();
@@ -1414,7 +1490,7 @@ export class FlightScene extends Phaser.Scene {
   /** The pilot's name, just under the ship's ring. */
   /** In the Warzone: whether ship id is on our side or the other (null elsewhere, or for ourselves). */
   private warSide(id: number): 'ally' | 'enemy' | null {
-    if (!isWarPlanet(this.planet) || id === this.net.myId) return null;
+    if (!isTeamPlanet(this.planet) || id === this.net.myId) return null;
     const theirs = this.net.roster.get(id)?.clan ?? 0;
     if (!theirs || !this.net.clan) return null;
     return theirs === this.net.clan ? 'ally' : 'enemy';
@@ -1435,7 +1511,7 @@ export class FlightScene extends Phaser.Scene {
     }
     const look=entry?.look??{};
     const badge=unlockById(look.badge)?.glyph;
-    const label=(this.warSide(id)==='ally'?'ALLY · ':'')+(bot?`◇ ${name}`:badge?`${badge} ${name}`:name);
+    const label=(this.net.arena?.mvp===id?'♛ ':'')+(this.warSide(id)==='ally'?'ALLY · ':'')+(bot?`◇ ${name}`:badge?`${badge} ${name}`:name);
     if (tag.text !== label) tag.setText(label);
     const tagColour=unlockById(look.tag)?.colour;
     // Warzone sides (owner, 21 November 2026): allies' names are green, enemies' red, over any colour.
@@ -1874,7 +1950,7 @@ export class FlightScene extends Phaser.Scene {
       reconnecting: `Connection lost. Reconnecting… ${n.resumeSecondsLeft}s`,
       lost: `Your ship was lost while disconnected\n(${n.closeInfo ? closeReason(n.closeInfo.code, n.closeInfo.reason) : ''})\nTap or press R to drop in again`,
       full: 'Planet is full. Tap to go back',
-      closed: n.closeInfo?.code === CLOSE.ROUND_OVER ? `ROUND OVER\n${n.closeInfo.reason}\nThe Warzone resets for ${TUNE.siege.cooldownSeconds} s. Tap to go back` : n.closeInfo?.code === CLOSE.WAR_RESETTING ? `The Warzone is resetting: it opens in ${n.closeInfo.reason} s.\nTap to go back` : n.closeInfo?.code === CLOSE.WAR_LOCKED ? 'A war is on in the Warzone.\nTry again when it ends. Tap to go back' : n.closeInfo?.code === CLOSE.NEED_CLAN ? 'Pick Crimson or Azure in the menu to fight here.\nTap to go back' : `Disconnected${n.closeInfo ? ` (${closeReason(n.closeInfo.code, n.closeInfo.reason)})` : ''}\nTap to go back`,
+      closed: n.closeInfo?.code === CLOSE.ARENA_OVER ? `MATCH OVER\n${n.arenaResult ?? ''}\nBack to the Arena lobby…` : n.closeInfo?.code === CLOSE.ARENA_TICKET ? 'No seat in this Arena match.\nTap to go back to the lobby' : n.closeInfo?.code === CLOSE.ROUND_OVER ? `ROUND OVER\n${n.closeInfo.reason}\nThe Warzone resets for ${TUNE.siege.cooldownSeconds} s. Tap to go back` : n.closeInfo?.code === CLOSE.WAR_RESETTING ? `The Warzone is resetting: it opens in ${n.closeInfo.reason} s.\nTap to go back` : n.closeInfo?.code === CLOSE.WAR_LOCKED ? 'A war is on in the Warzone.\nTry again when it ends. Tap to go back' : n.closeInfo?.code === CLOSE.NEED_CLAN ? 'Pick Crimson or Azure in the menu to fight here.\nTap to go back' : `Disconnected${n.closeInfo ? ` (${closeReason(n.closeInfo.code, n.closeInfo.reason)})` : ''}\nTap to go back`,
       destroyed: '',
       extracted: '',
     };

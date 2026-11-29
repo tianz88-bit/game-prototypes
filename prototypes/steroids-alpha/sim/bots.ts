@@ -86,7 +86,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
   if (tick >= brain.distractedUntil) {
     for (const [oid, o] of world.ships) {
       if (oid === id || o.hp <= 0) continue;
-      if (war && (world.clanOf.get(oid) ?? 0) === myClan) continue;
+      if ((war || world.teamMode) && myClan && (world.clanOf.get(oid) ?? 0) === myClan) continue;
       const r = rel(o.x, o.y);
       if (r.d > t.sightRange || (oid !== brain.target && hunted(oid) >= t.maxBotsPerTarget)) continue;
       // Stick with the current target while it stays in sight. Otherwise go for the best prize:

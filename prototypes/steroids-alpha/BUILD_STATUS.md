@@ -1,5 +1,7 @@
 ## Current milestone
 
+Arena (owner, 29 November 2026): a 5v5 team deathmatch planet with a lobby, side choice with auto-balance, host bots checkbox, a fresh room per match, 5-minute rounds, team kill score, MVP and a summary. See HANDOFF 2026-11-29.
+
 3D asteroids (owner, 29 November 2026): cel-shaded Three.js rocks inside the Phaser scene on WebGL2, mineral rocks with geodes and shimmering gold, mineral hitbox 15% smaller. Painted rocks remain the fallback. See HANDOFF 2026-11-29.
 
 Warzone round flow (owner, 28 November 2026): waiting status, big countdown, WAR! start, timer and attacker tickets, one bot a side, pad/gate spawns, outcome summary. See HANDOFF 2026-11-28.
@@ -15,6 +17,8 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+
+- Arena: Warp map entry, lobby screen, per-match rooms with seat tickets, team spawns, respawn keeping level and cards, mining without banking, no warp, live MVP (♛ and the bounty marker), round summary and return to the lobby. Rules in tune.json arena.
 
 - 3D asteroids: src/render/rocks3d.ts draws every rock as a chiselled low-poly stone (one belt colour, painted grain, 5 toon bands, navy outline) through a Phaser Extern sharing the WebGL2 context. Mineral rocks: smaller core, 2-3 geodes with 3-5 big crystals, gold veins; ore uses a shimmer material (sun glints, twinkle, night glow). Damage shows cracks at 70% and 35% health, hits flash white, smaller rocks tumble faster, shadows follow the sun.
 - Rock hits flash white with a small pop (160 ms). Tutorial Dash & Ram lesson: no rings, ram the target ship twice to destroy it (0/2 counter); landed rams refund the dash and repair the pilot.
@@ -38,6 +42,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Arena rooms reuse the PlanetRoom Durable Object class: the lobby is the object named arena-lobby, each match is arena-<random id>. The lobby seats pilots in the match room through an internal /arena/setup call, so no new Durable Object class or migration was needed.
+
 - Three.js 0.187.0 (pinned) shares Phaser's WebGL2 context; main.ts creates the context and passes it to Phaser. Three renders inside an Extern's render(), between pipelines.clear() and pipelines.rebind(), with resetState() on both sides. No WebGL2, ?rocks3d=0 or clientTune.render.rocks3d 0 keeps painted rocks.
 
 - Protocol 35: ship records gain xp (f32) and picks (u8). The server sends {type:'cards'} to the pilot when the offer changes. BUY(card, picks) is a pick, and the pick count stops double taps.
@@ -47,6 +53,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- BRIEF.md has no Arena section yet (owner decisions of 29 November 2026: 5v5, choose side with auto-balance, host bots checkbox, mining without banking, MVP, no room codes in v1); the brief may need updating.
+- Arena keeps the normal mineral hot zone (contested ore). An earlier default said no hot zone; it was left in because mining is allowed. Owner to confirm.
+
 - BRIEF.md does not cover the 3D rock look or the smaller mineral hitbox (owner decisions, 29 November 2026); the brief may need updating.
 
 - With 4 bots, long runs die often (about 50% of all-in runs in the headless sims). A bot-pressure pass may be needed after playtesting.
@@ -54,6 +63,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- Arena has no in-match Leave button (like the Warzone): pilots leave by closing the tab or waiting for the round end. Disconnecting keeps the 60 s rejoin window.
+- Bots respawn fresh (level 0); humans keep their level and cards.
 
 - 3D rocks were checked in headless Chromium with software WebGL only. Real-phone frame rate with the shared WebGL2 context is not measured yet; the live switch render.rocks3d can turn them off without a deploy.
 
@@ -63,4 +75,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Playtest the 3D rocks on real phones (frame rate, readability at night, mineral hitbox feel). If draw calls bite in busy fields, batch rock meshes.
+Playtest the Arena with real pilots on phones (spawn distance, round length, bot pressure). Then decide on room codes and an in-match Leave button.

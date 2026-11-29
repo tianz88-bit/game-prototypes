@@ -47,6 +47,22 @@ export interface SiegeView {
   seconds?: number;
 }
 
+/** Arena match state (server/src/room.ts arenaFrame). */
+export interface ArenaPilotView { id: number; name: string; side: number; kills: number; deaths: number; damage: number; bot: boolean }
+export interface ArenaView {
+  phase: 'waiting' | 'countdown' | 'live' | 'over' | 'closed';
+  /** Seconds left in the wait, countdown, round or summary. */
+  left: number;
+  /** Kills by Crimson and Azure. */
+  kills: number[];
+  /** 0 until the round ends; then 1 or 2, or 0 for a draw. */
+  winner: number;
+  /** Current MVP ship id (0: nobody has a kill yet). */
+  mvp: number;
+  seconds: number;
+  pilots: ArenaPilotView[];
+}
+
 export type NetStatus = 'connecting' | 'open' | 'reconnecting' | 'lost' | 'full' | 'closed' | 'destroyed' | 'extracted';
 
 /** Why a connection closed, in words for the Disconnected screen (owner: show the reason). */
@@ -64,6 +80,8 @@ export function closeReason(code: number, reason: string): string {
     [CLOSE.NEED_CLAN]: 'pick Crimson or Azure in the menu to fight in the Warzone',
     [CLOSE.ROUND_OVER]: 'the Warzone round is over',
     [CLOSE.WAR_RESETTING]: 'the Warzone is resetting',
+    [CLOSE.ARENA_OVER]: 'the Arena match is over',
+    [CLOSE.ARENA_TICKET]: 'no seat in this Arena match'
   };
   const words = known[code] ?? 'unknown';
   return `${words} · code ${code}${reason && !words.includes(reason) && reason !== 'ship lost' ? ` · ${reason}` : ''}`;
@@ -174,6 +192,9 @@ export class NetClient {
   death: { x: number; y: number; killer: number; killerName: string } | null = null;
   /** Warzone state from the room (null elsewhere). */
   siege: SiegeView | null = null;
+  /** Arena match state (null elsewhere), and the result line when the match closed. */
+  arena: ArenaView | null = null;
+  arenaResult: string | null = null;
   /** Warzone: destroyed at war; back at our side's spawn at this time (performance.now ms). */
   warDown: { until: number } | null = null;
   /** Set when our warp run completed and we left the planet: what we carried out. */
@@ -224,6 +245,8 @@ export class NetClient {
     readonly clan = 0,
     /** How to open the connection (the tutorial planet uses a local in-page room). */
     private readonly transport: (url: string) => WebSocket = (url) => new WebSocket(url),
+    /** Arena: the match room and our one-use seat ticket from the lobby. */
+    private readonly seat: { match: string; ticket: string } | null = null,
   ) {
     this.layout = baseLayout(planet, TUNE);
   }
@@ -251,7 +274,7 @@ export class NetClient {
   get equippedEvolution():0|1|null{return evolutionBuild(this.roster.get(this.myId)?.look);}
   private readonly runLook=structuredClone(loadSave().look??{});
   connect(resume = false): void {
-    const url = `${serverOrigin()}/ws/${this.planet}?v=${PROTOCOL_VERSION}${this.name ? `&name=${encodeURIComponent(this.name)}` : ''}${resume && this.resumeToken ? `&resume=${encodeURIComponent(this.resumeToken)}` : ''}${this.clan ? `&clan=${this.clan}` : ''}`;
+    const url = `${serverOrigin()}/ws/${this.planet}?v=${PROTOCOL_VERSION}${this.name ? `&name=${encodeURIComponent(this.name)}` : ''}${resume && this.resumeToken ? `&resume=${encodeURIComponent(this.resumeToken)}` : ''}${this.clan ? `&clan=${this.clan}` : ''}${this.seat ? `&match=${encodeURIComponent(this.seat.match)}&ticket=${encodeURIComponent(this.seat.ticket)}` : ''}`;
     const ws = this.transport(url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
@@ -290,7 +313,7 @@ export class NetClient {
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = null;
       this.closeInfo = { code: e.code, reason: e.reason };
-      const final: Partial<Record<number, NetStatus>> = { [CLOSE.ROOM_FULL]: 'full', [CLOSE.DESTROYED]: 'destroyed', [CLOSE.EXTRACTED]: 'extracted', [CLOSE.RESUME_LOST]: 'lost', [CLOSE.BAD_PROTOCOL]: 'closed', 1008: 'closed' , [CLOSE.WAR_LOCKED]: 'closed', [CLOSE.NEED_CLAN]: 'closed', [CLOSE.ROUND_OVER]: 'closed', [CLOSE.WAR_RESETTING]: 'closed' };
+      const final: Partial<Record<number, NetStatus>> = { [CLOSE.ROOM_FULL]: 'full', [CLOSE.DESTROYED]: 'destroyed', [CLOSE.EXTRACTED]: 'extracted', [CLOSE.RESUME_LOST]: 'lost', [CLOSE.BAD_PROTOCOL]: 'closed', 1008: 'closed' , [CLOSE.WAR_LOCKED]: 'closed', [CLOSE.NEED_CLAN]: 'closed', [CLOSE.ROUND_OVER]: 'closed', [CLOSE.WAR_RESETTING]: 'closed', [CLOSE.ARENA_OVER]: 'closed', [CLOSE.ARENA_TICKET]: 'closed' };
       const now = performance.now();
       if (final[e.code] || this.leaving || !this.resumeToken) {
         this.status = final[e.code] ?? 'closed';
@@ -344,6 +367,14 @@ export class NetClient {
   private handleText(msg: { type?: string; id?: number; power?: number; kills?: number; ships?: { id: number; x: number; y: number }[]; x?: number; y?: number; blasts?: { x: number; y: number; r: number; kind: 'missile' | 'mine'; shot: boolean }[]; rams?: { id: number; target: number; x: number; y: number }[]; hits?: { id: number; x: number; y: number; shielded: boolean; hull?: boolean; broke?: boolean }[]; players?: RosterEntry[]; deaths?: { id: number; x: number; y: number; killer: number }[]; add?: { id: number; x: number; y: number; kind: PickupKind; value: number;mined?:boolean }[];move?:{id:number;x:number;y:number;value:number}[]; r?: number; seconds?: number; salvage?: number; amount?: number; balance?: number | null; error?: string; remove?: { id: number; by: number }[] }): void {
     if (msg.type === 'siege') {
       this.siege = msg as unknown as SiegeView;
+      return;
+    }
+    if (msg.type === 'arena') {
+      this.arena = msg as unknown as ArenaView;
+      return;
+    }
+    if (msg.type === 'arenaEnd') {
+      this.arenaResult = String((msg as { result?: unknown }).result ?? '');
       return;
     }
     if (msg.type === 'warDown') {

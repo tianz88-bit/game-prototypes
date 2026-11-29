@@ -66,6 +66,10 @@ export const CLOSE = {
   ROUND_OVER: 4008,
   /** Warzone: resetting after a round; reason: seconds until it opens. */
   WAR_RESETTING: 4009,
+  /** Arena: the match ended; everyone goes back to the Arena lobby. Reason: the result. */
+  ARENA_OVER: 4010,
+  /** Arena: no seat in this match (no ticket, a used ticket, or the match is over). */
+  ARENA_TICKET: 4011,
 } as const;
 
 export interface SnapshotShip extends ShipState {

@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-11-29 claude Arena: 5v5 team deathmatch planet
+DID: Owner 29 Nov. New Arena planet on the Warp map opens a lobby (two team columns, join side, host-only "fill with bots" checkbox, 30 s countdown once each side has a pilot or bots are on, 3 s when 10/10, Leave). At zero the sides auto-balance and a fresh match room is created per match; pilots join it with one-use seat tickets. Match: 15 s seat wait, 5 s countdown, 5-minute round, team kill score, 5 s respawn at the side's spawn keeping level and cards, minerals drop on death, no warp and no banking, MVP (kills, then damage, then fewest deaths) shown as ♛ on name tags and tracked by the bounty marker, 12 s summary (winner or draw, MVP, your stats), then back to the lobby; the room closes for good.
+FILES: server/src/arenaLobby.ts (new), server/src/room.ts (setupArena, stepArena, scoreArena, arenaFrame, tickets in join), server/src/index.ts (/arena/lobby, /ws/arena?match=&ticket=, /planets arena count), sim/planets.ts (arena, isTeamPlanet), sim/world.ts (teamMode, hit dmg), sim/bots.ts, sim/protocol.ts (CLOSE 4010/4011), tune.json arena, sim/liveConfig.ts, src/scenes/arenaLobby.ts (new), src/scenes/flight.ts (drawArena, crown, lobby return), src/net/client.ts (ArenaView, seat), src/scenes/menu.ts, src/render/stellarMap.ts (six planets), scripts/test-steroids-arena.mjs.
+SEAM: new text frames lobby/match (lobby socket) and arena/arenaEnd (match room); hits events carry dmg. No binary protocol change.
+CROSS: stellarMap.ts six-planet layout and Arena tint (codex lane). Gates and new Arena test pass; two-browser lobby to match run and a solo bot match with no console errors.
+FOR codex: Arena lobby and HUD are plain panels/text; art polish welcome (lobby frame, crown glyph, summary panel).
+
 ## 2026-11-29 claude rock hit flash, two-ram dash lesson
 DID: Owner 29 Nov. 3D rocks flash white for 160 ms with a small size pop when hit (was a 90 ms tint that did not read). Tutorial step 3 (Dash & Ram) has no rings: ram the target ship twice (counter 0/2) to destroy it; the first ram leaves it at half a ram of hull, and each landed ram refunds the dash cooldown and repairs the pilot so the ram's self-damage never kills a learner.
 FILES: src/render/rocks3d.ts, src/tutorial/guide.ts.
@@ -112,10 +119,3 @@ FILES: Pickup art manifest/render/HUD, local tutorial, room/sim/net, tune/live c
 SEAM: Protocol33 paired release, authoritative pickup motion and fuel metadata; economy epoch4 migration; Bat parity, independent resource budgets and cruiser refill scoped to each chassis.
 CROSS: Local type/build/sim/config/bank/rig/evolution checks, actual Room browser fixtures, and public checks. Itch/Worker/Pages runs 44475904101/44475903983/44475904099 all succeeded.
 FOR claude: Deferred backlog summarizes the released values and links the proof. Owner will sync later.
-
-## 2026-11-19 codex simplified mineral prices
-DID: All upgrade tracks use 1/2/3/4 minerals, either evolution costs 10, HUD shows fractional minerals, and hull spills scale to the smaller wallet.
-FILES: Tune, World, live config, HUD, evolution lab and focused regressions.
-SEAM: Economy epoch4 moves older shop prices, asteroid income and hull spill into the smaller denomination. Credits and cargo mining are separate.
-CROSS: Test both cruiser paths and rebuild the client/lab. Bat stats left for balance discussion.
-FOR claude: Deferred. Candidate branch includes pickup, missile, tutorial and shield changes.
