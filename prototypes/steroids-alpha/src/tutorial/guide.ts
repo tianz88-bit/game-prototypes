@@ -1,7 +1,7 @@
 // Four short tasks in the in-page tutorial room. Progress follows real play; no modal lessons.
 import type Phaser from 'phaser';
 import type { ShipState } from '../../sim/ship';
-import { dashSpeed, maxShield, topSpeed } from '../../sim/ship';
+import { damageScale, hullCapacity, maxShield, topSpeed } from '../../sim/ship';
 import { BATTLECRUISER, shipMotion, upgradeTotal } from '../../sim/chassis';
 import { xpForLevel } from '../../sim/levels';
 import { TUNE } from '../../sim/tune';
@@ -44,10 +44,9 @@ export class TutorialGuide {
  private rock = 0;
  private pickup = 0;
  private upgrades = 0;
- private dashGates: Point[] = [];
- private dashLaunch: Point | null = null;
- private dashHeading = 0;
- private dashGateIndex = 0;
+ /** Rams landed on the current target (owner, 29 November 2026: no rings; two rams destroy it). */
+ private rams = 0;
+ private ramDamage = 0;
  private dashRetry = false;
  private done = false;
 
@@ -124,22 +123,17 @@ export class TutorialGuide {
 
  private placeRamCourse(s: ShipState) {
   this.clearBots();
-  // Use cruise distance for the charge; leave room between the final gate and contact.
-  const motion = shipMotion(s.chassis, TUNE);
-  const cruise = topSpeed(s.hullMax, TUNE, s.chassis) * motion.cruiseSpeed / motion.maxSpeed;
-  const charge = cruise * TUNE.ship.dashChargeSeconds;
-  const boost = dashSpeed(s.hullMax, TUNE, s.chassis) * TUNE.ship.dashDuration;
-  const runway = 245;
-  this.dashLaunch = ahead(s, runway);
-  this.dashHeading = s.heading;
-  this.dashGates = [ahead(s, runway + charge + boost * .25), ahead(s, runway + charge + boost * .53)];
-  this.dashGateIndex = 0;
-  const p = ahead(s, runway + charge + boost * .88);
+  this.rams = 0;
+  const p = ahead(s, 420);
   const id = this.room.addTutorialBot('target', p.x, p.y, 'RAM TARGET');
   this.ramTarget = id;
   const target = this.world.ships.get(id)!;
   target.chassis = BATTLECRUISER;
   target.shield = maxShield(target, TUNE);
+  // Hull between one and two rams, so the second ram destroys it.
+  const ram = Math.max(TUNE.ship.dashRamDamage * damageScale(s, TUNE), TUNE.ship.dashRamHullFraction * hullCapacity(target, TUNE));
+  this.ramDamage = ram;
+  target.hp = Math.min(hullCapacity(target, TUNE), ram * 1.5);
  }
  private ramTarget = 0;
 
@@ -184,29 +178,29 @@ export class TutorialGuide {
     }
    } else if (this.fightPhase === 2 && upgradeTotal(s) > this.upgrades) this.next(s);
   } else if (this.step === 2) {
-   if (dashing) {
-    while (this.dashGateIndex < this.dashGates.length &&
-      crossedTutorialGate(previous, s, this.dashGates[this.dashGateIndex], W, H, 58)) {
-     this.dashGateIndex++;
-    }
-    const ram = events.rams.find(r => r.id === id && r.target === this.ramTarget);
-    if (ram && this.dashGateIndex === this.dashGates.length) this.ramConfirmed = true;
+   if (events.rams.some(r => r.id === id && r.target === this.ramTarget)) {
+    this.rams++;
+    // Keep the promise of two rams even if the target repairs between them.
+    const t = this.world.ships.get(this.ramTarget);
+    if (t && t.hp > 0) t.hp = Math.min(t.hp, this.ramDamage * 0.5);
+    // The lesson refunds the dash cooldown and repairs the pilot, so the second ram follows straight
+    // away and the ram's own cost (shield, then hull) can never kill the learner.
+    s.dashCd = 0;
+    s.shield = maxShield(s, TUNE);
+    s.hp = hullCapacity(s, TUNE);
    }
-   if (dashEnded && this.ramConfirmed) {
-    this.next(s);
+   if (this.rams >= 2) this.ramConfirmed = true;
+   if (this.ramConfirmed) {
+    if (!dashing) this.next(s);
     return;
    }
    const target = this.world.ships.get(this.ramTarget);
-   if (dashEnded || (!dashing && !s.dashCharge && (!target || target.hp <= 0 || dist(s, target) > 1100 || this.pastRamTarget(s, target)))) {
+   if (!dashing && !s.dashCharge && (!target || target.hp <= 0 || dist(s, target) > 1100)) {
     this.dashRetry = true;
     s.dashCd = 0;
     this.placeRamCourse(s);
    }
   } else s.lockdown = 0;
- }
- private pastRamTarget(s: Point, target: Point) {
-  return wrapDelta(s.x, target.x, W) * Math.cos(this.dashHeading) +
-    wrapDelta(s.y, target.y, H) * Math.sin(this.dashHeading) > 120;
  }
 
  update(v:GuideView){
@@ -214,7 +208,6 @@ export class TutorialGuide {
   const s = this.world.ships.get(v.myId);
   if (!s || s.hp <= 0 || this.pilot !== v.myId) return;
   const k = controls();
-  const nearLaunch = this.dashLaunch && dist(s, this.dashLaunch) < 70;
   const titles = ['FLIGHT CONTROLS', 'MINE & LEVEL UP', 'DASH & RAM', 'WARP OUT'];
   const prompt = this.step === 0
    ? this.count ? `${k.thrust} to accelerate through the ring.` : `${k.steer}. ${k.brake} to brake through the ring.`
@@ -223,20 +216,19 @@ export class TutorialGuide {
       : this.fightPhase === 1 ? 'Fly to the gold crystals to collect minerals.'
       : `Minerals level you up. ${k.buy}.`
     : this.step === 2
-     ? this.ramConfirmed ? 'Ram landed. A dash hits the hull through shields.'
-       : s.dashTime > 0 || s.dashCharge > 0 ? 'Stay lined up through both rings.'
-       : nearLaunch ? `${k.dash} now. Aim through both rings at the target.`
-         : `${this.dashRetry ? 'Try again. ' : ''}Line up with the rings. ${k.dash} at the gold marker.`
+     ? this.ramConfirmed ? 'Target destroyed. A dash hits the hull through shields.'
+       : this.rams ? `One more ram. ${k.dash} to finish it.`
+         : `${this.dashRetry ? 'New target. ' : ''}Aim at the target ship. ${k.dash} to ram it. Two rams destroy it.`
      : s.warping ? 'Keep flying until warp completes.' : `${k.warp} to extract. In a real run, this banks your salvage.`;
   const touch=intents.touch,pw=touch?Math.min(300,v.w*.42):Math.min(460,v.w-40);
-  this.title.setVisible(true).setFontSize(touch?10:12).setText(`${this.step+1}/4 · ${titles[this.step]}${this.step===0?`  ${this.count}/2`:''}`);
+  this.title.setVisible(true).setFontSize(touch?10:12).setText(`${this.step+1}/4 · ${titles[this.step]}${this.step===0?`  ${this.count}/2`:this.step===2?`  ${this.rams}/2`:''}`);
   this.body.setVisible(true).setFontSize(touch?10:12).setWordWrapWidth(pw-20).setText(prompt);
   const ph=(touch?27:31)+this.body.height,px=touch?8+pw/2:v.w/2,py=touch?v.h-ph-8:84;
   this.title.setPosition(px,py+6);this.body.setPosition(px,py+(touch?20:24));panel(v.g,px-pw/2,py,pw,ph,UI.uiGold);
   if(this.step===0&&this.target)this.drawMark(v,this.target,80,0x7dffc4,'ring');
   if(this.step===1){const p=this.fightPhase===0?this.world.asteroids.get(this.rock):this.fightPhase===1?this.world.pickups.get(this.pickup):null;if(p)this.drawMark(v,p,55,0xffd27a,this.fightPhase===0?'rock':'minerals');}
   if(this.step===1&&this.fightPhase===2){const p=v.targets?.upgrade??v.targets?.shop;if(p)this.drawUiArrow(v,p,v.targets?.upgrade?'upgrade':'shop');}
-  if(this.step===2&&!this.ramConfirmed){if(this.dashLaunch&&!s.dashTime&&!s.dashCharge)this.drawMark(v,this.dashLaunch,48,0xffd27a,'dash-start');for(const p of this.dashGates.slice(this.dashGateIndex))this.drawMark(v,p,80,0x87d6cf,'gate');const b=this.world.ships.get(this.ramTarget);if(b)this.drawMark(v,b,85,0xff9b54,'ram');}
+  if(this.step===2&&!this.ramConfirmed){const b=this.world.ships.get(this.ramTarget);if(b)this.drawMark(v,b,85,0xff9b54,'ram');}
   if(this.step===3&&!s.warping&&v.targets?.warp)this.drawUiArrow(v,v.targets.warp,'warp');
  }
  private drawUiArrow(v:GuideView,at:Point&{dir?:'left'|'right'},kind:string){

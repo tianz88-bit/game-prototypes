@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-11-29 claude rock hit flash, two-ram dash lesson
+DID: Owner 29 Nov. 3D rocks flash white for 160 ms with a small size pop when hit (was a 90 ms tint that did not read). Tutorial step 3 (Dash & Ram) has no rings: ram the target ship twice (counter 0/2) to destroy it; the first ram leaves it at half a ram of hull, and each landed ram refunds the dash cooldown and repairs the pilot so the ram's self-damage never kills a learner.
+FILES: src/render/rocks3d.ts, src/tutorial/guide.ts.
+SEAM: none.
+CROSS: rocks3d.ts is codex lane (flash only). Typecheck, build and tutorial test pass; browser check of the flash and the first ram; a sim run confirms two rams kill and the pilot survives.
+FOR codex: nothing.
+
 ## 2026-11-29 claude 3D asteroids (Three.js inside Phaser)
 DID: Owner 29 Nov, from studies/rocks-3d. Asteroids are cel-shaded 3D rocks drawn by Three.js through a Phaser Extern on a shared WebGL2 context (same depth as painted rocks). One belt stone with grain; mineral rocks have a small core, attached geodes (3-5 big crystals) and gold veins in a shimmer material; damage shows cracks, hits flash; small rocks tumble faster. Mineral rock hitbox is asteroid.richRadiusFactor 0.85 smaller (owner choice), via sim asteroidRadius().
 FILES: src/render/rocks3d.ts (new), src/main.ts (WebGL2 context), src/scenes/flight.ts (renderer pick, radius, rockMode hook), sim/asteroids.ts, sim/world.ts, sim/bots.ts, src/net/client.ts, tune.json, client.tune.json render.rocks3d, sim/liveConfig.ts, root package.json (three 0.187.0 pinned).
@@ -112,10 +119,3 @@ FILES: Tune, World, live config, HUD, evolution lab and focused regressions.
 SEAM: Economy epoch4 moves older shop prices, asteroid income and hull spill into the smaller denomination. Credits and cargo mining are separate.
 CROSS: Test both cruiser paths and rebuild the client/lab. Bat stats left for balance discussion.
 FOR claude: Deferred. Candidate branch includes pickup, missile, tutorial and shield changes.
-
-## 2026-11-19 codex economy and starting shield candidate
-DID: Asteroid minerals −30%; tier prices 4/8/13/17 and in-run evolution 40. Sparrow/Falcon have 75 shield, Bat 52.5, all fighters 50 hull.
-FILES: Tune, shared World/ship/config, evolution lab and balance/pickup/sim regressions.
-SEAM: Economy epoch3 migrates epoch2 buy prices and evolution entry; fighter shield bonus uses shared maxShield and current regen cap. Mining factor scales minerals independently of resource cargo.
-CROSS: Type/build, sim/config/bank/evolution and 10 matched seeds per goal. Median first purchase 6.25→7.5s, full shop 139→155s, owned cruisers ~70→79s.
-FOR claude: Deferred. Perfect-hit max Falcon vs fresh Sparrow 1.07→1.33s. Candidate only; included in paired release branch.

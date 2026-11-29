@@ -27,6 +27,7 @@ const NAVY = new THREE.Color('#0b1530');
 const TUMBLE = [0.5, 1, 1.9];
 const VARIANTS = 4;
 const DEPTH = 14;
+const FLASH_MS = 160;
 
 /** True when 3D rocks can run: WebGL2 context, the live switch on, and no ?rocks3d=0 override. */
 export function rocks3dAvailable(scene: Phaser.Scene): boolean {
@@ -250,7 +251,7 @@ function modelFor(variant: number, stage: number, rich: boolean): RockModel {
 }
 
 // --- Per-rock views --------------------------------------------------------------------------------
-interface View { key: string; group: THREE.Group; spin: THREE.Group; cracks: [THREE.Mesh, THREE.Mesh]; shadow: THREE.Mesh; stone: THREE.MeshToonMaterial; ore: THREE.MeshToonMaterial; phase: number; spinRate: number; wobble: number; stage: number }
+interface View { key: string; group: THREE.Group; spin: THREE.Group; cracks: [THREE.Mesh, THREE.Mesh]; shadow: THREE.Mesh; stone: THREE.MeshToonMaterial; ore: THREE.MeshToonMaterial; phase: number; spinRate: number; wobble: number; stage: number; flashAt: number }
 const shadowGeo = new THREE.CircleGeometry(1, 28);
 function addPart(parent: THREE.Object3D, part: Part, mat: THREE.Material, line: THREE.Material = outline): THREE.Mesh {
   const mesh = new THREE.Mesh(part.body, mat);
@@ -304,12 +305,16 @@ export class Rocks3D {
       this.scene3.add(v.group, v.shadow);
     }
     this.seen.add(id);
+    // Hit flash (owner, 29 November 2026): white that fades over FLASH_MS, with a small size pop.
+    const now = performance.now();
+    if (flash) v.flashAt = now;
+    const k = Math.max(0, 1 - (now - v.flashAt) / FLASH_MS);
     const scale = r * (at.scale ?? 1);
     v.group.position.set(at.x, -at.y, 0);
-    v.group.scale.setScalar(scale);
+    v.group.scale.setScalar(scale * (1 + 0.08 * k));
     v.cracks[0].visible = hp < 0.7;
     v.cracks[1].visible = hp < 0.35;
-    v.stone.emissiveIntensity = v.ore.emissiveIntensity = flash ? 0.85 : 0;
+    v.stone.emissiveIntensity = v.ore.emissiveIntensity = k > 0 ? 0.35 + 0.9 * k : 0;
     const off = shipShadow({ x: sun.x, y: sun.y, z: sun.z ?? 1 }, 1);
     v.shadow.position.set(at.x + off.x * scale * 0.55, -(at.y + off.y * scale * 0.55), -scale * 3);
     v.shadow.scale.set(scale * 0.95, scale * 0.8, 1);
@@ -347,7 +352,7 @@ export class Rocks3D {
     }
     const shadow = new THREE.Mesh(shadowGeo, this.shadowMat);
     shadow.renderOrder = -1;
-    return { key, group, spin, cracks, shadow, stone, ore, phase: 0, spinRate: 0, wobble: 0.12 + ((variant * 0.29) % 1) * 0.14, stage };
+    return { key, group, spin, cracks, shadow, stone, ore, phase: 0, spinRate: 0, wobble: 0.12 + ((variant * 0.29) % 1) * 0.14, stage, flashAt: -1e9 };
   }
 
   private release(id: number, v: View): void {
