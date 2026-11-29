@@ -17,8 +17,13 @@ import { topSpeed } from '../sim/ship';
 // and every scene's camera zoom of DPR maps logical coordinates back onto it.
 const app = document.getElementById('app') as HTMLElement;
 placeContainer(app);
+// WebGL2 when the browser has it (owner, 29 November 2026): the 3D rocks (render/rocks3d.ts) share
+// Phaser's context, and Three.js needs WebGL2. Phaser takes the context as given; the attributes match
+// the ones Phaser asks for itself. Without WebGL2 Phaser picks as before and rocks stay painted.
+const canvas = document.createElement('canvas');
+const gl2 = new URLSearchParams(location.search).get('rocks3d') === '0' ? null : canvas.getContext('webgl2', { alpha: false, depth: true, antialias: true, premultipliedAlpha: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'default' });
 const game = new Phaser.Game({
-  type: Phaser.AUTO,
+  ...(gl2 ? { type: Phaser.WEBGL, canvas, context: gl2 as unknown as CanvasRenderingContext2D } : { type: Phaser.AUTO }),
   parent: 'app',
   width: Math.round(logicalSize().w * DPR),
   height: Math.round(logicalSize().h * DPR),
@@ -97,6 +102,7 @@ if (DEBUG) {
       renderTune: () => clientTune.render,
       scheme: () => intents.scheme,
       light: () => flight()?.lighting() ?? null,
+      rocks: () => flight()?.rockMode() ?? null,
       roster: () => [...(flight()?.net.roster.values() ?? [])],
       board: () => flight()?.boardOrder() ?? [],
       /** Debug only: bump a player's kills on this client, to review the leaderboard animation. */

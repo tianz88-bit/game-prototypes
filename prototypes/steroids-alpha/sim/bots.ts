@@ -10,7 +10,7 @@
 import type { Tune } from './tune';
 import type { ShipInput, ShipState } from './ship';
 import { topSpeed, shipVelocity, hullCapacity, mineralBalance } from './ship';
-import { asteroidPos } from './asteroids';
+import { asteroidPos, asteroidRadius } from './asteroids';
 import type { World } from './world';
 import type { BaseLayout } from './clanBase';
 import { angleDelta, wrapDelta } from './wrap';
@@ -245,7 +245,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
   for (const a of world.asteroids.values()) {
     const p = asteroidPos(a, world.tick, tune);
     const r = rel(p.x, p.y);
-    if (!rock || r.d < rock.d) rock = { ...r, r: tune.asteroid.radius[a.size] };
+    if (!rock || r.d < rock.d) rock = { ...r, r: asteroidRadius(a, tune) };
   }
   if (rock && rock.d - rock.r < 140) {
     // Too close to a rock: veer off it (rams hurt).
@@ -279,7 +279,7 @@ function nearestRock(s: ShipState, world: World, tune: Tune, rel: Rel): { dx: nu
   for (const a of world.asteroids.values()) {
     const p = asteroidPos(a, world.tick, tune);
     const r = rel(p.x, p.y);
-    if (!rock || r.d < rock.d) rock = { ...r, r: tune.asteroid.radius[a.size] };
+    if (!rock || r.d < rock.d) rock = { ...r, r: asteroidRadius(a, tune) };
   }
   void s;
   return rock;

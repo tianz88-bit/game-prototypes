@@ -33,6 +33,15 @@ export function asteroidMass(size: number): number {
 }
 
 /** Where an asteroid is at a (possibly fractional) tick. */
+/**
+ * Collision radius of an asteroid. Mineral-rich rocks are tune.asteroid.richRadiusFactor smaller
+ * (owner, 29 November 2026): their 3D art is mostly ore around a small stone core, and what you see
+ * is what you hit.
+ */
+export function asteroidRadius(a: Pick<Asteroid, 'size' | 'rich'>, tune: Tune): number {
+  return tune.asteroid.radius[a.size] * (a.rich ? tune.asteroid.richRadiusFactor : 1);
+}
+
 export function asteroidPos(a: Asteroid, tick: number, tune: Tune): { x: number; y: number } {
   const t = (tick - a.t0) / tune.net.tickHz;
   return { x: wrap(a.x + a.vx * t, tune.world.width), y: wrap(a.y + a.vy * t, tune.world.height) };

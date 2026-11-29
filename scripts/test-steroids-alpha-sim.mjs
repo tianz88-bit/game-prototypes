@@ -150,6 +150,13 @@ function placeShip(w, id, x, y, heading) {
   return s;
 }
 
+// --- Mineral-rich rocks collide at asteroid.richRadiusFactor of the normal radius (owner, 29 Nov 2026). ---
+for (const size of [0, 1, 2]) {
+  assert.equal(S.asteroidRadius({ size, rich: false }, tune), tune.asteroid.radius[size], 'plain rock radius unchanged');
+  assert.ok(Math.abs(S.asteroidRadius({ size, rich: true }, tune) - tune.asteroid.radius[size] * tune.asteroid.richRadiusFactor) < 1e-9, 'rich rock radius scaled');
+}
+assert.ok(tune.asteroid.richRadiusFactor > 0.5 && tune.asteroid.richRadiusFactor < 1, 'rich rocks are smaller');
+
 // --- Shooting a large asteroid: hp drops, then it splits into two mediums. ---
 function shootDown(damage, parentV = { vx: 0, vy: 0 }) {
   const t = { ...tune, asteroid: { ...tune.asteroid, targetMass: 0, splitJitter: 0 }, weapon: { ...tune.weapon, damage }, ship: { ...tune.ship, minSpeed: 0 } };
