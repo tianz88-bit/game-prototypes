@@ -20,7 +20,7 @@ void main(){
  // Bound offsets near the frame: stationary type, no sliding seams.
  float inset=smoothstep(.024,.078,min(p.x,1.-p.x))*smoothstep(.044,.095,p.y)*(1.-smoothstep(.82,.88,p.y));
  vec2 drift=tilt*vec2(.023,.012)*inset;
- vec2 farUV=p+drift, nearUV=p-drift*.72;
+ vec2 farUV=p+.70*drift, nearUV=p-drift*.72;
  float glass=(1.-smoothstep(.055,.19,abs(p.y-(.067+.19*pow(abs(p.x-.51)*1.95,2.)))))*(1.-mask.g);
  float distanceFromOrb=distArt(p-orbCenter);
  float wave=bell(distanceFromOrb-activation*.88,.026)*beat;

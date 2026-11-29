@@ -16,7 +16,7 @@ void main(){
  float idle=enabledMotion*(1.-cos(.91*t))*.5;
  float push=smoothstep(.034,.11,min(p.x,1.-p.x))*smoothstep(.06,.15,p.y)*(1.-smoothstep(.78,.89,p.y));
  vec2 drift=tilt*vec2(.018,.010)*push;
- vec2 bg=p+drift, person=p-.68*drift,prop=p-1.18*drift;
+ vec2 bg=p+.70*drift, person=p-.68*drift,prop=p-1.18*drift;
  vec3 light=vec3(0.),tint=vec3(.6,.7,1.);
  float travel=tilt.x*.76+tilt.y*.32;
 
@@ -70,6 +70,14 @@ void main(){
  anim=mix(anim,ink(prop),feature);
  vec3 rest=mix(mix(plate(p),base,m.g),base,m.b);
  vec3 c=base+m.r*(anim-rest);
+ // Carry the orb rim and its luminous orbit together. Using the registered
+ // background residual also reconstructs translucent rain between the arcs.
+ if(kind>3.5 && kind<4.5){
+   vec2 region=(p-vec2(.434,.175))/vec2(.202,.091);
+   float orbit=(1.-smoothstep(.82,1.,length(region)))*(1.-max(m.g,character));
+   vec3 movedOrbit=plate(bg)+ink(prop)-plate(prop);
+   c=mix(c,movedOrbit,m.r*orbit);
+ }
  float en=clamp(length(tilt)*1.2+.34*idle+.65*beat,0.,1.);
  float phase=p.x*.81-p.y*.61-travel*.68+.08*sin(t*.49);
  vec3 spectral=mix(tint,.58+.42*cos(6.283*(phase+vec3(.04,.73,.48))),.58);
