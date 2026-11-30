@@ -15,3 +15,19 @@ For a release, use the existing `bump-version.js densha-domino` and version-stam
 The former ChatGPT Sites project is a superseded snapshot, not the active publishing target or an asset dependency. Do not publish further game updates there.
 
 Release 3 publishes the owner-approved pillar/blocker, conveyor-cap, train readability, larger plate/food and authored animation pass through PR #581. Pages run 44453465379 succeeded. The live build displays r0003, and anonymous Brave gameplay, rewards and GPU checks passed at approximately 59.95 fps. Current provenance: `releases/2026-11-19-polish.json`. The Claude prototype tree remains byte-identical to its backup.
+
+## Playgama package
+
+Build from the sushi source with the existing prepared art and a directory of cleared music files. Supply `gameplay-loop.ogg`, `gameplay-loop.mp3`, and `LICENSE.txt`. Optional `title-loop.ogg` and `title-loop.mp3` let the title use its own track.
+
+```sh
+npm ci
+npm run build:packages
+node scripts/build-densha-public.mjs dist/kaiten-playgama --playgama --music path/to/cleared-music
+node scripts/build-densha-public.mjs dist/kaiten-playgama-qa --playgama --qa --music path/to/cleared-music
+node scripts/test-densha-playgama.cjs
+```
+
+The browser verification expects Playwright and Brave. Set `PLAYWRIGHT_MODULE` to an installed Playwright package path if necessary, and `BRAVE_EXE` to the browser executable if it differs from its default Windows installation. Zip the **contents** of `dist/kaiten-playgama/` so `index.html` and `playgama-bridge-config.json` sit at the archive root. The QA output exposes canvas inspection and must stay local.
+
+Playgama uses Bridge storage for progress and sound. The migration can read old values available on the same origin. A different host cannot read GitHub Pages' browser saves. The Playgama edition uses unrestricted retries, and the optional Hint and Undo controls appear on platforms with rewarded ads. At post-tutorial level completion, Bridge decides whether to show an interstitial when the player leaves the results. Review the package through the [developer dashboard](https://developer.playgama.com/) using **Test Game** and **Save as Draft**.

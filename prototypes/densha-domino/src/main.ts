@@ -1,8 +1,8 @@
 import './fonts/font.css';
 import Phaser from 'phaser';
-import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { HEIGHT, PIXEL_RATIO, WIDTH, fitLogical, setLogicalSize, setResume } from './pixelRatio';
 import { GameScene } from './scenes/GameScene';
+import { gamePaused, onPlatformState, qaToolsEnabled } from './platform';
 
 const host = document.getElementById('app')!;
 let game: Phaser.Game | null = null;
@@ -40,12 +40,14 @@ let pending = 0;
 function onResize(): void {
   window.clearTimeout(pending);
   pending = window.setTimeout(() => {
-    if (!game) return;
+    if (!game || gamePaused()) return;
     const next = measure();
     const change = Math.max(Math.abs(next.w - WIDTH) / WIDTH, Math.abs(next.h - HEIGHT) / HEIGHT);
     if (change < 0.06) return;
     const scene = game.scene.getScene('game') as GameScene | null;
-    setResume(scene && scene.sys.isActive() ? scene.snapshot() : null);
+    if (!scene?.sys.isActive()) return;
+    if (!scene.canResize()) { onResize(); return; }
+    setResume(scene.snapshot());
     const previous = game;
     game = null;
     // Phaser defers destruction until the next frame. Start the replacement
@@ -60,7 +62,10 @@ function startGame(): void {
   window.addEventListener('resize', onResize);
   window.visualViewport?.addEventListener('resize', onResize);
   screen.orientation?.addEventListener?.('change', onResize);
-  mountDebugPanelIfRequested();
+  onPlatformState(() => { if (!gamePaused()) onResize(); });
+  if (qaToolsEnabled && new URLSearchParams(location.search).get('debug') === '1') {
+    void import('./debug/debugPanel').then(({ mountDebugPanelIfRequested }) => mountDebugPanelIfRequested());
+  }
 }
 
 void document.fonts.load('bold 16px Nunito').then(startGame, startGame);

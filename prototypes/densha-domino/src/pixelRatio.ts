@@ -35,6 +35,8 @@ export interface Resume {
   taps: number;
   longestChain: number;
   title: boolean;
+  phase?: 'won' | 'failed';
+  history?: { state: number[]; taps: number; longestChain: number }[];
 }
 let pendingResume: Resume | null = null;
 export function setResume(r: Resume | null): void {

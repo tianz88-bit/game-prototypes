@@ -3,6 +3,8 @@ import type Phaser from 'phaser';
 import {registerEyes} from './expressions';
 import {registerSignalArt} from './signalArt';
 import {registerTunnelLayers} from './tunnelArt';
+import { preloadSamples } from '../sfxSamples';
+import { qaToolsEnabled } from '../platform';
 
 export const BODY_BOXES = [[40,34,310,160],[432,34,289,161],[807,34,298,160],[1170,39,338,154],[40,245,307,157],[432,246,290,157],[807,246,303,157],[1170,252,340,150],[122,449,139,257],[506,449,140,257],[890,449,140,257],[1274,447,139,257],[121,738,140,255],[505,738,141,254],[890,738,141,255],[1274,738,141,255]];
 export const FOOD_BOXES = [[31,109,390,282],[513,120,318,243],[956,120,317,242],[1401,120,317,246],[111,555,223,241],[550,539,234,258],[952,529,343,267]];
@@ -12,13 +14,14 @@ export const TUNNEL_BOXES = [[204,46,414,508],[915,46,416,508],[60,637,644,326],
 
 /** Optional manifest/loose-art loader. Missing art never prevents starting a game. */
 export function preloadArt(scene: Phaser.Scene): void {
-  if(new URLSearchParams(location.search).get('art')==='0')return;
+  if(qaToolsEnabled&&new URLSearchParams(location.search).get('art')==='0')return;
   scene.load.once('filecomplete-json-dd_manifest',()=>{
     const manifest=scene.cache.json.get('dd_manifest') as {path:string;hash?:string}[];
     if(!Array.isArray(manifest))return;
     const catalog:Record<string,Record<string,string>>=sets.sets;
-    const requested=new URLSearchParams(location.search).get('artSet')??sets.defaultSet;
+    const requested=(qaToolsEnabled ? new URLSearchParams(location.search).get('artSet') : null)??sets.defaultSet;
     const files=new Map(manifest.map(entry=>[entry.path,entry]));
+    preloadSamples(scene, files);
     let set=Object.prototype.hasOwnProperty.call(catalog,requested)?requested:sets.defaultSet;
     if(set==='long-deck'&&!Object.values(catalog[set]).every(path=>files.has(path)))set='classic';
     const active=catalog[set];

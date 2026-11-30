@@ -1,0 +1,11 @@
+{
+  "advertisement": {
+    "interstitial": {
+      "placementFallback": "level_completed",
+      "placements": [{ "id": "level_completed" }]
+    },
+    "rewarded": {
+      "placements": [{ "id": "hint" }, { "id": "undo" }]
+    }
+  }
+}

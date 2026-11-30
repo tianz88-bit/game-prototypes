@@ -1,57 +1,41 @@
 import type Phaser from 'phaser';
 import { Sfx, type SfxOptions } from 'dig-kit';
+import { gameAudioAllowed, isPlaygamaBuild } from './platform';
 
-/**
- * Sound effects from the art zip (loose/sfx-<name>.ogg or .mp3, Kenney CC0 packs), with the synthesised
- * dig-kit sounds as the fallback for any sample that is missing or still decoding. dig-kit stays unchanged.
- */
-export class GameSfx extends Sfx {
-  private readonly audio: AudioContext | null;
-  private gain: GainNode | null = null;
-  private readonly buffers = new Map<string, AudioBuffer[]>();
+const names = ['tap', 'bonk', 'clack', 'exit', 'reward', 'star', 'stop', 'whoosh', 'win'] as const;
+const key = (name: string) => 'dd_sfx_' + name;
 
-  constructor(scene: Phaser.Scene, private readonly options: SfxOptions) {
-    super(scene, options);
-    this.audio = (scene.sound as unknown as { context?: AudioContext }).context ?? null;
-    const manifest = scene.cache.json.get('dd_manifest') as { path: string; hash?: string }[] | undefined;
-    if (!this.audio || !Array.isArray(manifest)) return;
-    const probe = new Audio();
-    const ext = probe.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'mp3';
-    // sfx-<name>.ogg, or numbered variants sfx-<name>-1.ogg, sfx-<name>-2.ogg picked at random.
-    const pattern = new RegExp(`^loose/sfx-([a-z]+)(?:-\\d+)?\\.${ext}$`);
-    for (const entry of manifest) {
-      const name = pattern.exec(entry.path)?.[1];
-      if (!name) continue;
-      const url = 'assets/' + entry.path + (entry.hash ? '?v=' + encodeURIComponent(entry.hash) : '');
-      void fetch(url)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-        .then((data) => this.audio!.decodeAudioData(data))
-        .then((buffer) => { const list = this.buffers.get(name) ?? []; list.push(buffer); this.buffers.set(name, list); })
-        .catch(() => { /* missing sample: synth fallback stays */ });
-    }
+export function preloadSamples(scene: Phaser.Scene, files: Map<string, { hash?: string }>): void {
+  for (const name of names) {
+    const urls = ['ogg', 'mp3'].flatMap(format => {
+      const path = 'loose/sfx-' + name + '.' + format;
+      const file = files.get(path);
+      return file ? ['assets/' + path + (file.hash ? '?v=' + encodeURIComponent(file.hash) : '')] : [];
+    });
+    if (urls.length) scene.load.audio(key(name), urls);
+  }
+}
+
+/** Playgama uses the packaged samples. The standalone build keeps its original fallback. */
+export class GameSfx {
+  private readonly fallback?: Sfx;
+
+  constructor(private readonly scene: Phaser.Scene, private readonly options: SfxOptions) {
+    if (!isPlaygamaBuild) this.fallback = new Sfx(scene, options);
   }
 
-  /** Plays a sample at a playback rate (1 = as recorded). False when it is not loaded, so callers fall back. */
   sample(name: string, rate = 1, volume = 1, delay = 0): boolean {
-    const list = this.buffers.get(name);
-    if (!list?.length || !this.audio) return false;
-    if (this.audio.state === 'suspended') void this.audio.resume();
-    if (!this.gain) { this.gain = this.audio.createGain(); this.gain.connect(this.audio.destination); }
-    this.gain.gain.value = this.options.volume();
-    const src = this.audio.createBufferSource();
-    src.buffer = list[Math.floor(Math.random() * list.length)];
-    src.playbackRate.value = rate;
-    const g = this.audio.createGain();
-    g.gain.value = volume;
-    src.connect(g).connect(this.gain);
-    src.start(this.audio.currentTime + delay);
+    if (!this.scene.cache.audio.exists(key(name))) return false;
+    if (gameAudioAllowed() && this.options.volume() > 0) {
+      this.scene.sound.play(key(name), { rate, volume: volume * this.options.volume(), delay });
+    }
     return true;
   }
 
-  has(name: string): boolean { return !!this.buffers.get(name)?.length; }
-
-  override uiTap(): void { if (!this.sample('tap', 1, 0.8)) super.uiTap(); }
-  override miss(): void { if (!this.sample('bonk')) super.miss(); }
-  override cleared(): void { if (!this.sample('win')) super.cleared(); }
-  override treasure(): void { if (!this.sample('reward')) super.treasure(); }
+  tone(...args: Parameters<Sfx['tone']>): void { if (gameAudioAllowed()) this.fallback?.tone(...args); }
+  noise(...args: Parameters<Sfx['noise']>): void { if (gameAudioAllowed()) this.fallback?.noise(...args); }
+  uiTap(): void { if (!this.sample('tap', 1, 0.8) && gameAudioAllowed()) this.fallback?.uiTap(); }
+  miss(): void { if (!this.sample('bonk') && gameAudioAllowed()) this.fallback?.miss(); }
+  cleared(): void { if (!this.sample('win') && gameAudioAllowed()) this.fallback?.cleared(); }
+  treasure(): void { if (!this.sample('reward') && gameAudioAllowed()) this.fallback?.treasure(); }
 }

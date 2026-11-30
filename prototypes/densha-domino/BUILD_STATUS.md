@@ -1,32 +1,32 @@
 ## Current milestone
-Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain zoom that steps in with each train joining a chain and eases out after, a stars meter that drains instead of fills, and a new tutorial level 5 "Back It Up" that teaches reversing (102 levels now). Live after the pin update. Earlier: juice pass, Kenney sounds and Codex's belt, sparkle, steam, dust and backdrop art are live; Codex's redrawn icons (bold white silhouettes, gold ad badge, new blocked-signal icon), stronger tunnel glow and slatted belt (R2 zip of 24 November, SHA-256 8c65bf6f..., sounds kept) are merged from Codex's branch (ad632522) and switched back on.
+
+The Playgama build is prepared on a review branch based on the long-deck Kaiten Express release. The 102-level pack includes the new reversing tutorial at Level 5 and the fix for invisible carriages after Undo.
 
 ## What was implemented
-- Undo fix (owner report, 29 November): trains restored by an undo slid back with some carriages missing. Cars hide while off screen and only re-check while the view is dirty; the rewind now keeps the view dirty while it slides (TrainView.touch), as do the intro, fold/rotate resume and the first-input skip. Verified by pixel diff of the same board before and after an undo.
-- Screen shake removed; the hit-stop on the last exit of a big chain stays.
-- Chain zoom: +1.2% per train joining a chain, capped at 5%, 160 ms in, 420 ms back out when the move ends; reset on level change. Off with reduced motion.
-- Stars meter: starts full and drains; stars at the par, par + 1 and limit points stay lit while the bar reaches them.
-- Level 5 "Back It Up": coach "Back it up", then "Now bump!"; a forward swipe on B shows "No room!" and uses no move. Found by the new scripts/find-densha-lesson.mjs (only optimal first move is a reverse park, forward swipe does nothing, three-train finish).
-- check-densha-quality.mjs now matches Kyoto Crossing by name, applies the two-chain rule from Kyoto onward, and checks that Back It Up opens with a reverse. All 102 pass.
-- Fixed the random generator in build-densha-cascade-levels.mjs (it cycled after about 10,000 to 19,000 draws).
+
+- The Playgama build starts Bridge 2.4.1 before Phaser and sends `game_ready` after the first playable render. It uses English with an English fallback and reads the platform device type.
+- Bridge storage restores progress and sound. The migration inserts a slot for Back It Up and uses named results to recover misaligned stars. The same-origin legacy key remains readable through Bridge.
+- Playgama shows interstitials at post-tutorial results transitions and offers opt-in Hint and Undo where supported. Effects, music and gameplay follow platform pause and audio state.
+- Playgama uses packaged samples and a credited CC0 music loop while the original soundtrack is in development. It has one sound toggle and unrestricted retries.
+- Window resizing carries the current board, Undo history and results to the new layout.
 
 ## Key technical decisions
-- Inserted the lesson as a new level instead of replacing Mind the Gap, so the existing lessons stay intact.
-- Zoom uses the main camera around the screen centre, so the HUD zooms slightly too (5% at most).
-- Removed the unused tune keys for shake and the old chain swell; added chainZoomStep, chainZoomMax, chainZoomInMs, chainZoomOutMs.
+
+- The standalone web build keeps its existing gameplay and sound behavior. The Playgama archive has its own build flag, script and configuration.
+- The private QA build enables board inspection for automated tests. The submission build excludes those controls.
+- The Playgama upload review uses Test Game and Save as Draft in the developer dashboard.
 
 ## Open questions
-- Train head redesign (pointier Shinkansen nose, head coloured to contrast with the track) briefed to Codex; art and R2 upload wait on the owner's approval.
-- BRIEF.md did not cover reversing in the tutorial; the new level 5 is my design from the owner's note. Owner to confirm the lesson and its place (before Double Departure).
-- Setup chains: the evidence that stopped them came partly from the cascade designer, whose generator was broken. Rerun it before treating the idea as closed?
-- 3D art: waiting on the owner's choices (rendered sprites vs real-time, the three dev dependency, who makes the art, board style).
-- itch.io demo length (levels 1 to 20 proposed) not built. BRIEF.md may need it.
+
+- The music work is ongoing in the Densha Domino chat. The Suno audition tracks are for personal use. A commercially cleared replacement can be supplied to the build independently.
+- The prior design review still has open questions about Level 5 placement, generated setup chains, the itch.io demo length, and any future move to 3D art.
 
 ## Known issues
-- Stars saved by level number shift by one for testers from level 5 on.
-- Store and native app icons have no target yet (no iOS or Android project).
-- ?art=0 runs at 4 to 5 fps headless while trains move, so no-art motion was checked by state only.
-- Generated levels have par 4 to 6 only.
+
+- Same-origin saves can migrate. Existing GitHub Pages progress cannot cross to a separate Playgama origin.
+- Edition-2 saves immediately before and after Level 5 was inserted use the same marker. A named Back It Up result identifies modern indexing. Without a named result, migration defaults to the legacy order.
+- Generated levels have par 4 to 6. Playgama's private QA, partner integrations and real iOS Safari still need verification.
 
 ## Next proposed step
-Owner plays the live build: the zoom feel, the draining meter and level 5. Then decide on the cascade rerun and the 3D art questions.
+
+Review the draft in Playgama's private QA tool with the signed-in developer account, then confirm the final music before requesting public moderation.

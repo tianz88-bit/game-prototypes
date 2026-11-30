@@ -1,8 +1,9 @@
 import type Phaser from 'phaser';
+import { gameAudioAllowed, onPlatformState } from './platform';
+import { player } from './playerData';
 
 export interface MusicControls {
-  enabled: () => boolean;
-  toggle: () => void;
+  sync: () => void;
   playGameplay: () => void;
 }
 
@@ -11,40 +12,42 @@ export function startMusic(scene: Phaser.Scene, title: boolean): MusicControls |
   const audio = new Audio();
   const format = audio.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'mp3';
   const files = scene.cache.json.get('dd_manifest') as {path: string; hash?: string}[] | undefined;
-  const titleTrack = files?.find(file => file.path === 'loose/title-loop.' + format);
   const gameplayTrack = files?.find(file => file.path === 'loose/gameplay-loop.' + format);
-  if (!titleTrack || !gameplayTrack) return;
-  let enabled = localStorage.getItem('kaiten-express:music') !== 'off';
+  if (!gameplayTrack) return;
+  const titleTrack = files?.find(file => file.path === 'loose/title-loop.' + format) ?? gameplayTrack;
   audio.loop = true;
   audio.preload = 'none';
   audio.volume = .24;
-  const play = () => {
-    if (enabled && !document.hidden) void audio.play().catch(() => {});
+  const sync = () => {
+    if (player.sound.music && gameAudioAllowed()) {
+      if (audio.paused) void audio.play().catch(() => {});
+    } else audio.pause();
   };
   const cue = (track: {path: string; hash?: string}) => {
-    audio.src = 'assets/' + track.path + (track.hash ? '?v=' + encodeURIComponent(track.hash) : '');
-    play();
+    const url = new URL('assets/' + track.path + (track.hash ? '?v=' + encodeURIComponent(track.hash) : ''), document.baseURI).href;
+    if (audio.src !== url) audio.src = url;
+    sync();
   };
-  const visibility = () => { if (document.hidden) audio.pause(); else play(); };
-  document.addEventListener('visibilitychange', visibility);
+  cue(title ? titleTrack : gameplayTrack);
+  const unsubscribe = onPlatformState(sync);
+  document.addEventListener('pointerdown', sync, true);
+  document.addEventListener('pointerup', sync, true);
+  document.addEventListener('keydown', sync, true);
   let stopped = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    document.removeEventListener('visibilitychange', visibility);
+    unsubscribe();
+    document.removeEventListener('pointerdown', sync, true);
+    document.removeEventListener('pointerup', sync, true);
+    document.removeEventListener('keydown', sync, true);
     audio.pause(); audio.removeAttribute('src'); audio.load();
   };
   // Also stop when the whole game is destroyed (rebuilt for a new screen shape).
   scene.events.once('shutdown', stop);
   scene.events.once('destroy', stop);
-  cue(title ? titleTrack : gameplayTrack);
   return {
-    enabled: () => enabled && !audio.paused,
-    toggle: () => {
-      enabled = audio.paused;
-      localStorage.setItem('kaiten-express:music', enabled ? 'on' : 'off');
-      if (enabled) play(); else audio.pause();
-    },
+    sync,
     playGameplay: () => cue(gameplayTrack)
   };
 }

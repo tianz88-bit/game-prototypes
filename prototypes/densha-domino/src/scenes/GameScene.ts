@@ -16,38 +16,24 @@ import {preloadArt,registerArt,hasArt} from '../render/art';
 import {makeBlockedIcon, makeIcon} from '../render/icons';
 import { tune } from '../tune';
 import { VERSION_STAMP } from '../version.generated';
+import { player, saveProgress, saveSound } from '../playerData';
+import { canReward, gameAudioAllowed, gamePaused, gameReady, isPlaygamaBuild, onPlatformState, qaToolsEnabled, reportLevel, showAd, touchDevice } from '../platform';
+import { startMusic, type MusicControls } from '../music';
 
 /** On phones and tablets, ask for real fullscreen when the player starts. Unsupported (iPhone Safari) or refused requests are ignored. */
 function requestFullscreenOnTouch(): void {
+  if (!touchDevice) return;
   try {
     const el = document.documentElement;
-    if (document.fullscreenElement || !el.requestFullscreen || !matchMedia('(pointer: coarse)').matches) return;
+    if (document.fullscreenElement || !el.requestFullscreen) return;
     void el.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
   } catch {
     /* not available here: play on in the page */
   }
 }
 
-export const SAVE_KEY = 'densha-domino:save:v2';
+export { SAVE_KEY } from '../playerData';
 export const runtime = { goto: 1, apply: false, fps:60 };
-
-interface Save {
-  v: 2;
-  level: number;
-  stars: number[];
-  tutorialEdition?: number;
-  unlockAll?: boolean;
-  records?: Record<string,{moves:number;chain:number}>;
-  /** Hearts (owner, 21 November 2026): count, and the time the next heart started refilling. */
-  hearts?: number;
-  heartsAt?: number;
-  /** A non-tutorial attempt with moves made and not yet won; charged on reload so reloading is not a free retry. */
-  attemptLevel?: number;
-  /** Kaiten Express Pass: unlimited hearts. */
-  pass?: boolean;
-  /** Rewarded ads watched today, for the daily cap. */
-  ads?: { day: string; count: number };
-}
 
 /** Tutorial captions by level (index 0 to 2), then by tap number. Later levels have none. */
 // Owner, 21 November 2026: nobody reads sentences, so the tutorial uses two- or three-word labels and
@@ -77,7 +63,7 @@ type Phase = 'play' | 'animating' | 'won' | 'failed' | 'menu';
 export class GameScene extends Phaser.Scene {
   private bus = new IntentBus<Intent>();
   private sfx!: Sfx;
-  private save: Save = { v: 2, level: 0, stars: [], tutorialEdition: 2 };
+  private save = player.save;
   private visualState:State=[];
   private yardArt:Phaser.GameObjects.GameObject[]=[];
   private trainMasks:Phaser.Display.Masks.GeometryMask[]=[];
@@ -123,7 +109,8 @@ export class GameScene extends Phaser.Scene {
   private par = 0;
   private limit = 0;
   private titleOpen=false;
-  private effectsOn = true;
+  private music?: MusicControls;
+  private initializing = true;
   private dialogOpen = false;
   private longestChain=0;
   private taps = 0;
@@ -169,9 +156,8 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setZoom(PIXEL_RATIO);
     cam.centerOn(WIDTH / 2, HEIGHT / 2);
-    this.effectsOn = localStorage.getItem('kaiten-express:effects') !== 'off';
     this.sfx = new Sfx(this, {
-      volume: () => this.effectsOn ? tune.feel.volume : 0,
+      volume: () => player.sound.effects && gameAudioAllowed() ? tune.feel.volume : 0,
       pitchStep: () => tune.feel.pitchStepPerLink,
       pitchStepMax: () => tune.feel.pitchStepMax,
     });
@@ -243,6 +229,7 @@ export class GameScene extends Phaser.Scene {
     this.heartsText = this.hudText(-16, 0, 15, '#74435c').setOrigin(0, 0.5);
     const pillBg = this.add.graphics().fillStyle(0x74435c, 0.08).fillRoundedRect(-52, -14, 104, 32, 16).fillStyle(0xfff9ee, 0.96).fillRoundedRect(-52, -16, 104, 32, 16);
     this.heartsPill = this.add.container(WIDTH / 2, 30, [pillBg, heart, this.heartsText]).setDepth(240);
+    if (isPlaygamaBuild) this.heartsPill.setVisible(false);
     // Rewarded helpers (opt-in): Undo takes back the last move including the move count, so stars stay possible;
     // Hint shows the next best move. Pass holders skip the ad.
     this.undoBtn = new Button(this, 0, 0, 120, 42, 'Undo', null, { fill: 0x508067, edge: 0x9fc49c }, () => this.requestUndo(), 15);
@@ -271,29 +258,59 @@ export class GameScene extends Phaser.Scene {
     this.restartBtn.container.setDepth(240);this.levelsBtn.container.setDepth(240);
 
     this.bus.on((i) => this.onIntent(i));
-    bindKeyboard(this, this.bus);
+    if (!isPlaygamaBuild || !touchDevice) bindKeyboard(this, this.bus);
     bindPointer(this, this.bus, () => tune.feel.swipePx);
     this.input.on('pointerdown', () => (this.hold = true));
     this.input.on('pointerup', () => (this.hold = false));
     this.input.on('pointerupoutside', () => (this.hold = false));
 
-    this.loadSave();
     const resume = takeResume();
     // A fold/rotate rebuild keeps the attempt going (restored below, after the level is rebuilt).
     const keepAttempt = !!resume && resume.taps > 0 && this.save.attemptLevel === resume.level;
     if (!resume && this.save.attemptLevel !== undefined) {
       // The page was reloaded or closed mid-attempt: that attempt counts as lost.
-      if (!this.save.pass) this.takeHeart();
+      if (!isPlaygamaBuild && !this.save.pass) this.takeHeart();
       delete this.save.attemptLevel;
       this.persist();
     }
     this.startLevel(resume ? resume.level : this.save.level);
-    if (resume) this.applyResume(resume);
+    if (resume) {
+      this.applyResume(resume);
+      if (resume.phase === 'won') this.showWin(this.starsFor(this.taps));
+      else if (resume.phase === 'failed') this.showFailure();
+    }
     if (keepAttempt) { this.attemptLive = true; this.save.attemptLevel = this.levelIndex; this.persist(); }
-    const title = resume ? resume.title : new URLSearchParams(location.search).get('test') !== '1';
+    const testMode = qaToolsEnabled && new URLSearchParams(location.search).get('test') === '1';
+    const title = resume ? resume.title : !testMode;
     if(title)this.showTitle();
+    if (isPlaygamaBuild) this.music = startMusic(this, title);
+    this.initializing = false;
+    this.game.events.once(Phaser.Core.Events.POST_RENDER, () => {
+      document.getElementById('startup')?.remove();
+      gameReady();
+      if (!title && !resume) reportLevel('level_started', this.levelIndex + 1);
+    });
+    if (isPlaygamaBuild) {
+      const sync = () => {
+        const paused = gamePaused();
+        this.input.enabled = !paused;
+        if (this.input.keyboard) this.input.keyboard.enabled = !paused && !touchDevice;
+        this.sound.setMute(!gameAudioAllowed() || !player.sound.effects);
+        if (paused && !this.sys.isPaused()) {
+          this.hold = false;
+          this.sound.pauseAll();
+          this.sys.pause();
+        } else if (!paused && this.sys.isPaused()) {
+          this.sys.resume();
+          this.sound.resumeAll();
+        }
+      };
+      const unsubscribe = onPlatformState(sync);
+      this.events.once('shutdown', unsubscribe);
+      this.events.once('destroy', unsubscribe);
+    }
 
-    if (new URLSearchParams(location.search).get('test') === '1') {
+    if (testMode) {
       const timings:number[]=[];let frameStart=0;
       const begin=()=>{frameStart=performance.now();},end=()=>{timings.push(performance.now()-frameStart);if(timings.length>600)timings.shift();};
       this.game.events.on(Phaser.Core.Events.PRE_STEP,begin);this.game.events.on(Phaser.Core.Events.POST_RENDER,end);
@@ -322,6 +339,13 @@ export class GameScene extends Phaser.Scene {
         menuOpen: () => this.phase === 'menu',
         coach: () => this.coach.text,
         hintShown: () => !!this.hint,
+        platform: () => ({
+          paused: this.sys.isPaused(), muted: this.sound.mute, keyboard: !!this.input.keyboard?.enabled,
+          samples: ['tap', 'bonk', 'clack', 'exit', 'reward', 'star', 'stop', 'whoosh', 'win']
+            .filter(name => this.cache.audio.exists('dd_sfx_' + name)).length,
+          undo: this.undoBtn.container.visible ? { x: this.undoBtn.container.x, y: this.undoBtn.container.y } : null,
+          hint: this.hintBtn.container.visible ? { x: this.hintBtn.container.x, y: this.hintBtn.container.y } : null,
+        }),
         slow: (s: number) => (this.testSlow = s),
         levels: () => LEVELS.length,
         layout: () => ({ w: WIDTH, h: HEIGHT }),
@@ -351,37 +375,15 @@ export class GameScene extends Phaser.Scene {
       ?? this.hudText(WIDTH / 2, colY(335), 40, '#74374a').setText('Kaiten Express');
     const start=new Button(this,WIDTH/2,colY(525),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
       this.titleOpen=false;cover.destroy();requestFullscreenOnTouch();
+      this.music?.playGameplay();
+      reportLevel('level_started', this.levelIndex + 1);
     },23);
     const menu = new Button(this,56,30,94,38,'Menu',null,{fill:0x508067,edge:0x9fc49c},()=>this.openTitleMenu(),16);
     const cover=this.add.container(0,0,[background,title,start.container,menu.container]).setDepth(450);
   }
 
-  private loadSave(): void {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) {
-        const s = JSON.parse(raw) as Save;
-        if (s.v === 2) {
-          if (s.tutorialEdition !== 2) {
-            if (s.stars.length > 2) s.stars.splice(2, 0, 0);
-            if (s.level >= 2) s.level++;
-            s.tutorialEdition = 2;
-          }
-          this.save = s;
-          this.persist();
-        }
-      }
-    } catch {
-      /* storage unavailable */
-    }
-  }
-
   private persist(): void {
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.save));
-    } catch {
-      /* storage unavailable: play on without saving */
-    }
+    saveProgress();
   }
 
   // ------------------------------------------------------------------ level
@@ -436,8 +438,11 @@ export class GameScene extends Phaser.Scene {
     this.par=proven??this.alternatePars.get(this.level)??solve(this.level,this.state,400000,this.rules).par;
     if(!this.rules.followAfterSide)this.alternatePars.set(this.level,this.par);
     this.limit = this.par + tune.rules.limitSlack;
-    this.save.level = this.levelIndex;
-    this.persist();
+    if (!this.initializing) reportLevel('level_started', this.levelIndex + 1);
+    if (!this.initializing && this.save.level !== this.levelIndex) {
+      this.save.level = this.levelIndex;
+      this.persist();
+    }
 
     this.layoutBoard();
     if(!reuseYard){
@@ -523,12 +528,13 @@ export class GameScene extends Phaser.Scene {
 
   /** Puts the board back where the player was before the screen changed shape (fold, unfold, rotate). */
   private applyResume(r: Resume): void {
-    if (r.level !== this.levelIndex || r.state.length !== this.state.length || isCleared(r.state)) return;
+    if (r.level !== this.levelIndex || r.state.length !== this.state.length) return;
     this.finishIntro();
     this.state = r.state.slice();
     this.visualState = this.state.slice();
     this.taps = r.taps;
     this.longestChain = r.longestChain;
+    if (r.history) this.history = r.history;
     for (const [id, v] of [...this.views]) {
       if (this.state[id] === GONE) {
         v.destroy();
@@ -545,8 +551,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** What to carry over when the game is rebuilt for a new screen shape. */
+  canResize(): boolean {
+    return this.phase !== 'animating' && !this.restarting;
+  }
+
   snapshot(): Resume {
-    return { level: this.levelIndex, state: this.state.slice(), taps: this.taps, longestChain: this.longestChain, title: this.titleOpen };
+    const phase = this.phase === 'won' || this.phase === 'failed' ? this.phase : undefined;
+    return {
+      level: this.levelIndex, state: this.state.slice(), taps: this.taps, longestChain: this.longestChain,
+      title: this.titleOpen, phase, history: this.history.slice(),
+    };
   }
 
   /**
@@ -611,7 +625,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Undo and Hint under the board (portrait) or at the bottom of the left column (wide). */
   private placeAssist(): void {
-    for (const b of [this.undoBtn, this.hintBtn]) (b.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass);
+    for (const b of [this.undoBtn, this.hintBtn]) (b.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(isPlaygamaBuild || !this.save.pass);
     const bottom = this.oy + this.cs * this.level.rows;
     if (!this.hudSide) {
       const y = Math.min(HEIGHT - 30, bottom + 23 + 46);
@@ -710,10 +724,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onIntent(intent: Intent): void {
-    if(this.titleOpen || this.dialogOpen)return;
+    if(this.titleOpen || this.dialogOpen || (isPlaygamaBuild && gamePaused()))return;
     if(this.restarting)return;
     if (intent.type === 'restart') return this.restartWithFade();
-    if (intent.type === 'next') { const to = this.isUnlocked(this.levelIndex + 1) ? this.levelIndex + 1 : this.levelIndex; return this.wipeTo(() => this.startLevel(to)); }
+    if (intent.type === 'next') return this.advanceLevel();
     if (intent.type === 'levels') return this.phase === 'menu' ? (this.closeMenu(), this.updateCoach()) : this.phase === 'play' ? ((this.menuPage = -1), this.openMenu()) : undefined;
     if (intent.type === 'select') return this.selectLevel(intent.level);
     if (this.phase !== 'play') return;
@@ -815,7 +829,7 @@ export class GameScene extends Phaser.Scene {
   // computed from saved timestamps so they also refill while the game is closed.
 
   private heartsFree(): boolean {
-    return !!this.save.pass || this.levelIndex < tune.rules.heartFreeLevels;
+    return isPlaygamaBuild || !!this.save.pass || this.levelIndex < tune.rules.heartFreeLevels;
   }
 
   /** Current hearts after refilling from the saved timestamp. A clock moved backwards grants nothing. */
@@ -866,6 +880,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Updates the hearts pill when its text changes (called every frame; cheap). */
   private refreshHearts(): void {
+    if (isPlaygamaBuild) return;
     let text: string;
     if (this.save.pass) text = '∞';
     else {
@@ -885,6 +900,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Out of hearts (or asked from the pill): wait, watch an ad for a heart, or get the Pass. */
   private showOutOfHearts(blocked: boolean): void {
+    if (isPlaygamaBuild) return;
     const layer = this.dialog(blocked ? 'Out of hearts' : 'Hearts');
     const info = this.hudText(WIDTH / 2, colY(392), 15, '#795a68');
     const tick = () => { const w = this.nextHeartIn(); info.setText(w > 0 ? 'Next heart in ' + GameScene.clock(w) : 'Hearts are full'); };
@@ -914,6 +930,7 @@ export class GameScene extends Phaser.Scene {
    * Shows a short labelled screen and calls `reward` when it completes. Never forced.
    */
   private mockRewardedAd(reward: () => void): void {
+    if (isPlaygamaBuild) return;
     this.dialogOpen = true;
     const shade = this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, 0x2c2230, 0.92).setInteractive();
     const label = this.hudText(WIDTH / 2, HEIGHT / 2, 20, '#fff9ee').setText('Ad placeholder (3)');
@@ -926,8 +943,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private requestUndo(): void {
-    if (this.phase !== 'play' || this.dialogOpen || !this.history.length) return;
-    if (this.save.pass) this.undoMove(); else this.mockRewardedAd(() => this.undoMove());
+    if (this.phase !== 'play' || this.restarting || this.dialogOpen || !this.history.length) return;
+    if (isPlaygamaBuild) this.offerReward('undo', 'Undo your last move?', 'Watch ad to undo', () => this.undoMove());
+    else if (this.save.pass) this.undoMove();
+    else this.mockRewardedAd(() => this.undoMove());
   }
 
   /** Puts the board, move count and longest chain back to before the last move. No heart is used. */
@@ -970,9 +989,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   private requestHint(): void {
-    if (this.phase !== 'play' || this.dialogOpen) return;
-    const show = () => { const m = solve(this.level, this.state, 400000, this.rules).moves[0]; if (m) { this.clearHint(); this.drawHint(m); } };
-    if (this.save.pass) show(); else this.mockRewardedAd(show);
+    if (this.phase !== 'play' || this.restarting || this.dialogOpen) return;
+    const m = solve(this.level, this.state, 400000, this.rules).moves[0];
+    if (!m) { this.say('Try undo or restart'); return; }
+    const show = () => { this.clearHint(); this.drawHint(m); };
+    if (isPlaygamaBuild) this.offerReward('hint', 'See your next move?', 'Watch ad for hint', show);
+    else if (this.save.pass) show();
+    else this.mockRewardedAd(show);
+  }
+
+  private offerReward(placement: string, title: string, label: string, grant: () => void): void {
+    if (!canReward()) return;
+    const layer = this.dialog(title);
+    const watch = new Button(this, WIDTH / 2, colY(413), 200, 44, label, null, { fill: 0x387d68, edge: 0x92dac3 }, () => {
+      this.closeMenu();
+      this.dialogOpen = true;
+      void showAd('rewarded', placement).then(result => {
+        this.dialogOpen = false;
+        if (result === 'completed') { this.sfx.treasure(); grant(); }
+        else this.say(result === 'cancelled' ? 'Ad skipped' : 'Ad unavailable');
+      });
+    }, 16);
+    const cancel = new Button(this, WIDTH / 2, colY(471), 140, 36, 'Cancel', null, { fill: 0x8b416d, edge: 0xba7b9f }, () => this.closeMenu(), 15);
+    layer.add([watch.container, cancel.container]);
   }
 
   /** A short cue instead of a restart, for a swipe across the track or a tap on a train that cannot move. */
@@ -1205,7 +1244,8 @@ export class GameScene extends Phaser.Scene {
   private horn(runner:TrainView,axis:'h'|'v',dir:Dir,step:number,_sameLine:boolean):void {
     const f=tune.feel;runner.react('honk',dir,f.hornMs*2);
     const p=Math.pow(2,Math.min(step,f.pitchStepMax)*f.pitchStepPerLink);
-    this.sfx.tone(392*p,.14,'square',.13);this.sfx.tone(494*p,.14,'square',.11,undefined,.01);
+    if (isPlaygamaBuild) this.sfx.sample('stop', p, 0.7);
+    else { this.sfx.tone(392*p,.14,'square',.13);this.sfx.tone(494*p,.14,'square',.11,undefined,.01); }
     const x=runner.container.x+(axis==='h'?dir*(runner.def.len/2-.2)*this.cs:0),y=runner.container.y+(axis==='v'?dir*(runner.def.len/2-.2)*this.cs:-SIDE_BODY_LIFT*this.cs/116*.94)-this.cs*.35;
     this.puff('fx_steam',x,y,.55,dir,axis);
     const g=this.add.graphics({x,y}).setDepth(200);
@@ -1378,17 +1418,42 @@ export class GameScene extends Phaser.Scene {
     const nextOpen = this.levelIndex < LEVELS.length - 1 && this.isUnlocked(this.levelIndex + 1);
     this.save.level = nextOpen ? this.levelIndex + 1 : this.levelIndex;
     this.persist();
+    reportLevel('level_completed', this.levelIndex + 1);
     this.sfx.cleared();
+    this.showWin(stars);
+  }
+
+  private advanceLevel(): void {
+    const to = this.isUnlocked(this.levelIndex + 1) ? this.levelIndex + 1 : this.levelIndex;
+    this.wipeTo(() => this.startLevel(to));
+  }
+
+  private showWin(stars: number): void {
+    this.phase = 'won';
+    const nextOpen = this.levelIndex < LEVELS.length - 1 && this.isUnlocked(this.levelIndex + 1);
     this.showOverlay(this.taps===this.par?'Perfect!':'Level clear!',stars,nextOpen?'Next':'Levels',()=>{
-      if(nextOpen)this.bus.emit({type:'next'});
-      else {this.clearOverlay();this.menuPage=-1;this.openMenu();}
+      if (this.dialogOpen || this.restarting) return;
+      const proceed = () => {
+        this.dialogOpen = false;
+        if (nextOpen) this.advanceLevel();
+        else { this.clearOverlay(); this.menuPage = -1; this.openMenu(); }
+      };
+      if (!isPlaygamaBuild || COACH[this.levelIndex]) { proceed(); return; }
+      this.dialogOpen = true;
+      void showAd('interstitial', 'level_completed').then(proceed);
     });
   }
 
   private fail(): void {
     this.phase = 'failed';
     this.endAttempt(true);
+    reportLevel('level_failed', this.levelIndex + 1);
     this.sfx.miss();
+    this.showFailure();
+  }
+
+  private showFailure(): void {
+    this.phase = 'failed';
     this.showOverlay('Out of moves', 0, 'Try again', () => this.bus.emit({ type: 'restart' }));
   }
 
@@ -1484,10 +1549,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   private effectsButton(y: number): Phaser.GameObjects.Container {
-    const label = () => this.effectsOn ? 'Effects on' : 'Effects off';
+    const master = isPlaygamaBuild && !!this.music;
+    const enabled = () => player.sound.effects || (master && player.sound.music);
+    const label = () => (master ? 'Sound ' : 'Effects ') + (enabled() ? 'on' : 'off');
     const button = new Button(this,WIDTH/2,y,138,40,label(),null,{fill:0x508067,edge:0x9fc49c},()=>{
-      this.effectsOn = !this.effectsOn;
-      localStorage.setItem('kaiten-express:effects', this.effectsOn ? 'on' : 'off');
+      const on = !enabled();
+      player.sound.effects = on;
+      if (master) { player.sound.music = on; this.music?.sync(); }
+      this.sound.setMute(!player.sound.effects || !gameAudioAllowed());
+      saveSound();
       const text = button.container.list.find(child=>child instanceof Phaser.GameObjects.Text);
       if (text instanceof Phaser.GameObjects.Text) text.setText(label());
     },16);
@@ -1563,7 +1633,7 @@ export class GameScene extends Phaser.Scene {
     let taps=0,lastTap=0;
     title.setInteractive().on('pointerdown',()=>{
       const now=this.time.now;taps=now-lastTap<750?taps+1:1;lastTap=now;
-      if(taps===5){this.save.unlockAll=true;this.persist();this.openMenu();this.sfx.treasure();}
+      if(!isPlaygamaBuild&&taps===5){this.save.unlockAll=true;this.persist();this.openMenu();this.sfx.treasure();}
     });
     title.setText(pages > 1 ? `Select level (${this.menuPage + 1}/${pages})` : 'Select level');
     const stars = this.add.graphics().setDepth(311);
@@ -1633,7 +1703,7 @@ export class GameScene extends Phaser.Scene {
   update(_time:number,delta:number): void {
     this.coach.setVisible(this.coach.text.length>0);
     this.refreshHearts();
-    const assist = this.phase === 'play' && !this.titleOpen && !this.dialogOpen && !COACH[this.levelIndex];
+    const assist = this.phase === 'play' && !this.titleOpen && !this.dialogOpen && !COACH[this.levelIndex] && (!isPlaygamaBuild || canReward());
     this.undoBtn.container.setVisible(assist).setAlpha(this.history.length ? 1 : 0.45);
     this.hintBtn.container.setVisible(assist);
     runtime.fps=Math.round(this.game.loop.actualFps);
