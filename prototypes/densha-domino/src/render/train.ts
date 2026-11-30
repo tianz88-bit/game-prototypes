@@ -8,7 +8,9 @@ import {eyeFrame} from './expressions';
 import {carriagePose,shearTransform,type Reaction} from './carriageMotion';
 import {attachSocketLight,updateSocketLight} from './signalPipeline';
 
-export const SIDE_BODY_LIFT=24;
+// East/west bodies used to be lifted 24 art px so the wheels sat on the lane centre. That left a 22 px empty strip
+// under every horizontal train that read as a gap where there was none (owner, 30 November 2026). Centred now.
+export const SIDE_BODY_LIFT=0;
 
 interface Car {holder:Phaser.GameObjects.Container; shear:Phaser.GameObjects.Container;turn:Phaser.GameObjects.Container;food:Phaser.GameObjects.Container; lamps:Phaser.GameObjects.Graphics; index:number; cabs:{end:Dir;head:boolean;eye:Phaser.GameObjects.Image;signal:Phaser.GameObjects.Image|null}[]; pose?:object;}
 /** Complete individual cars, permanent head/tail identities, independently delayed presentation. */

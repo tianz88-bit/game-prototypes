@@ -1,5 +1,5 @@
 ## Current milestone
-Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain zoom that steps in with each train joining a chain and eases out after, a stars meter that drains instead of fills, and a new tutorial level 5 "Back It Up" that teaches reversing (102 levels now). Live after the pin update. Earlier: juice pass, Kenney sounds and Codex's belt, sparkle, steam, dust and backdrop art are live; Codex's redrawn icons (bold white silhouettes, gold ad badge, new blocked-signal icon), stronger tunnel glow and slatted belt (R2 zip of 24 November, SHA-256 8c65bf6f..., sounds kept) are merged from Codex's branch (ad632522) and switched back on.
+Readability and chain feel pass (30 November 2026): centred east/west trains (no false gap), blocked jolt with No gap sign, early honk with smooth departure and a cute toot, stronger chain zoom that follows the action with a fixed HUD camera. Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain zoom that steps in with each train joining a chain and eases out after, a stars meter that drains instead of fills, and a new tutorial level 5 "Back It Up" that teaches reversing (102 levels now). Live after the pin update. Earlier: juice pass, Kenney sounds and Codex's belt, sparkle, steam, dust and backdrop art are live; Codex's redrawn icons (bold white silhouettes, gold ad badge, new blocked-signal icon), stronger tunnel glow and slatted belt (R2 zip of 24 November, SHA-256 8c65bf6f..., sounds kept) are merged from Codex's branch (ad632522) and switched back on.
 
 ## What was implemented
 - Undo fix (owner report, 29 November): trains restored by an undo slid back with some carriages missing. Cars hide while off screen and only re-check while the view is dirty; the rewind now keeps the view dirty while it slides (TrainView.touch), as do the intro, fold/rotate resume and the first-input skip. Verified by pixel diff of the same board before and after an undo.
@@ -11,6 +11,8 @@ Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain 
 - Fixed the random generator in build-densha-cascade-levels.mjs (it cycled after about 10,000 to 19,000 draws).
 
 ## Key technical decisions
+- HUD camera: objects at depth 229+ render on a second, never-zoomed camera unless marked data 'world' (popLabels, exit counters, No gap cross). Camera zoomTo/pan need ease functions, not names (a name throws and freezes the loop).
+- Early honk time comes from the Cubic.Out run curve: the last cell starts at t = 1 - (1/dist)^(1/3) of the run.
 - Inserted the lesson as a new level instead of replacing Mind the Gap, so the existing lessons stay intact.
 - Zoom uses the main camera around the screen centre, so the HUD zooms slightly too (5% at most).
 - Removed the unused tune keys for shake and the old chain swell; added chainZoomStep, chainZoomMax, chainZoomInMs, chainZoomOutMs.
@@ -23,6 +25,7 @@ Feel and tutorial fixes on branch ccr-1e26354f-01jcy9: no screen shake, a chain 
 - itch.io demo length (levels 1 to 20 proposed) not built. BRIEF.md may need it.
 
 ## Known issues
+- This session's container renders about 5 fps in headless Chromium, and Phaser caps each frame's game time at 16.7 ms, so local tests run in slow motion; logic checks use the slow() test hook to compensate. Feel (timings) must be judged on a real phone.
 - Stars saved by level number shift by one for testers from level 5 on.
 - Store and native app icons have no target yet (no iOS or Android project).
 - ?art=0 runs at 4 to 5 fps headless while trains move, so no-art motion was checked by state only.

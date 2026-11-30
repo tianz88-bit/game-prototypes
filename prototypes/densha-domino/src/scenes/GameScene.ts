@@ -71,6 +71,8 @@ const TRAPS: Record<number, { letter: string; dir: Dir }> = {
 const CARD_H = 56;
 const BUTTONS_H = 52;
 const BAR_W = 118;
+/** Objects at or above this depth are HUD and render on the UI camera, unless marked data 'world'. */
+const UI_DEPTH = 229;
 
 type Phase = 'play' | 'animating' | 'won' | 'failed' | 'menu';
 
@@ -169,6 +171,11 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setZoom(PIXEL_RATIO);
     cam.centerOn(WIDTH / 2, HEIGHT / 2);
+    // HUD camera: same view as the world camera but never zooms or pans. Objects at UI depth (and not marked as
+    // board-anchored with data 'world') render only here; everything else renders only on the world camera.
+    this.uiCam = this.cameras.add(0, 0, cam.width, cam.height).setZoom(PIXEL_RATIO);
+    this.uiCam.centerOn(WIDTH / 2, HEIGHT / 2);
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, () => this.routeCameras());
     this.effectsOn = localStorage.getItem('kaiten-express:effects') !== 'off';
     this.sfx = new Sfx(this, {
       volume: () => this.effectsOn ? tune.feel.volume : 0,
@@ -317,6 +324,7 @@ export class GameScene extends Phaser.Scene {
         next: () => { this.save.unlockAll = true; this.bus.emit({ type: 'next' }); },
         setPass: (on: boolean) => { this.save.pass = on; this.refreshHud(); },
         zoom: () => this.cameras.main.zoom / PIXEL_RATIO,
+        timing: () => ({ loopDelta: Math.round(this.game.loop.delta), raw: Math.round(this.game.loop.rawDelta), target: this.game.loop.targetFps, now: this.time.now, scale: this.time.timeScale, tscale: this.tweens.timeScale, pending: this.timers.filter((t) => !t.hasDispatched).map((t) => Math.round(t.delay - t.elapsed)), tweens: this.tweens.getTweens().length, children: this.children.list.length }),
         viewInfo: () => [...this.views.values()].map((v) => ({ id: v.def.id, x: v.container.x, y: v.container.y, visible: v.container.visible, alpha: v.container.alpha, active: v.container.active && !!v.container.parentContainer })),
         showGoals: () => this.children.list.filter((o) => o.name.startsWith('goal-')).map((o) => { (o as Phaser.GameObjects.Container).setAlpha(1).setScale(1); return o.name + ':' + o.type; }),
         menuOpen: () => this.phase === 'menu',
@@ -404,7 +412,7 @@ export class GameScene extends Phaser.Scene {
     this.level = LEVELS[this.levelIndex];
     // Drop anything still scheduled from the previous round so it cannot move the new trains.
     this.playToken++;
-    this.chainZoomTween?.stop(); this.cameras.main.setZoom(PIXEL_RATIO);
+    this.resetZoom();
     this.goalBalls.killAll();
     this.comboArt?.destroy();this.comboArt=undefined;
     this.timers.forEach((t) => t.remove(false));
@@ -788,7 +796,7 @@ export class GameScene extends Phaser.Scene {
   private runTrain(train: number, dir: Dir): void {
     if (!canRun(this.level, this.state, train, dir)) {
       // Swiped straight into a train with no gap: say so, shake, and do not count a move.
-      if (look(this.level, this.state, train, dir).kind === 'train') return this.noRoom(train);
+      if (look(this.level, this.state, train, dir).kind === 'train') return this.noRoom(train, dir);
       return this.tapTrain(train);
     }
     this.pending = null;
@@ -987,37 +995,34 @@ export class GameScene extends Phaser.Scene {
   /** "No room!" pop and shake over a train swiped toward a train right in its way. No move is used. */
   private noRoomCount = 0;
 
-  private noRoom(train: number): void {
+  private noRoom(train: number, dir: Dir): void {
     this.noRoomCount++;
     this.pending = null;
     this.arrows.clear();
     const v = this.views.get(train);
     if (!v) return;
-    this.bonk(v);
-    this.sfx.miss();
-    const t = this.level.trains[train];
-    this.popLabel(v.container.x, v.container.y - (t.axis === 'v' ? t.len : 1) * this.cs / 2 - 14, 'No room!');
+    this.blockedJolt(v, dir);
   }
 
   /** A short readable pop (light backing so it never sits directly on game art). */
   private popLabel(x: number, y: number, text: string, holdMs = 750): void {
-    const pop = this.hudText(x, y, 18, '#74435c').setText(text).setDepth(246).setScale(0.6)
+    const pop = this.hudText(x, y, 18, '#74435c').setText(text).setDepth(246).setData('world', true).setScale(0.6)
       .setPadding(9, 4, 9, 4).setBackgroundColor('rgba(255,249,238,0.94)');
     this.tweens.add({ targets: pop, scale: 1, duration: 160, ease: 'Back.Out' });
     this.tweens.add({ targets: pop, y: y - 14, alpha: 0, delay: holdMs, duration: 260, onComplete: () => pop.destroy() });
   }
 
   /** "No gap!" on a honked train whose face is blocked: a cross on the cell in front of its face, and a pop. */
-  private noGap(v: TrainView): void {
+  private noGap(v: TrainView, base: { x: number; y: number } = v.container): void {
     const t = v.def, half = t.len * this.cs / 2;
-    const fx = v.container.x + (t.axis === 'h' ? t.headDir * (half + this.cs / 2) : 0);
-    const fy = v.container.y + (t.axis === 'v' ? t.headDir * (half + this.cs / 2) : 0);
-    const cross = makeBlockedIcon(this, this.cs * 0.66).setPosition(fx, fy).setDepth(245);
+    const fx = base.x + (t.axis === 'h' ? t.headDir * (half + this.cs / 2) : 0);
+    const fy = base.y + (t.axis === 'v' ? t.headDir * (half + this.cs / 2) : 0);
+    const cross = makeBlockedIcon(this, this.cs * 0.66).setPosition(fx, fy).setDepth(245).setData('world', true);
     const { scaleX, scaleY } = cross;
     this.tweens.add({ targets: cross, scaleX: { from: scaleX * 0.5, to: scaleX }, scaleY: { from: scaleY * 0.5, to: scaleY }, duration: 150, ease: 'Back.Out' });
     this.tweens.add({ targets: cross, alpha: 0, delay: 1500, duration: 300, onComplete: () => cross.destroy() });
-    const labelY = t.axis === 'v' && t.headDir === -1 ? fy - this.cs * 0.42 - 12 : v.container.y - (t.axis === 'v' ? t.len : 1) * this.cs / 2 - 14;
-    this.popLabel(v.container.x, labelY, 'No gap!', 1400);
+    const labelY = t.axis === 'v' && t.headDir === -1 ? fy - this.cs * 0.42 - 12 : base.y - (t.axis === 'v' ? t.len : 1) * this.cs / 2 - 14;
+    this.popLabel(base.x, labelY, 'No gap!', 1400);
   }
 
   // ------------------------------------------------------------- animation
@@ -1052,6 +1057,9 @@ export class GameScene extends Phaser.Scene {
     // big chain freezes for a beat (hit-stop) and shakes the screen in proportion to the chain.
     const totalExits=events.filter((e)=>e.type==='run'&&e.exited).length;
     let scoredN=0;
+    // Early honk: the time the current runner enters its last empty cell before the train it sets off.
+    let honkAt: number | null = null;
+    const smoothStart = new Set<number>();
 
     const movedThisTap = new Set<number>();
     events.forEach((e, idx) => {
@@ -1073,7 +1081,7 @@ export class GameScene extends Phaser.Scene {
         at(start, () => {
           if(!movingTrains.has(e.train)){
             movingTrains.add(e.train);
-            if(movingTrains.size>=2){this.showCombo(movingTrains.size);this.chainZoom(movingTrains.size);}
+            if(movingTrains.size>=2){this.showCombo(movingTrains.size);this.chainZoom(movingTrains.size,from.x,from.y);}
           }
           v.setTravel(e.dir);
           let scored=false;
@@ -1086,7 +1094,8 @@ export class GameScene extends Phaser.Scene {
             x: to.x,
             y: to.y,
             duration: dur,
-            ease: e.exited ? 'Sine.In' : 'Cubic.Out',
+            // A train set off by an early honk eases away smoothly instead of jumping off.
+            ease: e.exited ? 'Sine.In' : smoothStart.has(e.train) ? 'Sine.InOut' : 'Cubic.Out',
             onUpdate: e.exited?()=>{
               const nose=(horizontal?v.container.x:v.container.y)+e.dir*t.len*this.cs/2;
               if(scored||(nose-mouth)*e.dir<0)return;
@@ -1120,6 +1129,8 @@ export class GameScene extends Phaser.Scene {
         });
         if(!e.exited){const brakeMs=f.brakeMs*this.pace(e.link);at(start+Math.max(0,dur-brakeMs),()=>{v.react('brake',e.dir,brakeMs);this.sfx.sample('stop',0.95+Math.random()*0.1,0.5);this.puff('fx_dust',to.x+(t.axis==='h'?e.dir*t.len*this.cs/2:0),to.y+(t.axis==='v'?e.dir*t.len*this.cs/2:0),.5,e.dir,t.axis);});}
         pos.set(e.train, e.exited ? e.to : e.to);
+        // Runs ease out (Cubic.Out): position p(t) = 1 - (1 - t)^3, so the last cell starts at t = 1 - (1/dist)^(1/3).
+        if (!e.exited && nextE?.type === 'hit' && nextE.spooked) honkAt = start + dur * (dist > 1 ? 1 - Math.cbrt(1 / dist) : 0);
         lastRunStart = start;
         lastRunDur = dur;
         cursor = start + dur;
@@ -1137,12 +1148,19 @@ export class GameScene extends Phaser.Scene {
         const step = combo++;
         // A honk that could not move a train still on the board: its face had no gap.
         const refused = !e.spooked && !movedThisTap.has(e.target);
-        at(cursor, () => {
+        // Honk as an early signal (owner, 30 November 2026): when the runner reaches the last empty cell before the
+        // train it will set off, it honks there, and that train eases away before contact instead of being bumped.
+        const early = e.spooked && honkAt !== null ? honkAt : null;
+        honkAt = null;
+        const when = early ?? cursor;
+        at(when, () => {
           this.horn(runner, rt.axis, e.dir, step, e.sameLine);
-          if (e.spooked) this.spook(target, beat,e.targetDir);
-          else { this.bonk(target); if (refused) this.noGap(target); }
+          if (e.spooked) { if (early === null) this.spook(target, beat, e.targetDir); else target.setAwake(true, e.targetDir); }
+          else if (refused) this.blockedJolt(target, e.targetDir);
+          else this.bonk(target);
         });
-        cursor += beat;
+        if (early !== null) { cursor = early + f.honkLeadMs * this.pace(link); smoothStart.add(e.target); }
+        else cursor += beat;
         lastRunDur = 0;
       }
     });
@@ -1159,6 +1177,32 @@ export class GameScene extends Phaser.Scene {
     img.once('destroy',()=>this.tweens.killTweensOf(img));
   }
 
+  private uiCam!: Phaser.Cameras.Scene2D.Camera;
+  private routeCameras(): void {
+    const world = this.cameras.main.id, ui = this.uiCam.id;
+    for (const o of this.children.list) {
+      const d = (o as unknown as { depth: number }).depth;
+      o.cameraFilter = d >= UI_DEPTH && !o.getData('world') ? world : ui;
+    }
+  }
+
+  /** Blocked train (owner, 30 November 2026): lurches toward its face, brakes hard with a big squash, springs back,
+   * then shows the No gap sign. Used for a honk that cannot move a train and for a swipe into a touching train. */
+  private blockedJolt(v: TrainView, dir: Dir): void {
+    const f = tune.feel, t = v.def;
+    const home = v.centre(this.state[t.id] >= 0 ? this.state[t.id] : t.start, this.ox, this.oy);
+    this.tweens.killTweensOf(v.container); v.container.setPosition(home.x, home.y);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const lurch = reduce ? 0 : f.blockedLurch * this.cs;
+    this.tweens.add({ targets: v.container, x: home.x + (t.axis === 'h' ? dir * lurch : 0), y: home.y + (t.axis === 'v' ? dir * lurch : 0),
+      duration: f.blockedLurchMs, ease: 'Quad.In', onUpdate: () => v.touch(), onComplete: () => {
+        v.react('slam', dir, f.blockedSlamMs);
+        if (!this.sfx.sample('stop', 1.15, 0.8)) this.sfx.miss();
+        this.tweens.add({ targets: v.container, x: home.x, y: home.y, duration: f.blockedSlamMs, ease: 'Back.Out', onUpdate: () => v.touch() });
+        this.noGap(v, home);
+      } });
+  }
+
   private hitStopUntil=0;
   /** One train out: "×n" at the tunnel and a note that climbs a pentatonic scale with n; the last exit of a big chain holds for a beat. */
   private exitPop(n:number,final:boolean,x:number,y:number):void {
@@ -1169,7 +1213,7 @@ export class GameScene extends Phaser.Scene {
     this.sfx.tone(freq*2,.16,'sine',.14,undefined,.065);
     const big=final&&n>=tune.feel.bigChainTrains;
     const cx=Phaser.Math.Clamp(x,40,WIDTH-40),cy=Phaser.Math.Clamp(y,40,HEIGHT-40);
-    const label=this.hudText(cx,cy,big?30:20+Math.min(n,6),'#fff7dc').setText('×'+n).setStroke('#74374a',5).setDepth(243).setScale(.4);
+    const label=this.hudText(cx,cy,big?30:20+Math.min(n,6),'#fff7dc').setText('×'+n).setStroke('#74374a',5).setDepth(243).setData('world',true).setScale(.4);
     this.tweens.add({targets:label,scale:1,duration:110,ease:'Back.Out'});
     this.tweens.add({targets:label,y:cy-this.cs*.6,alpha:0,delay:big?f.exitPopMs:f.exitPopMs*.5,duration:220,ease:'Quad.In',onComplete:()=>label.destroy()});
     label.once('destroy',()=>this.tweens.killTweensOf(label));
@@ -1205,7 +1249,9 @@ export class GameScene extends Phaser.Scene {
   private horn(runner:TrainView,axis:'h'|'v',dir:Dir,step:number,_sameLine:boolean):void {
     const f=tune.feel;runner.react('honk',dir,f.hornMs*2);
     const p=Math.pow(2,Math.min(step,f.pitchStepMax)*f.pitchStepPerLink);
-    this.sfx.tone(392*p,.14,'square',.13);this.sfx.tone(494*p,.14,'square',.11,undefined,.01);
+    // Cute two-note "pa-pon" toot, rising with each link of the chain.
+    this.sfx.tone(784*p,.075,'triangle',.16,880*p);this.sfx.tone(1047*p,.11,'triangle',.15,1175*p,.085);
+    this.sfx.tone(1568*p,.05,'sine',.05,undefined,.085);
     const x=runner.container.x+(axis==='h'?dir*(runner.def.len/2-.2)*this.cs:0),y=runner.container.y+(axis==='v'?dir*(runner.def.len/2-.2)*this.cs:-SIDE_BODY_LIFT*this.cs/116*.94)-this.cs*.35;
     this.puff('fx_steam',x,y,.55,dir,axis);
     const g=this.add.graphics({x,y}).setDepth(200);
@@ -1605,22 +1651,31 @@ export class GameScene extends Phaser.Scene {
 
   // -------------------------------------------------------------------- fx
 
-  /** Chain zoom (owner, 29 November 2026): each train that joins a chain pushes the camera in a little more,
-   * capped; chainZoomOut eases back once the move has played out. Zoom is around the screen centre. */
-  private chainZoomTween?: Phaser.Tweens.Tween;
-  private chainZoom(step: number): void {
+  /** Chain zoom (owner, 29 and 30 November 2026): each train that joins a chain pushes the world camera in further
+   * (capped) and pans toward where it starts moving; chainZoomOut eases back when the move ends. The HUD is on its
+   * own camera (uiCam), so it never zooms. */
+  // Camera zoomTo/pan take ease functions; a name like 'Quad.Out' throws inside the effect and freezes the loop.
+  private chainZoom(step: number, x: number, y: number): void {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const f = tune.feel, zoom = PIXEL_RATIO * Math.min(f.chainZoomMax, 1 + (step - 1) * f.chainZoomStep);
-    const camera = this.cameras.main;
-    if (zoom <= camera.zoom) return;
-    this.chainZoomTween?.stop();
-    this.chainZoomTween = this.tweens.add({ targets: camera, zoom, duration: f.chainZoomInMs, ease: 'Quad.Out' });
+    const f = tune.feel, k = Math.min(f.chainZoomMax, 1 + (step - 1) * f.chainZoomStep), camera = this.cameras.main;
+    if (PIXEL_RATIO * k <= camera.zoom + 1e-6) return;
+    // Lean toward the action, kept inside the screen at this zoom.
+    const hw = WIDTH / (2 * k), hh = HEIGHT / (2 * k);
+    const cx = Phaser.Math.Clamp(WIDTH / 2 + (x - WIDTH / 2) * f.chainFocus, hw, WIDTH - hw);
+    const cy = Phaser.Math.Clamp(HEIGHT / 2 + (y - HEIGHT / 2) * f.chainFocus, hh, HEIGHT - hh);
+    camera.zoomTo(PIXEL_RATIO * k, f.chainZoomInMs, Phaser.Math.Easing.Quadratic.Out, true);
+    camera.pan(cx, cy, f.chainZoomInMs, Phaser.Math.Easing.Quadratic.Out, true);
   }
   private chainZoomOut(): void {
     const camera = this.cameras.main;
-    if (camera.zoom === PIXEL_RATIO) return;
-    this.chainZoomTween?.stop();
-    this.chainZoomTween = this.tweens.add({ targets: camera, zoom: PIXEL_RATIO, duration: tune.feel.chainZoomOutMs, ease: 'Sine.InOut' });
+    if (Math.abs(camera.zoom - PIXEL_RATIO) < 1e-6 && Math.abs(camera.midPoint.x - WIDTH / 2) < 0.5 && Math.abs(camera.midPoint.y - HEIGHT / 2) < 0.5) return;
+    camera.zoomTo(PIXEL_RATIO, tune.feel.chainZoomOutMs, Phaser.Math.Easing.Sine.InOut, true);
+    camera.pan(WIDTH / 2, HEIGHT / 2, tune.feel.chainZoomOutMs, Phaser.Math.Easing.Sine.InOut, true);
+  }
+  private resetZoom(): void {
+    const camera = this.cameras.main;
+    camera.zoomEffect.reset(); camera.panEffect.reset();
+    camera.setZoom(PIXEL_RATIO); camera.centerOn(WIDTH / 2, HEIGHT / 2);
   }
 
   private say(text: string): void {
