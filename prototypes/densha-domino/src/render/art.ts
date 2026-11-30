@@ -45,6 +45,11 @@ function frames(scene: Phaser.Scene,key:string,boxes:number[][]): void {
 /** Shared atlases; peach-only livery replacement keeps teal paint and glass consistent. */
 export function registerArt(scene: Phaser.Scene): void {
   registerEyes(scene);
+  // Codex counter-art pack (30 November 2026): sheets cut into numbered frames.
+  frames(scene,'confetti_sushi',Array.from({length:6},(_,i)=>[i*64,0,64,64]));
+  frames(scene,'sushi_decor',Array.from({length:8},(_,i)=>[i*128,0,128,128]));
+  // customer_reactions: frames 0-3 happy, 4-7 concerned, in customer order (Kuma, Neko, Panda, Usagi).
+  frames(scene,'customer_reactions',Array.from({length:8},(_,i)=>[(i%4)*128,Math.floor(i/4)*128,128,128]));
   frames(scene,'dd_counter',[[0,0,256,256],[256,0,256,256],[0,256,256,256],[256,256,256,256]]);
   frames(scene,'dd_tableware',[[0,0,256,256],[256,0,256,256],[0,256,256,256],[256,256,256,256]]);
   for(const [key,boxes]of [['dd_family',BODY_BOXES],['dd_food',FOOD_BOXES],['dd_props',PROP_BOXES],['dd_tunnels',TUNNEL_BOXES]] as const)frames(scene,key,boxes);

@@ -26,7 +26,17 @@
     "customer_0": "loose/customer-0.webp",
     "customer_1": "loose/customer-1.webp",
     "customer_2": "loose/customer-2.webp",
-    "customer_3": "loose/customer-3.webp"
+    "customer_3": "loose/customer-3.webp",
+    "panel_result": "loose/panel-result.webp",
+    "star_full": "loose/star-full.webp",
+    "star_empty": "loose/star-empty.webp",
+    "star_burst": "loose/star-burst.webp",
+    "confetti_sushi": "loose/confetti-sushi.webp",
+    "frame_corner": "loose/frame-corner.webp",
+    "frame_edge": "loose/frame-edge.webp",
+    "sushi_decor": "loose/sushi-decor.webp",
+    "noren": "loose/noren.webp",
+    "customer_reactions": "loose/customer-reactions.webp"
   },
   "sets": {
     "long-deck": {

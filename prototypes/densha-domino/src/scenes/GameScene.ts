@@ -363,13 +363,31 @@ export class GameScene extends Phaser.Scene {
   private showTitle():void {
     this.titleOpen=true;
     const background=this.add.rectangle(WIDTH/2,HEIGHT/2,WIDTH,HEIGHT,0xffefdb).setInteractive();
+    const layers:Phaser.GameObjects.GameObject[]=[background];
+    // Drifting sushi pattern behind the title (owner via Codex, 30 November 2026), from the decor sheet.
+    if(hasArt(this,'sushi_decor')){
+      const key='dd_title_pattern',cell=96,n=4;
+      if(!this.textures.exists(key)){
+        const tex=this.textures.createCanvas(key,cell*n*PIXEL_RATIO,cell*n*PIXEL_RATIO)!,ctx=tex.context,sheet=this.textures.get('sushi_decor').getSourceImage() as CanvasImageSource&{height:number};
+        const k=PIXEL_RATIO,item=56;
+        for(let r=0;r<n;r++)for(let c=0;c<n;c++){const i=(r*3+c*5)%8,x=(c*cell+(r%2)*cell/2)%(cell*n),y=r*cell;ctx.globalAlpha=.2;for(const wx of [x,x-cell*n])ctx.drawImage(sheet,i*sheet.height,0,sheet.height,sheet.height,(wx+(cell-item)/2)*k,(y+(cell-item)/2)*k,item*k,item*k);}
+        tex.refresh();
+      }
+      const pattern=this.add.tileSprite(WIDTH/2,HEIGHT/2,WIDTH,HEIGHT,key).setTileScale(1/PIXEL_RATIO);
+      layers.push(pattern);
+      const drift=window.matchMedia('(prefers-reduced-motion: reduce)').matches?undefined:this.tweens.addCounter({from:0,to:2*cell*n*PIXEL_RATIO,duration:48000,repeat:-1,onUpdate:(tw)=>{const v=tw.getValue()??0;pattern.setTilePosition(v,v*.5);}});
+      pattern.once('destroy',()=>drift?.stop());
+    }
+    // Noren (sushi-shop curtain) hangs above the logo; on the board it hid behind the top-row buttons.
+    if(hasArt(this,'noren')){const nw=Math.min(BASE_W-80,280);layers.push(this.add.image(WIDTH/2,colY(150),'noren').setDisplaySize(nw,nw*120/600));}
+    layers.push(this.hudText(WIDTH/2,HEIGHT-22,12,'#9a7486').setText('Daily-Daily Games 2026'));
     const title = createTitleArt(this, WIDTH / 2, colY(335), BASE_W - 32)
       ?? this.hudText(WIDTH / 2, colY(335), 40, '#74374a').setText('Kaiten Express');
     const start=new Button(this,WIDTH/2,colY(525),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
       this.titleOpen=false;cover.destroy();requestFullscreenOnTouch();
     },23);
     const menu = new Button(this,56,30,94,38,'Menu',null,{fill:0x508067,edge:0x9fc49c},()=>this.openTitleMenu(),16);
-    const cover=this.add.container(0,0,[background,title,start.container,menu.container]).setDepth(450);
+    const cover=this.add.container(0,0,[...layers,title,start.container,menu.container]).setDepth(450);
   }
 
   private loadSave(): void {
@@ -634,6 +652,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.lastTrainsLeft = left;
     this.placeCards();
+    if (!this.moodHold && this.phase === 'play') this.setMood(this.restingMood());
     this.placeAssist();
   }
 
@@ -1238,6 +1257,7 @@ export class GameScene extends Phaser.Scene {
       duration: f.blockedLurchMs, ease: 'Quad.In', onUpdate: () => v.touch(), onComplete: () => {
         v.react('slam', dir, f.motionBase);
         if (!this.sfx.sample('stop', 1.15, 0.8)) this.sfx.miss();
+        this.setMood('sad', 900);
         this.tweens.add({ targets: v.container, x: home.x, y: home.y, duration: f.motionBase, ease: 'Back.Out', onUpdate: () => v.touch() });
         this.noGap(v, home);
       } });
@@ -1362,8 +1382,27 @@ export class GameScene extends Phaser.Scene {
     if (!dot) { dot = this.add.graphics().fillStyle(0xfff9ee, 1).fillCircle(0, 0, 7).fillStyle(0xe8435f, 1).fillCircle(0, 0, 5).setPosition(19, -17).setName('daily-dot'); c.add(dot); }
     dot.setVisible(this.save.daily?.done?.[dateKey()] === undefined);
   }
-  /** Win: the customer bounces and says thanks above the result panel. */
+  /** Customer face (Codex art): waiting by default, happy on a delivery or win, concerned when blocked, out of
+   * moves or down to the last move. hold > 0 returns to the resting mood after that many ms. */
+  private moodHold?: Phaser.Tweens.Tween;
+  private setMood(mood: 'wait' | 'happy' | 'sad', hold = 0): void {
+    const img = this.cabIcon.list[0];
+    if (!(img instanceof Phaser.GameObjects.Image) || !hasArt(this, 'customer_reactions') || this.customerKind < 0) return;
+    const k = this.customerKind;
+    if (mood === 'wait') img.setTexture('customer_' + k); else img.setTexture('customer_reactions', String(k + (mood === 'happy' ? 0 : 4)));
+    img.setDisplaySize(40, 40);
+    this.moodHold?.stop(); this.moodHold = undefined;
+    if (hold > 0) this.moodHold = this.tweens.addCounter({ from: 0, to: 1, duration: hold, onComplete: () => { this.moodHold = undefined; this.setMood(this.restingMood()); } });
+  }
+  private restingMood(): 'wait' | 'sad' { return this.phase === 'play' && this.limit - this.taps <= 1 && this.taps > 0 ? 'sad' : 'wait'; }
+
+  /** Win: the customer bounces and says thanks above the result panel, with a heart. */
   private thankCustomer(): void {
+    this.setMood('happy');
+    const m0 = this.cardTrains.getWorldTransformMatrix();
+    const heart = makeIcon(this, 'heart', 22, 0xe8435f).setPosition(m0.tx + this.cabIcon.x * this.cardTrains.scaleX, m0.ty - 8).setDepth(322);
+    this.overlay.push(heart);
+    this.tweens.add({ targets: heart, y: m0.ty - 46, alpha: { from: 1, to: 0 }, scale: { from: 0.6, to: 1.3 }, duration: 1100, ease: 'Sine.Out' });
     const m = this.cardTrains.getWorldTransformMatrix();
     const pop = this.hudText(m.tx, m.ty + CARD_H / 2 + 16, 16, '#74435c').setText(`${CUSTOMERS[this.customerKind] ?? 'Thanks'}: Thank you!`)
       .setDepth(320).setPadding(9, 4, 9, 4).setBackgroundColor('rgba(255,249,238,0.96)').setScale(0.5);
@@ -1411,6 +1450,7 @@ export class GameScene extends Phaser.Scene {
     else plate.add(this.add.graphics().fillStyle(0xfffaf0,1).fillEllipse(0,2,28,18).fillStyle(0xff9160,1).fillRoundedRect(-9,-8,18,9,4));
     this.tweens.add({targets:plate,x:tx+this.cabIcon.x*this.cardTrains.scaleX,y:ty,scale:{from:1.2,to:.7},duration:520,ease:'Cubic.InOut',onComplete:()=>{
       plate.destroy();
+      this.setMood('happy',650);
       this.tweens.killTweensOf(this.cabIcon);this.cabIcon.setScale(1);
       this.tweens.add({targets:this.cabIcon,scale:1.18,duration:90,yoyo:true,ease:'Quad.Out'});
     }});
@@ -1571,30 +1611,58 @@ export class GameScene extends Phaser.Scene {
     ctx.globalCompositeOperation = 'destination-out';
     rr(x0, y0, x1 - x0, y1 - y0, r); ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
-    // 3. Square counter frame: soft shadow, lacquered wood band with a highlight, plum inner lip.
+    const src = (key: string) => this.textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
+    // 3. Square counter frame. With Codex's art: corner piece mirrored into each corner and the edge tile repeated
+    // along each side (lip facing the board). Without it: a drawn lacquered band.
     ctx.save();
     ctx.shadowColor = 'rgba(116,67,92,0.28)'; ctx.shadowBlur = 10 * k; ctx.shadowOffsetY = 3 * k;
     ctx.lineWidth = t * k; ctx.strokeStyle = '#d99c63';
     rr(x0 - t / 2, y0 - t / 2, x1 - x0 + t, y1 - y0 + t, r + t / 2); ctx.stroke();
     ctx.restore();
-    const band = ctx.createLinearGradient(0, (y0 - t) * k, 0, (y1 + t) * k);
-    band.addColorStop(0, '#ecb77c'); band.addColorStop(1, '#c98550');
-    ctx.lineWidth = t * k; ctx.strokeStyle = band;
-    rr(x0 - t / 2, y0 - t / 2, x1 - x0 + t, y1 - y0 + t, r + t / 2); ctx.stroke();
-    ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,240,214,0.85)';
-    rr(x0 - t * 0.78, y0 - t * 0.78, x1 - x0 + t * 1.56, y1 - y0 + t * 1.56, r + t * 0.78); ctx.stroke();
-    ctx.lineWidth = 2 * k; ctx.strokeStyle = '#74435c';
-    rr(x0, y0, x1 - x0, y1 - y0, r); ctx.stroke();
-    ctx.lineWidth = 2 * k; ctx.strokeStyle = 'rgba(116,67,92,0.55)';
-    rr(x0 - t, y0 - t, x1 - x0 + 2 * t, y1 - y0 + 2 * t, r + t); ctx.stroke();
-    // 4. Sushi plates on the four corners of the frame.
-    if (hasArt(this, 'dd_food')) {
+    if (hasArt(this, 'frame_corner') && hasArt(this, 'frame_edge')) {
+      const corner = src('frame_corner'), edge = src('frame_edge');
+      const sc = (t * k) / edge.height, C = corner.width * sc, E = edge.width * sc, T = t * k;
+      const X0 = (x0 - t) * k, Y0 = (y0 - t) * k, X1 = (x1 + t) * k, Y1 = (y1 + t) * k;
+      // One edge run along +x from (0,0) in local space, lip toward +y; callers rotate it into place.
+      const run = (len: number) => { for (let p = 0; p < len; p += E) { const w = Math.min(E, len - p); ctx.drawImage(edge, 0, 0, edge.width * (w / E), edge.height, p, 0, w + 0.5, T); } };
+      const at = (tx: number, ty: number, rot: number, fx: number, fy: number, draw: () => void) => { ctx.save(); ctx.translate(tx, ty); ctx.rotate(rot); ctx.scale(fx, fy); draw(); ctx.restore(); };
+      at(X0 + C, Y0, 0, 1, 1, () => run(X1 - X0 - 2 * C));                       // top
+      at(X0 + C, Y1, 0, 1, -1, () => run(X1 - X0 - 2 * C));                      // bottom (mirrored so the lip faces up)
+      at(X0, Y1 - C, -Math.PI / 2, 1, 1, () => run(Y1 - Y0 - 2 * C));            // left (lip faces right)
+      at(X1, Y0 + C, Math.PI / 2, 1, 1, () => run(Y1 - Y0 - 2 * C));             // right (lip faces left)
+      at(X0, Y0, 0, 1, 1, () => ctx.drawImage(corner, 0, 0, C, C));
+      at(X1, Y0, 0, -1, 1, () => ctx.drawImage(corner, 0, 0, C, C));
+      at(X0, Y1, 0, 1, -1, () => ctx.drawImage(corner, 0, 0, C, C));
+      at(X1, Y1, 0, -1, -1, () => ctx.drawImage(corner, 0, 0, C, C));
+    } else {
+      const band = ctx.createLinearGradient(0, (y0 - t) * k, 0, (y1 + t) * k);
+      band.addColorStop(0, '#ecb77c'); band.addColorStop(1, '#c98550');
+      ctx.lineWidth = t * k; ctx.strokeStyle = band;
+      rr(x0 - t / 2, y0 - t / 2, x1 - x0 + t, y1 - y0 + t, r + t / 2); ctx.stroke();
+      ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,240,214,0.85)';
+      rr(x0 - t * 0.78, y0 - t * 0.78, x1 - x0 + t * 1.56, y1 - y0 + t * 1.56, r + t * 0.78); ctx.stroke();
+      ctx.lineWidth = 2 * k; ctx.strokeStyle = '#74435c';
+      rr(x0, y0, x1 - x0, y1 - y0, r); ctx.stroke();
+      ctx.lineWidth = 2 * k; ctx.strokeStyle = 'rgba(116,67,92,0.55)';
+      rr(x0 - t, y0 - t, x1 - x0 + 2 * t, y1 - y0 + 2 * t, r + t); ctx.stroke();
+    }
+    // 4. Sushi on the four frame corners: Codex's decor sheet when loaded (8 items, varied by level), else a plate
+    // and a piece from the food atlas.
+    const pw = Math.min(40, cs * 0.62), corners = [[x0 - t / 2, y0 - t / 2], [x1 + t / 2, y0 - t / 2], [x0 - t / 2, y1 + t / 2], [x1 + t / 2, y1 + t / 2]];
+    if (hasArt(this, 'sushi_decor')) {
+      const sheet = src('sushi_decor'), cell = sheet.height;
+      corners.forEach(([cx, cy], i) => {
+        const n = (i * 3 + Math.max(0, this.levelIndex)) % 8, d = pw * 1.15;
+        ctx.save(); ctx.shadowColor = 'rgba(116,67,92,0.25)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 2 * k;
+        ctx.drawImage(sheet, n * cell, 0, cell, cell, (cx - d / 2) * k, (cy - d / 2) * k, d * k, d * k); ctx.restore();
+      });
+    } else if (hasArt(this, 'dd_food')) {
       const frame = (name: string) => this.textures.getFrame('dd_food', name);
       const draw = (name: string, cx: number, cy: number, w: number, h: number) => {
         const f = frame(name); if (!f) return;
         ctx.drawImage(f.source.image as CanvasImageSource, f.cutX, f.cutY, f.cutWidth, f.cutHeight, (cx - w / 2) * k, (cy - h / 2) * k, w * k, h * k);
       };
-      const pw = Math.min(40, cs * 0.62), ph = pw * 52.5 / 73.5, corners = [[x0 - t / 2, y0 - t / 2], [x1 + t / 2, y0 - t / 2], [x0 - t / 2, y1 + t / 2], [x1 + t / 2, y1 + t / 2]];
+      const ph = pw * 52.5 / 73.5;
       corners.forEach(([cx, cy], i) => {
         const f = 1 + ((i * 2 + this.levelIndex) % 6), fw = (f === 4 ? 32 : f === 5 ? 34 : 38) * pw / 49, fh = (f === 4 ? 34 : f === 5 ? 36 : 28) * pw / 49;
         ctx.save(); ctx.shadowColor = 'rgba(116,67,92,0.25)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 2 * k;
@@ -1702,6 +1770,7 @@ export class GameScene extends Phaser.Scene {
     this.endAttempt(true);
     this.sfx.miss();
     this.showOverlay('Out of moves', 0, 'Try again', () => this.bus.emit({ type: 'restart' }));
+    this.setMood('sad');
   }
 
   private clearOverlay(): void {
@@ -1715,24 +1784,36 @@ export class GameScene extends Phaser.Scene {
     this.coach.setText('');
     this.clearOverlay();
     const dim=this.add.graphics().setDepth(300);dim.fillStyle(0x61485e,.38);dim.fillRect(0,0,WIDTH,HEIGHT);
-    const panel = this.add.graphics().setDepth(310);
-    panel.fillStyle(0x000000, 0.25);
-    panel.fillRoundedRect(colX(46), colY(268), BASE_W - 92, 280, 26);
-    panel.fillStyle(0xfff8e6, 1);
-    panel.fillRoundedRect(colX(46), colY(260), BASE_W - 92, 280, 26);
-    const t = this.hudText(WIDTH / 2, colY(310), 28, '#74435c').setDepth(310);
+    // Result panel: Codex's lacquered panel art with a title ribbon when loaded, else the drawn card.
+    const panelArt = hasArt(this, 'panel_result');
+    let panel: Phaser.GameObjects.GameObject;
+    if (panelArt) panel = this.add.image(WIDTH / 2, colY(400), 'panel_result').setDisplaySize(323, 280).setDepth(310);
+    else {
+      const g = this.add.graphics().setDepth(310);
+      g.fillStyle(0x000000, 0.25).fillRoundedRect(colX(46), colY(268), BASE_W - 92, 280, 26);
+      g.fillStyle(0xfff8e6, 1).fillRoundedRect(colX(46), colY(260), BASE_W - 92, 280, 26);
+      panel = g;
+    }
+    const t = this.hudText(WIDTH / 2, panelArt ? colY(297) : colY(310), panelArt ? 21 : 28, '#74435c').setDepth(310);
     t.setText(title);
     const decorations:Phaser.GameObjects.GameObject[]=[];
     if (stars > 0) for (let i = 0; i < 3; i++){
-      const x=WIDTH/2+(i-1)*62,star=this.add.graphics({x,y:colY(390)});this.drawStar(star,0,0,26,i<stars?0xffd04a:0xc9c2b0);decorations.push(star);
-      if(i<stars){
-        star.setScale(tune.feel.starStartScale).setY(colY(378)).setAlpha(0);
-        this.tweens.add({targets:star,scale:tune.feel.starPeakScale,y:colY(390),alpha:1,delay:i*tune.feel.starStaggerMs,duration:tune.feel.motionFast,ease:tune.feel.uiEase,onComplete:()=>{
+      const x=WIDTH/2+(i-1)*62,earned=i<stars,starArt=hasArt(this,'star_full');
+      // Sparkle burst behind an earned star (art), drawn before the star so it sits underneath.
+      if(earned&&hasArt(this,'star_burst')){const burst=this.add.image(x,colY(390),'star_burst').setDisplaySize(110,110).setTint(0xffd04a).setAlpha(0);const b0=burst.scaleX;decorations.push(burst);this.tweens.add({targets:burst,alpha:{from:.9,to:0},scale:{from:b0*.5,to:b0*1.3},delay:i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionSlow,ease:'Sine.Out'});}
+      let star:Phaser.GameObjects.Image|Phaser.GameObjects.Graphics;
+      if(starArt)star=this.add.image(x,colY(390),earned?'star_full':'star_empty').setDisplaySize(60,60);
+      else{const g=this.add.graphics({x,y:colY(390)});this.drawStar(g,0,0,26,earned?0xffd04a:0xc9c2b0);star=g;}
+      decorations.push(star);
+      const s0=star.scaleX;
+      if(earned){
+        star.setScale(s0*tune.feel.starStartScale).setY(colY(378)).setAlpha(0);
+        this.tweens.add({targets:star,scale:s0*tune.feel.starPeakScale,y:colY(390),alpha:1,delay:i*tune.feel.starStaggerMs,duration:tune.feel.motionFast,ease:tune.feel.uiEase,onComplete:()=>{
           if(!this.sfx.sample('star',[1,1.122,1.26][i]))this.sfx.tone([523,659,784][i],.13,'sine',i===2?.23:.16);
-          this.tweens.add({targets:star,scale:1,duration:tune.feel.motionBase,ease:tune.feel.uiEase});
+          this.tweens.add({targets:star,scale:s0,duration:tune.feel.motionBase,ease:tune.feel.uiEase});
         }});
       }
-      if(i<stars){const glint=this.add.graphics({x,y:colY(390)});glint.lineStyle(2,0xffdc80,.9);for(let n=0;n<8;n++){const a=n*Math.PI/4;glint.lineBetween(Math.cos(a)*30,Math.sin(a)*30,Math.cos(a)*37,Math.sin(a)*37);}glint.setScale(.6).setAlpha(0);decorations.push(glint);this.tweens.add({targets:glint,scale:1.45,alpha:{from:1,to:0},delay:i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionBase,ease:'Sine.Out'});}
+      if(i<stars&&!hasArt(this,'star_burst')){const glint=this.add.graphics({x,y:colY(390)});glint.lineStyle(2,0xffdc80,.9);for(let n=0;n<8;n++){const a=n*Math.PI/4;glint.lineBetween(Math.cos(a)*30,Math.sin(a)*30,Math.cos(a)*37,Math.sin(a)*37);}glint.setScale(.6).setAlpha(0);decorations.push(glint);this.tweens.add({targets:glint,scale:1.45,alpha:{from:1,to:0},delay:i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionBase,ease:'Sine.Out'});}
     }
     else decorations.push(this.hudText(WIDTH / 2, colY(390), 15, '#795a68').setText(`Moves ${this.taps}   ·   Target ${this.par}`));
     if(stars){
@@ -1750,9 +1831,18 @@ export class GameScene extends Phaser.Scene {
     this.overlay.push(dim,body);
     for(const o of [body,...decorations])o.once('destroy',()=>this.tweens.killTweensOf(o));
     if(stars===3){
+      const sushiConfetti=hasArt(this,'confetti_sushi');
+      if(sushiConfetti){
+        // Sushi and petal confetti from Codex's sheet (6 frames), untinted.
+        const c=this.add.particles(0,0,'confetti_sushi',{frame:['0','1','2','3','4','5'],emitting:false,maxParticles:tune.feel.confettiCount,lifespan:tune.feel.confettiMs,speedX:{min:-150,max:150},speedY:{min:-260,max:-90},gravityY:230,scale:{start:.42,end:.28},rotate:{start:0,end:540},alpha:{start:1,end:0}}).setDepth(330).setName('three-star-confetti');
+        const timer=this.tweens.addCounter({from:0,to:1,duration:tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,onComplete:()=>{c.explode(tune.feel.confettiCount/2,colX(65),colY(420));c.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));}});
+        c.once('destroy',()=>timer.stop());this.overlay.push(c);
+      }
+      if(!sushiConfetti){
       const confetti=this.add.particles(0,0,'px',{emitting:false,maxParticles:tune.feel.confettiCount,lifespan:tune.feel.confettiMs,speedX:{min:-150,max:150},speedY:{min:-260,max:-90},gravityY:230,scaleX:{start:1.7,end:.9},scaleY:{start:.65,end:.35},rotate:{start:0,end:540},alpha:{start:1,end:0},tint:[0xf18d9e,0xf5c854,0x78b9c3,0xb6a0d8,0xfff5dc]}).setDepth(330).setName('three-star-confetti');
       const timer=this.time.delayedCall(tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,()=>{confetti.explode(tune.feel.confettiCount/2,colX(65),colY(420));confetti.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));});
       confetti.once('destroy',()=>timer.remove(false));this.overlay.push(confetti);
+      }
     }
   }
 

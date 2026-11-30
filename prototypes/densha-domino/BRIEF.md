@@ -1,3 +1,11 @@
+# Counter art (30 November 2026, owner: "the art is on R2, go")
+
+- Codex's counter pack (R2 kaiten-express_assets.zip, SHA-256 0a6e4ed9...) is wired. All keys are optional: without them the drawn versions show.
+- Results panel: panel art with a title ribbon, star art (full and empty), a gold burst behind each earned star, and sushi confetti on a 3-star win.
+- Board frame: wood corner and edge art drawn around the board; a plate from the sushi decor sheet sits on each corner, changing with the level.
+- Customers: art faces for Kuma, Neko, Panda and Usagi. They look happy when a plate arrives and on a win (with a rising heart on "Thank you!"), and concerned after a blocked move, on a lost level, and while one move or less is left.
+- Title: a slow drifting pattern of sushi behind the logo, the noren curtain above it, and the footer "Daily-Daily Games 2026". The noren is on the title only; on the board it hid behind the top-row buttons.
+
 # Feel and frame pass (30 November 2026, owner: "clear to do all")
 
 - Performance: one surround image (backdrop, frame, corner sushi) replaces the full-screen gradient, backdrop image and veil layers, and the two stencil masks that clipped trains; the static board drawing is flattened into one image. Headless frame time 217 ms to 167 ms (software GL). Real-phone numbers still to measure (render fps in ?debug=1).
