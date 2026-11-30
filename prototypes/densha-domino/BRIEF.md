@@ -1,3 +1,12 @@
+# UI and UX pass after Food Fitter (30 November 2026, owner: "do all of them")
+
+- Drag preview: while a finger drags a train, the swipe is simulated with the real rules and drawn before release: a path and ghost where each moving train stops, a gold marker where a train leaves, a red cross on a blocked face, and a one-line summary ("3 trains leave", "Moves, none leave", "No gap: it cannot move"). Dragging back to the start before release cancels without a move. A release outside the canvas also ends the swipe.
+- Tutorial and Hint show the same path and destination drawing with the glove; the guided wrong move shows its own red cross.
+- Undo: 3 free undos per level (tune rules.freeUndos, count badge), then the rewarded ad. Pass holders unlimited. This changes the earlier rule that every Undo costs an ad.
+- HUD: top row Menu, Daily, hearts, Sound, each icon with a label; Undo, Hint and Restart in one action row under the board (tutorial levels show Restart only). Music toggle left out: no music is wired into this build.
+- Daily puzzle: one board per local date, a pack level past the early ramp shown in one of the 8 board symmetries (same par, checked by scripts/check-densha-daily.mjs over all 680 pool symmetries). Daily button with a red dot until today's is won; wins build a streak of consecutive days. Daily results are kept apart from level stars and progress; hearts apply as on numbered levels.
+- Customer order framing: each level is an order from one of four customers (Kuma, Neko, Panda, Usagi; drawn placeholders, Codex briefed for art). The order card shows the customer and plates left; each train out flies a plate to the customer; a win ends with "<Name>: Thank you!".
+
 # Readability and chain feel (30 November 2026, owner review)
 
 - East/west trains are centred in their row and raised so their bottom sits 2 px above the bottom edge of the belt (at a 58 px cell). They used to be lifted so the wheels sat on the lane centre, which left an empty strip under them that read as a gap where there was none. A rails-plus-contact-shadow option was tried and not chosen.

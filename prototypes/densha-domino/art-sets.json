@@ -22,7 +22,11 @@
     "fx_steam": "loose/fx-steam.webp",
     "fx_sparkle": "loose/fx-sparkle.webp",
     "fx_dust": "loose/fx-dust.webp",
-    "bg_pack_1": "loose/bg-pack-1.webp"
+    "bg_pack_1": "loose/bg-pack-1.webp",
+    "customer_0": "loose/customer-0.webp",
+    "customer_1": "loose/customer-1.webp",
+    "customer_2": "loose/customer-2.webp",
+    "customer_3": "loose/customer-3.webp"
   },
   "sets": {
     "long-deck": {

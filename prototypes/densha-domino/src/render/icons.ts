@@ -17,7 +17,31 @@ export function makeBlockedIcon(scene: Phaser.Scene, size: number): Phaser.GameO
   return g;
 }
 
-export type IconKind = 'undo' | 'hint' | 'restart' | 'menu' | 'ad' | 'heart' | 'cab';
+export type IconKind = 'undo' | 'hint' | 'restart' | 'menu' | 'ad' | 'heart' | 'cab' | 'sound' | 'soundOff' | 'daily';
+
+/** Customers (owner, 30 November 2026, after Food Fitter): each level is an order for one of these. Drawn
+ * placeholders until Codex's art arrives as loose/customer-<n>.webp (art key customer_<n>, optional). */
+export const CUSTOMERS = ['Kuma', 'Neko', 'Panda', 'Usagi'];
+export function makeCustomer(scene: Phaser.Scene, kind: number, size: number): Phaser.GameObjects.Image | Phaser.GameObjects.Graphics {
+  const key = 'customer_' + kind;
+  if (hasArt(scene, key)) return scene.add.image(0, 0, key).setDisplaySize(size, size);
+  const g = scene.add.graphics(), s = size / 40;
+  const face = [0xc8875a, 0xf2a65a, 0xfffaf2, 0xffe9ef][kind], ear = [0xa96a42, 0xe08a3c, 0x3d2e3a, 0xffd2de][kind];
+  g.fillStyle(0x74435c, 0.15).fillCircle(0, 2 * s, 16 * s);
+  if (kind === 0) g.fillStyle(ear, 1).fillCircle(-11 * s, -11 * s, 6 * s).fillCircle(11 * s, -11 * s, 6 * s);
+  if (kind === 1) g.fillStyle(ear, 1).fillTriangle(-15 * s, -4 * s, -12 * s, -19 * s, -3 * s, -12 * s).fillTriangle(15 * s, -4 * s, 12 * s, -19 * s, 3 * s, -12 * s);
+  if (kind === 2) g.fillStyle(ear, 1).fillCircle(-11 * s, -11 * s, 5.5 * s).fillCircle(11 * s, -11 * s, 5.5 * s);
+  if (kind === 3) g.fillStyle(face, 1).fillEllipse(-6 * s, -18 * s, 7 * s, 18 * s).fillEllipse(6 * s, -18 * s, 7 * s, 18 * s).fillStyle(ear, 1).fillEllipse(-6 * s, -18 * s, 3.5 * s, 12 * s).fillEllipse(6 * s, -18 * s, 3.5 * s, 12 * s);
+  g.fillStyle(face, 1).fillCircle(0, 0, 15 * s);
+  g.lineStyle(1.5 * s, 0x74435c, 0.5).strokeCircle(0, 0, 15 * s);
+  if (kind === 2) g.fillStyle(0x3d2e3a, 1).fillEllipse(-6 * s, -1 * s, 7 * s, 8 * s).fillEllipse(6 * s, -1 * s, 7 * s, 8 * s);
+  if (kind === 0 || kind === 3) g.fillStyle(0xfff3e2, 1).fillEllipse(0, 5 * s, 12 * s, 8 * s);
+  g.fillStyle(kind === 2 ? 0xffffff : 0x3d2e3a, 1).fillCircle(-6 * s, -1 * s, 1.9 * s).fillCircle(6 * s, -1 * s, 1.9 * s);
+  g.fillStyle(0x3d2e3a, 1).fillEllipse(0, 3.5 * s, 3.5 * s, 2.5 * s);
+  g.lineStyle(1.4 * s, 0x3d2e3a, 1); g.beginPath(); g.arc(-2 * s, 5.5 * s, 2 * s, 0.2, Math.PI - 0.2); g.strokePath(); g.beginPath(); g.arc(2 * s, 5.5 * s, 2 * s, 0.2, Math.PI - 0.2); g.strokePath();
+  g.fillStyle(0xf29bb0, 0.55).fillCircle(-10 * s, 4 * s, 2.6 * s).fillCircle(10 * s, 4 * s, 2.6 * s);
+  return g;
+}
 
 /** Art key for an icon from loose/icon-<kind>.webp (see art-sets.json). */
 export const iconKey = (kind: IconKind): string => 'icon_' + kind;
@@ -62,6 +86,18 @@ export function makeIcon(scene: Phaser.Scene, kind: IconKind, size: number, colo
       g.fillRect(-3.5 * s, 2 * s, 7 * s, 4 * s);
       g.fillRoundedRect(-3 * s, 6.5 * s, 6 * s, 3 * s, 1.2 * s);
       g.fillStyle(0xffd04a, 1).fillCircle(-2 * s, -4 * s, 2 * s);
+      break;
+    }
+    case 'sound': case 'soundOff': {
+      g.fillStyle(color, 1).fillRect(-9 * s, -3.5 * s, 5 * s, 7 * s).fillTriangle(-5 * s, -3.5 * s, 2 * s, -9 * s, 2 * s, 9 * s).fillTriangle(-5 * s, 3.5 * s, 2 * s, -9 * s, 2 * s, 9 * s);
+      if (kind === 'sound') { line(2); g.beginPath(); g.arc(3 * s, 0, 5 * s, -0.9, 0.9); g.strokePath(); g.beginPath(); g.arc(3 * s, 0, 9 * s, -0.9, 0.9); g.strokePath(); }
+      else { line(2.4); g.lineBetween(5 * s, -5 * s, 12 * s, 5 * s).lineBetween(5 * s, 5 * s, 12 * s, -5 * s); }
+      break;
+    }
+    case 'daily': {
+      line(2.2); g.strokeRoundedRect(-9 * s, -7 * s, 18 * s, 17 * s, 3 * s);
+      g.fillStyle(color, 1).fillRect(-9 * s, -7 * s, 18 * s, 5 * s).fillRect(-6 * s, -10 * s, 2.5 * s, 5 * s).fillRect(3.5 * s, -10 * s, 2.5 * s, 5 * s);
+      g.fillCircle(0, 4 * s, 2.6 * s);
       break;
     }
     case 'heart': {

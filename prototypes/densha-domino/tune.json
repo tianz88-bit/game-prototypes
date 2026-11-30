@@ -13,6 +13,7 @@
     "heartRefillMinutes": 25,
     "heartFreeLevels": 10,
     "heartAdsPerDay": 5,
+    "freeUndos": 3,
     "unlockAll": 0,
     "gateEvery": 10,
     "gateStars": 20,

@@ -5,6 +5,7 @@ import { GameSfx as Sfx } from '../sfxSamples';
 import {GameButton as Button} from '../uiButton';
 import { PUZZLE_CONTRACTS } from '../game/puzzle-contracts';
 import { LEVELS } from '../game/levels';
+import { dailyFor, dateKey, previousKey, type Daily } from '../game/daily';
 import { type RuleOptions, applyTap, canRun, initialState, isCleared, look, trainAt, trainsLeft } from '../game/rules';
 import { solve } from '../game/solver';
 import { type Dir, GONE, type Level, type State, type TapEvent } from '../game/types';
@@ -13,7 +14,7 @@ import { BASE_W, HEIGHT, WIDTH, PIXEL_RATIO, colX, colY, takeResume, type Resume
 import { TrainView,SIDE_BODY_LIFT } from '../render/train';
 import { drawYard } from '../render/yard';
 import {preloadArt,registerArt,hasArt} from '../render/art';
-import {makeBlockedIcon, makeIcon} from '../render/icons';
+import {makeBlockedIcon, makeIcon, makeCustomer, CUSTOMERS, type IconKind} from '../render/icons';
 import { tune } from '../tune';
 import { VERSION_STAMP } from '../version.generated';
 
@@ -47,7 +48,12 @@ interface Save {
   pass?: boolean;
   /** Rewarded ads watched today, for the daily cap. */
   ads?: { day: string; count: number };
+  /** Daily puzzle: last date won (YYYY-MM-DD), current streak of consecutive days, best stars by date. */
+  daily?: { last?: string; streak: number; done: Record<string, number> };
 }
+
+/** Level index used for the daily puzzle (one past the last numbered level). */
+const DAILY = LEVELS.length;
 
 /** Tutorial captions by level (index 0 to 2), then by tap number. Later levels have none. */
 // Owner, 21 November 2026: nobody reads sentences, so the tutorial uses two- or three-word labels and
@@ -69,8 +75,9 @@ const TRAPS: Record<number, { letter: string; dir: Dir }> = {
 
 /** HUD card height and the space kept for the Menu and Restart corner buttons. */
 const CARD_H = 56;
-const BUTTONS_H = 52;
+const BUTTONS_H = 70;
 const BAR_W = 118;
+const ACTION_W = 104;
 /** Objects at or above this depth are HUD and render on the UI camera, unless marked data 'world'. */
 const UI_DEPTH = 229;
 
@@ -99,7 +106,8 @@ export class GameScene extends Phaser.Scene {
   private plateTrains!: Phaser.GameObjects.Graphics;
   private hudName!: Phaser.GameObjects.Text;
   private trainsText!: Phaser.GameObjects.Text;
-  private cabIcon!: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
+  private cabIcon!: Phaser.GameObjects.Container;
+  private customerKind = -1;
   private hudSide = false;
   private hudRowY = 0;
   private coachAt = { x: 0, y: 0, w: 300, top: false };
@@ -235,13 +243,8 @@ export class GameScene extends Phaser.Scene {
     this.plateLevel = this.add.graphics();
     this.plateScore = this.add.graphics();
     this.plateTrains = this.add.graphics();
-    if (hasArt(this, 'dd_liveries_0')) this.cabIcon = this.add.image(0, 2, 'dd_liveries_0', '0-7').setDisplaySize(42, 23);
-    else if (hasArt(this, 'icon_cab')) this.cabIcon = makeIcon(this, 'cab', 34, 0x74435c) as Phaser.GameObjects.Image;
-    else {
-      const g = this.add.graphics();
-      g.fillStyle(0x5b3e5e).fillRoundedRect(-20, -9, 40, 21, 8).fillStyle(0xff7a59).fillRoundedRect(-20, -11, 40, 19, 9).fillStyle(0x543451).fillRoundedRect(6, -7, 10, 10, 4);
-      this.cabIcon = g;
-    }
+    // Order card: the customer for this level and how many plates are still to deliver (one per train).
+    this.cabIcon = this.add.container(0, 0);
     this.cardLevel = this.add.container(0, 0, [this.plateLevel, this.hudLevel, this.hudName]).setDepth(236);
     this.cardScore = this.add.container(0, 0, [this.plateScore, this.hudTaps, this.starsG]).setDepth(236);
     this.cardTrains = this.add.container(0, 0, [this.plateTrains, this.cabIcon, this.trainsText]).setDepth(236);
@@ -252,18 +255,25 @@ export class GameScene extends Phaser.Scene {
     this.heartsPill = this.add.container(WIDTH / 2, 30, [pillBg, heart, this.heartsText]).setDepth(240);
     // Rewarded helpers (opt-in): Undo takes back the last move including the move count, so stars stay possible;
     // Hint shows the next best move. Pass holders skip the ad.
-    this.undoBtn = new Button(this, 0, 0, 120, 42, 'Undo', null, { fill: 0x508067, edge: 0x9fc49c }, () => this.requestUndo(), 15);
-    this.hintBtn = new Button(this, 0, 0, 120, 42, 'Hint', null, { fill: 0x387d68, edge: 0x92dac3 }, () => this.requestHint(), 15);
-    this.undoBtn.container.setDepth(238); this.hintBtn.container.setDepth(238);
-    // Icon left of the label, and a small play badge on the corner while the helper costs an ad.
-    for (const [b, kind] of [[this.undoBtn, 'undo'], [this.hintBtn, 'hint']] as const) {
+    // Action row (owner, 30 November 2026, after Food Fitter): Undo, Hint and Restart together under the board.
+    // Undo has a few free uses per level (count badge), then costs an ad; Hint always shows the ad badge.
+    this.undoBtn = new Button(this, 0, 0, ACTION_W, 42, 'Undo', null, { fill: 0x508067, edge: 0x9fc49c }, () => this.requestUndo(), 15);
+    this.hintBtn = new Button(this, 0, 0, ACTION_W, 42, 'Hint', null, { fill: 0x387d68, edge: 0x92dac3 }, () => this.requestHint(), 15);
+    this.restartBtn = new Button(this, 0, 0, ACTION_W, 42, 'Restart', null, { fill: 0x8b416d, edge: 0xba7b9f }, () => this.confirmRestart(), 15);
+    for (const [b, kind] of [[this.undoBtn, 'undo'], [this.hintBtn, 'hint'], [this.restartBtn, 'restart']] as const) {
+      b.container.setDepth(238);
       const text = b.container.list.find((c) => c instanceof Phaser.GameObjects.Text) as Phaser.GameObjects.Text;
-      text.setX(11);
-      b.container.add(makeIcon(this, kind, 22).setPosition(-29, 0));
-      const badge = makeIcon(this, 'ad', 20).setPosition(56, -18).setName('ad-badge');
-      if (badge instanceof Phaser.GameObjects.Container) badge.setPosition(54, -16);
+      text.setX(kind === 'restart' ? 12 : 10);
+      b.container.add(makeIcon(this, kind, 20).setPosition(-ACTION_W / 2 + 20, 0));
+      if (kind === 'restart') continue;
+      const badge = makeIcon(this, 'ad', 20).setPosition(ACTION_W / 2 - 4, -18).setName('ad-badge');
+      if (badge instanceof Phaser.GameObjects.Container) badge.setPosition(ACTION_W / 2 - 6, -16);
       b.container.add(badge);
     }
+    const freeBadge = this.add.container(ACTION_W / 2 - 4, -18).setName('free-badge');
+    freeBadge.add([this.add.graphics().fillStyle(0xfff9ee, 1).fillCircle(0, 0, 10).lineStyle(2, 0x508067, 1).strokeCircle(0, 0, 10),
+      this.hudText(0, 0, 13, '#3d6b52').setName('free-count')]);
+    this.undoBtn.container.add(freeBadge);
     this.heartsPill.setSize(104, 32).setInteractive().on('pointerdown', () => { if (!this.heartsFree() && this.heartsNow() < tune.rules.heartsMax) this.showOutOfHearts(false); });
     this.banner = this.hudText(WIDTH / 2, HEIGHT / 2 - 22, 34, '#ffe27a').setDepth(230).setAlpha(0);
     this.coach = this.hudText(WIDTH / 2, 172, 16, '#74435c').setDepth(230).setPadding(12, 5, 12, 5).setBackgroundColor('rgba(255,249,238,0.94)').setAlign('center').setWordWrapWidth(Math.min(WIDTH, 560) - 50);
@@ -271,11 +281,10 @@ export class GameScene extends Phaser.Scene {
     this.arrows = this.add.graphics().setDepth(60);
     this.cursorG = this.add.graphics().setDepth(70);
 
-    this.restartBtn = new Button(this, WIDTH-38, 30, 52, 42, '', null, { fill: 0x8b416d, edge: 0xba7b9f }, () => this.confirmRestart(), 16);
-    this.levelsBtn = new Button(this, 38, 30, 52, 42, '', null, { fill: 0x508067, edge: 0x9fc49c }, () => this.bus.emit({ type: 'levels' }), 16);
-    this.restartBtn.container.add(makeIcon(this, 'restart', 24));
-    this.levelsBtn.container.add(makeIcon(this, 'menu', 22));
-    this.restartBtn.container.setDepth(240);this.levelsBtn.container.setDepth(240);
+    // Top row: small icon buttons with a label under each (Menu, Daily on the left, Sound on the right).
+    this.levelsBtn = this.topButton(32, 'menu', 'Menu', 0x508067, 0x9fc49c, () => this.bus.emit({ type: 'levels' }));
+    this.dailyBtn = this.topButton(86, 'daily', 'Daily', 0xd38a3b, 0xf2c27f, () => this.openDaily());
+    this.soundBtn = this.topButton(WIDTH - 32, this.effectsOn ? 'sound' : 'soundOff', 'Sound', 0x6a6fa8, 0xa9acd8, () => this.toggleSound());
 
     this.bus.on((i) => this.onIntent(i));
     bindKeyboard(this, this.bus);
@@ -324,7 +333,7 @@ export class GameScene extends Phaser.Scene {
         next: () => { this.save.unlockAll = true; this.bus.emit({ type: 'next' }); },
         setPass: (on: boolean) => { this.save.pass = on; this.refreshHud(); },
         zoom: () => this.cameras.main.zoom / PIXEL_RATIO,
-        timing: () => ({ loopDelta: Math.round(this.game.loop.delta), raw: Math.round(this.game.loop.rawDelta), target: this.game.loop.targetFps, now: this.time.now, scale: this.time.timeScale, tscale: this.tweens.timeScale, pending: this.timers.filter((t) => !t.hasDispatched).map((t) => Math.round(t.delay - t.elapsed)), tweens: this.tweens.getTweens().length, children: this.children.list.length }),
+        timing: () => ({ restarting: this.restarting, dialog: this.dialogOpen, title: this.titleOpen, level: this.levelIndex, loopDelta: Math.round(this.game.loop.delta), raw: Math.round(this.game.loop.rawDelta), target: this.game.loop.targetFps, now: this.time.now, scale: this.time.timeScale, tscale: this.tweens.timeScale, pending: this.timers.filter((t) => !t.hasDispatched).map((t) => Math.round(t.delay - t.elapsed)), tweens: this.tweens.getTweens().length, children: this.children.list.length }),
         viewInfo: () => [...this.views.values()].map((v) => ({ id: v.def.id, x: v.container.x, y: v.container.y, visible: v.container.visible, alpha: v.container.alpha, active: v.container.active && !!v.container.parentContainer })),
         showGoals: () => this.children.list.filter((o) => o.name.startsWith('goal-')).map((o) => { (o as Phaser.GameObjects.Container).setAlpha(1).setScale(1); return o.name + ':' + o.type; }),
         menuOpen: () => this.phase === 'menu',
@@ -407,9 +416,16 @@ export class GameScene extends Phaser.Scene {
     this.freeRestart = false;
     if (index !== this.levelIndex) this.trapLevel = -1;
     this.history = [];
+    this.freeUndos = tune.rules.freeUndos;
     const previousLevel=this.level;
-    this.levelIndex = Phaser.Math.Clamp(index, 0, LEVELS.length - 1);
-    this.level = LEVELS[this.levelIndex];
+    if (index === DAILY) {
+      if (this.daily.key !== dateKey()) this.daily = dailyFor();
+      this.levelIndex = DAILY;
+      this.level = this.daily.level;
+    } else {
+      this.levelIndex = Phaser.Math.Clamp(index, 0, LEVELS.length - 1);
+      this.level = LEVELS[this.levelIndex];
+    }
     // Drop anything still scheduled from the previous round so it cannot move the new trains.
     this.playToken++;
     this.resetZoom();
@@ -430,6 +446,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.clearOverlay();
     this.closeMenu();
+    this.clearPreview();
     this.pending = null;
     this.arrows.clear();
     this.state = initialState(this.level);
@@ -440,11 +457,11 @@ export class GameScene extends Phaser.Scene {
     this.phase = 'play';
     // Rules come from tune.json; par is solved under the same rules so stars stay honest.
     this.rules = { followAfterSide: !!tune.rules.followAfterSide };
-    const proven=this.rules.followAfterSide?PUZZLE_CONTRACTS.find(c=>c.name===this.level.name)?.par:undefined;
+    const proven=this.levelIndex===DAILY?this.daily.par:this.rules.followAfterSide?PUZZLE_CONTRACTS.find(c=>c.name===this.level.name)?.par:undefined;
     this.par=proven??this.alternatePars.get(this.level)??solve(this.level,this.state,400000,this.rules).par;
     if(!this.rules.followAfterSide)this.alternatePars.set(this.level,this.par);
     this.limit = this.par + tune.rules.limitSlack;
-    this.save.level = this.levelIndex;
+    if (this.levelIndex !== DAILY) this.save.level = this.levelIndex;
     this.persist();
 
     this.layoutBoard();
@@ -585,8 +602,10 @@ export class GameScene extends Phaser.Scene {
 
   private refreshHud(): void {
     const left = trainsLeft(this.state);
-    this.hudLevel.setText(`LEVEL ${this.levelIndex + 1}`);
-    this.hudName.setText(this.level.name);
+    const isDaily = this.levelIndex === DAILY, streak = this.save.daily?.streak ?? 0;
+    this.hudLevel.setText(isDaily ? 'DAILY' : `LEVEL ${this.levelIndex + 1}`);
+    this.hudName.setText(isDaily ? this.daily.label + (streak > 1 ? ` · ${streak}-day streak` : '') : this.level.name);
+    this.refreshDailyBadge();
     const near = this.limit - this.taps <= 2;
     this.hudTaps.setText(`Moves ${this.taps} / ${this.par}` + (near ? `  ·  ${Math.max(0, this.limit - this.taps)} left` : '')).setColor(near ? '#c0405e' : '#74435c');
     this.trainsText.setText(`× ${left}`);
@@ -619,16 +638,24 @@ export class GameScene extends Phaser.Scene {
 
   /** Undo and Hint under the board (portrait) or at the bottom of the left column (wide). */
   private placeAssist(): void {
-    for (const b of [this.undoBtn, this.hintBtn]) (b.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass);
+    const free = !this.save.pass && this.freeUndos > 0;
+    (this.undoBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass && !free);
+    (this.hintBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass);
+    const freeBadge = this.undoBtn.container.getByName('free-badge') as Phaser.GameObjects.Container;
+    freeBadge.setVisible(free); (freeBadge.getByName('free-count') as Phaser.GameObjects.Text).setText(String(this.freeUndos));
     const bottom = this.oy + this.cs * this.level.rows;
+    // Tutorial levels show Restart only (centred); later levels show Undo, Hint, Restart in one row.
+    const tutorial = !!COACH[this.levelIndex];
     if (!this.hudSide) {
-      const y = Math.min(HEIGHT - 30, bottom + 23 + 46);
-      this.undoBtn.container.setPosition(WIDTH / 2 - 72, y);
-      this.hintBtn.container.setPosition(WIDTH / 2 + 72, y);
+      const y = Math.min(HEIGHT - 30, bottom + 23 + 46), step = ACTION_W + 8;
+      this.undoBtn.container.setPosition(WIDTH / 2 - step, y);
+      this.hintBtn.container.setPosition(WIDTH / 2, y);
+      this.restartBtn.container.setPosition(tutorial ? WIDTH / 2 : WIDTH / 2 + step, y);
     } else {
       const x = this.cardLevel.x;
-      this.undoBtn.container.setPosition(x, bottom - 76);
-      this.hintBtn.container.setPosition(x, bottom - 26);
+      this.undoBtn.container.setPosition(x, bottom - 126);
+      this.hintBtn.container.setPosition(x, bottom - 76);
+      this.restartBtn.container.setPosition(x, tutorial ? bottom - 126 : bottom - 26);
     }
   }
 
@@ -641,6 +668,8 @@ export class GameScene extends Phaser.Scene {
     const scoreW = Math.max(this.hudTaps.width, BAR_W) + 28;
     const trainsW = 42 + 10 + this.trainsText.width + 28;
     this.cabIcon.setX(-trainsW / 2 + 14 + 21);
+    const kind = this.levelIndex % CUSTOMERS.length;
+    if (kind !== this.customerKind) { this.customerKind = kind; this.cabIcon.removeAll(true); this.cabIcon.add(makeCustomer(this, kind, 40)); }
     this.trainsText.setX(-trainsW / 2 + 14 + 42 + 10 + this.trainsText.width / 2);
     plate(this.plateLevel, levelW); plate(this.plateScore, scoreW); plate(this.plateTrains, trainsW);
     if (!this.hudSide) {
@@ -724,6 +753,8 @@ export class GameScene extends Phaser.Scene {
     if (intent.type === 'next') { const to = this.isUnlocked(this.levelIndex + 1) ? this.levelIndex + 1 : this.levelIndex; return this.wipeTo(() => this.startLevel(to)); }
     if (intent.type === 'levels') return this.phase === 'menu' ? (this.closeMenu(), this.updateCoach()) : this.phase === 'play' ? ((this.menuPage = -1), this.openMenu()) : undefined;
     if (intent.type === 'select') return this.selectLevel(intent.level);
+    if (intent.type === 'dragEnd') return this.clearPreview();
+    if (intent.type === 'drag') return this.phase === 'play' ? this.updatePreview(intent) : this.clearPreview();
     if (this.phase !== 'play') return;
     this.finishIntro();
     if (intent.type === 'tap') {
@@ -794,6 +825,7 @@ export class GameScene extends Phaser.Scene {
   // ------------------------------------------------------------------- run
 
   private runTrain(train: number, dir: Dir): void {
+    this.clearPreview();
     if (!canRun(this.level, this.state, train, dir)) {
       // Swiped straight into a train with no gap: say so, shake, and do not count a move.
       if (look(this.level, this.state, train, dir).kind === 'train') return this.noRoom(train, dir);
@@ -935,20 +967,23 @@ export class GameScene extends Phaser.Scene {
 
   private requestUndo(): void {
     if (this.phase !== 'play' || this.dialogOpen || !this.history.length) return;
-    if (this.save.pass) this.undoMove(); else this.mockRewardedAd(() => this.undoMove());
+    if (this.save.pass) return this.undoMove();
+    if (this.freeUndos > 0) { this.freeUndos--; return this.undoMove(); }
+    this.mockRewardedAd(() => this.undoMove());
   }
 
   /** Puts the board, move count and longest chain back to before the last move. No heart is used. */
   private undoMove(): void {
     const snap = this.history.pop();
     if (!snap) return;
-    const keep = this.history.slice(), live = this.attemptLive;
+    const keep = this.history.slice(), live = this.attemptLive, free = this.freeUndos;
     // Where each train is now, so the rewind can slide it back (gone trains come back in from their exit).
     const from = new Map<number, { x: number; y: number }>();
     for (const [id, v] of this.views) if (this.state[id] >= 0) from.set(id, { x: v.container.x, y: v.container.y });
     this.freeRestart = true;
     this.startLevel(this.levelIndex);
     this.history = keep;
+    this.freeUndos = free;
     this.applyResume({ level: this.levelIndex, state: snap.state, taps: snap.taps, longestChain: snap.longestChain, title: false });
     this.attemptLive = live;
     if (live) { this.save.attemptLevel = this.levelIndex; this.persist(); }
@@ -1203,10 +1238,165 @@ export class GameScene extends Phaser.Scene {
       } });
   }
 
+  // ------------------------------------------------------------- move preview
+  // Owner, 30 November 2026 (after Food Fitter's drag ghost): while a finger drags a train, show what that swipe
+  // will do before release, simulated with the real rules: a path and a ghost where each moving train stops, an
+  // "out" marker where a train leaves, a red cross where a face is blocked, and a one-line summary.
+  private previewG?: Phaser.GameObjects.Graphics;
+  private previewText?: Phaser.GameObjects.Text;
+  private previewKey = '';
+  private updatePreview(i: { x: number; y: number; dx: number; dy: number }): void {
+    const train = this.locate(i.x, i.y);
+    if (train < 0) return this.clearPreview();
+    const def = this.level.trains[train];
+    const along = def.axis === 'h' ? i.dx : i.dy, across = def.axis === 'h' ? i.dy : i.dx;
+    if (Math.abs(along) < tune.feel.swipePx * 0.6 || Math.abs(across) > Math.abs(along)) return this.clearPreview();
+    const dir: Dir = along > 0 ? 1 : -1, key = train + ':' + dir;
+    if (key === this.previewKey) return;
+    this.previewKey = key;
+    this.previewG ??= this.add.graphics().setDepth(65);
+    this.previewText ??= this.hudText(0, 0, 15, '#74435c').setDepth(247).setData('world', true).setPadding(8, 3, 8, 3).setBackgroundColor('rgba(255,249,238,0.95)');
+    const summary = this.drawMovePreview(this.previewG, train, dir);
+    const v = this.views.get(train);
+    if (v) this.previewText.setText(summary).setPosition(v.container.x, v.container.y - (def.axis === 'v' ? def.len : 1) * this.cs / 2 - 16).setVisible(true);
+  }
+  private clearPreview(): void {
+    this.previewKey = '';
+    this.previewG?.clear();
+    this.previewText?.setVisible(false);
+  }
+  /** Draws the outcome of one swipe into g and returns a one-line summary. Shared with the tutorial hint. */
+  private drawMovePreview(g: Phaser.GameObjects.Graphics, train: number, dir: Dir): string {
+    g.clear();
+    const L = this.level, cs = this.cs, ox = this.ox, oy = this.oy;
+    const rect = (id: number, pos: number) => { const d = L.trains[id]; return d.axis === 'h' ? { x: ox + pos * cs, y: oy + d.line * cs, w: d.len * cs, h: cs } : { x: ox + d.line * cs, y: oy + pos * cs, w: cs, h: d.len * cs }; };
+    const cross = (cx: number, cy: number) => { const k = cs * 0.2; g.lineStyle(cs * 0.13, 0xfff9ee, 1).lineBetween(cx - k, cy - k, cx + k, cy + k).lineBetween(cx - k, cy + k, cx + k, cy - k); g.lineStyle(cs * 0.07, 0xd9435e, 1).lineBetween(cx - k, cy - k, cx + k, cy + k).lineBetween(cx - k, cy + k, cx + k, cy - k); };
+    const faceCell = (id: number, d: Dir) => { const t = L.trains[id], r = rect(id, this.state[id]); return t.axis === 'h' ? { x: d > 0 ? r.x + r.w + cs / 2 : r.x - cs / 2, y: r.y + cs / 2 } : { x: r.x + cs / 2, y: d > 0 ? r.y + r.h + cs / 2 : r.y - cs / 2 }; };
+    if (!canRun(L, this.state, train, dir)) {
+      const f = faceCell(train, dir); cross(f.x, f.y);
+      return look(L, this.state, train, dir).kind === 'train' ? 'No gap: it cannot move' : 'Blocked';
+    }
+    const r = applyTap(L, this.state, { train, dir }, this.rules);
+    const final = new Map<number, { to: number; exited: boolean; dir: Dir }>();
+    for (const e of r.events) if (e.type === 'run') final.set(e.train, { to: e.to, exited: e.exited, dir: e.dir });
+    for (const [id, f] of final) {
+      const d = L.trains[id], a = rect(id, this.state[id]), ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+      let bx: number, by: number;
+      if (f.exited) {
+        if (d.axis === 'h') { bx = f.dir > 0 ? ox + L.cols * cs + cs * 0.25 : ox - cs * 0.25; by = ay; }
+        else { bx = ax; by = f.dir > 0 ? oy + L.rows * cs + cs * 0.25 : oy - cs * 0.25; }
+      } else { const b = rect(id, f.to); bx = b.x + b.w / 2; by = b.y + b.h / 2; }
+      g.lineStyle(cs * 0.17, 0xfff9ee, 0.9).lineBetween(ax, ay, bx, by);
+      g.lineStyle(cs * 0.09, d.color, 1).lineBetween(ax, ay, bx, by);
+      // Arrow head toward the destination.
+      const ang = Math.atan2(by - ay, bx - ax), s = cs * 0.2;
+      g.fillStyle(d.color, 1).fillTriangle(bx + Math.cos(ang) * s, by + Math.sin(ang) * s, bx + Math.cos(ang + 2.4) * s, by + Math.sin(ang + 2.4) * s, bx + Math.cos(ang - 2.4) * s, by + Math.sin(ang - 2.4) * s);
+      if (f.exited) {
+        // "Out" marker: a gold disc at the tunnel mouth.
+        g.fillStyle(0xfff9ee, 1).fillCircle(bx, by, cs * 0.2); g.fillStyle(0xf3b446, 1).fillCircle(bx, by, cs * 0.15);
+      } else {
+        const b = rect(id, f.to), pad = cs * 0.1;
+        g.fillStyle(d.color, 0.28).fillRoundedRect(b.x + pad, b.y + pad, b.w - 2 * pad, b.h - 2 * pad, cs * 0.18);
+        g.lineStyle(2, d.color, 0.95).strokeRoundedRect(b.x + pad, b.y + pad, b.w - 2 * pad, b.h - 2 * pad, cs * 0.18);
+      }
+    }
+    for (const e of r.events) if (e.type === 'hit' && !e.spooked && !final.has(e.target)) { const f = faceCell(e.target, e.targetDir); cross(f.x, f.y); }
+    const moved = final.size;
+    return r.exited ? `${r.exited} ${r.exited === 1 ? 'train leaves' : 'trains leave'}` : moved > 1 ? `${moved} trains move, none leave` : 'Moves, none leave';
+  }
+
+  private dailyBtn!: Button;
+  private soundBtn!: Button;
+  private freeUndos = 0;
+  private topButton(x: number, icon: IconKind, label: string, fill: number, edge: number, onTap: () => void): Button {
+    const b = new Button(this, x, 28, 46, 40, '', null, { fill, edge }, onTap, 16);
+    b.container.add(makeIcon(this, icon, 22).setName('icon'));
+    b.container.add(this.hudText(0, 33, 11, '#74435c').setText(label).setName('label'));
+    b.container.setDepth(240);
+    return b;
+  }
+  private toggleSound(): void {
+    this.effectsOn = !this.effectsOn;
+    try { localStorage.setItem('kaiten-express:effects', this.effectsOn ? 'on' : 'off'); } catch { /* storage unavailable */ }
+    const c = this.soundBtn.container;
+    (c.getByName('icon') as Phaser.GameObjects.GameObject | null)?.destroy();
+    c.add(makeIcon(this, this.effectsOn ? 'sound' : 'soundOff', 22).setName('icon'));
+    (c.getByName('label') as Phaser.GameObjects.Text).setText(this.effectsOn ? 'Sound' : 'Muted');
+    if (this.effectsOn) this.sfx.uiTap();
+  }
+  private daily: Daily = dailyFor();
+  /** Daily button: open today's puzzle (after a wipe), from play or the level menu. */
+  private openDaily(): void {
+    if (this.titleOpen || this.dialogOpen || this.restarting || this.phase === 'animating') return;
+    if (this.levelIndex === DAILY && this.phase === 'play') return;
+    this.sfx.uiTap();
+    this.wipeTo(() => this.startLevel(DAILY));
+  }
+  /** Gold dot on the Daily button until today's puzzle is won. */
+  private refreshDailyBadge(): void {
+    const c = this.dailyBtn.container;
+    let dot = c.getByName('daily-dot') as Phaser.GameObjects.Graphics | null;
+    if (!dot) { dot = this.add.graphics().fillStyle(0xfff9ee, 1).fillCircle(0, 0, 7).fillStyle(0xe8435f, 1).fillCircle(0, 0, 5).setPosition(19, -17).setName('daily-dot'); c.add(dot); }
+    dot.setVisible(this.save.daily?.done?.[dateKey()] === undefined);
+  }
+  /** Win: the customer bounces and says thanks above the result panel. */
+  private thankCustomer(): void {
+    const m = this.cardTrains.getWorldTransformMatrix();
+    const pop = this.hudText(m.tx, m.ty + CARD_H / 2 + 16, 16, '#74435c').setText(`${CUSTOMERS[this.customerKind] ?? 'Thanks'}: Thank you!`)
+      .setDepth(320).setPadding(9, 4, 9, 4).setBackgroundColor('rgba(255,249,238,0.96)').setScale(0.5);
+    this.overlay.push(pop);
+    pop.setX(Phaser.Math.Clamp(m.tx, pop.width / 2 + 8, WIDTH - pop.width / 2 - 8));
+    this.tweens.add({ targets: pop, scale: 1, duration: 220, ease: 'Back.Out' });
+    this.cardTrains.setDepth(321);
+    this.tweens.add({ targets: this.cabIcon, scale: 1.3, angle: { from: -8, to: 8 }, duration: 160, yoyo: true, repeat: 2, ease: 'Sine.InOut', onComplete: () => this.cabIcon.setScale(1).setAngle(0) });
+  }
+
+  /** Best moves and longest chain for this board, shown on the result panel. */
+  private recordBest(): void {
+    const records = this.save.records ??= {};
+    const old = records[this.level.name];
+    records[this.level.name] = { moves: Math.min(old?.moves ?? Infinity, this.taps), chain: Math.max(old?.chain ?? 0, this.longestChain) };
+  }
+  private dailyWin(): void {
+    this.phase = 'won';
+    this.endAttempt(false);
+    this.recordBest();
+    const stars = this.starsFor(this.taps), key = this.daily.key;
+    const d = this.save.daily ??= { streak: 0, done: {} };
+    if (d.last !== key) { d.streak = d.last === previousKey(key) ? d.streak + 1 : 1; d.last = key; }
+    d.done[key] = Math.max(d.done[key] ?? 0, stars);
+    this.persist();
+    this.refreshHud();
+    this.sfx.cleared();
+    this.showOverlay(`Daily done · ${d.streak} day${d.streak === 1 ? '' : 's'}`, stars, 'Back', () => {
+      this.clearOverlay();
+      this.wipeTo(() => this.startLevel(this.save.level));
+    });
+    this.thankCustomer();
+  }
+
   private hitStopUntil=0;
   /** One train out: "×n" at the tunnel and a note that climbs a pentatonic scale with n; the last exit of a big chain holds for a beat. */
+  /** Delivery (owner, 30 November 2026): a plate flies from the tunnel to the customer on the order card. */
+  private deliverPlate(wx:number,wy:number):void {
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    // World point to screen (UI camera) point, since the world camera may be zoomed and panned.
+    const cam=this.cameras.main,k=cam.zoom/PIXEL_RATIO,sx=(wx-cam.worldView.x)*k,sy=(wy-cam.worldView.y)*k;
+    const target=this.cardTrains.getWorldTransformMatrix(),tx=target.tx,ty=target.ty;
+    const plate=this.add.container(sx,sy).setDepth(239);
+    if(hasArt(this,'dd_food')){plate.add(this.add.image(0,3,'dd_food','0').setDisplaySize(30,21));plate.add(this.add.image(0,-4,'dd_food',String(1+Math.floor(Math.random()*6))).setDisplaySize(20,17));}
+    else plate.add(this.add.graphics().fillStyle(0xfffaf0,1).fillEllipse(0,2,28,18).fillStyle(0xff9160,1).fillRoundedRect(-9,-8,18,9,4));
+    this.tweens.add({targets:plate,x:tx+this.cabIcon.x*this.cardTrains.scaleX,y:ty,scale:{from:1.2,to:.7},duration:520,ease:'Cubic.InOut',onComplete:()=>{
+      plate.destroy();
+      this.tweens.killTweensOf(this.cabIcon);this.cabIcon.setScale(1);
+      this.tweens.add({targets:this.cabIcon,scale:1.18,duration:90,yoyo:true,ease:'Quad.Out'});
+    }});
+    plate.once('destroy',()=>this.tweens.killTweensOf(plate));
+  }
+
   private exitPop(n:number,final:boolean,x:number,y:number):void {
     const f=tune.feel;
+    this.deliverPlate(x,y);
     const steps=[0,2,4,7,9],k=n-1,semi=Math.floor(k/5)*12+steps[k%5];
     const freq=440*Math.pow(2,Math.min(semi,24)/12);
     if(!this.sfx.sample('exit',1+Math.min(semi,24)/24))this.sfx.tone(freq,.09,'triangle',.17,freq*1.57);
@@ -1399,7 +1589,10 @@ export class GameScene extends Phaser.Scene {
     const bx=this.ox,by=this.oy,bw=this.level.cols*this.cs,bh=this.level.rows*this.cs,l=Math.max(bx,x),focusTop=Math.max(by,y),r=Math.min(bx+bw,x+w),bottom=Math.min(by+bh,y+h);
     g.fillStyle(0x543044,.16);g.fillRect(bx,by,Math.max(0,l-bx),bh);g.fillRect(r,by,Math.max(0,bx+bw-r),bh);g.fillRect(l,by,Math.max(0,r-l),Math.max(0,focusTop-by));g.fillRect(l,bottom,Math.max(0,r-l),Math.max(0,by+bh-bottom));
     g.lineStyle(5,0xfffcf3,1);g.strokeRoundedRect(x,y,w,h,11);g.lineStyle(2,0x853e68,1);g.strokeRoundedRect(x,y,w,h,11);
-    const ring=this.add.container(0,0,[g]).setDepth(220);this.tweens.add({targets:ring,alpha:.78,duration:450,yoyo:true,repeat:-1});this.hint=ring;
+    // Path and destination of the hinted move (owner, 30 November 2026, after Food Fitter): where each moving train
+    // stops, where trains leave, and a cross on a blocked face (the guided wrong move shows its own failure).
+    const path=this.add.graphics();this.drawMovePreview(path,m.train,m.dir);
+    const ring=this.add.container(0,0,[g,path]).setDepth(220);this.tweens.add({targets:ring,alpha:.78,duration:450,yoyo:true,repeat:-1});this.hint=ring;
     ring.once('destroy',()=>this.tweens.killTweensOf(ring));
     if(hasArt(this,'dd_glove')){
       const startX=v.container.x,startY=v.container.y;
@@ -1414,13 +1607,12 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- results
 
   private win(): void {
+    if (this.levelIndex === DAILY) return this.dailyWin();
     this.phase = 'won';
     this.endAttempt(false);
     const stars = this.starsFor(this.taps);
     this.save.stars[this.levelIndex] = Math.max(this.save.stars[this.levelIndex] ?? 0, stars);
-    const records=this.save.records??={};
-    const old=records[this.level.name];
-    records[this.level.name]={moves:Math.min(old?.moves??Infinity,this.taps),chain:Math.max(old?.chain??0,this.longestChain)};
+    this.recordBest();
     const nextOpen = this.levelIndex < LEVELS.length - 1 && this.isUnlocked(this.levelIndex + 1);
     this.save.level = nextOpen ? this.levelIndex + 1 : this.levelIndex;
     this.persist();
@@ -1429,6 +1621,7 @@ export class GameScene extends Phaser.Scene {
       if(nextOpen)this.bus.emit({type:'next'});
       else {this.clearOverlay();this.menuPage=-1;this.openMenu();}
     });
+    this.thankCustomer();
   }
 
   private fail(): void {
@@ -1441,6 +1634,7 @@ export class GameScene extends Phaser.Scene {
   private clearOverlay(): void {
     this.overlay.forEach((o) => o.destroy());
     this.overlay = [];
+    this.cardTrains?.setDepth(236);
   }
 
   private showOverlay(title: string, stars: number, label: string, onTap: () => void): void {
@@ -1691,6 +1885,7 @@ export class GameScene extends Phaser.Scene {
     const assist = this.phase === 'play' && !this.titleOpen && !this.dialogOpen && !COACH[this.levelIndex];
     this.undoBtn.container.setVisible(assist).setAlpha(this.history.length ? 1 : 0.45);
     this.hintBtn.container.setVisible(assist);
+    this.restartBtn.container.setVisible(this.phase === 'play' && !this.titleOpen && !this.dialogOpen);
     runtime.fps=Math.round(this.game.loop.actualFps);
     const readyKey=this.visualState.join(',');
     if(readyKey!==this.readyStateKey){for(const [id,v]of this.views)v.setReady(canRun(this.level,this.visualState,id,v.def.headDir));this.readyStateKey=readyKey;}
