@@ -3,6 +3,7 @@
 //   prototypes/densha-domino/src/game/pack.ts            (boards, heads, optimal-plan proofs)
 //   prototypes/densha-domino/src/game/puzzle-contracts.ts (contracts for levels 12 to 101; 1 to 11 kept)
 // Levels are ordered by difficulty so the ramp never drops back.
+// After rebuilding the pack, run scripts/order-densha-levels.mjs: it sets the level order and rewrites the contract numbers.
 // Usage: node scripts/build-densha-pack.mjs [workers=4]   (progress: .cache/densha-pack.log)
 import { build } from 'esbuild';
 import path from 'node:path';

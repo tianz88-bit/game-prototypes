@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const b = await build({
-  stdin: { contents: "export {dailyFor,dateKey,transformSource} from './daily';export {ALL_SOURCES,FIXED_LEVELS,parseLevel} from './levels';export {solve} from './solver';", resolveDir: path.join(root, 'prototypes/densha-domino/src/game'), loader: 'ts' },
+  stdin: { contents: "export {dailyFor,dateKey,transformSource} from './daily';export {DAILY_POOL} from './daily';export {parseLevel} from './levels';export {solve} from './solver';", resolveDir: path.join(root, 'prototypes/densha-domino/src/game'), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'error',
 });
 const R = await import('data:text/javascript;base64,' + Buffer.from(b.outputFiles[0].text).toString('base64'));
@@ -23,8 +23,7 @@ for (let i = 0; i < days; i++) {
 console.log(`ok: ${days} dailies from today keep their source par`);
 if (all) {
   let n = 0;
-  for (let i = R.FIXED_LEVELS + 10; i < R.ALL_SOURCES.length; i++) {
-    const src = R.ALL_SOURCES[i];
+  for (const src of R.DAILY_POOL) {
     for (let t = 0; t < 8; t++) {
       const s = R.transformSource(src, t), lvl = R.parseLevel(src.name, s.rows, s.axis, s.head), sol = R.solve(lvl);
       assert.equal(sol.par, src.quality.par, `${src.name} symmetry ${t} changed par`); n++;

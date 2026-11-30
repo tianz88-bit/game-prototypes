@@ -1,5 +1,6 @@
 import type { Axis, Dir, Level } from './types';
-import { ALL_SOURCES, FIXED_LEVELS, parseLevel, type LevelSource } from './levels';
+import { parseLevel, type LevelSource } from './levels';
+import { PACK } from './pack';
 
 /**
  * Daily puzzle (owner, 30 November 2026, after Food Fitter). Each date picks one of the harder pack levels and shows
@@ -7,8 +8,9 @@ import { ALL_SOURCES, FIXED_LEVELS, parseLevel, type LevelSource } from './level
  * preferred direction, so the turned board keeps its par and quality proof; scripts/check-densha-daily.mjs checks it.
  */
 
-/** Pack levels used for dailies: past the early ramp. */
-const POOL_FROM = FIXED_LEVELS + 10;
+/** Pack levels used for dailies: past the pack's ten easiest. Taken from pack.ts directly, so reordering the
+ * level list (order.ts) does not change which board a date gets. */
+export const DAILY_POOL: LevelSource[] = PACK.slice(10);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -59,9 +61,7 @@ export interface Daily { key: string; label: string; source: string; transform: 
 
 export function dailyFor(key: string = dateKey()): Daily {
   const h = hash('kaiten-daily:' + key);
-  const pool = ALL_SOURCES.length - POOL_FROM;
-  const index = POOL_FROM + (h % pool), transform = (h >>> 16) & 7;
-  const src = ALL_SOURCES[index];
+  const src = DAILY_POOL[h % DAILY_POOL.length], transform = (h >>> 16) & 7;
   const turned = transformSource(src, transform);
   const [, m, d] = key.split('-').map(Number);
   const label = `${d} ${MONTHS[m - 1]}`;

@@ -1,3 +1,13 @@
+# Level order (30 November 2026, owner: "rank the levels by complexity and rearrange the levels so players get into a zone")
+
+- Every level after the tutorial is scored by complexity (quality.ts: moves, setup moves, reverses, traps, biggest chain, search size, trains).
+- Kyoto Crossing scored about 80th of 102 but sat at level 7. It is now level 76, the peak of set 7, as a named milestone.
+- Bridge levels: 8 new small boards (levels 7 to 14, scripts/build-densha-bridge.mjs) between the tutorial and the pack. They have par 2 to 3 and 5 to 8 trains, scoring 6.0 to 8.2. Before, the next level after the tutorial jumped from 2 moves on 4 trains to 4 moves on 9. The first three need one chain; the rest need two. As everywhere after the tutorial, clearing trains one at a time runs out of moves.
+- Sawtooth: levels after the tutorial come in sets of 10 (scripts/order-densha-levels.mjs writes order.ts). Each set climbs to a peak and the next set opens with a breather below it; set averages rise. check-densha-quality.mjs enforces this shape.
+- The tutorial order stays as it is (Back It Up before Double Departure, because reversing must come first).
+- 110 levels now. Dailies draw from the same pack boards as before, so the board for a date does not change.
+- Stars are saved by level number, so testers' stars shift. Best-move records are saved by name and do not.
+
 # Counter art (30 November 2026, owner: "the art is on R2, go")
 
 - Codex's counter pack (R2 kaiten-express_assets.zip, SHA-256 0a6e4ed9...) is wired. All keys are optional: without them the drawn versions show.

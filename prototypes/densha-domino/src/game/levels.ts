@@ -1,3 +1,5 @@
+import { BRIDGE } from './bridge';
+import { LEVEL_ORDER } from './order';
 import { PACK } from './pack';
 import type { Axis, Dir, Level, Move, ObstacleKind, TrainDef } from './types';
 import { HEAD_DIRECTIONS } from './head-directions';
@@ -68,16 +70,26 @@ export const LEVEL_SOURCES: LevelSource[] = [
   { name: 'Back It Up', rows: ['b....', '..AA.', 'B....', 'C....', '.....'], axis: { A: 'h', B: 'v', C: 'v' }, head: { A: -1, B: 1, C: 1 } },
   // 6. Double Departure: two chains. A's chain clears B, which opens a gap in front of C's face for D's chain.
   { name: 'Double Departure', rows: ['......', '.AA.B.', '....C.', 'DD..C.', '......'], axis: { B: 'h' }, head: { A: 1, B: 1, C: -1, D: 1 } },
-  // 7. Kyoto Crossing, rebuilt (owner request, 20 November 2026) to meet the level 6+ rules: two setup moves,
+  // Kyoto Crossing, rebuilt (owner request, 20 November 2026) to meet the level 6+ rules: two setup moves,
   // a 3-train chain, then the original six-train finale. 9 trains, so clearing them one by one runs out of moves.
   { name: 'Kyoto Crossing', rows: ['II..G..', '..#DG..', '...DG.C', '...D...', '..A..F.', 'HsAEEFB', 'H....F.'],
     axis: { B: 'h', C: 'h', G: 'v', H: 'v', I: 'h' }, head: { A: 1, B: 1, C: 1, D: -1, E: 1, F: -1, G: -1, H: -1, I: 1 } },
 ];
 
-/** Levels 1 to 6 teach one concept each (swipe, honk, head facing, gap needed, backing up, two chains); level 7
- * is Kyoto Crossing. Levels 8 to 102 come from the generated pack (scripts/build-densha-pack.mjs), ordered by difficulty. */
-export const FIXED_LEVELS = 7;
-export const ALL_SOURCES: LevelSource[] = [...LEVEL_SOURCES.slice(0, FIXED_LEVELS), ...PACK];
+/** Levels 1 to 6 teach one concept each (swipe, honk, head facing, gap needed, backing up, two chains). */
+export const TUTORIAL_LEVELS = 6;
+
+/**
+ * Everything after the tutorial: the bridge boards (bridge.ts), the generated pack (pack.ts) and Kyoto Crossing, in
+ * the sawtooth order written by scripts/order-densha-levels.mjs (owner, 30 November 2026: rank by complexity so
+ * players get into a zone; Kyoto Crossing was level 7 but scores about 80th).
+ */
+const BY_NAME = new Map<string, LevelSource>([...LEVEL_SOURCES.slice(TUTORIAL_LEVELS), ...BRIDGE, ...PACK].map((s) => [s.name, s]));
+export const ALL_SOURCES: LevelSource[] = [...LEVEL_SOURCES.slice(0, TUTORIAL_LEVELS), ...LEVEL_ORDER.map((o) => {
+  const s = BY_NAME.get(o.name);
+  if (!s) throw new Error('order.ts names an unknown level: ' + o.name);
+  return s;
+})];
 
 export const LEVELS: Level[] = ALL_SOURCES.map((s) => {
   const repair=s.quality?undefined:LEVEL_REPAIRS[s.name];
