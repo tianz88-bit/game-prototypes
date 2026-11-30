@@ -84,7 +84,7 @@ export function showAd(kind: 'rewarded' | 'interstitial', placement: string): Pr
         notify();
       }
       if (state === 'rewarded') earned = true;
-      if (state === 'failed') finish(earned ? 'completed' : 'unavailable');
+      if (state === 'failed') finish('unavailable');
       if (state === 'closed') finish(!rewarded || earned ? 'completed' : 'cancelled');
     }
     ads.on(event, onState);

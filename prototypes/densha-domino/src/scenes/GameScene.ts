@@ -572,7 +572,7 @@ export class GameScene extends Phaser.Scene {
     const topSpace = BUTTONS_H + CARD_H + 2 * gap + coachH + rim;
     // When the helpers sit beneath the board, reserve room for the tunnel exits
     // and the full buttons. A square viewport can otherwise grow the board over them.
-    const bottomSpace = isPlaygamaBuild && !coachH ? 103 : 30;
+    const bottomSpace = isPlaygamaBuild && !coachH ? 142 : 30;
     const rowSpace = isPlaygamaBuild ? HEIGHT - topSpace - bottomSpace : HEIGHT - topSpace + gap - 36;
     const csTop = Math.floor(Math.min((WIDTH - 40) / cols, rowSpace / rows));
     const sideW = 150;
@@ -632,7 +632,7 @@ export class GameScene extends Phaser.Scene {
     for (const b of [this.undoBtn, this.hintBtn]) (b.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(isPlaygamaBuild || !this.save.pass);
     const bottom = this.oy + this.cs * this.level.rows;
     if (!this.hudSide) {
-      const y = Math.min(HEIGHT - 30, bottom + 23 + 46);
+      const y = Math.min(HEIGHT - 30, bottom + (isPlaygamaBuild ? 104 : 69));
       this.undoBtn.container.setPosition(WIDTH / 2 - 72, y);
       this.hintBtn.container.setPosition(WIDTH / 2 + 72, y);
     } else {

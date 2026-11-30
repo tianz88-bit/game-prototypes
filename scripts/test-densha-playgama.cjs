@@ -230,7 +230,7 @@ async function main() {
     assert(await desktop.evaluate(() => {
       const board = window.__densha.board();
       const hint = window.__densha.platform().hint;
-      return hint && hint.y - 21 >= board.y + board.rows * board.cs;
+      return hint && (hint.y - 21 >= board.y + board.rows * board.cs + 75 || hint.x + 60 < board.x);
     }), 'square layout reserves space for the reward controls');
     if (process.env.KAITEN_MEDIA) await desktop.screenshot({ path: path.join(process.env.KAITEN_MEDIA, 'gameplay-square.png') });
     await nextMove(desktop);
@@ -241,7 +241,10 @@ async function main() {
     await desktop.evaluate(() => window.bridge.advertisement.emit('reward', 'closed'));
     assert(!await desktop.evaluate(() => window.__densha.hintShown()));
     await offer(desktop, 'hint');
-    await desktop.evaluate(() => window.bridge.advertisement.emit('reward', 'failed'));
+    await desktop.evaluate(() => {
+      window.bridge.advertisement.emit('reward', 'rewarded');
+      window.bridge.advertisement.emit('reward', 'failed');
+    });
     assert(!await desktop.evaluate(() => window.__densha.hintShown()));
     await offer(desktop, 'hint');
     await desktop.evaluate(() => window.bridge.advertisement.emit('reward', 'rewarded'));
@@ -282,6 +285,12 @@ async function main() {
     assert(await desktop.evaluate(() => window.__densha.platform().paused && window.mock.audio.paused));
     await desktop.evaluate(() => window.bridge.advertisement.emit('interstitial', 'closed'));
     await desktop.waitForFunction(() => window.__densha.level() === 12);
+    await desktop.evaluate(() => window.mock.skip = true);
+    await solveLevel(desktop);
+    await desktop.waitForTimeout(500);
+    await click(desktop, 261 + (layout.w - 390) / 2, 490);
+    await desktop.waitForFunction(() => window.__densha.level() === 13);
+    assert.equal(await desktop.evaluate(() => window.mock.log.filter(row => row[0] === 'interstitial').length), 2);
     assert.deepEqual(desktopErrors, []);
     console.log('Desktop migration, reward cancellation/failure/success, Undo, mute/pause and interstitial pass');
 
