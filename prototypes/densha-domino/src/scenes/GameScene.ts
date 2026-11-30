@@ -78,6 +78,8 @@ const CARD_H = 56;
 const BUTTONS_H = 70;
 const BAR_W = 118;
 const ACTION_W = 104;
+/** Board frame: window margin and band thickness, in cells. FRAME_SPAN is how far it reaches past the board. */
+const FRAME_M = 0.3, FRAME_T = 0.16, FRAME_SPAN = FRAME_M + FRAME_T + 0.06;
 /** Objects at or above this depth are HUD and render on the UI camera, unless marked data 'world'. */
 const UI_DEPTH = 229;
 
@@ -89,7 +91,6 @@ export class GameScene extends Phaser.Scene {
   private save: Save = { v: 2, level: 0, stars: [], tutorialEdition: 2 };
   private visualState:State=[];
   private yardArt:Phaser.GameObjects.GameObject[]=[];
-  private trainMasks:Phaser.Display.Masks.GeometryMask[]=[];
   private trainLayer:Phaser.GameObjects.Container|null=null;
   private frontRowLayer:Phaser.GameObjects.Container|null=null;
   private readyStateKey='';
@@ -155,7 +156,6 @@ export class GameScene extends Phaser.Scene {
   private coach!: Phaser.GameObjects.Text;
   private hint: Phaser.GameObjects.Container | null = null;
   private starsG!: Phaser.GameObjects.Graphics;
-  private gBackdrop!: Phaser.GameObjects.Graphics;
   private cursorG!: Phaser.GameObjects.Graphics;
   private goalBalls!:Phaser.GameObjects.Particles.ParticleEmitter;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -191,19 +191,8 @@ export class GameScene extends Phaser.Scene {
       pitchStepMax: () => tune.feel.pitchStepMax,
     });
 
-    this.gBackdrop = this.add.graphics().setDepth(-10);
-    this.gBackdrop.fillGradientStyle(0xfff3e1, 0xfff3e1, 0xf6dfc5, 0xf6dfc5, 1);
-    this.gBackdrop.fillRect(0, 0, WIDTH, HEIGHT);
-    this.gBackdrop.fillStyle(0xffffff, 0.35);
-    for (const [x, y, r] of [[70, 70, 30], [320, 50, 22], [330, 760, 36], [50, 780, 26]]) this.gBackdrop.fillCircle(x * WIDTH / BASE_W, y * HEIGHT / 844, r);
-    // Pack backdrop art (loose/bg-pack-1.webp, portrait 1080x1920), scaled to cover. On wide screens only its
-    // middle would show, cutting the frame, so wide layouts keep the drawn gradient.
-    if (hasArt(this, 'bg_pack_1') && HEIGHT / WIDTH >= 1.3) {
-      const bg = this.add.image(WIDTH / 2, HEIGHT / 2, 'bg_pack_1').setDepth(-9);
-      // Fill the screen; stretch up to 25% between axes so the tiled frame stays on screen, else cover.
-      const sx = WIDTH / bg.width, sy = HEIGHT / bg.height;
-      if (Math.max(sx, sy) / Math.min(sx, sy) <= 1.25) bg.setScale(sx, sy); else bg.setScale(Math.max(sx, sy));
-    }
+    // The backdrop (gradient or pack art) is painted into the per-level surround image (drawSurround), not as
+    // separate full-screen layers: those were drawn every frame and then covered (performance pass, 30 November 2026).
 
     const px = this.make.graphics({ x: 0, y: 0 }, false);
     px.fillStyle(0xffffff, 1);
@@ -333,6 +322,16 @@ export class GameScene extends Phaser.Scene {
         next: () => { this.save.unlockAll = true; this.bus.emit({ type: 'next' }); },
         setPass: (on: boolean) => { this.save.pass = on; this.refreshHud(); },
         zoom: () => this.cameras.main.zoom / PIXEL_RATIO,
+        perfHide: (what: string) => {
+          // Test-only switches to measure what each layer costs to draw.
+          const all = this.children.list as unknown as (Phaser.GameObjects.GameObject & { depth: number; setVisible?: (v: boolean) => unknown; texture?: { key: string } })[];
+          if (what === 'bg') for (const o of all) { if (o.depth <= -9) o.setVisible?.(false); }
+          if (what === 'mask') { this.trainLayer?.clearMask(); this.frontRowLayer?.clearMask(); }
+          if (what === 'yard') for (const o of this.yardArt) (o as unknown as { setVisible?: (v: boolean) => unknown }).setVisible?.(false);
+          if (what === 'hud') for (const o of all) { if (o.depth >= UI_DEPTH) o.setVisible?.(false); }
+          if (what === 'trains') { this.trainLayer?.setVisible(false); this.frontRowLayer?.setVisible(false); }
+          return all.length;
+        },
         timing: () => ({ restarting: this.restarting, dialog: this.dialogOpen, title: this.titleOpen, level: this.levelIndex, loopDelta: Math.round(this.game.loop.delta), raw: Math.round(this.game.loop.rawDelta), target: this.game.loop.targetFps, now: this.time.now, scale: this.time.timeScale, tscale: this.tweens.timeScale, pending: this.timers.filter((t) => !t.hasDispatched).map((t) => Math.round(t.delay - t.elapsed)), tweens: this.tweens.getTweens().length, children: this.children.list.length }),
         viewInfo: () => [...this.views.values()].map((v) => ({ id: v.def.id, x: v.container.x, y: v.container.y, visible: v.container.visible, alpha: v.container.alpha, active: v.container.active && !!v.container.parentContainer })),
         showGoals: () => this.children.list.filter((o) => o.name.startsWith('goal-')).map((o) => { (o as Phaser.GameObjects.Container).setAlpha(1).setScale(1); return o.name + ':' + o.type; }),
@@ -440,7 +439,6 @@ export class GameScene extends Phaser.Scene {
     this.trainLayer?.destroy();this.trainLayer=null;
     this.frontRowLayer?.destroy();this.frontRowLayer=null;
     this.yardArt.forEach(o=>o.destroy());this.yardArt=[];
-    this.trainMasks.forEach(m=>m.destroy());this.trainMasks=[];
     } else {
       for(const obj of this.yardArt)if(obj.name?.startsWith('goal-')){this.tweens.killTweensOf(obj);(obj as Phaser.GameObjects.Graphics).setAlpha(0);}
     }
@@ -468,15 +466,12 @@ export class GameScene extends Phaser.Scene {
     if(!reuseYard){
     this.yard.clear();
     this.yardArt=drawYard(this.yard, this.level, { cs: this.cs, ox: this.ox, oy: this.oy });
-    this.yardArt.push(this.drawVeil());
+    this.yardArt.push(this.bakeYard());
+    // The surround (backdrop with a framed window onto the board) sits above the trains, so trains leaving the
+    // board slide under the tunnels and the frame. It replaces the two stencil masks that used to clip them.
+    this.yardArt.push(this.drawSurround());
     this.trainLayer=this.add.container(0,0).setDepth(10);
-    const mask=this.make.graphics({x:0,y:0},false);mask.fillStyle(0xffffff).fillRect(this.ox-this.cs*.12,this.oy-this.cs*.12,this.cs*(this.level.cols+.24),this.cs*(this.level.rows+.24));
-    const geometry=mask.createGeometryMask();this.trainLayer.setMask(geometry);this.trainMasks.push(geometry);this.yardArt.push(mask);
     this.frontRowLayer=this.add.container(0,0).setDepth(12);
-    const frontMask=this.make.graphics({x:0,y:0},false);
-    frontMask.fillStyle(0xffffff).fillRect(this.ox-this.cs*.12,0,this.cs*(this.level.cols+.24),this.oy+this.cs*(this.level.rows+.12));
-    const frontGeometry=frontMask.createGeometryMask();
-    this.frontRowLayer.setMask(frontGeometry);this.trainMasks.push(frontGeometry);this.yardArt.push(frontMask);
     }
     for (const t of this.level.trains) {
       const v = new TrainView(this, t, this.cs);
@@ -534,12 +529,12 @@ export class GameScene extends Phaser.Scene {
     const cab = hasArt(this, 'dd_liveries_0') ? this.add.image(-6, HEIGHT / 2, 'dd_liveries_0', '0-7').setDisplaySize(84, 46) : this.add.graphics().fillStyle(0xff7a59).fillRoundedRect(-46, HEIGHT / 2 - 20, 80, 40, 14);
     const layer = this.add.container(0, 0, [curtain, cab]).setDepth(700);
     this.sfx.sample('whoosh', 1, 0.6);
-    this.tweens.add({ targets: layer, x: w, duration: f.wipeMs, ease: 'Cubic.In', onComplete: () => {
+    this.tweens.add({ targets: layer, x: w, duration: f.motionSlow, ease: 'Cubic.In', onComplete: () => {
       build();
       this.introLevel();
       if (cab instanceof Phaser.GameObjects.Image) cab.setFlipX(true);
       curtain.setX(0);
-      this.tweens.add({ targets: layer, x: 2 * w, duration: f.wipeMs, ease: 'Cubic.Out', onComplete: () => {
+      this.tweens.add({ targets: layer, x: 2 * w, duration: f.motionSlow, ease: 'Cubic.Out', onComplete: () => {
         layer.destroy(); this.restarting = false;
       } });
     } });
@@ -579,10 +574,16 @@ export class GameScene extends Phaser.Scene {
    * beside it, and keeps whichever gives the bigger board (portrait phones: row; wide screens: columns).
    */
   private layoutBoard(): void {
-    const cols = this.level.cols, rows = this.level.rows, coachH = COACH[this.levelIndex] ? 40 : 0, rim = 23, gap = 10;
-    const csTop = Math.floor(Math.min((WIDTH - 40) / cols, (HEIGHT - BUTTONS_H - CARD_H - gap - coachH - rim - 36) / rows));
+    const cols = this.level.cols, rows = this.level.rows, coachH = COACH[this.levelIndex] ? 40 : 0, gap = 10;
+    // Room for the board frame (drawSurround) on every side: FRAME_SPAN cells beyond the board edge.
+    const span = 2 * FRAME_SPAN;
+    let rim = 23, csTop = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      csTop = Math.floor(Math.min((WIDTH - 12) / (cols + span), (HEIGHT - BUTTONS_H - CARD_H - gap - coachH - rim - 36 - FRAME_SPAN * csTop) / rows));
+      rim = Math.ceil(FRAME_SPAN * csTop) + 6;
+    }
     const sideW = 150;
-    const csSide = WIDTH >= 2 * sideW + 300 ? Math.floor(Math.min((WIDTH - 2 * sideW - 40) / cols, (HEIGHT - BUTTONS_H - rim - 30) / rows)) : 0;
+    const csSide = WIDTH >= 2 * sideW + 300 ? Math.floor(Math.min((WIDTH - 2 * sideW - 12) / (cols + span), (HEIGHT - BUTTONS_H - 30) / (rows + span))) : 0;
     this.hudSide = csSide > csTop * 1.05;
     this.cs = this.hudSide ? csSide : csTop;
     const w = this.cs * cols, h = this.cs * rows;
@@ -753,7 +754,8 @@ export class GameScene extends Phaser.Scene {
     if (intent.type === 'next') { const to = this.isUnlocked(this.levelIndex + 1) ? this.levelIndex + 1 : this.levelIndex; return this.wipeTo(() => this.startLevel(to)); }
     if (intent.type === 'levels') return this.phase === 'menu' ? (this.closeMenu(), this.updateCoach()) : this.phase === 'play' ? ((this.menuPage = -1), this.openMenu()) : undefined;
     if (intent.type === 'select') return this.selectLevel(intent.level);
-    if (intent.type === 'dragEnd') return this.clearPreview();
+    if (intent.type === 'press') return this.phase === 'play' ? this.liftTrain(this.locate(intent.x, intent.y)) : undefined;
+    if (intent.type === 'dragEnd') { this.dropLift(); return this.clearPreview(); }
     if (intent.type === 'drag') return this.phase === 'play' ? this.updatePreview(intent) : this.clearPreview();
     if (this.phase !== 'play') return;
     this.finishIntro();
@@ -826,6 +828,7 @@ export class GameScene extends Phaser.Scene {
 
   private runTrain(train: number, dir: Dir): void {
     this.clearPreview();
+    this.dropLift(true);
     if (!canRun(this.level, this.state, train, dir)) {
       // Swiped straight into a train with no gap: say so, shake, and do not count a move.
       if (look(this.level, this.state, train, dir).kind === 'train') return this.noRoom(train, dir);
@@ -1008,7 +1011,7 @@ export class GameScene extends Phaser.Scene {
       v.container.setPosition(start.x, start.y);
       // Cars hide while off screen and only re-check when the view is dirty, so keep it dirty while it slides back.
       v.touch();
-      this.introTweens.push(this.tweens.add({ targets: v.container, x: to.x, y: to.y, duration: f.undoRewindMs, ease: 'Cubic.InOut', onUpdate: () => v.touch(), onComplete: () => v.touch() }));
+      this.introTweens.push(this.tweens.add({ targets: v.container, x: to.x, y: to.y, duration: f.motionBase, ease: 'Cubic.InOut', onUpdate: () => v.touch(), onComplete: () => v.touch() }));
     }
   }
 
@@ -1116,7 +1119,9 @@ export class GameScene extends Phaser.Scene {
         at(start, () => {
           if(!movingTrains.has(e.train)){
             movingTrains.add(e.train);
-            if(movingTrains.size>=2){this.showCombo(movingTrains.size);this.chainZoom(movingTrains.size,from.x,from.y);}
+            // Effects budget (owner, 30 November 2026): during the chain only the zoom and the exit counters react;
+            // the named combo banner plays once when the move ends (see afterPlay).
+            if(movingTrains.size>=2)this.chainZoom(movingTrains.size,from.x,from.y);
           }
           v.setTravel(e.dir);
           let scored=false;
@@ -1139,8 +1144,8 @@ export class GameScene extends Phaser.Scene {
               if(glow){
                 this.tweens.killTweensOf(glow);glow.setAlpha(1).setScale(.77);
                 const inward=glow.rotation+Math.PI;
-                for(let ray=0;ray<9;ray++){
-                  const angle=inward+(ray-4)*.32;
+                for(let ray=0;ray<5;ray++){
+                  const angle=inward+(ray-2)*.5;
                   const speed=this.cs*(2.3+Math.random()*1.5);
                   const ball=this.goalBalls.emitParticleAt(glow.x+Math.cos(angle)*this.cs*.17,glow.y+Math.sin(angle)*this.cs*.17,1);
                   if(ball){ball.velocityX=Math.cos(angle)*speed;ball.velocityY=Math.sin(angle)*speed;}
@@ -1162,7 +1167,7 @@ export class GameScene extends Phaser.Scene {
           void from;
           void v.container.setPosition(from.x, from.y);
         });
-        if(!e.exited){const brakeMs=f.brakeMs*this.pace(e.link);at(start+Math.max(0,dur-brakeMs),()=>{v.react('brake',e.dir,brakeMs);this.sfx.sample('stop',0.95+Math.random()*0.1,0.5);this.puff('fx_dust',to.x+(t.axis==='h'?e.dir*t.len*this.cs/2:0),to.y+(t.axis==='v'?e.dir*t.len*this.cs/2:0),.5,e.dir,t.axis);});}
+        if(!e.exited){const brakeMs=f.brakeMs*this.pace(e.link);at(start+Math.max(0,dur-brakeMs),()=>{v.react('brake',e.dir,brakeMs);this.sfx.sample('stop',0.95+Math.random()*0.1,0.5);});}
         pos.set(e.train, e.exited ? e.to : e.to);
         // Runs ease out (Cubic.Out): position p(t) = 1 - (1 - t)^3, so the last cell starts at t = 1 - (1/dist)^(1/3).
         if (!e.exited && nextE?.type === 'hit' && nextE.spooked) honkAt = start + dur * (dist > 1 ? 1 - Math.cbrt(1 / dist) : 0);
@@ -1231,9 +1236,9 @@ export class GameScene extends Phaser.Scene {
     const lurch = reduce ? 0 : f.blockedLurch * this.cs;
     this.tweens.add({ targets: v.container, x: home.x + (t.axis === 'h' ? dir * lurch : 0), y: home.y + (t.axis === 'v' ? dir * lurch : 0),
       duration: f.blockedLurchMs, ease: 'Quad.In', onUpdate: () => v.touch(), onComplete: () => {
-        v.react('slam', dir, f.blockedSlamMs);
+        v.react('slam', dir, f.motionBase);
         if (!this.sfx.sample('stop', 1.15, 0.8)) this.sfx.miss();
-        this.tweens.add({ targets: v.container, x: home.x, y: home.y, duration: f.blockedSlamMs, ease: 'Back.Out', onUpdate: () => v.touch() });
+        this.tweens.add({ targets: v.container, x: home.x, y: home.y, duration: f.motionBase, ease: 'Back.Out', onUpdate: () => v.touch() });
         this.noGap(v, home);
       } });
   }
@@ -1259,6 +1264,24 @@ export class GameScene extends Phaser.Scene {
     const summary = this.drawMovePreview(this.previewG, train, dir);
     const v = this.views.get(train);
     if (v) this.previewText.setText(summary).setPosition(v.container.x, v.container.y - (def.axis === 'v' ? def.len : 1) * this.cs / 2 - 16).setVisible(true);
+  }
+  /** Touch feedback (owner, 30 November 2026, after Food Fitter): the touched train lifts a little until release. */
+  private lifted = -1;
+  private liftTrain(train: number): void {
+    this.dropLift(true);
+    const v = train >= 0 ? this.views.get(train) : undefined;
+    if (!v || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.lifted = train;
+    this.tweens.add({ targets: v.container, scale: 1.06, duration: tune.feel.motionFast, ease: 'Back.Out' });
+    v.setAwake(true);
+  }
+  private dropLift(instant = false): void {
+    const v = this.lifted >= 0 ? this.views.get(this.lifted) : undefined;
+    this.lifted = -1;
+    if (!v) return;
+    this.tweens.killTweensOf(v.container);
+    if (instant) v.container.setScale(1);
+    else this.tweens.add({ targets: v.container, scale: 1, duration: tune.feel.motionFast, ease: 'Quad.Out' });
   }
   private clearPreview(): void {
     this.previewKey = '';
@@ -1405,7 +1428,7 @@ export class GameScene extends Phaser.Scene {
     const cx=Phaser.Math.Clamp(x,40,WIDTH-40),cy=Phaser.Math.Clamp(y,40,HEIGHT-40);
     const label=this.hudText(cx,cy,big?30:20+Math.min(n,6),'#fff7dc').setText('×'+n).setStroke('#74374a',5).setDepth(243).setData('world',true).setScale(.4);
     this.tweens.add({targets:label,scale:1,duration:110,ease:'Back.Out'});
-    this.tweens.add({targets:label,y:cy-this.cs*.6,alpha:0,delay:big?f.exitPopMs:f.exitPopMs*.5,duration:220,ease:'Quad.In',onComplete:()=>label.destroy()});
+    this.tweens.add({targets:label,y:cy-this.cs*.6,alpha:0,delay:big?f.motionSlow:f.motionSlow*.5,duration:220,ease:'Quad.In',onComplete:()=>label.destroy()});
     label.once('destroy',()=>this.tweens.killTweensOf(label));
     if(!big)return;
     this.hitStopUntil=performance.now()+f.hitStopMs;
@@ -1470,7 +1493,7 @@ export class GameScene extends Phaser.Scene {
   private afterPlay(links: number, exits: number): void {
     this.visualState=this.state.slice();for(const v of this.views.values())v.rest();
     void exits;
-    if (links >= tune.feel.bigChainTrains && !isCleared(this.state)) this.sfx.cleared();
+    if (links >= tune.feel.bigChainTrains && !isCleared(this.state)) { this.sfx.cleared(); this.showCombo(links); }
     this.chainZoomOut();
     if (isCleared(this.state)) return this.win();
     if (this.taps >= this.limit) return this.fail();
@@ -1507,28 +1530,78 @@ export class GameScene extends Phaser.Scene {
    * everything outside the board, with a soft-edged hole. Tunnel mouths at the edge stay visible; tunnel
    * stubs and decor further out fade into the background. Sits under the HUD, labels and pops.
    */
-  private drawVeil(): Phaser.GameObjects.Image {
-    const key = 'dd_play_veil', k = PIXEL_RATIO;
+  /** The static board drawing (floor, tiles, grid) flattened into one image at full resolution, so it is not
+   * re-triangulated and over-painted every frame. The live Graphics is cleared afterwards. */
+  private bakeYard(): Phaser.GameObjects.Image {
+    const key = 'dd_yard_bake', k = PIXEL_RATIO;
     if (this.textures.exists(key)) this.textures.remove(key);
-    const tex = this.textures.createCanvas(key, Math.ceil(WIDTH * k), Math.ceil(HEIGHT * k))!;
+    const tex = this.textures.addDynamicTexture(key, Math.ceil(WIDTH * k), Math.ceil(HEIGHT * k))!;
+    this.yard.setScale(k);
+    tex.draw(this.yard, 0, 0);
+    this.yard.setScale(1).clear();
+    return this.add.image(0, 0, key).setOrigin(0).setScale(1 / k).setDepth(0);
+  }
+
+  /**
+   * Everything outside the play window, in one full-screen image at full resolution: the backdrop (pack art on
+   * portrait screens, else the cream gradient), a square counter frame around the board and its tunnel mouths
+   * (owner, 30 November 2026: a framed game area rather than relying on masking), and sushi plates on the frame
+   * corners. Codex art can replace the drawn frame later (art keys frame_* are reserved in the brief).
+   */
+  private drawSurround(): Phaser.GameObjects.Image {
+    const key = 'dd_surround', k = PIXEL_RATIO, cs = this.cs;
+    if (this.textures.exists(key)) this.textures.remove(key);
+    const W = Math.ceil(WIDTH * k), H = Math.ceil(HEIGHT * k);
+    const tex = this.textures.createCanvas(key, W, H)!;
     const ctx = tex.context;
-    const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT * k);
-    grad.addColorStop(0, '#fff3e1');
-    grad.addColorStop(1, '#f6dfc5');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
-    const w = this.cs * this.level.cols, h = this.cs * this.level.rows;
-    const clear = this.cs * 0.42, fade = this.cs * 1.35, steps = 14;
-    const hole = (grow: number, alpha: number) => {
-      ctx.fillStyle = `rgba(0,0,0,${alpha})`;
-      ctx.beginPath();
-      ctx.roundRect((this.ox - grow) * k, (this.oy - grow - this.cs * 0.25) * k, (w + 2 * grow) * k, (h + 2 * grow + this.cs * 0.25) * k, (16 + grow * 0.6) * k);
-      ctx.fill();
-    };
+    // 1. Backdrop.
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#fff3e1'); grad.addColorStop(1, '#f6dfc5');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    if (hasArt(this, 'bg_pack_1') && HEIGHT / WIDTH >= 1.3) {
+      const img = this.textures.get('bg_pack_1').getSourceImage() as CanvasImageSource & { width: number; height: number };
+      const sx = W / img.width, sy = H / img.height, s = Math.max(sx, sy), stretch = Math.max(sx, sy) / Math.min(sx, sy) <= 1.25;
+      const dw = stretch ? W : img.width * s, dh = stretch ? H : img.height * s;
+      ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    }
+    // 2. Window onto the board: the board plus a margin that shows the tunnel mouths.
+    const m = cs * FRAME_M, t = Math.max(6, cs * FRAME_T), r = cs * 0.3;
+    const x0 = this.ox - m, y0 = this.oy - m - cs * 0.12, x1 = this.ox + this.level.cols * cs + m, y1 = this.oy + this.level.rows * cs + m;
+    const rr = (x: number, y: number, w: number, h: number, rad: number) => { ctx.beginPath(); ctx.roundRect(x * k, y * k, w * k, h * k, rad * k); };
     ctx.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < steps; i++) hole(fade - (fade - clear) * (i / steps), 0.22);
-    hole(clear, 1);
+    rr(x0, y0, x1 - x0, y1 - y0, r); ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
+    // 3. Square counter frame: soft shadow, lacquered wood band with a highlight, plum inner lip.
+    ctx.save();
+    ctx.shadowColor = 'rgba(116,67,92,0.28)'; ctx.shadowBlur = 10 * k; ctx.shadowOffsetY = 3 * k;
+    ctx.lineWidth = t * k; ctx.strokeStyle = '#d99c63';
+    rr(x0 - t / 2, y0 - t / 2, x1 - x0 + t, y1 - y0 + t, r + t / 2); ctx.stroke();
+    ctx.restore();
+    const band = ctx.createLinearGradient(0, (y0 - t) * k, 0, (y1 + t) * k);
+    band.addColorStop(0, '#ecb77c'); band.addColorStop(1, '#c98550');
+    ctx.lineWidth = t * k; ctx.strokeStyle = band;
+    rr(x0 - t / 2, y0 - t / 2, x1 - x0 + t, y1 - y0 + t, r + t / 2); ctx.stroke();
+    ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,240,214,0.85)';
+    rr(x0 - t * 0.78, y0 - t * 0.78, x1 - x0 + t * 1.56, y1 - y0 + t * 1.56, r + t * 0.78); ctx.stroke();
+    ctx.lineWidth = 2 * k; ctx.strokeStyle = '#74435c';
+    rr(x0, y0, x1 - x0, y1 - y0, r); ctx.stroke();
+    ctx.lineWidth = 2 * k; ctx.strokeStyle = 'rgba(116,67,92,0.55)';
+    rr(x0 - t, y0 - t, x1 - x0 + 2 * t, y1 - y0 + 2 * t, r + t); ctx.stroke();
+    // 4. Sushi plates on the four corners of the frame.
+    if (hasArt(this, 'dd_food')) {
+      const frame = (name: string) => this.textures.getFrame('dd_food', name);
+      const draw = (name: string, cx: number, cy: number, w: number, h: number) => {
+        const f = frame(name); if (!f) return;
+        ctx.drawImage(f.source.image as CanvasImageSource, f.cutX, f.cutY, f.cutWidth, f.cutHeight, (cx - w / 2) * k, (cy - h / 2) * k, w * k, h * k);
+      };
+      const pw = Math.min(40, cs * 0.62), ph = pw * 52.5 / 73.5, corners = [[x0 - t / 2, y0 - t / 2], [x1 + t / 2, y0 - t / 2], [x0 - t / 2, y1 + t / 2], [x1 + t / 2, y1 + t / 2]];
+      corners.forEach(([cx, cy], i) => {
+        const f = 1 + ((i * 2 + this.levelIndex) % 6), fw = (f === 4 ? 32 : f === 5 ? 34 : 38) * pw / 49, fh = (f === 4 ? 34 : f === 5 ? 36 : 28) * pw / 49;
+        ctx.save(); ctx.shadowColor = 'rgba(116,67,92,0.25)'; ctx.shadowBlur = 6 * k; ctx.shadowOffsetY = 2 * k;
+        draw('0', cx, cy + ph * 0.08, pw, ph); ctx.restore();
+        draw(String(f), cx, cy - fh * 0.32, fw, fh);
+      });
+    }
     tex.refresh();
     return this.add.image(0, 0, key).setOrigin(0).setDisplaySize(WIDTH, HEIGHT).setDepth(200);
   }
@@ -1592,14 +1665,14 @@ export class GameScene extends Phaser.Scene {
     // Path and destination of the hinted move (owner, 30 November 2026, after Food Fitter): where each moving train
     // stops, where trains leave, and a cross on a blocked face (the guided wrong move shows its own failure).
     const path=this.add.graphics();this.drawMovePreview(path,m.train,m.dir);
-    const ring=this.add.container(0,0,[g,path]).setDepth(220);this.tweens.add({targets:ring,alpha:.78,duration:450,yoyo:true,repeat:-1});this.hint=ring;
+    const ring=this.add.container(0,0,[g,path]).setDepth(220);this.tweens.add({targets:ring,alpha:.88,duration:900,yoyo:true,repeat:-1,ease:'Sine.InOut'});this.hint=ring;
     ring.once('destroy',()=>this.tweens.killTweensOf(ring));
     if(hasArt(this,'dd_glove')){
       const startX=v.container.x,startY=v.container.y;
       const hand=this.add.image(startX,startY,'dd_glove').setOrigin(.5,.97);
       hand.setScale(this.cs*.59/hand.height);ring.add(hand);
       const distance=m.dir*this.cs*.94;
-      this.tweens.add({targets:hand,x:startX+(t.axis==='h'?distance:0),y:startY+(t.axis==='v'?distance:0),alpha:{from:1,to:.75},duration:690,repeatDelay:350,repeat:-1,ease:'Quad.InOut'});
+      this.tweens.add({targets:hand,x:startX+(t.axis==='h'?distance:0),y:startY+(t.axis==='v'?distance:0),alpha:{from:1,to:.75},duration:690,repeatDelay:900,repeat:-1,ease:'Quad.InOut'});
       hand.once('destroy',()=>this.tweens.killTweensOf(hand));
     }
   }
@@ -1654,12 +1727,12 @@ export class GameScene extends Phaser.Scene {
       const x=WIDTH/2+(i-1)*62,star=this.add.graphics({x,y:colY(390)});this.drawStar(star,0,0,26,i<stars?0xffd04a:0xc9c2b0);decorations.push(star);
       if(i<stars){
         star.setScale(tune.feel.starStartScale).setY(colY(378)).setAlpha(0);
-        this.tweens.add({targets:star,scale:tune.feel.starPeakScale,y:colY(390),alpha:1,delay:i*tune.feel.starStaggerMs,duration:tune.feel.starArrivalMs,ease:tune.feel.uiEase,onComplete:()=>{
+        this.tweens.add({targets:star,scale:tune.feel.starPeakScale,y:colY(390),alpha:1,delay:i*tune.feel.starStaggerMs,duration:tune.feel.motionFast,ease:tune.feel.uiEase,onComplete:()=>{
           if(!this.sfx.sample('star',[1,1.122,1.26][i]))this.sfx.tone([523,659,784][i],.13,'sine',i===2?.23:.16);
-          this.tweens.add({targets:star,scale:1,duration:tune.feel.starSettleMs,ease:tune.feel.uiEase});
+          this.tweens.add({targets:star,scale:1,duration:tune.feel.motionBase,ease:tune.feel.uiEase});
         }});
       }
-      if(i<stars){const glint=this.add.graphics({x,y:colY(390)});glint.lineStyle(2,0xffdc80,.9);for(let n=0;n<8;n++){const a=n*Math.PI/4;glint.lineBetween(Math.cos(a)*30,Math.sin(a)*30,Math.cos(a)*37,Math.sin(a)*37);}glint.setScale(.6).setAlpha(0);decorations.push(glint);this.tweens.add({targets:glint,scale:1.45,alpha:{from:1,to:0},delay:i*tune.feel.starStaggerMs+tune.feel.starArrivalMs,duration:tune.feel.uiBounceMs,ease:'Sine.Out'});}
+      if(i<stars){const glint=this.add.graphics({x,y:colY(390)});glint.lineStyle(2,0xffdc80,.9);for(let n=0;n<8;n++){const a=n*Math.PI/4;glint.lineBetween(Math.cos(a)*30,Math.sin(a)*30,Math.cos(a)*37,Math.sin(a)*37);}glint.setScale(.6).setAlpha(0);decorations.push(glint);this.tweens.add({targets:glint,scale:1.45,alpha:{from:1,to:0},delay:i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionBase,ease:'Sine.Out'});}
     }
     else decorations.push(this.hudText(WIDTH / 2, colY(390), 15, '#795a68').setText(`Moves ${this.taps}   ·   Target ${this.par}`));
     if(stars){
@@ -1672,13 +1745,13 @@ export class GameScene extends Phaser.Scene {
     }
     const b = new Button(this, stars?colX(261):WIDTH/2, colY(stars?490:480), stars?119:220, stars?50:60, label, null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, onTap, 22);
     const body=this.add.container(0,0,[panel,t,...decorations,b.container]).setDepth(310).setY(64).setAlpha(0);
-    dim.setAlpha(0);this.tweens.add({targets:dim,alpha:1,duration:tune.feel.menuSlideMs*.7});dim.once('destroy',()=>this.tweens.killTweensOf(dim));
-    this.tweens.add({targets:body,y:0,alpha:1,duration:tune.feel.menuSlideMs,ease:'Back.Out'});
+    dim.setAlpha(0);this.tweens.add({targets:dim,alpha:1,duration:tune.feel.motionBase*.7});dim.once('destroy',()=>this.tweens.killTweensOf(dim));
+    this.tweens.add({targets:body,y:0,alpha:1,duration:tune.feel.motionBase,ease:'Back.Out'});
     this.overlay.push(dim,body);
     for(const o of [body,...decorations])o.once('destroy',()=>this.tweens.killTweensOf(o));
     if(stars===3){
       const confetti=this.add.particles(0,0,'px',{emitting:false,maxParticles:tune.feel.confettiCount,lifespan:tune.feel.confettiMs,speedX:{min:-150,max:150},speedY:{min:-260,max:-90},gravityY:230,scaleX:{start:1.7,end:.9},scaleY:{start:.65,end:.35},rotate:{start:0,end:540},alpha:{start:1,end:0},tint:[0xf18d9e,0xf5c854,0x78b9c3,0xb6a0d8,0xfff5dc]}).setDepth(330).setName('three-star-confetti');
-      const timer=this.time.delayedCall(tune.feel.starStaggerMs*2+tune.feel.starArrivalMs+tune.feel.starSettleMs+tune.feel.starHoldMs,()=>{confetti.explode(tune.feel.confettiCount/2,colX(65),colY(420));confetti.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));});
+      const timer=this.time.delayedCall(tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,()=>{confetti.explode(tune.feel.confettiCount/2,colX(65),colY(420));confetti.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));});
       confetti.once('destroy',()=>timer.remove(false));this.overlay.push(confetti);
     }
   }
@@ -1839,8 +1912,8 @@ export class GameScene extends Phaser.Scene {
     close.container.setDepth(310);
     this.menu.push(close.container);
     const content=this.menu.filter(o=>o!==dim&&o!==zone),body=this.add.container(0,paging?22:64,content).setDepth(310);
-    if(!paging){body.setAlpha(0);dim.setAlpha(0);this.tweens.add({targets:dim,alpha:1,duration:tune.feel.menuSlideMs*.7});dim.once('destroy',()=>this.tweens.killTweensOf(dim));}
-    this.tweens.add({targets:body,y:0,alpha:1,duration:paging?tune.feel.uiBounceMs:tune.feel.menuSlideMs,ease:paging?tune.feel.uiEase:'Back.Out'});body.once('destroy',()=>this.tweens.killTweensOf(body));this.menu.push(body);
+    if(!paging){body.setAlpha(0);dim.setAlpha(0);this.tweens.add({targets:dim,alpha:1,duration:tune.feel.motionBase*.7});dim.once('destroy',()=>this.tweens.killTweensOf(dim));}
+    this.tweens.add({targets:body,y:0,alpha:1,duration:paging?tune.feel.motionBase:tune.feel.motionBase,ease:paging?tune.feel.uiEase:'Back.Out'});body.once('destroy',()=>this.tweens.killTweensOf(body));this.menu.push(body);
   }
 
   // -------------------------------------------------------------------- fx
@@ -1857,14 +1930,14 @@ export class GameScene extends Phaser.Scene {
     const hw = WIDTH / (2 * k), hh = HEIGHT / (2 * k);
     const cx = Phaser.Math.Clamp(WIDTH / 2 + (x - WIDTH / 2) * f.chainFocus, hw, WIDTH - hw);
     const cy = Phaser.Math.Clamp(HEIGHT / 2 + (y - HEIGHT / 2) * f.chainFocus, hh, HEIGHT - hh);
-    camera.zoomTo(PIXEL_RATIO * k, f.chainZoomInMs, Phaser.Math.Easing.Quadratic.Out, true);
-    camera.pan(cx, cy, f.chainZoomInMs, Phaser.Math.Easing.Quadratic.Out, true);
+    camera.zoomTo(PIXEL_RATIO * k, f.motionBase, Phaser.Math.Easing.Quadratic.Out, true);
+    camera.pan(cx, cy, f.motionBase, Phaser.Math.Easing.Quadratic.Out, true);
   }
   private chainZoomOut(): void {
     const camera = this.cameras.main;
     if (Math.abs(camera.zoom - PIXEL_RATIO) < 1e-6 && Math.abs(camera.midPoint.x - WIDTH / 2) < 0.5 && Math.abs(camera.midPoint.y - HEIGHT / 2) < 0.5) return;
-    camera.zoomTo(PIXEL_RATIO, tune.feel.chainZoomOutMs, Phaser.Math.Easing.Sine.InOut, true);
-    camera.pan(WIDTH / 2, HEIGHT / 2, tune.feel.chainZoomOutMs, Phaser.Math.Easing.Sine.InOut, true);
+    camera.zoomTo(PIXEL_RATIO, tune.feel.motionSlow, Phaser.Math.Easing.Sine.InOut, true);
+    camera.pan(WIDTH / 2, HEIGHT / 2, tune.feel.motionSlow, Phaser.Math.Easing.Sine.InOut, true);
   }
   private resetZoom(): void {
     const camera = this.cameras.main;

@@ -1,3 +1,12 @@
+# Feel and frame pass (30 November 2026, owner: "clear to do all")
+
+- Performance: one surround image (backdrop, frame, corner sushi) replaces the full-screen gradient, backdrop image and veil layers, and the two stencil masks that clipped trains; the static board drawing is flattened into one image. Headless frame time 217 ms to 167 ms (software GL). Real-phone numbers still to measure (render fps in ?debug=1).
+- Board frame: a square lacquered-wood frame around the board and its tunnel mouths, with a sushi plate on each corner; the board is sized to leave room for it. Trains leaving the board slide under the tunnels and the frame.
+- Physical feedback: buttons sink onto their shadow while held and pop back on release (no rubber squash); a touched train lifts slightly until release; the blocked jolt is snappier (70 ms lurch, 200 ms brake).
+- Motion values: UI timings use three shared values in tune.json feel (motionFast 120, motionBase 200, motionSlow 320) instead of a dozen separate ones.
+- Effects budget: during a chain only the zoom, the exit counters and plate deliveries react; the named combo banner plays once when a 3+ chain ends; no dust puffs on stops; fewer sparkles per exit; calmer hint pulse.
+- Codex briefed for result-panel and star art, frame 9-slice art, a sushi decor sheet and a noren curtain (to be wired when delivered).
+
 # UI and UX pass after Food Fitter (30 November 2026, owner: "do all of them")
 
 - Drag preview: while a finger drags a train, the swipe is simulated with the real rules and drawn before release: a path and ghost where each moving train stops, a gold marker where a train leaves, a red cross on a blocked face, and a one-line summary ("3 trains leave", "Moves, none leave", "No gap: it cannot move"). Dragging back to the start before release cancels without a move. A release outside the canvas also ends the swipe.

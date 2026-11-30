@@ -7,6 +7,7 @@ export type Intent =
   | { type: 'swipe'; x: number; y: number; dx: number; dy: number }
   | { type: 'drag'; x: number; y: number; dx: number; dy: number }
   | { type: 'dragEnd' }
+  | { type: 'press'; x: number; y: number }
   | { type: 'tapTrain'; train: number }
   | { type: 'run'; train: number; dir: Dir }
   | { type: 'restart' }
@@ -46,6 +47,7 @@ export function bindPointer(scene: Phaser.Scene, bus: IntentBus<Intent>, thresho
     // this, tapping "Next level" would also tap whatever train sits under the button.
     down = over.length > 0 ? null : scene.cameras.main.getWorldPoint(p.x, p.y);
     far = 0;
+    if (down) bus.emit({ type: 'press', x: down.x, y: down.y });
   });
   scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
     if (!down || !p.isDown) return;
