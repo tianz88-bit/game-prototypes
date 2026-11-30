@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import type {Dir, TrainDef} from '../game/types';
 import {tune} from '../tune';
 import {WIDTH, HEIGHT} from '../pixelRatio';
-import {bodyCell,hasArt,BODY_BOXES} from './art';
+import {bodyCell,hasArt,isLongDeckArt,BODY_BOXES} from './art';
 import {eyeFrame} from './expressions';
 import {carriagePose,shearTransform,type Reaction} from './carriageMotion';
 import {attachSocketLight,updateSocketLight} from './signalPipeline';
@@ -33,26 +33,29 @@ export class TrainView {
 
     this.coupling=scene.add.graphics();this.container.add(this.coupling);
     const vertical=def.axis==='v',palette=LIVERIES.indexOf(def.color),key='dd_liveries_'+Math.floor(palette/5);
+    const longDeck=isLongDeckArt(scene)&&hasArt(scene,key);
     for(let i=0;i<def.len;i++){
-      const holder=scene.add.container(0,0),cell=bodyCell(vertical,def.headDir,def.len,i);
+      const holder=scene.add.container(0,0),cell=bodyCell(vertical,def.headDir,def.len,i,longDeck);
       const contact=scene.add.graphics();contact.fillStyle(0x75505a,.14);if(vertical)contact.fillRoundedRect(-30,-61,62,118,22);else contact.fillEllipse(2,31,112,17);holder.add(contact);
       if(hasArt(scene,'dd_outline')){const box=BODY_BOXES[cell];holder.add(scene.add.image(0,vertical?-8:4,'dd_outline',String(cell)).setDisplaySize((vertical?64:116)*(box[2]+16)/box[2],(vertical?124:64)*(box[3]+16)/box[3]));}
       if(hasArt(scene,key))holder.add(scene.add.image(0,vertical?-8:4,key,palette+'-'+cell).setDisplaySize(vertical?64:116,vertical?124:64));
       else holder.add(this.fallback(i));
       const headIndex = def.headDir < 0 ? 0 : def.len - 1;
-      const deckOffset = i === headIndex ? -def.headDir * (vertical ? 16 : 13) : 0;
+      const isHead=i===headIndex;
+      const deckOffset = isHead ? -def.headDir * (longDeck ? 26 : vertical ? 16 : 13) : 0;
       const px = vertical ? 0 : deckOffset;
-      const py = vertical ? -10 + deckOffset : -10;
+      const py = vertical ? (longDeck && isHead ? (def.headDir < 0 ? 20 : -38) : -10 + deckOffset) : -10;
+      const plateScale=longDeck?.78:1;
       const food=scene.add.container(px,py+11);
       if(hasArt(scene,'dd_food')){
-        holder.add(scene.add.image(px,py+3,'dd_food','0').setDisplaySize(73.5,52.5));
-        const f=1+def.id%6,fw=(f===4?32:f===5?34:38)*1.5,fh=(f===4?34:f===5?36:28)*1.5;
+        holder.add(scene.add.image(px,py+3,'dd_food','0').setDisplaySize(73.5*plateScale,52.5*plateScale));
+        const f=1+def.id%6,fw=(f===4?32:f===5?34:38)*1.5*plateScale,fh=(f===4?34:f===5?36:28)*1.5*plateScale;
         food.add(scene.add.image(0,-fh/2,'dd_food',String(f)).setDisplaySize(fw,fh));
       }else{
         const p=scene.add.graphics();p.fillStyle(0xe4d5bc);p.fillEllipse(px,py+7.5,66,42);p.fillStyle(0xfffaf0);p.fillEllipse(px,py+2,63,37.5);holder.add(p);
         const f=scene.add.graphics();f.fillStyle(0xfff9e9);f.fillRoundedRect(-19,-24,38,23,9);f.fillStyle([0xff9160,0xffd54e,0xf46f96][this.def.id%3]);f.fillRoundedRect(-21,-31,42,17,7);f.lineStyle(2,0xffedd5);for(let n=-13;n<16;n+=8)f.lineBetween(n,-30,n+6,-16);f.setRotation(-.3).setScale(1.08);food.add(f);
       }
-      const shadow=scene.add.graphics();shadow.fillStyle(0x8b6952,.14);shadow.fillEllipse(px,py+6,43.5,16.5);holder.add(shadow);holder.add(food);
+      const shadow=scene.add.graphics();shadow.fillStyle(0x8b6952,.14);shadow.fillEllipse(px,py+6,43.5*plateScale,16.5*plateScale);holder.add(shadow);holder.add(food);
       const lamps=scene.add.graphics();holder.add(lamps);this.container.add(holder);
       const cabs:Car['cabs']=[];
       for(const end of [-1,1] as Dir[])if(end===def.headDir && (end<0?i===0:i===def.len-1)){
@@ -60,8 +63,12 @@ export class TrainView {
         let signal:Phaser.GameObjects.Image|null=null;
         if(head&&hasArt(scene,'dd_signals')){signal=scene.add.image(0,vertical?-8:4,'dd_signals',String(cell)).setDisplaySize(vertical?64:116,vertical?124:64).setVisible(false);const box=BODY_BOXES[cell],half=Math.floor(box[vertical?3:2]/2);if(vertical)signal.setCrop(0,end<0?0:half,box[2],end<0?half:box[3]-half);else signal.setCrop(end<0?0:half,0,end<0?half:box[2]-half,box[3]);holder.add(signal);}
         if(signal)holder.add(attachSocketLight(signal,vertical,end));
-        const eyeY = vertical && def.len === 1 ? -8 + end * 42 : ey;
-        const eye=scene.add.image(ex,eyeY,'dd_eyes',eyeFrame('sleep',vertical,0,def.headDir)).setDisplaySize(40*scale,32*scale);holder.add(eye);cabs.push({end,head,eye,signal});
+        const eyeY=longDeck?(vertical?(end<0?-24:9):5):vertical&&def.len===1?-8+end*42:ey;
+        const eyeX=longDeck&&!vertical?end*17:ex;
+        const eyeScale=longDeck?(vertical?1.20:1.42):scale;
+        const eye=scene.add.image(eyeX,eyeY,'dd_eyes',eyeFrame('sleep',vertical,0,def.headDir)).setDisplaySize(40*eyeScale,32*eyeScale);
+        if(longDeck&&!vertical)eye.setRotation(-end*.31);
+        holder.add(eye);cabs.push({end,head,eye,signal});
       }
       const base=vertical?54:36,content=scene.add.container(0,-base,[...holder.list]),turn=scene.add.container(0,0,[content]),shear=scene.add.container(0,base,[turn]);holder.add(shear);
       this.cars.push({holder,shear,turn,food,lamps,index:i,cabs});

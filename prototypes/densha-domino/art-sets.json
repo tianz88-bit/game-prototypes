@@ -1,5 +1,5 @@
 {
-  "defaultSet": "classic",
+  "defaultSet": "long-deck",
   "shared": {
     "dd_glove": "loose/tutorial-glove.png",
     "title_name": "loose/title-name.webp",
@@ -25,6 +25,16 @@
     "bg_pack_1": "loose/bg-pack-1.webp"
   },
   "sets": {
+    "long-deck": {
+      "dd_family": "loose/train-family-long-deck.webp",
+      "dd_liveries_0": "loose/train-long-deck-liveries-0.webp",
+      "dd_liveries_1": "loose/train-long-deck-liveries-1.webp",
+      "dd_food": "loose/sushi-plate-atlas.png",
+      "dd_counter": "loose/pastel-counter.webp",
+      "dd_tableware": "loose/pastel-tableware.webp",
+      "dd_props": "loose/restaurant-atlas.png",
+      "dd_tunnels": "loose/plastic-tunnel-atlas.png"
+    },
     "classic": {
       "dd_family": "loose/train-family-unstriped.webp",
       "dd_liveries_0": "loose/train-deck-liveries-0.webp",
