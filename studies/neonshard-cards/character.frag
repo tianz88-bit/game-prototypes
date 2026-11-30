@@ -12,6 +12,11 @@ float band(float d,float w){return exp(-d*d/(w*w));}
 vec2 metric(vec2 p){return p*vec2(1.,1.5);}
 void main(){
  vec2 p=uv(st); vec3 m=maskAt(p), base=ink(p);
+ // R stores inward clearance to this card's traced illustration boundary (64 px).
+ // Ease every displaced sample to its printed position at corners and nameplates.
+ float clearance=m.r*64.;
+ float frameTravel=smoothstep(6.,64.,clearance);
+ m.r=smoothstep(0.,9.,clearance);
  float t=clockSec, a=activation, beat=sin(3.14159*a);
  float idle=enabledMotion*(1.-cos(.91*t))*.5;
  float push=smoothstep(.034,.11,min(p.x,1.-p.x))*smoothstep(.06,.15,p.y)*(1.-smoothstep(.78,.89,p.y));
@@ -66,6 +71,11 @@ void main(){
    light+=vec3(.45,.80,1.)*band(r-.22*a,.016)*beat*exp(-r*5.);
    tint=vec3(.20,.9,1.);
  }
+ bg=mix(p,bg,frameTravel);
+ person=mix(p,person,frameTravel);
+ prop=mix(p,prop,frameTravel);
+ // The shield touches Cid's glove. Share its displacement at the contact.
+ if(kind>5.5) prop=person;
  float character=maskAt(person).g,feature=maskAt(prop).b;
  bool kimi=kind>4.5 && kind<5.5;
  vec3 scenery=plate(bg);
@@ -85,7 +95,7 @@ void main(){
  }
  vec3 anim=mix(scenery,ink(person),character);
  anim=mix(anim,ink(prop),feature);
- vec3 c=mix(base,anim,m.r);
+ vec3 c=mix(base,anim,m.r*smoothstep(2.,20.,clearance));
  if(kimi){
    // A single warm out-of-focus rail reflection grazes the outer sleeve,
    // before the rail reaches her fingers.

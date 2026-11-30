@@ -15,6 +15,11 @@ float bell(float x,float width){return exp(-x*x/(width*width));}
 void main(){
  vec2 p=uv(st);
  vec3 original=ink(p),mask=maskAt(p);
+ // R stores inward clearance to this card's traced illustration boundary (64 px).
+ // Ease every displaced sample to its printed position at corners and nameplates.
+ float clearance=mask.r*64.;
+ float frameTravel=smoothstep(6.,64.,clearance);
+ mask.r=smoothstep(0.,9.,clearance);
  float beat=sin(clamp(activation,0.,1.)*3.141593);
  float idle=clockSec*0.81;
  // Bound offsets near the frame: stationary type, no sliding seams.
@@ -27,6 +32,8 @@ void main(){
  float waveTail=bell(distanceFromOrb-activation*.88+.045,.018)*beat;
  vec2 rippleDirection=(p-orbCenter)/max(distanceFromOrb,.001);
  farUV+=glass*(vec2(sin(idle+p.x*9.)*.0013,cos(idle*.85+p.x*15.)*.0014)*enabledMotion+rippleDirection*wave*.005);
+ farUV=mix(p,farUV,frameTravel);
+ nearUV=mix(p,nearUV,frameTravel);
  vec3 distant=texture2D(chamber,uv(farUV)).rgb;
  distant+=glass*vec3(.22,.11,.31)*(wave+.38*waveTail);
  float subject=maskAt(nearUV).g;
@@ -36,7 +43,7 @@ void main(){
  vec3 animated=mix(distant,enamel,subject);
  vec2 lift=vec2(.0015*sin(idle*.5),-.004*(1.-cos(idle)))*enabledMotion;
  lift.y-=.012*beat*enabledMotion;
- vec2 orbUV=p-drift*1.35-lift;
+ vec2 orbUV=p-(drift*1.35+lift)*frameTravel;
  float orbMask=maskAt(orbUV).b;
  vec2 radial=orbUV-orbCenter;
  float interior=1.-smoothstep(.019,.033,distArt(radial));
@@ -47,7 +54,7 @@ void main(){
  vec3 orbColor=ink(reflectUV)+vec3(.19,.12,.25)*beat*bell(distArt(radial-vec2(-.009,-.013)),.012);
  animated=mix(animated,orbColor,orbMask);
  // Composite the softened chamber inside the stationary printed frame.
- vec3 result=mix(original,animated,mask.r);
+ vec3 result=mix(original,animated,mask.r*smoothstep(2.,20.,clearance));
  float brightness=dot(original,vec3(.21,.72,.07));
  // Separate stamping passes: brushed silver on the frame, curved interference
  // on field glass, and a tight prismatic caustic inside the suspended drop.
