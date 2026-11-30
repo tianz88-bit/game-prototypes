@@ -1935,7 +1935,9 @@ export class GameScene extends Phaser.Scene {
   }
   private chainZoomOut(): void {
     const camera = this.cameras.main;
-    if (Math.abs(camera.zoom - PIXEL_RATIO) < 1e-6 && Math.abs(camera.midPoint.x - WIDTH / 2) < 0.5 && Math.abs(camera.midPoint.y - HEIGHT / 2) < 0.5) return;
+    // A zoom-in may have just started and not moved yet: only skip when nothing is running and the view is at rest.
+    const busy = camera.zoomEffect.isRunning || camera.panEffect.isRunning;
+    if (!busy && Math.abs(camera.zoom - PIXEL_RATIO) < 1e-6 && Math.abs(camera.midPoint.x - WIDTH / 2) < 0.5 && Math.abs(camera.midPoint.y - HEIGHT / 2) < 0.5) return;
     camera.zoomTo(PIXEL_RATIO, tune.feel.motionSlow, Phaser.Math.Easing.Sine.InOut, true);
     camera.pan(WIDTH / 2, HEIGHT / 2, tune.feel.motionSlow, Phaser.Math.Easing.Sine.InOut, true);
   }
