@@ -8,10 +8,10 @@ import {eyeFrame} from './expressions';
 import {carriagePose,shearTransform,type Reaction} from './carriageMotion';
 import {attachSocketLight,updateSocketLight} from './signalPipeline';
 
-// East/west bodies are lifted so the wheels sit on the lane centre (side view, standing on the rails). The empty strip
-// this leaves under them read as a gap where there was none (owner, 30 November 2026); a contact shadow now fills it
-// down to the bottom of the row (FOOTPRINT below), so touching trains read as touching.
-export const SIDE_BODY_LIFT=24;
+// East/west bodies used to be lifted 24 art units so the wheels sat on the lane centre; the empty strip under them
+// read as a gap where there was none (owner, 30 November 2026). Owner choice: centred in the row, then raised so the
+// bottom of the train sits 2 px above the bottom edge of the belt (at a 58 px cell; it scales with the cell).
+export const SIDE_BODY_LIFT=15;
 
 interface Car {holder:Phaser.GameObjects.Container; shear:Phaser.GameObjects.Container;turn:Phaser.GameObjects.Container;food:Phaser.GameObjects.Container; lamps:Phaser.GameObjects.Graphics; index:number; cabs:{end:Dir;head:boolean;eye:Phaser.GameObjects.Image;signal:Phaser.GameObjects.Image|null}[]; pose?:object;}
 /** Complete individual cars, permanent head/tail identities, independently delayed presentation. */
@@ -37,14 +37,7 @@ export class TrainView {
     const longDeck=isLongDeckArt(scene)&&hasArt(scene,key);
     for(let i=0;i<def.len;i++){
       const holder=scene.add.container(0,0),cell=bodyCell(vertical,def.headDir,def.len,i,longDeck);
-      const contact=scene.add.graphics();contact.fillStyle(0x75505a,.14);if(vertical)contact.fillRoundedRect(-30,-61,62,118,22);else{
-        // Footprint: from the wheels down to the bottom of the row, in holder art units (the row bottom sits at
-        // (116/2)/.94 + SIDE_BODY_LIFT below the holder origin). Darker near the wheels, fading toward the row edge.
-        const rowBottom=116/2/.94+SIDE_BODY_LIFT-3;
-        contact.fillStyle(0x6d4a57,.13).fillRoundedRect(-60,24,120,rowBottom-24,14);
-        contact.fillStyle(0x6d4a57,.09).fillRoundedRect(-60,24,120,(rowBottom-24)*.5,12);
-        contact.fillStyle(0x75505a,.14).fillEllipse(2,31,112,17);
-      }holder.add(contact);
+      const contact=scene.add.graphics();contact.fillStyle(0x75505a,.14);if(vertical)contact.fillRoundedRect(-30,-61,62,118,22);else contact.fillEllipse(2,31,112,17);holder.add(contact);
       if(hasArt(scene,'dd_outline')){const box=BODY_BOXES[cell];holder.add(scene.add.image(0,vertical?-8:4,'dd_outline',String(cell)).setDisplaySize((vertical?64:116)*(box[2]+16)/box[2],(vertical?124:64)*(box[3]+16)/box[3]));}
       if(hasArt(scene,key))holder.add(scene.add.image(0,vertical?-8:4,key,palette+'-'+cell).setDisplaySize(vertical?64:116,vertical?124:64));
       else holder.add(this.fallback(i));

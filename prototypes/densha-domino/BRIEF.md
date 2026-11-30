@@ -1,6 +1,6 @@
 # Readability and chain feel (30 November 2026, owner review)
 
-- East/west trains are centred in their cells. They used to be lifted so the wheels sat on the lane centre, which left an empty strip under them that read as a gap where there was none.
+- East/west trains are centred in their row and raised so their bottom sits 2 px above the bottom edge of the belt (at a 58 px cell). They used to be lifted so the wheels sat on the lane centre, which left an empty strip under them that read as a gap where there was none. A rails-plus-contact-shadow option was tried and not chosen.
 - Blocked train (a honk that cannot move a train, or a swipe into a touching train): it lurches toward its face, brakes hard with a big squash, springs back, and the No gap sign (red cross on the blocked cell, "No gap!") appears. No move is used for a swipe.
 - Honk as a signal, not a crash: when a moving train reaches the last empty cell before the train it will set off, it honks there (a cute two-note toot that rises along the chain) and that train eases away smoothly before contact. The rules are unchanged; only timing and animation. Refused honks still stop at contact and show the blocked jolt.
 - Chain zoom is stronger and follows the action: +5% per train joining a chain, up to 25%, panning toward where each train starts moving, then easing back. The HUD is on its own camera and never zooms.
