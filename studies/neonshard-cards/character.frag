@@ -67,13 +67,17 @@ void main(){
    tint=vec3(.20,.9,1.);
  }
  float character=maskAt(person).g,feature=maskAt(prop).b;
- vec3 anim=mix(plate(bg),ink(person),character);
- anim=mix(anim,ink(prop),feature);
- vec3 rest=mix(mix(plate(p),base,m.g),base,m.b);
- // Retain part of the printed scenery and expose the graded plate at neutral tilt.
  bool kimi=kind>4.5 && kind<5.5;
- float backgroundMix=kimi?.94:.72;
- vec3 c=base+m.r*(anim-rest+backgroundMix*(rest-base));
+ vec3 scenery=plate(bg);
+ // Supplement distant scenery only at its own depth and outside the cutouts.
+ // The repaired cloud and escalator plates already contain their full scenery.
+ if(kind>.5 && !kimi){
+   vec3 bgMask=maskAt(bg);
+   scenery=mix(scenery,ink(bg),.28*(1.-bgMask.g)*(1.-bgMask.b));
+ }
+ vec3 anim=mix(scenery,ink(person),character);
+ anim=mix(anim,ink(prop),feature);
+ vec3 c=mix(base,anim,m.r);
  // Carry the orb rim and its luminous orbit together. Using the registered
  // background residual also reconstructs translucent rain between the arcs.
  if(kind>3.5 && kind<4.5){
