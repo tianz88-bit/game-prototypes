@@ -79,20 +79,7 @@ void main(){
  float character=maskAt(person).g,feature=maskAt(prop).b;
  bool kimi=kind>4.5 && kind<5.5;
  vec3 scenery=plate(bg);
- // Supplement distant scenery only at its own depth and outside the cutouts.
- // The repaired cloud and escalator plates already contain their full scenery.
- if(kind>.5 && !kimi){
-   vec3 bgMask=maskAt(bg);
-   float printWeight=.28;
-   if(kind>3.5 && kind<4.5){
-     // Keep the luminous orbit and rain on the scenery plane. The sphere
-     // alone travels at prop depth; leave clean scenery behind its rim.
-     float orbit=1.-smoothstep(.82,1.,length((bg-vec2(.434,.175))/vec2(.202,.091)));
-     float clearance=smoothstep(.069,.077,length(metric(bg-vec2(.43213,.17155))));
-     printWeight=mix(printWeight,clearance,orbit);
-   }
-   scenery=mix(scenery,ink(bg),printWeight*(1.-bgMask.g)*(1.-bgMask.b));
- }
+ // The plate includes the full scenery underneath every moving cutout.
  vec3 anim=mix(scenery,ink(person),character);
  anim=mix(anim,ink(prop),feature);
  vec3 c=mix(base,anim,m.r*smoothstep(2.,20.,clearance));
