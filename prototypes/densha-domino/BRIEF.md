@@ -6,6 +6,7 @@
 - Sawtooth: levels after the tutorial come in sets of 10 (scripts/order-densha-levels.mjs writes order.ts). Each set climbs to a peak and the next set opens with a breather below it; set averages rise. check-densha-quality.mjs enforces this shape.
 - The tutorial order stays as it is (Back It Up before Double Departure, because reversing must come first).
 - 110 levels now. Dailies draw from the same pack boards as before, so the board for a date does not change.
+- Hearts stay free on levels 1 to 10 (owner); the hearts pill reads "Free" on those levels.
 - Stars are saved by level number, so testers' stars shift. Best-move records are saved by name and do not.
 
 # Counter art (30 November 2026, owner: "the art is on R2, go")

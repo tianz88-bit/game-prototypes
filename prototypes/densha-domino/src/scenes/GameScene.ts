@@ -930,6 +930,8 @@ export class GameScene extends Phaser.Scene {
   private refreshHearts(): void {
     let text: string;
     if (this.save.pass) text = '∞';
+    // Owner, 30 November 2026: levels 1 to heartFreeLevels cost no hearts; the pill says so there.
+    else if (this.levelIndex < tune.rules.heartFreeLevels) text = 'Free';
     else {
       const h = this.heartsNow(), wait = this.nextHeartIn();
       text = wait > 0 ? `${h}  ${GameScene.clock(wait)}` : `${h}`;
