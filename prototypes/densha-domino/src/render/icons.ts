@@ -50,7 +50,34 @@ export const iconKey = (kind: IconKind): string => 'icon_' + kind;
  * An icon of the given size: the art version when it is loaded, otherwise a vector placeholder
  * drawn in the given colour.
  */
+function heartIcon(scene: Phaser.Scene, size: number) {
+  const key = 'ui-enamel-heart';
+  if (!scene.textures.exists(key)) {
+    const texture = scene.textures.createCanvas(key, 96, 96)!;
+    const ctx = texture.context;
+    ctx.scale(4, 4);
+    const heart = new Path2D('M12 21.8 C10.1 20.2 1.4 14.1 1.4 8.1 C1.4 2.4 8.1 0.5 12 5.6 C15.9 0.5 22.6 2.4 22.6 8.1 C22.6 14.1 13.9 20.2 12 21.8 Z');
+    const glaze = ctx.createLinearGradient(0, 3, 0, 22);
+    glaze.addColorStop(0, '#ff9692');
+    glaze.addColorStop(0.45, '#fa596e');
+    glaze.addColorStop(1, '#c33257');
+    ctx.fillStyle = glaze;
+    ctx.fill(heart);
+    ctx.strokeStyle = '#90354f';
+    ctx.lineWidth = 1.3;
+    ctx.lineJoin = 'round';
+    ctx.stroke(heart);
+    ctx.strokeStyle = '#ffe2d8';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.stroke(new Path2D('M4.4 8.3 Q4.6 5.6 7.3 5.4'));
+    texture.refresh();
+  }
+  return scene.add.image(0, 0, key).setDisplaySize(size, size);
+}
+
 export function makeIcon(scene: Phaser.Scene, kind: IconKind, size: number, color = 0xfffaf0): Phaser.GameObjects.Image | Phaser.GameObjects.Graphics | Phaser.GameObjects.Container {
+  if (kind === 'heart') return heartIcon(scene, size);
   if (hasArt(scene, iconKey(kind))) {
     // Icons are white silhouettes, filled with the requested colour; the ad badge is a finished gold badge, used as is.
     const image = scene.add.image(0, 0, iconKey(kind)).setDisplaySize(size, size);
@@ -98,10 +125,6 @@ export function makeIcon(scene: Phaser.Scene, kind: IconKind, size: number, colo
       line(2.2); g.strokeRoundedRect(-9 * s, -7 * s, 18 * s, 17 * s, 3 * s);
       g.fillStyle(color, 1).fillRect(-9 * s, -7 * s, 18 * s, 5 * s).fillRect(-6 * s, -10 * s, 2.5 * s, 5 * s).fillRect(3.5 * s, -10 * s, 2.5 * s, 5 * s);
       g.fillCircle(0, 4 * s, 2.6 * s);
-      break;
-    }
-    case 'heart': {
-      g.fillStyle(color, 1).fillCircle(-4.5 * s, -3 * s, 5.5 * s).fillCircle(4.5 * s, -3 * s, 5.5 * s).fillTriangle(-9.8 * s, -0.5 * s, 9.8 * s, -0.5 * s, 0, 10 * s);
       break;
     }
     case 'cab': {

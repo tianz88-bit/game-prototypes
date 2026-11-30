@@ -237,7 +237,7 @@ export class GameScene extends Phaser.Scene {
     this.cardLevel = this.add.container(0, 0, [this.plateLevel, this.hudLevel, this.hudName]).setDepth(236);
     this.cardScore = this.add.container(0, 0, [this.plateScore, this.hudTaps, this.starsG]).setDepth(236);
     this.cardTrains = this.add.container(0, 0, [this.plateTrains, this.cabIcon, this.trainsText]).setDepth(236);
-    const heart = hasArt(this, 'icon_heart') ? makeIcon(this, 'heart', 24, 0xe8435f) : this.add.graphics().fillStyle(0xe8435f).fillCircle(-5, -3, 6).fillCircle(5, -3, 6).fillTriangle(-10.5, -0.5, 10.5, -0.5, 0, 11);
+    const heart = makeIcon(this, 'heart', 24);
     heart.setX(-30);
     this.heartsText = this.hudText(-16, 0, 15, '#74435c').setOrigin(0, 0.5);
     const pillBg = this.add.graphics().fillStyle(0x74435c, 0.08).fillRoundedRect(-52, -14, 104, 32, 16).fillStyle(0xfff9ee, 0.96).fillRoundedRect(-52, -16, 104, 32, 16);
@@ -271,9 +271,9 @@ export class GameScene extends Phaser.Scene {
     this.cursorG = this.add.graphics().setDepth(70);
 
     // Top row: small icon buttons with a label under each (Menu, Daily on the left, Sound on the right).
-    this.levelsBtn = this.topButton(32, 'menu', 'Menu', 0x508067, 0x9fc49c, () => this.bus.emit({ type: 'levels' }));
-    this.dailyBtn = this.topButton(86, 'daily', 'Daily', 0xd38a3b, 0xf2c27f, () => this.openDaily());
-    this.soundBtn = this.topButton(WIDTH - 32, this.effectsOn ? 'sound' : 'soundOff', 'Sound', 0x6a6fa8, 0xa9acd8, () => this.toggleSound());
+    this.levelsBtn = this.topButton(39, 'menu', 'Menu', 0x508067, 0x9fc49c, () => this.bus.emit({ type: 'levels' }));
+    this.dailyBtn = this.topButton(101, 'daily', 'Daily', 0xd38a3b, 0xf2c27f, () => this.openDaily());
+    this.soundBtn = this.topButton(WIDTH - 39, this.effectsOn ? 'sound' : 'soundOff', 'Sound', 0x6a6fa8, 0xa9acd8, () => this.toggleSound());
 
     this.bus.on((i) => this.onIntent(i));
     bindKeyboard(this, this.bus);
@@ -386,7 +386,7 @@ export class GameScene extends Phaser.Scene {
     const start=new Button(this,WIDTH/2,colY(525),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
       this.titleOpen=false;cover.destroy();requestFullscreenOnTouch();
     },23);
-    const menu = new Button(this,56,30,94,38,'Menu',null,{fill:0x508067,edge:0x9fc49c},()=>this.openTitleMenu(),16);
+    const menu = new Button(this,63,38,94,44,'Menu',null,{fill:0x508067,edge:0x9fc49c},()=>this.openTitleMenu(),16);
     const cover=this.add.container(0,0,[...layers,title,start.container,menu.container]).setDepth(450);
   }
 
@@ -667,15 +667,15 @@ export class GameScene extends Phaser.Scene {
     // Tutorial levels show Restart only (centred); later levels show Undo, Hint, Restart in one row.
     const tutorial = !!COACH[this.levelIndex];
     if (!this.hudSide) {
-      const y = Math.min(HEIGHT - 30, bottom + 23 + 46), step = ACTION_W + 8;
+      const y = Math.min(HEIGHT - 30, bottom + 23 + 46), step = ACTION_W + 18;
       this.undoBtn.container.setPosition(WIDTH / 2 - step, y);
       this.hintBtn.container.setPosition(WIDTH / 2, y);
       this.restartBtn.container.setPosition(tutorial ? WIDTH / 2 : WIDTH / 2 + step, y);
     } else {
       const x = this.cardLevel.x;
-      this.undoBtn.container.setPosition(x, bottom - 126);
-      this.hintBtn.container.setPosition(x, bottom - 76);
-      this.restartBtn.container.setPosition(x, tutorial ? bottom - 126 : bottom - 26);
+      this.undoBtn.container.setPosition(x, bottom - 150);
+      this.hintBtn.container.setPosition(x, bottom - 88);
+      this.restartBtn.container.setPosition(x, tutorial ? bottom - 150 : bottom - 26);
     }
   }
 
@@ -693,7 +693,7 @@ export class GameScene extends Phaser.Scene {
     this.trainsText.setX(-trainsW / 2 + 14 + 42 + 10 + this.trainsText.width / 2);
     plate(this.plateLevel, levelW); plate(this.plateScore, scoreW); plate(this.plateTrains, trainsW);
     if (!this.hudSide) {
-      const gap = 8, total = levelW + scoreW + trainsW + 2 * gap, scale = Math.min(1, (WIDTH - 24) / total);
+      const gap = 14, total = levelW + scoreW + trainsW + 2 * gap, scale = Math.min(1, (WIDTH - 24) / total);
       let x = WIDTH / 2 - (total * scale) / 2;
       for (const [card, w] of [[this.cardLevel, levelW], [this.cardScore, scoreW], [this.cardTrains, trainsW]] as const) {
         card.setScale(scale).setPosition(x + (w * scale) / 2, this.hudRowY);
@@ -954,7 +954,7 @@ export class GameScene extends Phaser.Scene {
     const timer = this.time.addEvent({ delay: 500, loop: true, callback: tick });
     layer.once('destroy', () => timer.remove(false));
     const canAd = this.adsToday() < tune.rules.heartAdsPerDay && this.heartsNow() < tune.rules.heartsMax;
-    const ad = new Button(this, WIDTH / 2 - 76, colY(440), 138, 42, canAd ? 'Watch ad +1' : 'No more ads', null, { fill: 0x387d68, edge: 0x92dac3 }, () => {
+    const ad = new Button(this, WIDTH / 2 - 76, colY(436), 134, 44, canAd ? 'Watch ad +1' : 'No more ads', null, { fill: 0x387d68, edge: 0x92dac3 }, () => {
       if (!canAd) return;
       this.closeMenu();
       this.mockRewardedAd(() => { this.save.ads!.count++; this.addHeart(); });
@@ -962,12 +962,12 @@ export class GameScene extends Phaser.Scene {
     if (!canAd) ad.container.setAlpha(0.55);
     const test = new URLSearchParams(location.search);
     const purchasable = test.get('test') === '1' || test.get('debug') === '1';
-    const pass = new Button(this, WIDTH / 2 + 76, colY(440), 138, 42, purchasable ? 'Pass (test)' : 'Pass soon', null, { fill: 0x8b416d, edge: 0xba7b9f }, () => {
+    const pass = new Button(this, WIDTH / 2 + 76, colY(436), 134, 44, purchasable ? 'Pass (test)' : 'Pass soon', null, { fill: 0x8b416d, edge: 0xba7b9f }, () => {
       if (!purchasable) return;
       this.save.pass = true; this.persist(); this.heartsShown = ''; this.closeMenu();
     }, 15);
     if (!purchasable) pass.container.setAlpha(0.55);
-    const close = new Button(this, WIDTH / 2, colY(490), 110, 34, 'Close', null, { fill: 0x508067, edge: 0x9fc49c }, () => this.closeMenu(), 14);
+    const close = new Button(this, WIDTH / 2, colY(502), 120, 44, 'Close', null, { fill: 0x508067, edge: 0x9fc49c }, () => this.closeMenu(), 14);
     layer.add([info, ad.container, pass.container, close.container]);
   }
 
@@ -1352,7 +1352,7 @@ export class GameScene extends Phaser.Scene {
   private soundBtn!: Button;
   private freeUndos = 0;
   private topButton(x: number, icon: IconKind, label: string, fill: number, edge: number, onTap: () => void): Button {
-    const b = new Button(this, x, 28, 46, 40, '', null, { fill, edge }, onTap, 16);
+    const b = new Button(this, x, 32, 46, 44, '', null, { fill, edge }, onTap, 16);
     b.container.add(makeIcon(this, icon, 22).setName('icon'));
     b.container.add(this.hudText(0, 33, 11, '#74435c').setText(label).setName('label'));
     b.container.setDepth(240);
@@ -1402,7 +1402,7 @@ export class GameScene extends Phaser.Scene {
     const m0 = this.cardTrains.getWorldTransformMatrix();
     const heart = makeIcon(this, 'heart', 22, 0xe8435f).setPosition(m0.tx + this.cabIcon.x * this.cardTrains.scaleX, m0.ty - 8).setDepth(322);
     this.overlay.push(heart);
-    this.tweens.add({ targets: heart, y: m0.ty - 46, alpha: { from: 1, to: 0 }, scale: { from: 0.6, to: 1.3 }, duration: 1100, ease: 'Sine.Out' });
+    this.tweens.add({ targets: heart, y: m0.ty - 46, alpha: { from: 1, to: 0 }, scale: { from: heart.scaleX * 0.6, to: heart.scaleX * 1.3 }, duration: 1100, ease: 'Sine.Out' });
     const m = this.cardTrains.getWorldTransformMatrix();
     const pop = this.hudText(m.tx, m.ty + CARD_H / 2 + 16, 16, '#74435c').setText(`${CUSTOMERS[this.customerKind] ?? 'Thanks'}: Thank you!`)
       .setDepth(320).setPadding(9, 4, 9, 4).setBackgroundColor('rgba(255,249,238,0.96)').setScale(0.5);
@@ -1821,10 +1821,10 @@ export class GameScene extends Phaser.Scene {
       decorations.push(this.hudText(WIDTH/2,colY(344),16,'#74435c').setText('Moves '+this.taps+'   ·   Target '+this.par));
       decorations.push(this.hudText(WIDTH/2,colY(430),16,'#74435c').setText('Best moves '+record.moves+'   ·   Longest chain '+record.chain));
       if(label==='Levels'&&this.levelIndex<LEVELS.length-1)decorations.push(this.hudText(WIDTH/2,colY(451),12,'#74435c').setText('Next opens at '+this.gateNeed(this.levelIndex+1)+' stars'));
-      const replay=new Button(this,colX(129),colY(490),119,50,'Replay',null,{fill:0x8b416d,edge:0xba7b9f},()=>this.bus.emit({type:'restart'}),18);
+      const replay=new Button(this,colX(126),colY(492),116,50,'Replay',null,{fill:0x8b416d,edge:0xba7b9f},()=>this.bus.emit({type:'restart'}),18);
       decorations.push(replay.container);
     }
-    const b = new Button(this, stars?colX(261):WIDTH/2, colY(stars?490:480), stars?119:220, stars?50:60, label, null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, onTap, 22);
+    const b = new Button(this, stars?colX(264):WIDTH/2, colY(stars?492:480), stars?116:220, stars?50:60, label, null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, onTap, 22);
     const body=this.add.container(0,0,[panel,t,...decorations,b.container]).setDepth(310).setY(64).setAlpha(0);
     dim.setAlpha(0);this.tweens.add({targets:dim,alpha:1,duration:tune.feel.motionBase*.7});dim.once('destroy',()=>this.tweens.killTweensOf(dim));
     this.tweens.add({targets:body,y:0,alpha:1,duration:tune.feel.motionBase,ease:'Back.Out'});
@@ -1888,7 +1888,7 @@ export class GameScene extends Phaser.Scene {
 
   private effectsButton(y: number): Phaser.GameObjects.Container {
     const label = () => this.effectsOn ? 'Effects on' : 'Effects off';
-    const button = new Button(this,WIDTH/2,y,138,40,label(),null,{fill:0x508067,edge:0x9fc49c},()=>{
+    const button = new Button(this,WIDTH/2,y,150,44,label(),null,{fill:0x508067,edge:0x9fc49c},()=>{
       this.effectsOn = !this.effectsOn;
       localStorage.setItem('kaiten-express:effects', this.effectsOn ? 'on' : 'off');
       const text = button.container.list.find(child=>child instanceof Phaser.GameObjects.Text);
@@ -1901,7 +1901,7 @@ export class GameScene extends Phaser.Scene {
     this.closeMenu();
     this.dialogOpen = true;
     const shade = this.add.rectangle(WIDTH/2,HEIGHT/2,WIDTH,HEIGHT,0x61485e,.46).setInteractive();
-    const panel = this.add.graphics().fillStyle(0xfff8e6).fillRoundedRect(colX(29),colY(315),BASE_W-58,202,22);
+    const panel = this.add.graphics().fillStyle(0xfff8e6).fillRoundedRect(colX(24),colY(302),BASE_W-48,238,22);
     const heading = this.hudText(WIDTH/2,colY(352),24,'#74435c').setText(title);
     const layer = this.add.container(0,0,[shade,panel,heading]).setDepth(500);
     this.menu.push(layer);
@@ -1910,15 +1910,15 @@ export class GameScene extends Phaser.Scene {
 
   private openTitleMenu(): void {
     const layer = this.dialog('Sound');
-    const close = new Button(this,WIDTH/2,colY(479),138,42,'Close',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
+    const close = new Button(this,WIDTH/2,colY(479),150,44,'Close',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
     layer.add([this.effectsButton(colY(408)),close.container]);
   }
 
   private confirmRestart(): void {
     if (this.phase !== 'play' || this.restarting || this.dialogOpen) return;
     const layer = this.dialog('Restart this level?');
-    const cancel = new Button(this,WIDTH/2-76,colY(470),138,44,'Cancel',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
-    const restart = new Button(this,WIDTH/2+76,colY(470),138,44,'Restart',null,{fill:0x8b416d,edge:0xba7b9f},()=>{
+    const cancel = new Button(this,WIDTH/2-76,colY(470),134,44,'Cancel',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
+    const restart = new Button(this,WIDTH/2+76,colY(470),134,44,'Restart',null,{fill:0x8b416d,edge:0xba7b9f},()=>{
       this.closeMenu();
       this.restartWithFade();
     },16);
@@ -1936,8 +1936,8 @@ export class GameScene extends Phaser.Scene {
     this.arrows.clear();
     this.sfx.uiTap();
     const cols = 5;
-    const cell = 56;
-    const gap = 8;
+    const cell = 52;
+    const gap = 14;
     const perPage = 20;
     const pages = Math.ceil(LEVELS.length / perPage);
     if (this.menuPage < 0) this.menuPage = Math.floor(this.levelIndex / perPage);
@@ -1945,8 +1945,8 @@ export class GameScene extends Phaser.Scene {
     const first = this.menuPage * perPage;
     const rows = Math.ceil(Math.min(perPage, LEVELS.length - first) / cols);
     const gridW = cols * cell + (cols - 1) * gap;
-    const rowH = cell + 30;
-    const panelW = BASE_W - 50;
+    const rowH = cell + 38;
+    const panelW = BASE_W - 30;
     const panelH = 170 + rows * rowH + 70;
     const px = (WIDTH - panelW) / 2;
     const py = Math.round((HEIGHT - panelH) / 2) - 30;
@@ -1998,7 +1998,7 @@ export class GameScene extends Phaser.Scene {
         this.menu.push(pb.container);
       }
     }
-    const close = new Button(this, WIDTH / 2, py + panelH - 40, 160, 48, 'Close', null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, () => this.bus.emit({ type: 'levels' }), 20);
+    const close = new Button(this, WIDTH / 2, py + panelH - 40, 144, 48, 'Close', null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, () => this.bus.emit({ type: 'levels' }), 20);
     close.container.setDepth(310);
     this.menu.push(close.container);
     const content=this.menu.filter(o=>o!==dim&&o!==zone),body=this.add.container(0,paging?22:64,content).setDepth(310);
