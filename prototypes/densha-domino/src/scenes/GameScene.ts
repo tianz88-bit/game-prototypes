@@ -569,7 +569,12 @@ export class GameScene extends Phaser.Scene {
    */
   private layoutBoard(): void {
     const cols = this.level.cols, rows = this.level.rows, coachH = COACH[this.levelIndex] ? 40 : 0, rim = 23, gap = 10;
-    const csTop = Math.floor(Math.min((WIDTH - 40) / cols, (HEIGHT - BUTTONS_H - CARD_H - gap - coachH - rim - 36) / rows));
+    const topSpace = BUTTONS_H + CARD_H + 2 * gap + coachH + rim;
+    // When the helpers sit beneath the board, reserve room for the tunnel exits
+    // and the full buttons. A square viewport can otherwise grow the board over them.
+    const bottomSpace = isPlaygamaBuild && !coachH ? 103 : 30;
+    const rowSpace = isPlaygamaBuild ? HEIGHT - topSpace - bottomSpace : HEIGHT - topSpace + gap - 36;
+    const csTop = Math.floor(Math.min((WIDTH - 40) / cols, rowSpace / rows));
     const sideW = 150;
     const csSide = WIDTH >= 2 * sideW + 300 ? Math.floor(Math.min((WIDTH - 2 * sideW - 40) / cols, (HEIGHT - BUTTONS_H - rim - 30) / rows)) : 0;
     this.hudSide = csSide > csTop * 1.05;
@@ -581,8 +586,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       // Portrait (owner, 21 November 2026): the board is centred on the screen and the card row sits in the
       // middle of the empty space above it, not hugging the board. A tutorial label goes between the two.
-      const need = BUTTONS_H + CARD_H + 2 * gap + coachH + rim;
-      this.oy = Math.max(need, Math.min(Math.round((HEIGHT - h) / 2), HEIGHT - 30 - h));
+      this.oy = Math.max(topSpace, Math.min(Math.round((HEIGHT - h) / 2), HEIGHT - bottomSpace - h));
       const spaceBottom = this.oy - rim - coachH;
       this.hudRowY = Math.round((BUTTONS_H + spaceBottom) / 2);
       this.coachAt = { x: WIDTH / 2, y: Math.round((this.hudRowY + CARD_H / 2 + this.oy - rim) / 2), w: WIDTH - 50, top: false };

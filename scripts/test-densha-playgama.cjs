@@ -227,6 +227,11 @@ async function main() {
       window.__densha.goto(11);
     });
     await desktop.waitForTimeout(850);
+    assert(await desktop.evaluate(() => {
+      const board = window.__densha.board();
+      const hint = window.__densha.platform().hint;
+      return hint && hint.y - 21 >= board.y + board.rows * board.cs;
+    }), 'square layout reserves space for the reward controls');
     if (process.env.KAITEN_MEDIA) await desktop.screenshot({ path: path.join(process.env.KAITEN_MEDIA, 'gameplay-square.png') });
     await nextMove(desktop);
     await desktop.waitForFunction(() => !window.mock.audio.paused);
@@ -254,15 +259,21 @@ async function main() {
     await desktop.waitForFunction(() => window.__densha.platform().hint === null);
     await nextMove(desktop);
     const state = await desktop.evaluate(() => window.__densha.state());
+    const oldBoard = await desktop.evaluate(() => window.__densha.board());
     await desktop.evaluate(() => window.bridge.platform.emit('pause', true));
     await desktop.setViewportSize({ width: 1200, height: 700 });
     await desktop.waitForTimeout(300);
     assert(await desktop.evaluate(() => window.__densha.platform().paused && window.mock.audio.paused));
     await desktop.evaluate(() => window.bridge.platform.emit('pause', false));
-    await desktop.waitForFunction(() => window.__densha.layout().w > 1100);
+    await desktop.waitForFunction(oldX => {
+      return !!document.querySelector('canvas') && window.__densha.layout().w > 1100 && window.__densha.board().x !== oldX;
+    }, oldBoard.x);
     assert.deepEqual(await desktop.evaluate(() => window.__densha.state()), state);
     assert.equal(await desktop.evaluate(() => window.mock.log.filter(row => row[0] === 'game_ready').length), 1);
-    if (process.env.KAITEN_MEDIA) await desktop.screenshot({ path: path.join(process.env.KAITEN_MEDIA, 'gameplay-landscape.png') });
+    if (process.env.KAITEN_MEDIA) {
+      await desktop.waitForTimeout(500);
+      await desktop.screenshot({ path: path.join(process.env.KAITEN_MEDIA, 'gameplay-landscape.png') });
+    }
     await solveLevel(desktop);
     const layout = await desktop.evaluate(() => window.__densha.layout());
     await desktop.waitForTimeout(500);
