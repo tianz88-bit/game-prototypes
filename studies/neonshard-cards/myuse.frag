@@ -46,10 +46,8 @@ void main(){
  vec2 reflectUV=orbCenter+turned/vec2(1.,1.5)+interior*vec2(.0028*sin(idle)*enabledMotion+.004*beat,.0018*(1.-cos(idle))*enabledMotion);
  vec3 orbColor=ink(reflectUV)+vec3(.19,.12,.25)*beat*bell(distArt(radial-vec2(-.009,-.013)),.012);
  animated=mix(animated,orbColor,orbMask);
- // A difference composite retains all approved painted edges at neutral.
- vec3 rest=mix(texture2D(chamber,uv(p)).rgb,original,mask.g);
- rest=mix(rest,original,mask.b);
- vec3 result=original+mask.r*(animated-rest);
+ // Composite the softened chamber inside the stationary printed frame.
+ vec3 result=mix(original,animated,mask.r);
  float brightness=dot(original,vec3(.21,.72,.07));
  // Separate stamping passes: brushed silver on the frame, curved interference
  // on field glass, and a tight prismatic caustic inside the suspended drop.
