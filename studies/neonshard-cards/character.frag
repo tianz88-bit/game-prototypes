@@ -73,19 +73,19 @@ void main(){
  // The repaired cloud and escalator plates already contain their full scenery.
  if(kind>.5 && !kimi){
    vec3 bgMask=maskAt(bg);
-   scenery=mix(scenery,ink(bg),.28*(1.-bgMask.g)*(1.-bgMask.b));
+   float printWeight=.28;
+   if(kind>3.5 && kind<4.5){
+     // Keep the luminous orbit and rain on the scenery plane. The sphere
+     // alone travels at prop depth; leave clean scenery behind its rim.
+     float orbit=1.-smoothstep(.82,1.,length((bg-vec2(.434,.175))/vec2(.202,.091)));
+     float clearance=smoothstep(.069,.077,length(metric(bg-vec2(.43213,.17155))));
+     printWeight=mix(printWeight,clearance,orbit);
+   }
+   scenery=mix(scenery,ink(bg),printWeight*(1.-bgMask.g)*(1.-bgMask.b));
  }
  vec3 anim=mix(scenery,ink(person),character);
  anim=mix(anim,ink(prop),feature);
  vec3 c=mix(base,anim,m.r);
- // Carry the orb rim and its luminous orbit together. Using the registered
- // background residual also reconstructs translucent rain between the arcs.
- if(kind>3.5 && kind<4.5){
-   vec2 region=(p-vec2(.434,.175))/vec2(.202,.091);
-   float orbit=(1.-smoothstep(.82,1.,length(region)))*(1.-max(m.g,character));
-   vec3 movedOrbit=plate(bg)+ink(prop)-plate(prop);
-   c=mix(c,movedOrbit,m.r*orbit);
- }
  if(kimi){
    // A single warm out-of-focus rail reflection grazes the outer sleeve,
    // before the rail reaches her fingers.
