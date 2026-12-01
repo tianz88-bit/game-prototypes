@@ -1,4 +1,5 @@
 import { createTitleArt } from '../render/titleArt';
+import { startMusic } from '../music';
 import { GAME_FONT } from '../gameFont';
 import Phaser from 'phaser';
 import { GameSfx as Sfx } from '../sfxSamples';
@@ -134,6 +135,7 @@ export class GameScene extends Phaser.Scene {
   private par = 0;
   private limit = 0;
   private titleOpen=false;
+  private music?: ReturnType<typeof startMusic>;
   private effectsOn = true;
   private dialogOpen = false;
   private longestChain=0;
@@ -296,6 +298,7 @@ export class GameScene extends Phaser.Scene {
     if (resume) this.applyResume(resume);
     if (keepAttempt) { this.attemptLive = true; this.save.attemptLevel = this.levelIndex; this.persist(); }
     const title = resume ? resume.title : new URLSearchParams(location.search).get('test') !== '1';
+    this.music = startMusic(this, title);
     if(title)this.showTitle();
 
     if (new URLSearchParams(location.search).get('test') === '1') {
@@ -384,7 +387,7 @@ export class GameScene extends Phaser.Scene {
     const title = createTitleArt(this, WIDTH / 2, colY(335), BASE_W - 32)
       ?? this.hudText(WIDTH / 2, colY(335), 40, '#74374a').setText('Kaiten Express');
     const start=new Button(this,WIDTH/2,colY(525),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
-      this.titleOpen=false;cover.destroy();requestFullscreenOnTouch();
+      this.titleOpen=false;this.music?.playGameplay();cover.destroy();requestFullscreenOnTouch();
     },23);
     const menu = new Button(this,56,30,94,38,'Menu',null,{fill:0x508067,edge:0x9fc49c},()=>this.openTitleMenu(),16);
     const cover=this.add.container(0,0,[...layers,title,start.container,menu.container]).setDepth(450);
@@ -1898,15 +1901,27 @@ export class GameScene extends Phaser.Scene {
     if (this.phase === 'menu') this.phase = 'play';
   }
 
-  private effectsButton(y: number): Phaser.GameObjects.Container {
+  private effectsButton(y: number, x = WIDTH / 2): Phaser.GameObjects.Container {
     const label = () => this.effectsOn ? 'Effects on' : 'Effects off';
-    const button = new Button(this,WIDTH/2,y,138,40,label(),null,{fill:0x508067,edge:0x9fc49c},()=>{
+    const button = new Button(this,x,y,138,40,label(),null,{fill:0x508067,edge:0x9fc49c},()=>{
       this.effectsOn = !this.effectsOn;
       localStorage.setItem('kaiten-express:effects', this.effectsOn ? 'on' : 'off');
       const text = button.container.list.find(child=>child instanceof Phaser.GameObjects.Text);
       if (text instanceof Phaser.GameObjects.Text) text.setText(label());
     },16);
     return button.container;
+  }
+
+  private soundSettings(y: number): Phaser.GameObjects.Container[] {
+    const music = this.music;
+    if (!music) return [this.effectsButton(y)];
+    const label = () => music.enabled() ? 'Music on' : 'Music off';
+    const button = new Button(this, WIDTH / 2 + 76, y, 138, 40, label(), null,
+      {fill:0x508067,edge:0x9fc49c}, () => {
+        music.toggle();
+        button.setText(label());
+      }, 16);
+    return [this.effectsButton(y, WIDTH / 2 - 76), button.container];
   }
 
   private dialog(title: string): Phaser.GameObjects.Container {
@@ -1923,7 +1938,7 @@ export class GameScene extends Phaser.Scene {
   private openTitleMenu(): void {
     const layer = this.dialog('Sound');
     const close = new Button(this,WIDTH/2,colY(479),138,42,'Close',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
-    layer.add([this.effectsButton(colY(408)),close.container]);
+    layer.add([...this.soundSettings(colY(408)),close.container]);
   }
 
   private confirmRestart(): void {
@@ -1974,7 +1989,7 @@ export class GameScene extends Phaser.Scene {
     const nextGate = this.gateNeed(Math.min(LEVELS.length - 1, this.firstLocked()));
     const gateText = tune.rules.unlockAll || nextGate <= this.totalStars() ? `Stars ${this.totalStars()}` : `Stars ${this.totalStars()} / ${nextGate} to open more`;
     this.menu.push(this.hudText(WIDTH / 2, py + 68, 13, '#6a5a3a').setDepth(310).setText(gateText));
-    this.menu.push(this.effectsButton(py + 107));
+    this.menu.push(...this.soundSettings(py + 107));
     let taps=0,lastTap=0;
     title.setInteractive().on('pointerdown',()=>{
       const now=this.time.now;taps=now-lastTap<750?taps+1:1;lastTap=now;

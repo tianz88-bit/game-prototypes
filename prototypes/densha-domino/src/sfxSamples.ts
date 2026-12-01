@@ -14,15 +14,25 @@ export class GameSfx extends Sfx {
     super(scene, options);
     this.audio = (scene.sound as unknown as { context?: AudioContext }).context ?? null;
     const manifest = scene.cache.json.get('dd_manifest') as { path: string; hash?: string }[] | undefined;
-    if (!this.audio || !Array.isArray(manifest)) return;
+    if (!this.audio) return;
     const probe = new Audio();
     const ext = probe.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'mp3';
     // sfx-<name>.ogg, or numbered variants sfx-<name>-1.ogg, sfx-<name>-2.ogg picked at random.
     const pattern = new RegExp(`^loose/sfx-([a-z]+)(?:-\\d+)?\\.${ext}$`);
-    for (const entry of manifest) {
+    const samples: [string, string][] = [
+      ['orderup', new URL('../audio/orderup.mp3', import.meta.url).href],
+      ['chainpickup', new URL('../audio/chainpickup.mp3', import.meta.url).href],
+      ['perfectservice', new URL('../audio/perfectservice.mp3', import.meta.url).href],
+      ['onemorego', new URL('../audio/onemorego.mp3', import.meta.url).href],
+    ];
+    const bundled = new Set(samples.map(([name]) => name));
+    for (const entry of manifest ?? []) {
       const name = pattern.exec(entry.path)?.[1];
-      if (!name) continue;
+      if (!name || bundled.has(name)) continue;
       const url = 'assets/' + entry.path + (entry.hash ? '?v=' + encodeURIComponent(entry.hash) : '');
+      samples.push([name, url]);
+    }
+    for (const [name, url] of samples) {
       void fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((data) => this.audio!.decodeAudioData(data))
