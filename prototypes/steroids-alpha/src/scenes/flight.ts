@@ -3,6 +3,7 @@ import {resourceGlyph} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
 import { drawCombatImpact, drawShieldShatter,drawRamAttack } from '../render/combatEffects';
 import { EnergyFx } from '../render/energyFx';
+import { CelFx } from '../render/celFx';
 import { shipDestructionPose,SHIP_SMALL_BLASTS,SHIP_DESTRUCTION_MS } from '../render/shipDestruction';
 import type { CombatImpact } from '../render/combatEffects';
 import {drawEvolve,drawWarpCharge,drawWarpLaunch,drawCapitalEscort,shipTagClearance,EVOLVE_ART_MS,WARP_LAUNCH_ART_MS} from '../render/progressionArt';
@@ -81,6 +82,7 @@ const PLANET_TINT: Record<number, [number, number, number]> = { 1: [1.35, 0.72, 
 
 export class FlightScene extends Phaser.Scene {
   private energyFx!: EnergyFx;
+  private celFx!: CelFx;
   net!: NetClient;
   private planet!: PlanetId;
   private ground!: PlanetGround;
@@ -101,7 +103,7 @@ export class FlightScene extends Phaser.Scene {
   private hullHitAt=-1e9;
   private missileTrails = new Map<number, {x:number;y:number;at:number}[]>();
   private mineMotion = new Map<number,{x:number;y:number;movedAt:number}>();
-  private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; shatter?: boolean; combat?:CombatImpact; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
+  private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; ownHullHit?:boolean; shatter?: boolean; combat?:CombatImpact; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
   private explosions: Explosion[] = [];
   private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number}>();
   private deathSeen=new Map<number,number>();
@@ -255,6 +257,7 @@ export class FlightScene extends Phaser.Scene {
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
     this.world = this.add.graphics().setDepth(15);
     this.energyFx = new EnergyFx(this);
+    this.celFx = new CelFx(this);
     this.ordnanceCues = this.add.graphics().setDepth(27);
     // 3D rocks on WebGL2 (owner, 29 November 2026); painted, then pixel rocks, otherwise.
     this.rocks = rocks3dAvailable(this) ? new Rocks3D(this) : paintedRocksReady() ? new PaintedRocks(this) : new PixelRocks(this);
@@ -393,6 +396,7 @@ export class FlightScene extends Phaser.Scene {
     this.ground.update(w, h, this.view.k, this.frame);
 
     this.energyFx.begin();
+    this.celFx.begin();
     this.turretGfx.clear();
     const alive = new Set<number>();
     // Live ships follow snapshots; departure briefly retains only a cached visual after extraction.
@@ -443,7 +447,7 @@ export class FlightScene extends Phaser.Scene {
         if(f.id===this.net.myId)this.hullHitAt=this.time.now;
         const ship=this.shipAt.get(f.id);
         const angle=ship?Math.atan2(wrapDelta(f.y,ship.y,H),wrapDelta(f.x,ship.x,W)):0;
-        this.effects.push({x:f.x,y:f.y,at:this.time.now,r:30,ms:220,colour:0xffd49c,sparkAngle:angle});
+        this.effects.push({x:f.x,y:f.y,at:this.time.now,r:30,ms:220,colour:0xffd49c,sparkAngle:angle,ownHullHit:f.id===this.net.myId});
       } else if(f.kind==='spark')this.effects.push({x:f.x,y:f.y,at:this.time.now,r:24,ms:190,colour:0xffdfa3,sparkAngle:f.angle??0});
       else if (f.kind === 'explosion') {
         continue; // Staged collapse owns the small blasts and final explosion.
@@ -487,6 +491,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawShipDeaths();
     this.drawWorld();
     this.energyFx.end();
+    this.celFx.end();
     this.landingGfx.clear();
     this.landingSparks=this.landingSparks.filter(s=>this.time.now-s.at<LANDING_SPARK_MS);
     for(const spark of this.landingSparks){const at=this.toScreen(spark.x,spark.y);if(at.visible)drawLandingSpark(this.landingGfx,at.x,at.y,at.scale,this.time.now-spark.at,spark.heading);}
@@ -1982,9 +1987,12 @@ export class FlightScene extends Phaser.Scene {
       const at = this.toScreen(x.x, x.y);
       if (!at.visible) continue;
       const t = x.age / x.life;
-      this.energyFx.burst(at.x, at.y, (x.capital?178:148) * at.scale * x.scale, t, 0xff733c);
-      g.lineStyle(Math.max(1,1.6*at.scale),0xffd18b,Math.max(0,.45-t));
-      for(let i=0;i<6;i++){g.beginPath();g.arc(at.x,at.y,(20+220*t)*at.scale*x.scale,i*Math.PI/3,i*Math.PI/3+.5);g.strokePath();}
+      if (!this.celFx.enabled || x.capital)
+        this.energyFx.burst(at.x, at.y, (x.capital?178:148) * at.scale * x.scale, t, 0xff733c);
+      if (!this.celFx.enabled || x.capital) {
+        g.lineStyle(Math.max(1,1.6*at.scale),0xffd18b,Math.max(0,.45-t));
+        for(let i=0;i<6;i++){g.beginPath();g.arc(at.x,at.y,(20+220*t)*at.scale*x.scale,i*Math.PI/3,i*Math.PI/3+.5);g.strokePath();}
+      }
       for (const s of x.sparks) {
         const a = 1 - x.age / s.life;
         if (a <= 0) continue;
@@ -2013,7 +2021,17 @@ export class FlightScene extends Phaser.Scene {
           true,
         );
       }
-      drawExplosionCore(g,{...at,scale:at.scale*x.scale},t);
+      if (this.celFx.enabled && !x.capital) {
+        const extent=at.scale*x.scale, age=x.age;
+        this.celFx.draw('smoke',at.x+10*extent,at.y+7*extent,145*extent,114*extent,.28,(age-.10)/.71);
+        this.celFx.draw('blast',at.x,at.y,165*extent,137*extent,-.25,age/.36);
+        if(age<.085){
+          const flash=1-age/.085, ray=40*extent;
+          g.lineStyle(Math.max(1,3*extent),0xfff4d5,flash)
+            .lineBetween(at.x-ray,at.y+ray*.09,at.x+ray,at.y-ray*.09)
+            .lineBetween(at.x-ray*.15,at.y-ray*.63,at.x+ray*.15,at.y+ray*.63);
+        }
+      } else drawExplosionCore(g,{...at,scale:at.scale*x.scale},t);
     }
     this.effects = this.effects.filter((e) => this.time.now - e.at < e.ms);
     for (const e of this.effects) {
@@ -2024,12 +2042,17 @@ export class FlightScene extends Phaser.Scene {
       if(e.progression==='evolve'){drawEvolve(g,at,k,e.r,e.palette);continue;}
       if(e.progression==='warp'){drawWarpLaunch(g,at,k,e.r,e.palette);continue;}
       if(e.combat){
-        if(e.combat==='missile'||e.combat==='mine'||e.combat==='nova'||e.combat==='ram')
+        if((!this.celFx.enabled||e.combat==='nova')&&(e.combat==='missile'||e.combat==='mine'||e.combat==='nova'||e.combat==='ram'))
           this.energyFx.burst(at.x,at.y,e.r*at.scale*.94,k,e.colour);
         drawCombatImpact(g,at,k,e.combat,e.r,e.colour);continue;
       }
       if(e.shatter){drawShieldShatter(g,at,k,e.r);continue;}
-      if(e.sparkAngle!==undefined){drawHitSpark(g,{...at,scale:at.scale*clientTune.render.hitSparkScale},k,e.sparkAngle,e.x+e.y);continue;}
+      if(e.sparkAngle!==undefined){
+        const hero=this.celFx.enabled && e.ownHullHit;
+        if(hero)this.celFx.draw('hull',at.x,at.y,66*at.scale,47*at.scale,e.sparkAngle,k);
+        const size=this.celFx.enabled&&!hero?.73:1;
+        drawHitSpark(g,{...at,scale:at.scale*clientTune.render.hitSparkScale*size},k,e.sparkAngle,e.x+e.y);continue;
+      }
       g.lineStyle(3, e.colour, (1 - k) * (e.chips ? .4 : 1));
       g.strokeCircle(at.x, at.y, e.r * (0.4 + k) * at.scale);
       if (e.heal) {
@@ -2069,7 +2092,7 @@ export class FlightScene extends Phaser.Scene {
       }
       const bolt={...head,scale:head.scale*size};
       const light=b.mine?(b.look===1?0xa7a0ff:0x54cdff):(b.tower?0xffae6d:0xff745d);
-      this.energyFx.bolt(bolt,tail,light,!!b.small,!!b.tower);
+      this.energyFx.bolt(bolt,tail,light,!!b.small,!!b.tower,this.celFx.enabled?.42:1);
       drawBullet(g,bolt,tail,b.mine,!!b.small,b.look??0,!!b.tower);
     }
     // Missiles and mines. Missiles are carried forward from the last snapshot so they fly smoothly.

@@ -127,11 +127,11 @@ export class EnergyFx {
       .setTint(colour).setAlpha(Math.min(1, alpha)).setVisible(true);
   }
 
-  bolt(head: { x: number; y: number; scale: number }, tail: { x: number; y: number }, colour: number, small: boolean, tower = false): void {
+  bolt(head: { x: number; y: number; scale: number }, tail: { x: number; y: number }, colour: number, small: boolean, tower = false, strength = 1): void {
     const dx = head.x - tail.x, dy = head.y - tail.y, k = head.scale;
     const length = Math.max(Math.hypot(dx, dy) * (tower ? 2.15 : 1.5), 16 * k);
     this.draw(0, head.x - dx * .40, head.y - dy * .40, length, Math.max(4, (tower ? 22 : small ? 6 : 15) * k),
-      Math.atan2(dy, dx), colour, small ? .56 : .91);
+      Math.atan2(dy, dx), colour, (small ? .56 : .91) * strength);
   }
 
   exhaust(x: number, y: number, length: number, width: number, angle: number, lag: number, colour: number, alpha: number): void {

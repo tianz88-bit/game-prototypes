@@ -19,6 +19,7 @@ import { hoverLightTexture } from './hoverLight';
 import { ThrusterVFX,exhaustSpeedBand } from './thrusters';
 import type { NozzleOrigin, ThrusterInput } from './thrusters';
 import { energyFxFor } from './energyFx';
+import { celFxFor } from './celFx';
 
 const SHIP_DEPTH = 20;
 
@@ -255,6 +256,15 @@ export class ShipView {
     }
     this.container.setPosition(x, y).setScale(scale);
     this.updateExhaust(dt / 1000, at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
+    const cel = !at.destroying && !at.warpForeground ? celFxFor(this.scene) : undefined;
+    if (cel) for (const { m, img } of this.parts) {
+      if (m.asset !== 'gun') continue;
+      const age = timeMs - (this.firedAt[m.side ?? 1] ?? -1e9);
+      if (age < 0 || age >= 94) continue;
+      const a = img.rotation - Math.PI / 2, reach = img.displayHeight * .46;
+      const px = x + (img.x + Math.cos(a) * reach) * scale, py = y + (img.y + Math.sin(a) * reach) * scale;
+      cel.draw('muzzle', px, py, 45 * at.scale, 26 * at.scale, a, age / 94, alpha);
+    }
     // Short square muzzle glints share the existing exhaust Graphics and its transit opacity.
     for (const {m,img} of this.parts) if (!at.destroying&&m.asset === 'turret-head' && Number(m.id.slice(-1)) < this.activeTurrets) {
       const age=timeMs-(this.turretFiredAt[Number(m.id.slice(-1))]??-1e9);
@@ -307,9 +317,10 @@ export class ShipView {
     this.exhaust.update(dt, demand, nozzles, clientTune.render.thrusterTopSpeedStretch, clientTune.render.thrusterDashStretch);
     const g = this.exhaustGfx;
     const energy = at.visible && !at.warpForeground && !at.destroying ? energyFxFor(this.scene) : undefined;
+    const cel = !at.warpForeground && !at.destroying ? celFxFor(this.scene) : undefined;
     g.clear();
     const s = at.scale;
-    if (!energy || demand.off) this.exhaustHeading = [null, null];
+    if ((!energy && !cel) || demand.off) this.exhaustHeading = [null, null];
     const rect = (cx: number, cy: number, w: number, h: number, a: number, oy = 0): void => {
       // A rotated rectangle as four points; oy shifts it along its own length (for the flash blocks).
       const c = Math.cos(a);
@@ -324,19 +335,35 @@ export class ShipView {
     };
     for(let i=0;i<nozzles.length && !demand.off;i++){
       const n=nozzles[i],a=n.angle*Math.PI/180,len=n.width*(this.exhaust.strong[i]?1.5: .7)*(boosting?1.6:1);
+      const hot = boosting || this.exhaust.strong[i] || demand.speedBand === 'fast';
+      const slow = demand.speedBand === 'slow' && !hot;
+      const previous = this.exhaustHeading[i] ?? a;
+      const lag = Phaser.Math.Clamp(Phaser.Math.Angle.Wrap(previous - a), -.95, .95);
+      this.exhaustHeading[i] = a + lag * Math.exp(-dt * 12);
+      if (cel) {
+        const frame = (timeMs / (hot ? 220 : 310) + i*.13) % 1;
+        const sputter = slow && frame > .63 ? .49 : 1;
+        const px=at.x+n.x*s, py=at.y+n.y*s, width=n.width*s;
+        const tail=a+Math.PI/2, reach=width*(hot?3.9:slow?1.02:1.83)*sputter;
+        cel.draw(hot ? 'thrust' : slow ? 'slow' : 'cruise', px, py, reach, width*(hot?1.45:slow?.66:.93),
+          tail, frame, at.opacity??1);
+        if (hot && Math.abs(lag) > .07 && frame < .82) {
+          const drift=tail+lag, distance=reach*(.70+frame*.45);
+          cel.draw('cruise', px+Math.cos(drift)*distance, py+Math.sin(drift)*distance,
+            width*1.04, width*.49, drift, (frame+.29)%1, (1-frame/.82)*.64*(at.opacity??1));
+        }
+      }
       if (energy) {
-        const hot = boosting || this.exhaust.strong[i] || demand.speedBand === 'fast';
-        const slow = demand.speedBand === 'slow' && !hot;
         const flavour = hot ? 0x64caff : slow ? 0xa98eff : 0x51dec0;
         const colour = hot ? this.exhaust.palette?.[0] ?? flavour : flavour;
-        const previous = this.exhaustHeading[i] ?? a;
-        const lag = Phaser.Math.Clamp(Phaser.Math.Angle.Wrap(previous - a), -.95, .95);
-        this.exhaustHeading[i] = a + lag * Math.exp(-dt * 12);
         energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(hot?2.7:slow?.85:1.45),
-          n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour, (hot?.95:slow?.36:.50)*(at.opacity??1));
+          n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour,
+          (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1));
       }
-      g.fillStyle(0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
-      g.fillStyle(0xe8fdff,.85);rect(n.x,n.y,n.width*.24,n.width*.38,a,n.width*.12);
+      if (!cel) {
+        g.fillStyle(0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
+        g.fillStyle(0xe8fdff,.85);rect(n.x,n.y,n.width*.24,n.width*.38,a,n.width*.12);
+      }
     }
     if(boosting){const a=angle*Math.PI/180,dx=-Math.sin(a),dy=Math.cos(a),sx=Math.cos(a),sy=Math.sin(a);
       g.lineStyle(Math.max(1,s*2),0x9befff,.4);
@@ -352,6 +379,10 @@ export class ShipView {
       const t = f.age / f.life;
       const size = Math.min(f.width,18*(f.particleScale??1)) * (0.8 + t * 1.2);
       const a = (f.angle * Math.PI) / 180;
+      if(cel){
+        cel.draw('ignition',at.x+f.x*s,at.y+f.y*s,size*s*2.4,size*s*1.75,a+Math.PI/2,t,at.opacity??1);
+        continue;
+      }
       energy?.burst(at.x+f.x*s,at.y+f.y*s,size*s*2.4,t,0x70d9ff);
       g.fillStyle(0x73cfff, (1 - t) * 0.85);
       rect(f.x, f.y, size, size * 0.5, a, size * 0.25);
@@ -381,16 +412,19 @@ export class ShipView {
     g.setVisible(at.visible && !at.destroying && !at.warpForeground && this.shieldHits.length > 0);
     if (!at.visible || at.destroying || at.warpForeground || !this.shieldHits.length) return;
     const R = clientTune.render.shipRingRadius * this.sizeRatio * clientTune.render.shipScale * at.scale * 1.2;
+    const cel=celFxFor(this.scene);
     let bubble = 0;
     for (const h of this.shieldHits) bubble = Math.max(bubble, 1 - (timeMs - h.at) / LIFE);
     // Body and rim glow.
-    g.fillStyle(this.shield.body, 0.16 * bubble);
+    g.fillStyle(this.shield.body, (cel ? .083 : .16) * bubble);
     g.fillCircle(at.x, at.y, R);
     for (let k = 0; k < 3; k++) {
-      g.lineStyle(6 - k * 1.4, this.shield.rim, (0.12 + k * 0.12) * bubble);
+      g.lineStyle(6 - k * 1.4, this.shield.rim, (cel ? .5 : 1) * (0.12 + k * 0.12) * bubble);
       g.strokeCircle(at.x, at.y, R - k * 1.5);
     }
     for(const hit of this.shieldHits){const fade=1-(timeMs-hit.at)/LIFE;
+      const impact=(timeMs-hit.at)/245, dx=Math.cos(hit.angle), dy=Math.sin(hit.angle);
+      if(cel)cel.draw('shield',at.x+dx*R*.94,at.y+dy*R*.94,R*.95,R*1.55,hit.angle,impact,at.opacity??1);
       g.lineStyle(Math.max(1,at.scale*3),this.shield.flash,fade*.8);g.beginPath();g.arc(at.x,at.y,R,hit.angle-.28,hit.angle+.28);g.strokePath();}
     // Hex cells on the sphere: centres on a flat hex grid in sphere-angle units (|p| = 1 is the rim),
     // mapped by the orthographic view of a sphere: screen radius = sin(|p| x 90 degrees) x R.
