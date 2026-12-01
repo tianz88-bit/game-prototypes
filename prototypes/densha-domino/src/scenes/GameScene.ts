@@ -1075,15 +1075,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** "No gap!" on a honked train whose face is blocked: a cross on the cell in front of its face, and a pop. */
-  private noGap(v: TrainView, base: { x: number; y: number } = v.container): void {
+  private noGap(v: TrainView, dir: Dir, base: { x: number; y: number } = v.container): void {
     const t = v.def, half = t.len * this.cs / 2;
-    const fx = base.x + (t.axis === 'h' ? t.headDir * (half + this.cs / 2) : 0);
-    const fy = base.y + (t.axis === 'v' ? t.headDir * (half + this.cs / 2) : 0);
+    const fx = base.x + (t.axis === 'h' ? dir * (half + this.cs / 2) : 0);
+    const fy = base.y + (t.axis === 'v' ? dir * (half + this.cs / 2) : 0);
     const cross = makeBlockedIcon(this, this.cs * 0.66).setPosition(fx, fy).setDepth(245).setData('world', true);
     const { scaleX, scaleY } = cross;
     this.tweens.add({ targets: cross, scaleX: { from: scaleX * 0.5, to: scaleX }, scaleY: { from: scaleY * 0.5, to: scaleY }, duration: 150, ease: 'Back.Out' });
     this.tweens.add({ targets: cross, alpha: 0, delay: 1500, duration: 300, onComplete: () => cross.destroy() });
-    const labelY = t.axis === 'v' && t.headDir === -1 ? fy - this.cs * 0.42 - 12 : base.y - (t.axis === 'v' ? t.len : 1) * this.cs / 2 - 14;
+    const labelY = t.axis === 'v' && dir === -1 ? fy - this.cs * 0.42 - 12 : base.y - (t.axis === 'v' ? t.len : 1) * this.cs / 2 - 14;
     this.popLabel(base.x, labelY, 'No gap!', 1400);
   }
 
@@ -1267,7 +1267,7 @@ export class GameScene extends Phaser.Scene {
         if (!this.sfx.sample('stop', 1.15, 0.8)) this.sfx.miss();
         this.setMood('sad', 900);
         this.tweens.add({ targets: v.container, x: home.x, y: home.y, duration: f.motionBase, ease: 'Back.Out', onUpdate: () => v.touch() });
-        this.noGap(v, home);
+        this.noGap(v, dir, home);
       } });
   }
 
@@ -1276,6 +1276,7 @@ export class GameScene extends Phaser.Scene {
   // will do before release, simulated with the real rules: a path and a ghost where each moving train stops, an
   // "out" marker where a train leaves, a red cross where a face is blocked, and a one-line summary.
   private previewG?: Phaser.GameObjects.Graphics;
+  private previewMarkers?: Phaser.GameObjects.Container;
   private previewText?: Phaser.GameObjects.Text;
   private previewKey = '';
   private updatePreview(i: { x: number; y: number; dx: number; dy: number }): void {
@@ -1289,7 +1290,8 @@ export class GameScene extends Phaser.Scene {
     this.previewKey = key;
     this.previewG ??= this.add.graphics().setDepth(65);
     this.previewText ??= this.hudText(0, 0, 15, '#74435c').setDepth(247).setData('world', true).setPadding(8, 3, 8, 3).setBackgroundColor('rgba(255,249,238,0.95)');
-    const summary = this.drawMovePreview(this.previewG, train, dir);
+    this.previewMarkers ??= this.add.container(0, 0).setDepth(245).setData('world', true);
+    const summary = this.drawMovePreview(this.previewG, this.previewMarkers, train, dir);
     const v = this.views.get(train);
     if (v) this.previewText.setText(summary).setPosition(v.container.x, v.container.y - (def.axis === 'v' ? def.len : 1) * this.cs / 2 - 16).setVisible(true);
   }
@@ -1314,14 +1316,16 @@ export class GameScene extends Phaser.Scene {
   private clearPreview(): void {
     this.previewKey = '';
     this.previewG?.clear();
+    this.previewMarkers?.removeAll(true);
     this.previewText?.setVisible(false);
   }
   /** Draws the outcome of one swipe into g and returns a one-line summary. Shared with the tutorial hint. */
-  private drawMovePreview(g: Phaser.GameObjects.Graphics, train: number, dir: Dir): string {
+  private drawMovePreview(g: Phaser.GameObjects.Graphics, markers: Phaser.GameObjects.Container, train: number, dir: Dir): string {
     g.clear();
     const L = this.level, cs = this.cs, ox = this.ox, oy = this.oy;
     const rect = (id: number, pos: number) => { const d = L.trains[id]; return d.axis === 'h' ? { x: ox + pos * cs, y: oy + d.line * cs, w: d.len * cs, h: cs } : { x: ox + d.line * cs, y: oy + pos * cs, w: cs, h: d.len * cs }; };
-    const cross = (cx: number, cy: number) => { const k = cs * 0.2; g.lineStyle(cs * 0.13, 0xfff9ee, 1).lineBetween(cx - k, cy - k, cx + k, cy + k).lineBetween(cx - k, cy + k, cx + k, cy - k); g.lineStyle(cs * 0.07, 0xd9435e, 1).lineBetween(cx - k, cy - k, cx + k, cy + k).lineBetween(cx - k, cy + k, cx + k, cy - k); };
+    markers.removeAll(true);
+    const cross = (x: number, y: number) => markers.add(makeBlockedIcon(this, cs * 0.66).setPosition(x, y));
     const faceCell = (id: number, d: Dir) => { const t = L.trains[id], r = rect(id, this.state[id]); return t.axis === 'h' ? { x: d > 0 ? r.x + r.w + cs / 2 : r.x - cs / 2, y: r.y + cs / 2 } : { x: r.x + cs / 2, y: d > 0 ? r.y + r.h + cs / 2 : r.y - cs / 2 }; };
     if (!canRun(L, this.state, train, dir)) {
       const f = faceCell(train, dir); cross(f.x, f.y);
@@ -1743,8 +1747,9 @@ export class GameScene extends Phaser.Scene {
     g.lineStyle(5,0xfffcf3,1);g.strokeRoundedRect(x,y,w,h,11);g.lineStyle(2,0x853e68,1);g.strokeRoundedRect(x,y,w,h,11);
     // Path and destination of the hinted move (owner, 30 November 2026, after Food Fitter): where each moving train
     // stops, where trains leave, and a cross on a blocked face (the guided wrong move shows its own failure).
-    const path=this.add.graphics();this.drawMovePreview(path,m.train,m.dir);
-    const ring=this.add.container(0,0,[g,path]).setDepth(220);this.tweens.add({targets:ring,alpha:.88,duration:900,yoyo:true,repeat:-1,ease:'Sine.InOut'});this.hint=ring;
+    const path=this.add.graphics(), markers=this.add.container(0,0);
+    this.drawMovePreview(path,markers,m.train,m.dir);
+    const ring=this.add.container(0,0,[g,path,markers]).setDepth(220);this.tweens.add({targets:ring,alpha:.88,duration:900,yoyo:true,repeat:-1,ease:'Sine.InOut'});this.hint=ring;
     ring.once('destroy',()=>this.tweens.killTweensOf(ring));
     if(hasArt(this,'dd_glove')){
       const startX=v.container.x,startY=v.container.y;
@@ -1794,55 +1799,84 @@ export class GameScene extends Phaser.Scene {
     this.clearHint();
     this.coach.setText('');
     this.clearOverlay();
-    const dim=this.add.graphics().setDepth(300);dim.fillStyle(0x61485e,.38);dim.fillRect(0,0,WIDTH,HEIGHT);
+    const dim=this.add.graphics().setDepth(300);dim.fillStyle(0x483040,stars ? .60 : .38);dim.fillRect(0,0,WIDTH,HEIGHT);
     // Result panel: Codex's lacquered panel art with a title ribbon when loaded, else the drawn card.
     const panelArt = hasArt(this, 'panel_result');
     let panel: Phaser.GameObjects.GameObject;
-    if (panelArt) panel = this.add.image(WIDTH / 2, colY(400), 'panel_result').setDisplaySize(323, 280).setDepth(310);
+    const springEntrance = stars > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const starLeadMs = springEntrance ? 230 : 0;
+    const panelHeight = stars > 0 ? 400 : 280;
+    const panelTop = stars ? 214 : 260;
+    if (panelArt) panel = this.add.image(WIDTH / 2, colY(panelTop + panelHeight / 2), 'panel_result').setDisplaySize(stars ? 310 : 323, panelHeight).setDepth(310);
     else {
       const g = this.add.graphics().setDepth(310);
-      g.fillStyle(0x000000, 0.25).fillRoundedRect(colX(46), colY(268), BASE_W - 92, 280, 26);
-      g.fillStyle(0xfff8e6, 1).fillRoundedRect(colX(46), colY(260), BASE_W - 92, 280, 26);
+      g.fillStyle(0x000000, 0.25).fillRoundedRect(colX(46), colY(panelTop + 8), BASE_W - 92, panelHeight, 26);
+      g.fillStyle(0xfff8e6, 1).fillRoundedRect(colX(46), colY(panelTop), BASE_W - 92, panelHeight, 26);
       panel = g;
     }
-    const t = this.hudText(WIDTH / 2, panelArt ? colY(297) : colY(310), panelArt ? 21 : 28, '#74435c').setDepth(310);
+    const t = this.hudText(WIDTH / 2, panelArt ? colY(stars ? 278 : 297) : colY(stars ? 278 : 310), stars && title.length < 14 ? 30 : panelArt ? 21 : 28, '#74435c').setDepth(310);
     t.setText(title);
     const decorations:Phaser.GameObjects.GameObject[]=[];
+    if (stars > 0) {
+      if (this.textures.exists('stage_clear_stamp')) {
+        const stamp = this.add.image(WIDTH/2,colY(251),'stage_clear_stamp');
+        const scale = 246 / stamp.width;
+        stamp.setScale(scale);
+        decorations.push(stamp);
+        const caption = label === 'Back' ? title : 'Level ' + (this.levelIndex + 1) + (title === 'Perfect!' ? '   ·   Perfect!' : '');
+        t.setText(caption).setPosition(WIDTH/2,colY(299)).setFontSize(18).setColor('#85355c');
+        if (springEntrance) {
+          stamp.setAngle(-5).setScale(scale * .64).setAlpha(0);
+          this.tweens.add({targets:stamp,angle:0,alpha:1,scale,delay:95,duration:410,ease:'Back.Out',easeParams:[2.1]});
+        }
+      } else if (label !== 'Back') {
+        decorations.push(this.hudText(WIDTH/2,colY(249),12,'#974e56').setText('LEVEL ' + (this.levelIndex + 1)));
+      }
+      const ticket = this.add.graphics();
+      ticket.fillStyle(0xf5dcae).fillRoundedRect(colX(78),colY(411),234,64,12);
+      ticket.fillStyle(0xfff6e2).fillRoundedRect(colX(78),colY(408),234,64,12);
+      ticket.lineStyle(1,0xd9b88c).lineBetween(WIDTH/2,colY(420),WIDTH/2,colY(459));
+      decorations.push(ticket);
+    }
     if (stars > 0) for (let i = 0; i < 3; i++){
       const x=WIDTH/2+(i-1)*62,earned=i<stars,starArt=hasArt(this,'star_full');
+      const starY = colY(i === 1 ? 353 : 358);
       // Sparkle burst behind an earned star (art), drawn before the star so it sits underneath.
-      if(earned&&hasArt(this,'star_burst')){const burst=this.add.image(x,colY(390),'star_burst').setDisplaySize(110,110).setTint(0xffd04a).setAlpha(0);const b0=burst.scaleX;decorations.push(burst);this.tweens.add({targets:burst,alpha:{from:.9,to:0},scale:{from:b0*.5,to:b0*1.3},delay:i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionSlow,ease:'Sine.Out'});}
+      if(earned&&hasArt(this,'star_burst')){const burst=this.add.image(x,starY,'star_burst').setDisplaySize(110,110).setTint(0xffd04a).setAlpha(0);const b0=burst.scaleX;decorations.push(burst);this.tweens.add({targets:burst,alpha:{from:.9,to:0},scale:{from:b0*.5,to:b0*1.3},delay:starLeadMs+i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionSlow,ease:'Sine.Out'});}
       let star:Phaser.GameObjects.Image|Phaser.GameObjects.Graphics;
-      if(starArt)star=this.add.image(x,colY(390),earned?'star_full':'star_empty').setDisplaySize(60,60);
-      else{const g=this.add.graphics({x,y:colY(390)});this.drawStar(g,0,0,26,earned?0xffd04a:0xc9c2b0);star=g;}
+      if(starArt)star=this.add.image(x,starY,earned?'star_full':'star_empty').setDisplaySize(i === 1 ? 76 : 62,i === 1 ? 76 : 62);
+      else{const g=this.add.graphics({x,y:starY});this.drawStar(g,0,0,26,earned?0xffd04a:0xc9c2b0);star=g;}
       decorations.push(star);
       const s0=star.scaleX;
       if(earned){
-        star.setScale(s0*tune.feel.starStartScale).setY(colY(378)).setAlpha(0);
-        this.tweens.add({targets:star,scale:s0*tune.feel.starPeakScale,y:colY(390),alpha:1,delay:i*tune.feel.starStaggerMs,duration:tune.feel.motionFast,ease:tune.feel.uiEase,onComplete:()=>{
+        star.setScale(s0*tune.feel.starStartScale).setAngle((i-1)*15).setY(starY+18).setAlpha(0);
+        this.tweens.add({targets:star,scale:s0*tune.feel.starPeakScale,y:starY,angle:0,alpha:1,delay:starLeadMs+i*tune.feel.starStaggerMs,duration:tune.feel.motionFast,ease:tune.feel.uiEase,onComplete:()=>{
           if (this.sfx.has('perfectservice')) {
             if (i === 0) this.sfx.sample('perfectservice');
           } else if (!this.sfx.sample('star',[1,1.122,1.26][i])) {
             this.sfx.tone([523,659,784][i],.13,'sine',i===2?.23:.16);
           }
-          this.tweens.add({targets:star,scale:s0,duration:tune.feel.motionBase,ease:tune.feel.uiEase});
+          this.tweens.add({targets:star,scale:s0,duration:springEntrance?300:tune.feel.motionBase,ease:springEntrance?'Back.Out':tune.feel.uiEase});
         }});
       }
-      if(i<stars&&!hasArt(this,'star_burst')){const glint=this.add.graphics({x,y:colY(390)});glint.lineStyle(2,0xffdc80,.9);for(let n=0;n<8;n++){const a=n*Math.PI/4;glint.lineBetween(Math.cos(a)*30,Math.sin(a)*30,Math.cos(a)*37,Math.sin(a)*37);}glint.setScale(.6).setAlpha(0);decorations.push(glint);this.tweens.add({targets:glint,scale:1.45,alpha:{from:1,to:0},delay:i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionBase,ease:'Sine.Out'});}
+      if(i<stars&&!hasArt(this,'star_burst')){const glint=this.add.graphics({x,y:starY});glint.lineStyle(2,0xffdc80,.9);for(let n=0;n<8;n++){const a=n*Math.PI/4;glint.lineBetween(Math.cos(a)*30,Math.sin(a)*30,Math.cos(a)*37,Math.sin(a)*37);}glint.setScale(.6).setAlpha(0);decorations.push(glint);this.tweens.add({targets:glint,scale:1.45,alpha:{from:1,to:0},delay:starLeadMs+i*tune.feel.starStaggerMs+tune.feel.motionFast,duration:tune.feel.motionBase,ease:'Sine.Out'});}
     }
     else decorations.push(this.hudText(WIDTH / 2, colY(390), 15, '#795a68').setText(`Moves ${this.taps}   ·   Target ${this.par}`));
     if(stars){
       const record=this.save.records![this.level.name];
-      decorations.push(this.hudText(WIDTH/2,colY(344),16,'#74435c').setText('Moves '+this.taps+'   ·   Target '+this.par));
-      decorations.push(this.hudText(WIDTH/2,colY(430),16,'#74435c').setText('Best moves '+record.moves+'   ·   Longest chain '+record.chain));
-      if(label==='Levels'&&this.levelIndex<LEVELS.length-1)decorations.push(this.hudText(WIDTH/2,colY(451),12,'#74435c').setText('Next opens at '+this.gateNeed(this.levelIndex+1)+' stars'));
-      const replay=new Button(this,colX(129),colY(490),119,50,'Replay',null,{fill:0x8b416d,edge:0xba7b9f},()=>this.bus.emit({type:'restart'}),18);
+      decorations.push(this.hudText(WIDTH/2,colY(392),16,'#74435c').setText('Moves '+this.taps+'   ·   Target '+this.par));
+      for (const [x, caption, value] of [[137,'Best moves',record.moves],[253,'Longest chain',record.chain]] as const) {
+        decorations.push(this.hudText(colX(x),colY(429),13,'#815764').setText(caption));
+        decorations.push(this.hudText(colX(x),colY(451),21,'#633853').setText(String(value)));
+      }
+      if(label==='Levels'&&this.levelIndex<LEVELS.length-1)decorations.push(this.hudText(WIDTH/2,colY(489),12,'#74435c').setText('Next opens at '+this.gateNeed(this.levelIndex+1)+' stars'));
+      const replay=new Button(this,colX(133),colY(531),106,50,'Replay',null,{fill:0x8b416d,edge:0xba7b9f},()=>this.bus.emit({type:'restart'}),18);
       decorations.push(replay.container);
     }
-    const b = new Button(this, stars?colX(261):WIDTH/2, colY(stars?490:480), stars?119:220, stars?50:60, label, null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, onTap, 22);
+    const b = new Button(this, stars?colX(257):WIDTH/2, colY(stars?531:480), stars?106:220, stars?50:60, label, null, { fill: 0x2f9e5b, edge: 0x6dffa8 }, onTap, 22);
     const body=this.add.container(0,0,[panel,t,...decorations,b.container]).setDepth(310).setY(64).setAlpha(0);
     dim.setAlpha(0);this.tweens.add({targets:dim,alpha:1,duration:tune.feel.motionBase*.7});dim.once('destroy',()=>this.tweens.killTweensOf(dim));
-    this.tweens.add({targets:body,y:0,alpha:1,duration:tune.feel.motionBase,ease:'Back.Out'});
+    this.tweens.add({targets:body,y:0,alpha:1,duration:springEntrance?360:tune.feel.motionBase,ease:'Back.Out'});
     this.overlay.push(dim,body);
     for(const o of [body,...decorations])o.once('destroy',()=>this.tweens.killTweensOf(o));
     if(stars===3){
@@ -1850,12 +1884,12 @@ export class GameScene extends Phaser.Scene {
       if(sushiConfetti){
         // Sushi and petal confetti from Codex's sheet (6 frames), untinted.
         const c=this.add.particles(0,0,'confetti_sushi',{frame:['0','1','2','3','4','5'],emitting:false,maxParticles:tune.feel.confettiCount,lifespan:tune.feel.confettiMs,speedX:{min:-150,max:150},speedY:{min:-260,max:-90},gravityY:230,scale:{start:.42,end:.28},rotate:{start:0,end:540},alpha:{start:1,end:0}}).setDepth(330).setName('three-star-confetti');
-        const timer=this.tweens.addCounter({from:0,to:1,duration:tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,onComplete:()=>{c.explode(tune.feel.confettiCount/2,colX(65),colY(420));c.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));}});
+        const timer=this.tweens.addCounter({from:0,to:1,duration:starLeadMs+tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,onComplete:()=>{c.explode(tune.feel.confettiCount/2,colX(65),colY(420));c.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));}});
         c.once('destroy',()=>timer.stop());this.overlay.push(c);
       }
       if(!sushiConfetti){
       const confetti=this.add.particles(0,0,'px',{emitting:false,maxParticles:tune.feel.confettiCount,lifespan:tune.feel.confettiMs,speedX:{min:-150,max:150},speedY:{min:-260,max:-90},gravityY:230,scaleX:{start:1.7,end:.9},scaleY:{start:.65,end:.35},rotate:{start:0,end:540},alpha:{start:1,end:0},tint:[0xf18d9e,0xf5c854,0x78b9c3,0xb6a0d8,0xfff5dc]}).setDepth(330).setName('three-star-confetti');
-      const timer=this.time.delayedCall(tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,()=>{confetti.explode(tune.feel.confettiCount/2,colX(65),colY(420));confetti.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));});
+      const timer=this.time.delayedCall(starLeadMs+tune.feel.starStaggerMs*2+tune.feel.motionFast+tune.feel.motionBase+tune.feel.starHoldMs,()=>{confetti.explode(tune.feel.confettiCount/2,colX(65),colY(420));confetti.explode(tune.feel.confettiCount/2,colX(BASE_W-65),colY(420));});
       confetti.once('destroy',()=>timer.remove(false));this.overlay.push(confetti);
       }
     }
