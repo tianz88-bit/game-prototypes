@@ -1915,7 +1915,7 @@ export class GameScene extends Phaser.Scene {
   private soundSettings(y: number): Phaser.GameObjects.Container[] {
     const music = this.music;
     if (!music) return [this.effectsButton(y)];
-    const label = () => music.enabled() ? 'Music on' : 'Music off';
+    const label = () => music.enabled() ? 'BGM on' : 'BGM off';
     const button = new Button(this, WIDTH / 2 + 76, y, 138, 40, label(), null,
       {fill:0x508067,edge:0x9fc49c}, () => {
         music.toggle();
@@ -1936,7 +1936,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private openTitleMenu(): void {
-    const layer = this.dialog('Sound');
+    const layer = this.dialog('Audio settings');
     const close = new Button(this,WIDTH/2,colY(479),138,42,'Close',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
     layer.add([...this.soundSettings(colY(408)),close.container]);
   }
