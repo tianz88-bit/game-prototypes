@@ -1142,7 +1142,10 @@ export class GameScene extends Phaser.Scene {
             movingTrains.add(e.train);
             // Effects budget (owner, 30 November 2026): during the chain only the zoom and the exit counters react;
             // the named combo banner plays once when the move ends (see afterPlay).
-            if(movingTrains.size>=2)this.chainZoom(movingTrains.size,from.x,from.y);
+            if (movingTrains.size >= 2) {
+              this.chainZoom(movingTrains.size, from.x, from.y);
+              this.sfx.sample('chainpickup', 1, 0.65);
+            }
           }
           v.setTravel(e.dir);
           let scored=false;
@@ -1431,7 +1434,7 @@ export class GameScene extends Phaser.Scene {
     d.done[key] = Math.max(d.done[key] ?? 0, stars);
     this.persist();
     this.refreshHud();
-    this.sfx.cleared();
+    if (!this.sfx.has('perfectservice')) this.sfx.cleared();
     this.showOverlay(`Daily done · ${d.streak} day${d.streak === 1 ? '' : 's'}`, stars, 'Back', () => {
       this.clearOverlay();
       this.wipeTo(() => this.startLevel(this.save.level));
@@ -1464,8 +1467,11 @@ export class GameScene extends Phaser.Scene {
     this.deliverPlate(x,y);
     const steps=[0,2,4,7,9],k=n-1,semi=Math.floor(k/5)*12+steps[k%5];
     const freq=440*Math.pow(2,Math.min(semi,24)/12);
-    if(!this.sfx.sample('exit',1+Math.min(semi,24)/24))this.sfx.tone(freq,.09,'triangle',.17,freq*1.57);
-    this.sfx.tone(freq*2,.16,'sine',.14,undefined,.065);
+    const playedGoal = this.sfx.sample('orderup', 1, 0.8);
+    if (!playedGoal) {
+      if (!this.sfx.sample('exit', 1 + Math.min(semi,24)/24)) this.sfx.tone(freq,.09,'triangle',.17,freq*1.57);
+      this.sfx.tone(freq*2,.16,'sine',.14,undefined,.065);
+    }
     const big=final&&n>=tune.feel.bigChainTrains;
     const cx=Phaser.Math.Clamp(x,40,WIDTH-40),cy=Phaser.Math.Clamp(y,40,HEIGHT-40);
     const label=this.hudText(cx,cy,big?30:20+Math.min(n,6),'#fff7dc').setText('×'+n).setStroke('#74374a',5).setDepth(243).setData('world',true).setScale(.4);
@@ -1474,7 +1480,7 @@ export class GameScene extends Phaser.Scene {
     label.once('destroy',()=>this.tweens.killTweensOf(label));
     if(!big)return;
     this.hitStopUntil=performance.now()+f.hitStopMs;
-    if(!this.sfx.sample('win',1))this.sfx.tone(freq*1.5,.22,'sine',.15,undefined,.03);
+    if(!playedGoal && !this.sfx.sample('win',1))this.sfx.tone(freq*1.5,.22,'sine',.15,undefined,.03);
   }
 
   private showCombo(count:number):void {
@@ -1759,7 +1765,7 @@ export class GameScene extends Phaser.Scene {
     const nextOpen = this.levelIndex < LEVELS.length - 1 && this.isUnlocked(this.levelIndex + 1);
     this.save.level = nextOpen ? this.levelIndex + 1 : this.levelIndex;
     this.persist();
-    this.sfx.cleared();
+    if (!this.sfx.has('perfectservice')) this.sfx.cleared();
     this.showOverlay(this.taps===this.par?'Perfect!':'Level clear!',stars,nextOpen?'Next':'Levels',()=>{
       if(nextOpen)this.bus.emit({type:'next'});
       else {this.clearOverlay();this.menuPage=-1;this.openMenu();}
@@ -1770,7 +1776,7 @@ export class GameScene extends Phaser.Scene {
   private fail(): void {
     this.phase = 'failed';
     this.endAttempt(true);
-    this.sfx.miss();
+    if (!this.sfx.sample('onemorego')) this.sfx.miss();
     this.showOverlay('Out of moves', 0, 'Try again', () => this.bus.emit({ type: 'restart' }));
     this.setMood('sad');
   }
@@ -1811,7 +1817,11 @@ export class GameScene extends Phaser.Scene {
       if(earned){
         star.setScale(s0*tune.feel.starStartScale).setY(colY(378)).setAlpha(0);
         this.tweens.add({targets:star,scale:s0*tune.feel.starPeakScale,y:colY(390),alpha:1,delay:i*tune.feel.starStaggerMs,duration:tune.feel.motionFast,ease:tune.feel.uiEase,onComplete:()=>{
-          if(!this.sfx.sample('star',[1,1.122,1.26][i]))this.sfx.tone([523,659,784][i],.13,'sine',i===2?.23:.16);
+          if (this.sfx.has('perfectservice')) {
+            if (i === 0) this.sfx.sample('perfectservice');
+          } else if (!this.sfx.sample('star',[1,1.122,1.26][i])) {
+            this.sfx.tone([523,659,784][i],.13,'sine',i===2?.23:.16);
+          }
           this.tweens.add({targets:star,scale:s0,duration:tune.feel.motionBase,ease:tune.feel.uiEase});
         }});
       }
