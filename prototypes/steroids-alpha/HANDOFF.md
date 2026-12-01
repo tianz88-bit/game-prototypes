@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-01 claude handling epoch 8: mine range, slower turning
+DID: Owner 1 Dec. Mines track from further away (mine.seekRange 260 to 400; seek speed unchanged). Fighters turn slower: Sparrow/Falcon ship.turnRate 3.2 to 2.7, Bat 5.44 to 4.2. Evolutions turn much slower: Battlecruiser 1.76 to 1.1, Missile Cruiser 1.4 to 0.9 (its missiles' homing turn 4.2 unchanged). Balance epoch 8 (shop.balanceVersion 8) applies these to published live configs on deploy.
+FILES: tune.json, sim/liveConfig.ts (epoch 8 take-list), scripts/test-steroids-progression-balance.mjs (Bat faster than Falcon but under 1.7x; capitals at most 0.45x fighter turn).
+SEAM: none.
+CROSS: none. Gates pass except test-steroids-speed-grip.mjs (lab), which already fails on main ("fast flight has substantially more drift than cruise").
+FOR codex: the lab speed-grip test fails on main before this change; worth a look when you next touch the lab.
+
 ## 2026-11-29 claude Arena: 5v5 team deathmatch planet
 DID: Owner 29 Nov. New Arena planet on the Warp map opens a lobby (two team columns, join side, host-only "fill with bots" checkbox, 30 s countdown once each side has a pilot or bots are on, 3 s when 10/10, Leave). At zero the sides auto-balance and a fresh match room is created per match; pilots join it with one-use seat tickets. Match: 15 s seat wait, 5 s countdown, 5-minute round, team kill score, 5 s respawn at the side's spawn keeping level and cards, minerals drop on death, no warp and no banking, MVP (kills, then damage, then fewest deaths) shown as ♛ on name tags and tracked by the bounty marker, 12 s summary (winner or draw, MVP, your stats), then back to the lobby; the room closes for good.
 FILES: server/src/arenaLobby.ts (new), server/src/room.ts (setupArena, stepArena, scoreArena, arenaFrame, tickets in join), server/src/index.ts (/arena/lobby, /ws/arena?match=&ticket=, /planets arena count), sim/planets.ts (arena, isTeamPlanet), sim/world.ts (teamMode, hit dmg), sim/bots.ts, sim/protocol.ts (CLOSE 4010/4011), tune.json arena, sim/liveConfig.ts, src/scenes/arenaLobby.ts (new), src/scenes/flight.ts (drawArena, crown, lobby return), src/net/client.ts (ArenaView, seat), src/scenes/menu.ts, src/render/stellarMap.ts (six planets), scripts/test-steroids-arena.mjs.
@@ -112,10 +119,3 @@ FILES: Cruiser asset manifest, mount and calibration, shared ship/world/protocol
 SEAM: Protocol34 appends missileFireCd to keep gun cooldown independent of missile spacing and ammo reload. Paired client/Worker release required.
 CROSS: Ship input, sim/world, wire, and lab. Sparrow source PNG reused via the existing hash-verified asset staging. No new upload.
 FOR claude: Pending release. Gun has Sparrow cadence, heat and drift. Missile payload, refill, and cruiser ram damage preserve their own tuning.
-
-## 2026-11-19 codex combined LIVE release PR588
-DID: Itch r0109/Worker protocol33/Pages deployed. Bat now has Falcon primary damage and its existing shields and agility. Also shipped pickups, tutorial, missile fixes, economy and fighter shields.
-FILES: Pickup art manifest/render/HUD, local tutorial, room/sim/net, tune/live config and lab. Release proof in ../steroids-alpha-lab/combined-release-proof.json.
-SEAM: Protocol33 paired release, authoritative pickup motion and fuel metadata; economy epoch4 migration; Bat parity, independent resource budgets and cruiser refill scoped to each chassis.
-CROSS: Local type/build/sim/config/bank/rig/evolution checks, actual Room browser fixtures, and public checks. Itch/Worker/Pages runs 44475904101/44475903983/44475904099 all succeeded.
-FOR claude: Deferred backlog summarizes the released values and links the proof. Owner will sync later.
