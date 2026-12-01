@@ -56,7 +56,7 @@ export function upgradeConfig(input: unknown): unknown {
   }
   // Run economy epoch 5 (owner, 19 November 2026): minerals are the only run currency, banked on
   // warp-out. Older records take the whole approved economy once; later owner edits survive.
-  if (value.tune && [undefined, 2, 3, 4, 5, 6].includes(oldBalance)) {
+  if (value.tune && [undefined, 2, 3, 4, 5, 6, 7].includes(oldBalance)) {
     const d = defaultConfig().tune, v = value.tune;
     const take = (group: string, keys: string[]) => { if (v[group]) for (const k of keys) v[group][k] = structuredClone((d as any)[group][k]); };
     take('shop', ['turretCosts','turretFloors','shieldCosts','shieldFloors','damageCosts','damageFloors','missileCosts','missileFloors','mineCosts','mineFloors','holdBase','holdPerUpgrade','levelUp','levelXpBase','levelXpGrowth','levelEvolutionWeight','damagePerTier','shieldPerLevel','shieldPassiveLevels','balanceVersion']);
@@ -75,6 +75,13 @@ export function upgradeConfig(input: unknown): unknown {
     // Warzone epoch 7 (owner, 28 November 2026): one bot a side, a longer outcome summary.
     take('siege', ['botsPerSide','overSeconds']);
     take('mine', ['refillSeconds']);
+    // Handling epoch 8 (owner, 1 December 2026): mines track from further away; fighters turn slower
+    // (the Bat most); evolutions turn much slower.
+    take('mine', ['seekRange']);
+    take('ship', ['turnRate']);
+    take('interceptor', ['turnRate']);
+    take('battlecruiser', ['turnRate']);
+    take('missileCruiser', ['turnRate']);
     if (v.hotZone) v.hotZone.mineralMultiplier = v.hotZone.salvageMultiplier ?? d.hotZone.mineralMultiplier;
   }
   if ([2, 3].includes(value.tune?.shop?.balanceVersion)) {

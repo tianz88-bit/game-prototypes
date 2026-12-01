@@ -14,7 +14,10 @@ assert.deepEqual([0,1,3].map(c=>fighter(c).shield),[75,52.5,75]);
 for (const tier of [0,4]) {
  assert.equal(measure(1,tier).primaryDps60,measure(0,tier).primaryDps60,'Bat and Falcon share primary DPS');
 }
-assert.equal(S.shipMotion(1,t).turnRate,S.shipMotion(0,t).turnRate*1.7);
+// Handling epoch 8 (owner, 1 December 2026): the Bat stays the more agile fighter, but by less than the old 1.7x.
+assert(S.shipMotion(1,t).turnRate>S.shipMotion(0,t).turnRate&&S.shipMotion(1,t).turnRate<S.shipMotion(0,t).turnRate*1.7,'Bat turns faster than Falcon, by less than 1.7x');
+// Evolutions turn much slower than fighters.
+for(const c of[2,4])assert(S.shipMotion(c,t).turnRate<=S.shipMotion(0,t).turnRate*.45,'capital ships turn much slower');
 assert.equal(S.maxShield({chassis:2,shieldTier:0,xp:0},t),t.ship.maxShield*t.battlecruiser.shieldFactor,'capital shield at level 0');
 assert.equal(S.maxShield({chassis:4,shieldTier:0,xp:0},t),t.ship.maxShield*t.missileCruiser.shieldFactor);
 assert.equal(S.maxShield({chassis:3,shieldTier:0,xp:S.xpForLevel(20,t)},t),t.ship.maxShield+t.ship.fighterShieldBonus+t.shop.shieldPerLevel*t.shop.shieldPassiveLevels,'passive shield stops after shieldPassiveLevels');

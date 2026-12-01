@@ -1,5 +1,7 @@
 ## Current milestone
 
+Handling epoch 8 (owner, 1 December 2026): mines track from 400 (was 260); fighters turn slower (Sparrow/Falcon 2.7, Bat 4.2); evolutions turn much slower (Battlecruiser 1.1, Missile Cruiser 0.9). See HANDOFF 2026-12-01.
+
 Mobile startup recovery for the itch client. A visible loading screen remains until the first game frame. A graphics startup error or stall retries once with Canvas. A failed retry exposes a Reload game button.
 
 Owner approved the emissive laser, booster and explosion effects for the live client. The Arena, 3D rocks, Warzone and network changes below are included in the release baseline.
@@ -69,6 +71,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- scripts/test-steroids-speed-grip.mjs (lab) fails on main: "fast flight has substantially more drift than cruise". Pre-existing, not from epoch 8.
 
 - Arena has no in-match Leave button (like the Warzone): pilots leave by closing the tab or waiting for the round end. Disconnecting keeps the 60 s rejoin window.
 - Bots respawn fresh (level 0); humans keep their level and cards.
