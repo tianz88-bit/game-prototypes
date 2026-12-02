@@ -71,6 +71,9 @@ const COACH: Record<number, string[]> = {
 /** Guided wrong move: on these levels the glove first points at a move that fails; the board then rewinds for free. */
 const TRAPS: Record<number, { letter: string; dir: Dir }> = {
   3: { letter: 'A', dir: -1 },
+  // Back It Up (playtest, 2 December 2026: backing toward the teapot looked like a mistake): the glove first swipes B
+  // forward into C. That bumps with No gap! and uses no move, so there is nothing to rewind; the coach then asks to back up.
+  4: { letter: 'B', dir: 1 },
   5: { letter: 'D', dir: 1 },
 };
 
@@ -630,7 +633,9 @@ export class GameScene extends Phaser.Scene {
     this.refreshDailyBadge();
     // "· N left" counts moves left before the limit; only while playing (it read as trains left on a result screen).
     const near = (this.phase === 'play' || this.phase === 'animating') && this.limit - this.taps <= 2;
-    this.hudTaps.setText(`Moves ${this.taps} / ${this.par}` + (near ? `  ·  ${Math.max(0, this.limit - this.taps)} left` : '')).setColor(near ? '#c0405e' : '#74435c');
+    const movesLeft = Math.max(0, this.limit - this.taps);
+    // Says "moves" (playtest, 2 December 2026: "· 2 left" read as trains left).
+    this.hudTaps.setText(`Moves ${this.taps} / ${this.par}` + (near ? `  ·  ${movesLeft} ${movesLeft === 1 ? 'move' : 'moves'} left` : '')).setColor(near ? '#c0405e' : '#74435c');
     this.trainsText.setText(`× ${left}`);
     // Stars meter (owner, 29 November 2026: it read backwards): starts full and drains as moves are used. A star
     // sits where the bar ends at each threshold (3 at par, 2 at par + starSlack, 1 at the limit) and stays lit while
@@ -1093,6 +1098,15 @@ export class GameScene extends Phaser.Scene {
     const v = this.views.get(train);
     if (!v) return;
     this.blockedJolt(v, dir);
+    // Guided wrong move that is a bump (Back It Up): mark it done and show the real first move after the jolt.
+    const trap = TRAPS[this.levelIndex];
+    if (trap && this.trapLevel !== this.levelIndex && this.taps === 0 && v.def.letter === trap.letter && dir === trap.dir) {
+      this.trapLevel = this.levelIndex;
+      this.clearHint();
+      this.coach.setText('');
+      const level = this.levelIndex;
+      this.timers.push(this.time.delayedCall(700, () => { if (this.levelIndex === level && this.phase === 'play' && this.taps === 0) this.updateCoach(); }));
+    }
   }
 
   /** A short readable pop (light backing so it never sits directly on game art). */
@@ -1754,7 +1768,7 @@ export class GameScene extends Phaser.Scene {
       // Back It Up: B has no run-up against C; a forward swipe shows "No room!". Backing it up is the lesson.
       const b=byLetter('B');
       const backed=!!b&&this.state[b.id]!==GONE&&this.state[b.id]<b.start;
-      this.coach.setText(backed?'Now bump!':'Back it up');
+      this.coach.setText(trapActive?'Try this':backed?'Now bump!':this.trapLevel===this.levelIndex?'No gap! Back up':'Back it up');
     }
     if(this.levelIndex===5){
       const a=byLetter('A');
