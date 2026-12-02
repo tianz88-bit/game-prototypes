@@ -11,12 +11,12 @@
     "starSlack": 1,
     "heartsMax": 5,
     "heartRefillMinutes": 25,
-    "heartFreeLevels": 10,
+    "heartFreeLevels": 20,
     "heartAdsPerDay": 5,
     "freeUndos": 3,
     "unlockAll": 0,
     "gateEvery": 10,
-    "gateStars": 20,
+    "gateStars": 12,
     "followAfterSide": 1
   },
   "feel": {

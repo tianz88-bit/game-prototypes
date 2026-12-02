@@ -17,6 +17,7 @@ import { drawYard } from '../render/yard';
 import {preloadArt,registerArt,hasArt} from '../render/art';
 import {makeBlockedIcon, makeIcon, makeCustomer, CUSTOMERS, type IconKind} from '../render/icons';
 import { tune } from '../tune';
+import { track, type AnalyticsName } from '../analytics';
 import { VERSION_STAMP } from '../version.generated';
 
 /** On phones and tablets, ask for real fullscreen when the player starts. Unsupported (iPhone Safari) or refused requests are ignored. */
@@ -181,6 +182,10 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     registerArt(this);
+    // A page closed or hidden mid-attempt (mobile tabs are often discarded without an unload) counts as a quit.
+    const onHide = () => { if (this.taps > 0 && (this.phase === 'play' || this.phase === 'animating')) this.report('level_quit', { reason: 'close' }); };
+    window.addEventListener('pagehide', onHide);
+    this.events.once('shutdown', () => window.removeEventListener('pagehide', onHide));
     const cam = this.cameras.main;
     cam.setZoom(PIXEL_RATIO);
     cam.centerOn(WIDTH / 2, HEIGHT / 2);
@@ -383,16 +388,28 @@ export class GameScene extends Phaser.Scene {
       const drift=window.matchMedia('(prefers-reduced-motion: reduce)').matches?undefined:this.tweens.addCounter({from:0,to:2*cell*n*PIXEL_RATIO,duration:48000,repeat:-1,onUpdate:(tw)=>{const v=tw.getValue()??0;pattern.setTilePosition(v,v*.5);}});
       pattern.once('destroy',()=>drift?.stop());
     }
-    // Noren (sushi-shop curtain) hangs above the logo; on the board it hid behind the top-row buttons.
-    if(hasArt(this,'noren')){const nw=Math.min(BASE_W-80,280);layers.push(this.add.image(WIDTH/2,colY(150),'noren').setDisplaySize(nw,nw*120/600));}
+    const still=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Noren (sushi-shop curtain) hangs from the top edge like a shop entrance, swaying gently (owner, 2 December 2026:
+    // floating mid-screen it read as three boxes). On the board it hid behind the top-row buttons.
+    if(hasArt(this,'noren')){
+      const nw=Math.min(WIDTH-16,460),noren=this.add.image(WIDTH/2,0,'noren').setOrigin(.5,0).setDisplaySize(nw,nw*120/600);
+      layers.push(noren);
+      if(!still){const sway=this.tweens.add({targets:noren,angle:{from:-.8,to:.8},duration:3200,yoyo:true,repeat:-1,ease:'Sine.InOut'});noren.once('destroy',()=>sway.stop());}
+    }
     layers.push(this.hudText(WIDTH/2,HEIGHT-22,12,'#9a7486').setText('Daily-Daily Games 2026'));
-    const title = createTitleArt(this, WIDTH / 2, colY(335), BASE_W - 32)
-      ?? this.hudText(WIDTH / 2, colY(335), 40, '#74374a').setText('Kaiten Express');
-    const start=new Button(this,WIDTH/2,colY(525),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
+    const title = createTitleArt(this, WIDTH / 2, colY(310), BASE_W - 32)
+      ?? this.hudText(WIDTH / 2, colY(310), 40, '#74374a').setText('Kaiten Express');
+    const start=new Button(this,WIDTH/2,colY(495),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
       this.titleOpen=false;this.music?.playGameplay();cover.destroy();requestFullscreenOnTouch();
     },23);
-    const menu = new Button(this,56,30,94,38,'Menu',null,{fill:0x508067,edge:0x9fc49c},()=>this.openTitleMenu(),16);
-    const cover=this.add.container(0,0,[...layers,title,start.container,menu.container]).setDepth(450);
+    // The four customers wait at the counter under Play, bobbing out of step (fills the lower half; the title Menu
+    // button was removed: its sound settings are also in the in-game menu).
+    const step=Math.min(78,(WIDTH-40)/4),guests:Phaser.GameObjects.GameObject[]=[];
+    CUSTOMERS.forEach((_,k)=>{
+      const g=this.add.container(WIDTH/2+(k-1.5)*step,colY(612),[makeCustomer(this,k,58)]);guests.push(g);
+      if(!still){const bob=this.tweens.add({targets:g,y:g.y-6,duration:900,delay:k*220,yoyo:true,repeat:-1,ease:'Sine.InOut'});g.once('destroy',()=>bob.stop());}
+    });
+    const cover=this.add.container(0,0,[...layers,title,start.container,...guests]).setDepth(450);
   }
 
   private loadSave(): void {
@@ -432,7 +449,18 @@ export class GameScene extends Phaser.Scene {
       .setDepth(240);
   }
 
+  /** Reports a play event for the current level (see analytics.ts). */
+  private report(name: AnalyticsName, extra: { stars?: number; reason?: 'restart' | 'leave' | 'close' } = {}): void {
+    const daily = this.levelIndex === DAILY;
+    track({ name, level: daily ? 'daily' : this.levelIndex + 1, levelName: this.level.name, par: this.par, taps: this.taps,
+      ms: Date.now() - this.levelStartedAt, longestChain: this.longestChain, ...extra });
+  }
+  private levelStartedAt = Date.now();
+
   private startLevel(index: number): void {
+    // An attempt left with moves made and no result: a restart of the same level, or leaving it (not the tutorial's guided rewind).
+    if (this.level && this.taps > 0 && (this.phase === 'play' || this.phase === 'animating' || this.phase === 'menu') && !this.freeRestart)
+      this.report('level_quit', { reason: index === this.levelIndex ? 'restart' : 'leave' });
     if (this.attemptLive && !this.freeRestart) this.endAttempt(true);
     else this.endAttempt(false);
     this.freeRestart = false;
@@ -484,6 +512,8 @@ export class GameScene extends Phaser.Scene {
     this.limit = this.par + tune.rules.limitSlack;
     if (this.levelIndex !== DAILY) this.save.level = this.levelIndex;
     this.persist();
+    this.levelStartedAt = Date.now();
+    this.report('level_start');
 
     this.layoutBoard();
     if(!reuseYard){
@@ -1017,6 +1047,7 @@ export class GameScene extends Phaser.Scene {
   private undoMove(): void {
     const snap = this.history.pop();
     if (!snap) return;
+    this.report('undo');
     const keep = this.history.slice(), live = this.attemptLive, free = this.freeUndos;
     // Where each train is now, so the rewind can slide it back (gone trains come back in from their exit).
     const from = new Map<number, { x: number; y: number }>();
@@ -1080,7 +1111,7 @@ export class GameScene extends Phaser.Scene {
 
   private requestHint(): void {
     if (this.phase !== 'play' || this.dialogOpen) return;
-    const show = () => { const m = solve(this.level, this.state, 400000, this.rules).moves[0]; if (m) { this.clearHint(); this.drawHint(m); } };
+    const show = () => { const m = solve(this.level, this.state, 400000, this.rules).moves[0]; if (m) { this.report('hint'); this.clearHint(); this.drawHint(m); } };
     if (this.save.pass) show(); else this.mockRewardedAd(show);
   }
 
@@ -1803,6 +1834,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- results
 
   private win(): void {
+    this.report('level_win', { stars: this.starsFor(this.taps) });
     if (this.levelIndex === DAILY) return this.dailyWin();
     this.phase = 'won';
     this.refreshHud();
@@ -1822,6 +1854,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private fail(): void {
+    this.report('level_fail');
     this.phase = 'failed';
     this.refreshHud();
     this.endAttempt(true);
@@ -2009,12 +2042,6 @@ export class GameScene extends Phaser.Scene {
     const layer = this.add.container(0,0,[shade,panel,heading]).setDepth(500);
     this.menu.push(layer);
     return layer;
-  }
-
-  private openTitleMenu(): void {
-    const layer = this.dialog('Audio settings');
-    const close = new Button(this,WIDTH/2,colY(479),138,42,'Close',null,{fill:0x508067,edge:0x9fc49c},()=>this.closeMenu(),16);
-    layer.add([...this.soundSettings(colY(408)),close.container]);
   }
 
   private confirmRestart(): void {
