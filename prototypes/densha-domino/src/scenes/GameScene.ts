@@ -628,7 +628,8 @@ export class GameScene extends Phaser.Scene {
     this.hudLevel.setText(isDaily ? 'DAILY' : `LEVEL ${this.levelIndex + 1}`);
     this.hudName.setText(isDaily ? this.daily.label + (streak > 1 ? ` · ${streak}-day streak` : '') : this.level.name);
     this.refreshDailyBadge();
-    const near = this.limit - this.taps <= 2;
+    // "· N left" counts moves left before the limit; only while playing (it read as trains left on a result screen).
+    const near = (this.phase === 'play' || this.phase === 'animating') && this.limit - this.taps <= 2;
     this.hudTaps.setText(`Moves ${this.taps} / ${this.par}` + (near ? `  ·  ${Math.max(0, this.limit - this.taps)} left` : '')).setColor(near ? '#c0405e' : '#74435c');
     this.trainsText.setText(`× ${left}`);
     // Stars meter (owner, 29 November 2026: it read backwards): starts full and drains as moves are used. A star
@@ -670,7 +671,10 @@ export class GameScene extends Phaser.Scene {
     // Tutorial levels show Restart only (centred); later levels show Undo, Hint, Restart in one row.
     const tutorial = !!COACH[this.levelIndex];
     if (!this.hudSide) {
-      const y = Math.min(HEIGHT - 30, bottom + 23 + 46), step = ACTION_W + 8;
+      // Owner, 2 December 2026: on tall phones the row sits midway between the board frame and the screen bottom,
+      // nearer the thumb, instead of hugging the board and leaving the bottom of the screen empty.
+      const frameBottom = bottom + Math.ceil(FRAME_SPAN * this.cs) + 6;
+      const y = Math.min(HEIGHT - 30, Math.max(bottom + 23 + 46, Math.round((frameBottom + HEIGHT) / 2))), step = ACTION_W + 8;
       this.undoBtn.container.setPosition(WIDTH / 2 - step, y);
       this.hintBtn.container.setPosition(WIDTH / 2, y);
       this.restartBtn.container.setPosition(tutorial ? WIDTH / 2 : WIDTH / 2 + step, y);
@@ -774,7 +778,7 @@ export class GameScene extends Phaser.Scene {
     if(this.restarting)return;
     if (intent.type === 'restart') return this.restartWithFade();
     if (intent.type === 'next') { const to = this.isUnlocked(this.levelIndex + 1) ? this.levelIndex + 1 : this.levelIndex; return this.wipeTo(() => this.startLevel(to)); }
-    if (intent.type === 'levels') return this.phase === 'menu' ? (this.closeMenu(), this.updateCoach()) : this.phase === 'play' ? ((this.menuPage = -1), this.openMenu()) : undefined;
+    if (intent.type === 'levels') return this.toggleMenu();
     if (intent.type === 'select') return this.selectLevel(intent.level);
     if (intent.type === 'press') return this.phase === 'play' ? this.liftTrain(this.locate(intent.x, intent.y)) : undefined;
     if (intent.type === 'dragEnd') { this.dropLift(); return this.clearPreview(); }
@@ -1038,6 +1042,31 @@ export class GameScene extends Phaser.Scene {
       this.introTweens.push(this.tweens.add({ targets: v.container, x: to.x, y: to.y, duration: f.motionBase, ease: 'Cubic.InOut', onUpdate: () => v.touch(), onComplete: () => v.touch() }));
     }
   }
+
+  /** Menu button and menu Close. Over a result screen (won or out of moves) the menu opens on top of it, and
+   * closing the menu brings the result screen back (playtest report, 2 December 2026: Menu was dead there). */
+  private toggleMenu(): void {
+    if (this.phase === 'menu') {
+      this.closeMenu();
+      const under = this.menuOver;
+      this.menuOver = null;
+      if (under) { this.phase = under; this.cardTrains.setDepth(this.menuCardDepth); for (const o of this.overlay) (o as unknown as { setVisible?: (v: boolean) => unknown }).setVisible?.(true); }
+      else this.updateCoach();
+      return;
+    }
+    if (this.phase === 'won' || this.phase === 'failed') {
+      this.menuOver = this.phase;
+      // The customer card is lifted above the result screen for the thank-you; keep it under the menu meanwhile.
+      this.menuCardDepth = this.cardTrains.depth; this.cardTrains.setDepth(236);
+      for (const o of this.overlay) (o as unknown as { setVisible?: (v: boolean) => unknown }).setVisible?.(false);
+    } else if (this.phase !== 'play') return;
+    this.menuPage = -1;
+    this.openMenu();
+  }
+
+  /** Result phase hidden under the open menu, restored when the menu closes. */
+  private menuOver: 'won' | 'failed' | null = null;
+  private menuCardDepth = 236;
 
   private requestHint(): void {
     if (this.phase !== 'play' || this.dialogOpen) return;
@@ -1433,6 +1462,7 @@ export class GameScene extends Phaser.Scene {
   }
   private dailyWin(): void {
     this.phase = 'won';
+    this.refreshHud();
     this.endAttempt(false);
     this.recordBest();
     const stars = this.starsFor(this.taps), key = this.daily.key;
@@ -1766,6 +1796,7 @@ export class GameScene extends Phaser.Scene {
   private win(): void {
     if (this.levelIndex === DAILY) return this.dailyWin();
     this.phase = 'won';
+    this.refreshHud();
     this.endAttempt(false);
     const stars = this.starsFor(this.taps);
     this.save.stars[this.levelIndex] = Math.max(this.save.stars[this.levelIndex] ?? 0, stars);
@@ -1783,6 +1814,7 @@ export class GameScene extends Phaser.Scene {
 
   private fail(): void {
     this.phase = 'failed';
+    this.refreshHud();
     this.endAttempt(true);
     if (!this.sfx.sample('onemorego')) this.sfx.miss();
     this.showOverlay('Out of moves', 0, 'Try again', () => this.bus.emit({ type: 'restart' }));
@@ -1790,6 +1822,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private clearOverlay(): void {
+    this.menuOver = null;
     this.overlay.forEach((o) => o.destroy());
     this.overlay = [];
     this.cardTrains?.setDepth(236);
@@ -2001,7 +2034,8 @@ export class GameScene extends Phaser.Scene {
     const gap = 8;
     const perPage = 20;
     const pages = Math.ceil(LEVELS.length / perPage);
-    if (this.menuPage < 0) this.menuPage = Math.floor(this.levelIndex / perPage);
+    // From the daily (index past the last level) open on the campaign level's page, not the last page.
+    if (this.menuPage < 0) this.menuPage = Math.floor((this.levelIndex === DAILY ? this.save.level : this.levelIndex) / perPage);
     this.menuPage = Phaser.Math.Clamp(this.menuPage, 0, pages - 1);
     const first = this.menuPage * perPage;
     const rows = Math.ceil(Math.min(perPage, LEVELS.length - first) / cols);
