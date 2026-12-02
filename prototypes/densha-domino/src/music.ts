@@ -80,9 +80,10 @@ export function startMusic(scene: Phaser.Scene, title: boolean) {
   let active: ReturnType<typeof stream> | undefined;
   let previous: typeof active;
   let disposed = false;
+  let adActive = false;
 
   const play = () => {
-    if (disposed || !enabled || document.hidden || ctx.state !== 'running' || active?.track === track) return;
+    if (disposed || adActive || !enabled || document.hidden || ctx.state !== 'running' || active?.track === track) return;
     previous = active;
     const next = stream(ctx, track, position, () => {
       if (active !== next) return;
@@ -98,28 +99,34 @@ export function startMusic(scene: Phaser.Scene, title: boolean) {
     previous = undefined;
   };
   const unlock = () => {
-    if (!enabled || disposed) return;
+    if (!enabled || disposed || adActive || document.hidden) return;
     if (ctx.state !== 'running') void ctx.resume().then(play).catch(() => {});
     else play();
   };
-  const visibility = () => { if (document.hidden) pause(); else play(); };
+  const visibility = () => { if (document.hidden) pause(); else unlock(); };
+  const contextChanged = () => { if (ctx.state === 'running') play(); else pause(); };
   const stop = () => {
     disposed = true;
     pause();
     document.removeEventListener('pointerup', unlock);
     document.removeEventListener('keydown', unlock);
     document.removeEventListener('visibilitychange', visibility);
-    ctx.removeEventListener('statechange', play);
+    ctx.removeEventListener('statechange', contextChanged);
   };
   document.addEventListener('pointerup', unlock);
   document.addEventListener('keydown', unlock);
   document.addEventListener('visibilitychange', visibility);
-  ctx.addEventListener('statechange', play);
+  ctx.addEventListener('statechange', contextChanged);
   scene.events.once('shutdown', stop);
   scene.events.once('destroy', stop);
   play();
   return {
     enabled: () => enabled,
+    setAdActive(value: boolean) {
+      if (adActive === value || disposed) return;
+      adActive = value;
+      if (value) pause(); else unlock();
+    },
     toggle() {
       enabled = !enabled;
       localStorage.setItem('kaiten-express:music', enabled ? 'on' : 'off');

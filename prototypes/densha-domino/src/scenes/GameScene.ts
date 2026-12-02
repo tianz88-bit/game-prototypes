@@ -242,7 +242,7 @@ export class GameScene extends Phaser.Scene {
     this.cardLevel = this.add.container(0, 0, [this.plateLevel, this.hudLevel, this.hudName]).setDepth(236);
     this.cardScore = this.add.container(0, 0, [this.plateScore, this.hudTaps, this.starsG]).setDepth(236);
     this.cardTrains = this.add.container(0, 0, [this.plateTrains, this.cabIcon, this.trainsText]).setDepth(236);
-    const heart = hasArt(this, 'icon_heart') ? makeIcon(this, 'heart', 24, 0xe8435f) : this.add.graphics().fillStyle(0xe8435f).fillCircle(-5, -3, 6).fillCircle(5, -3, 6).fillTriangle(-10.5, -0.5, 10.5, -0.5, 0, 11);
+    const heart = this.add.image(0, 0, 'reward_heart').setDisplaySize(24, 24);
     heart.setX(-30);
     this.heartsText = this.hudText(-16, 0, 15, '#74435c').setOrigin(0, 0.5);
     const pillBg = this.add.graphics().fillStyle(0x74435c, 0.08).fillRoundedRect(-52, -14, 104, 32, 16).fillStyle(0xfff9ee, 0.96).fillRoundedRect(-52, -16, 104, 32, 16);
@@ -278,7 +278,6 @@ export class GameScene extends Phaser.Scene {
     // Top row: small icon buttons with a label under each (Menu, Daily on the left, Sound on the right).
     this.levelsBtn = this.topButton(32, 'menu', 'Menu', 0x508067, 0x9fc49c, () => this.bus.emit({ type: 'levels' }));
     this.dailyBtn = this.topButton(86, 'daily', 'Daily', 0xd38a3b, 0xf2c27f, () => this.openDaily());
-    this.soundBtn = this.topButton(WIDTH - 32, this.effectsOn ? 'sound' : 'soundOff', 'Sound', 0x6a6fa8, 0xa9acd8, () => this.toggleSound());
 
     this.bus.on((i) => this.onIntent(i));
     bindKeyboard(this, this.bus);
@@ -991,6 +990,8 @@ export class GameScene extends Phaser.Scene {
    */
   private mockRewardedAd(reward: () => void): void {
     this.dialogOpen = true;
+    this.music?.setAdActive(true);
+    this.sfx.setAdActive(true);
     const shade = this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, 0x2c2230, 0.92).setInteractive();
     const label = this.hudText(WIDTH / 2, HEIGHT / 2, 20, '#fff9ee').setText('Ad placeholder (3)');
     const layer = this.add.container(0, 0, [shade, label]).setDepth(600);
@@ -998,7 +999,11 @@ export class GameScene extends Phaser.Scene {
     const count = this.tweens.addCounter({ from: 3, to: 0, duration: 3000, onUpdate: (tw) => {
       label.setText(`Ad placeholder (${Math.ceil(tw.getValue() ?? 0)})`);
     }, onComplete: () => { layer.destroy(); this.dialogOpen = false; this.sfx.treasure(); reward(); } });
-    layer.once('destroy', () => count.stop());
+    layer.once('destroy', () => {
+      count.stop();
+      this.sfx.setAdActive(false);
+      this.music?.setAdActive(false);
+    });
   }
 
   private requestUndo(): void {
@@ -1404,7 +1409,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   private dailyBtn!: Button;
-  private soundBtn!: Button;
   private freeUndos = 0;
   private topButton(x: number, icon: IconKind, label: string, fill: number, edge: number, onTap: () => void): Button {
     const b = new Button(this, x, 28, 46, 40, '', null, { fill, edge }, onTap, 16);
@@ -1412,15 +1416,6 @@ export class GameScene extends Phaser.Scene {
     b.container.add(this.hudText(0, 33, 11, '#74435c').setText(label).setName('label'));
     b.container.setDepth(240);
     return b;
-  }
-  private toggleSound(): void {
-    this.effectsOn = !this.effectsOn;
-    try { localStorage.setItem('kaiten-express:effects', this.effectsOn ? 'on' : 'off'); } catch { /* storage unavailable */ }
-    const c = this.soundBtn.container;
-    (c.getByName('icon') as Phaser.GameObjects.GameObject | null)?.destroy();
-    c.add(makeIcon(this, this.effectsOn ? 'sound' : 'soundOff', 22).setName('icon'));
-    (c.getByName('label') as Phaser.GameObjects.Text).setText(this.effectsOn ? 'Sound' : 'Muted');
-    if (this.effectsOn) this.sfx.uiTap();
   }
   private daily: Daily = dailyFor();
   /** Daily button: open today's puzzle (after a wipe), from play or the level menu. */
@@ -1455,9 +1450,9 @@ export class GameScene extends Phaser.Scene {
   private thankCustomer(): void {
     this.setMood('happy');
     const m0 = this.cardTrains.getWorldTransformMatrix();
-    const heart = makeIcon(this, 'heart', 22, 0xe8435f).setPosition(m0.tx + this.cabIcon.x * this.cardTrains.scaleX, m0.ty - 8).setDepth(322);
+    const heart = this.add.image(0, 0, 'reward_heart').setDisplaySize(26, 26).setPosition(m0.tx + this.cabIcon.x * this.cardTrains.scaleX, m0.ty - 8).setDepth(322);
     this.overlay.push(heart);
-    this.tweens.add({ targets: heart, y: m0.ty - 46, alpha: { from: 1, to: 0 }, scale: { from: 0.6, to: 1.3 }, duration: 1100, ease: 'Sine.Out' });
+    this.tweens.add({ targets: heart, y: m0.ty - 46, alpha: { from: 1, to: 0 }, scale: { from: heart.scaleX * 0.75, to: heart.scaleX * 1.3 }, duration: 1100, ease: 'Sine.Out' });
     const m = this.cardTrains.getWorldTransformMatrix();
     const pop = this.hudText(m.tx, m.ty + CARD_H / 2 + 16, 16, '#74435c').setText(`${CUSTOMERS[this.customerKind] ?? 'Thanks'}: Thank you!`)
       .setDepth(320).setPadding(9, 4, 9, 4).setBackgroundColor('rgba(255,249,238,0.96)').setScale(0.5);

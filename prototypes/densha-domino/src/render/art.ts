@@ -1,3 +1,4 @@
+import rewardHeart from '../../art/reward-heart.svg?raw';
 import sets from '../../art-sets.json';
 import type Phaser from 'phaser';
 import {registerEyes} from './expressions';
@@ -12,6 +13,7 @@ export const TUNNEL_BOXES = [[204,46,414,508],[915,46,416,508],[60,637,644,326],
 
 /** Optional manifest/loose-art loader. Missing art never prevents starting a game. */
 export function preloadArt(scene: Phaser.Scene): void {
+  if (!scene.textures.exists('reward_heart')) scene.load.svg('reward_heart', 'data:image/svg+xml;base64,' + btoa(rewardHeart));
   if(new URLSearchParams(location.search).get('art')==='0')return;
   if (!scene.textures.exists('stage_clear_stamp')) scene.load.image('stage_clear_stamp', new URL('../../art/stage-clear.webp', import.meta.url).href);
   scene.load.once('filecomplete-json-dd_manifest',()=>{

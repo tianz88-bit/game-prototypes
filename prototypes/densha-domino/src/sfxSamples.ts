@@ -7,6 +7,8 @@ import { Sfx, type SfxOptions } from 'dig-kit';
  */
 export class GameSfx extends Sfx {
   private readonly audio: AudioContext | null;
+  private adActive = false;
+  private voices = new Set<AudioBufferSourceNode>();
   private gain: GainNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer[]>();
 
@@ -43,19 +45,31 @@ export class GameSfx extends Sfx {
 
   /** Plays a sample at a playback rate (1 = as recorded). False when it is not loaded, so callers fall back. */
   sample(name: string, rate = 1, volume = 1, delay = 0): boolean {
+    if (this.adActive || document.hidden || !this.options.volume()) return true;
     const list = this.buffers.get(name);
     if (!list?.length || !this.audio) return false;
     if (this.audio.state === 'suspended') void this.audio.resume();
     if (!this.gain) { this.gain = this.audio.createGain(); this.gain.connect(this.audio.destination); }
-    this.gain.gain.value = this.options.volume();
+    this.gain.gain.setTargetAtTime(this.options.volume(), this.audio.currentTime, 0.008);
     const src = this.audio.createBufferSource();
     src.buffer = list[Math.floor(Math.random() * list.length)];
     src.playbackRate.value = rate;
     const g = this.audio.createGain();
     g.gain.value = volume;
     src.connect(g).connect(this.gain);
+    this.voices.add(src);
+    src.onended = () => { this.voices.delete(src); src.disconnect(); g.disconnect(); };
     src.start(this.audio.currentTime + delay);
     return true;
+  }
+
+  setAdActive(active: boolean): void {
+    this.adActive = active;
+    if (!active || !this.audio || !this.gain) return;
+    const now = this.audio.currentTime;
+    this.gain.gain.setValueAtTime(this.gain.gain.value, now);
+    this.gain.gain.linearRampToValueAtTime(0, now + 0.025);
+    for (const voice of this.voices) voice.stop(now + 0.025);
   }
 
   has(name: string): boolean { return !!this.buffers.get(name)?.length; }

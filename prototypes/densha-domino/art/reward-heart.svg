@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="glaze" x2=".4" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ffb4b0"/><stop offset=".36" stop-color="#ff697e"/><stop offset=".74" stop-color="#f33e64"/><stop offset="1" stop-color="#bc2b58"/>
+    </linearGradient>
+  </defs>
+  <path d="M48 86C37 81 7 60 6 36 5 12 32 3 48 23 65 2 92 12 91 36 90 56 69 76 48 86Z" fill="#b94d68" stroke="#fff1d9" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M48 80C37 75 10 55 10 34 10 14 34 7 48 29 64 7 88 15 87 34 86 52 68 71 48 80Z" fill="url(#glaze)"/>
+  <path d="M18 33C19 24 25 20 31 20" fill="none" stroke="#ffe7dd" stroke-width="6" stroke-linecap="round"/>
+  <ellipse cx="70" cy="21" rx="5" ry="2.5" fill="#ffcdc5"/>
+</svg>
