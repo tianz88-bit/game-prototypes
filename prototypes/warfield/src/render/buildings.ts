@@ -1,0 +1,193 @@
+// Destructible buildings, drawn as pre-split chunks in one InstancedMesh (one draw call for the
+// whole city). Damage darkens a building. On collapse every chunk falls and tumbles toward the
+// collapse direction and settles into a rubble heap over the footprint and the spill zone the sim
+// uses for blocking, so what you see is what blocks you. The heap is seeded by building id and
+// direction, so every client draws the same rubble.
+import * as THREE from 'three';
+import { buildCity, spillRect, type Building } from '../../sim/map';
+import { makeRng } from '../../sim/rng';
+
+interface Chunk {
+  b: number;
+  sx: number; sy: number; sz: number;
+  px: number; py: number; pz: number;
+  ex: number; ey: number; ez: number;
+  rx: number; ry: number; rz: number;
+  es: number;
+  delay: number;
+  base: THREE.Color;
+}
+
+const DOWNTOWN = ['#8f9aa7', '#a7adb8', '#7d8896', '#b9ad9b', '#9ba7b4', '#8a8f99'];
+const CIVIC = ['#dccfae', '#cfc29f', '#e4d9c0', '#d4c6a4'];
+const FALL_SEC = 1.7;
+
+export class BuildingsView {
+  readonly mesh: THREE.InstancedMesh;
+  readonly city: Building[];
+  private chunks: Chunk[] = [];
+  /** First chunk index and count per building. */
+  private ranges: [number, number][] = [];
+  private hp: number[] = [];
+  /** Seconds since collapse started (-1 standing, Infinity settled). */
+  private fall: number[] = [];
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
+  private readonly v = new THREE.Vector3();
+  private readonly s = new THREE.Vector3();
+  private readonly c = new THREE.Color();
+  onDust: (x: number, y: number, size: number) => void = () => {};
+
+  constructor() {
+    this.city = buildCity();
+    const rng = makeRng(99);
+    for (const b of this.city) {
+      const w = b.x1 - b.x0, d = b.y1 - b.y0;
+      const nx = Math.max(1, Math.round(w / 5.5)), nz = Math.max(1, Math.round(d / 5.5)), ny = Math.max(2, Math.round(b.h / 4.2));
+      const cw = w / nx, cd = d / nz, ch = b.h / ny;
+      const pal = b.district === 0 ? DOWNTOWN : CIVIC;
+      const col = new THREE.Color(pal[Math.floor(rng() * pal.length)]);
+      const start = this.chunks.length;
+      for (let iy = 0; iy < ny; iy++) {
+        for (let ix = 0; ix < nx; ix++) {
+          for (let iz = 0; iz < nz; iz++) {
+            // Only the shell: inner chunks are never seen while standing, and the shell makes enough rubble.
+            if (ix > 0 && ix < nx - 1 && iz > 0 && iz < nz - 1 && iy < ny - 1) continue;
+            const band = iy === ny - 1 ? 0.78 : iy % 2 ? 0.86 : 1;
+            this.chunks.push({
+              b: b.id, sx: cw * 0.99, sy: ch * 0.99, sz: cd * 0.99,
+              px: b.x0 + (ix + 0.5) * cw, py: (iy + 0.5) * ch, pz: b.y0 + (iz + 0.5) * cd,
+              ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0,
+              base: col.clone().multiplyScalar(band),
+            });
+          }
+        }
+      }
+      this.ranges.push([start, this.chunks.length - start]);
+      this.hp.push(1);
+      this.fall.push(-1);
+    }
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    this.mesh = new THREE.InstancedMesh(geo, mat, this.chunks.length);
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+    for (let i = 0; i < this.chunks.length; i++) {
+      this.placeStanding(i);
+      this.mesh.setColorAt(i, this.chunks[i].base);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  private placeStanding(i: number) {
+    const k = this.chunks[i];
+    this.m.compose(this.v.set(k.px, k.py, k.pz), this.q.identity(), this.s.set(k.sx, k.sy, k.sz));
+    this.mesh.setMatrixAt(i, this.m);
+  }
+
+  /** Rubble targets for a building falling toward `dir`. */
+  private planFall(id: number, dir: number) {
+    const b = this.city[id];
+    const sp = spillRect(b, dir);
+    const rng = makeRng(id * 977 + dir * 13 + 5);
+    const [start, n] = this.ranges[id];
+    const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0, dz = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+    for (let i = start; i < start + n; i++) {
+      const k = this.chunks[i];
+      const hf = k.py / Math.max(1, b.h);
+      // Higher chunks land further out: the top of the building ends up in the street.
+      const inSpill = rng() < hf * 0.8;
+      if (inSpill) {
+        k.ex = sp.x0 + rng() * (sp.x1 - sp.x0);
+        k.ez = sp.y0 + rng() * (sp.y1 - sp.y0);
+      } else {
+        k.ex = b.x0 + rng() * (b.x1 - b.x0) + dx * hf * 3;
+        k.ez = b.y0 + rng() * (b.y1 - b.y0) + dz * hf * 3;
+      }
+      k.es = 0.55 + rng() * 0.3;
+      k.ey = (k.sy * k.es) / 2 + rng() * (inSpill ? 1.2 : 2.4);
+      k.rx = (rng() - 0.5) * 2.4 + dz * 0.8;
+      k.ry = (rng() - 0.5) * 3;
+      k.rz = (rng() - 0.5) * 2.4 - dx * 0.8;
+      k.delay = (1 - hf) * 0.05 + hf * 0.35 + rng() * 0.25;
+    }
+  }
+
+  /** Round start or join: set every building to the server's state. */
+  reset(hp: number[], dir: number[]) {
+    for (let id = 0; id < this.city.length; id++) {
+      const [start, n] = this.ranges[id];
+      this.hp[id] = hp[id] ?? 1;
+      if ((dir[id] ?? -1) >= 0) {
+        this.planFall(id, dir[id]);
+        this.fall[id] = Infinity;
+        for (let i = start; i < start + n; i++) this.placeFalling(i, 99);
+      } else {
+        this.fall[id] = -1;
+        for (let i = start; i < start + n; i++) this.placeStanding(i);
+      }
+      this.tint(id);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  hit(id: number, hp: number) {
+    if (this.fall[id] >= 0) return;
+    this.hp[id] = hp;
+    this.tint(id);
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  collapse(id: number, dir: number) {
+    if (this.fall[id] >= 0) return;
+    this.hp[id] = 0;
+    this.planFall(id, dir);
+    this.fall[id] = 0;
+    this.tint(id);
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    const b = this.city[id];
+    this.onDust((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.max(b.x1 - b.x0, b.y1 - b.y0));
+  }
+
+  private tint(id: number) {
+    const [start, n] = this.ranges[id];
+    const f = this.fall[id] >= 0 ? 0.62 : 0.55 + 0.45 * this.hp[id];
+    for (let i = start; i < start + n; i++) {
+      this.c.copy(this.chunks[i].base).multiplyScalar(f);
+      this.mesh.setColorAt(i, this.c);
+    }
+  }
+
+  private placeFalling(i: number, t: number) {
+    const k = this.chunks[i];
+    const u = Math.max(0, Math.min(1, (t - k.delay) / FALL_SEC));
+    // Gravity-like ease for height, smoother ease for sideways travel.
+    const g = u * u;
+    const h = 1 - (1 - u) * (1 - u);
+    this.v.set(k.px + (k.ex - k.px) * h, k.py + (k.ey - k.py) * g, k.pz + (k.ez - k.pz) * h);
+    this.e.set(k.rx * h, k.ry * h, k.rz * h);
+    this.q.setFromEuler(this.e);
+    const sc = 1 + (k.es - 1) * u;
+    this.s.set(k.sx * sc, k.sy * sc, k.sz * sc);
+    this.m.compose(this.v, this.q, this.s);
+    this.mesh.setMatrixAt(i, this.m);
+  }
+
+  update(dt: number) {
+    let dirty = false;
+    for (let id = 0; id < this.city.length; id++) {
+      const f = this.fall[id];
+      if (f < 0 || f === Infinity) continue;
+      const t = f + dt;
+      this.fall[id] = t > FALL_SEC + 0.7 ? Infinity : t;
+      const [start, n] = this.ranges[id];
+      for (let i = start; i < start + n; i++) this.placeFalling(i, t);
+      dirty = true;
+    }
+    if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}

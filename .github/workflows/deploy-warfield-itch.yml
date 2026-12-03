@@ -1,0 +1,161 @@
+name: Deploy Warfield to itch.io
+
+# The Warfield browser client, pushed to its own itch.io project (daily-daily-games/warfield).
+# The server deploys separately to Cloudflare Workers (deploy-warfield-worker.yml).
+# Until that itch.io project exists, this workflow checks for it and skips the upload.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'prototypes/warfield/index.html'
+      - 'prototypes/warfield/src/**'
+      - 'prototypes/warfield/sim/**'
+      - 'prototypes/warfield/tune.json'
+      - 'scripts/test-warfield-sim.mjs'
+      - 'scripts/generate-versions.js'
+      - 'scripts/bump-version.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - '.github/workflows/deploy-warfield-itch.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: itch-warfield
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  ITCH_TARGET: daily-daily-games/warfield:html5
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check deployment prerequisites
+        id: ready
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if [ -z "$BUTLER_API_KEY" ]; then
+            echo "BUTLER_API_KEY is not configured; skipping deployment."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up butler
+        if: steps.ready.outputs.run == 'true'
+        uses: jdno/setup-butler@v1
+
+      # The itch.io project has to be created by hand once; until then, skip instead of failing.
+      - name: Check the itch.io project exists
+        id: project
+        if: steps.ready.outputs.run == 'true'
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if butler status "$ITCH_TARGET" > status.log 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            cat status.log
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::itch.io project for $ITCH_TARGET not found; create it on itch.io (HTML game) to enable deploys."
+          fi
+
+      - name: Setup Node
+        if: steps.project.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.project.outputs.exists == 'true'
+        run: npm ci
+
+      - name: Typecheck
+        if: steps.project.outputs.exists == 'true'
+        run: npm run typecheck
+
+      - name: Game rules test
+        if: steps.project.outputs.exists == 'true'
+        run: node scripts/test-warfield-sim.mjs
+
+      # The counter advances only for a real deploy, not a skipped or failed upload.
+      - name: Bump version stamp counter
+        if: steps.project.outputs.exists == 'true'
+        run: node scripts/bump-version.js warfield
+
+      - name: Build (relative base for itch.io)
+        if: steps.project.outputs.exists == 'true'
+        env:
+          # Public Worker URL (not a secret): where the browser client finds the live war.
+          VITE_WARFIELD_SERVER: wss://warfield-server.tianz-88.workers.dev
+        run: npx vite build --base ./
+
+      - name: Prune build to Warfield only
+        if: steps.project.outputs.exists == 'true'
+        run: |
+          rm -f dist/index.html
+          for d in dist/prototypes/*/; do
+            [ "$(basename "$d")" = "warfield" ] || rm -rf "$d"
+          done
+          rm -rf dist/studies
+          test -f dist/prototypes/warfield/index.html
+
+      - name: Push to itch.io
+        if: steps.project.outputs.exists == 'true'
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        # itch rejects a push while the channel's previous build is still processing. Wait and retry only for that
+        # error (bounded); any other failure stops at once. The version stamp is bumped before this step, so a
+        # retry never bumps it twice.
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if butler push dist "$ITCH_TARGET" > push.log 2>&1; then
+              cat push.log
+              exit 0
+            fi
+            cat push.log
+            if ! grep -qi "still processing" push.log; then
+              exit 1
+            fi
+            echo "Previous build is still processing (attempt $attempt of 6); waiting 90s..."
+            sleep 90
+          done
+          echo "itch was still processing the previous build after 6 attempts" >&2
+          exit 1
+
+      - name: Commit version stamp bump
+        if: steps.project.outputs.exists == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add prototypes/warfield/version.json
+          if git diff --cached --quiet; then
+            echo "No version bump to commit"
+            exit 0
+          fi
+          git commit -m "Bump Warfield version stamp counter"
+          # Other itch deploys can race this push; retry on non-fast-forward.
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push rejected (attempt $attempt), retrying..."
+            sleep $((attempt * 3))
+          done
+          echo "Failed to push version stamp bump after retries" >&2
+          exit 1

@@ -1,0 +1,674 @@
+// Warfield game rules. One World runs a round on the Downtown + Civic Plaza map: vehicles (human
+// or bot driven, through the same input), creep infantry waves, shots, capture points, tickets and
+// building destruction. It is authoritative on the server and runs as-is in the browser for the
+// offline match. Fixed tick (TUNE.net.tickHz); everything that clients draw is also emitted as an
+// event (shots, booms, collapses), so the network layer only forwards them.
+import {
+  BASES, MAP_H, MAP_W, POINTS, buildCity, cardinal, inRect, pushOut, segRect, spillRect,
+  type Building, type Side,
+} from './map';
+import { Nav } from './nav';
+import { makeRng } from './rng';
+import { TUNE, stats, type VehicleType } from './tune';
+import { botInput, newBrain, pickVehicle, type Brain } from './bots';
+
+export interface PlayerInput {
+  /** Move direction in world space, length 0..1. */
+  mx: number;
+  my: number;
+  /** Aim point in world space. */
+  ax: number;
+  ay: number;
+  fire: boolean;
+}
+
+export interface Vehicle {
+  id: number;
+  side: Side;
+  type: VehicleType;
+  player: number;
+  x: number;
+  y: number;
+  /** Velocity (m/s), for lead and rendering. */
+  vx: number;
+  vy: number;
+  /** Forward speed for ground vehicles (negative when reversing). */
+  speed: number;
+  heading: number;
+  turret: number;
+  hp: number;
+  reload: number;
+}
+
+export interface Creep {
+  id: number;
+  side: Side;
+  x: number;
+  y: number;
+  hp: number;
+  heading: number;
+  reload: number;
+  goal: number;
+  think: number;
+  moving: boolean;
+}
+
+export interface Shot {
+  id: number;
+  side: Side;
+  weapon: VehicleType;
+  owner: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  left: number;
+}
+
+export interface Player {
+  id: number;
+  name: string;
+  side: Side;
+  bot: boolean;
+  vehicle: number;
+  choice: VehicleType;
+  /** Tick the player respawns (when vehicle is 0). */
+  respawnAt: number;
+  diedX: number;
+  diedY: number;
+  input: PlayerInput;
+  brain: Brain | null;
+  kills: number;
+  deaths: number;
+}
+
+export interface PointState { owner: 0 | Side; /** -1 (Blue) .. 1 (Red) */ progress: number; contested: boolean }
+
+export type WorldEvent =
+  | { k: 'shot'; id: number; weapon: VehicleType; side: Side; x: number; y: number; dx: number; dy: number; dist: number }
+  | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number }
+  | { k: 'boom'; x: number; y: number; size: number; air: boolean }
+  | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
+  | { k: 'bhit'; id: number; hp: number }
+  | { k: 'collapse'; id: number; dir: number }
+  | { k: 'point'; id: number; owner: 0 | Side }
+  | { k: 'round'; winner: Side };
+
+export type Phase = 'battle' | 'over';
+
+const TAU = Math.PI * 2;
+export const wrapAngle = (a: number): number => {
+  a = (a + Math.PI) % TAU;
+  if (a < 0) a += TAU;
+  return a - Math.PI;
+};
+
+export class World {
+  tick = 0;
+  phase: Phase = 'battle';
+  phaseUntil = 0;
+  winner: 0 | Side = 0;
+  round = 1;
+  tickets: Record<Side, number> = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
+  buildings: Building[] = [];
+  readonly nav = new Nav();
+  points: PointState[] = [];
+  vehicles = new Map<number, Vehicle>();
+  creeps = new Map<number, Creep>();
+  shots: Shot[] = [];
+  players = new Map<number, Player>();
+  events: WorldEvent[] = [];
+  /** Ticks until each side's next creep wave. */
+  private waveIn: Record<Side, number> = { 1: 0, 2: 0 };
+  private nextId = 1;
+  private nextPlayer = 1;
+  readonly rng: () => number;
+
+  constructor(seed = 1) {
+    this.rng = makeRng(seed);
+    this.resetRound();
+  }
+
+  get dt(): number { return 1 / TUNE.net.tickHz; }
+  private sec(s: number): number { return Math.round(s * TUNE.net.tickHz); }
+
+  private id(): number {
+    const id = this.nextId;
+    this.nextId = this.nextId >= 60000 ? 1 : this.nextId + 1;
+    return id;
+  }
+
+  // ------------------------------------------------------------------ round
+
+  resetRound() {
+    this.buildings = buildCity();
+    this.nav.rebuild(this.buildings);
+    this.points = POINTS.map((p) => ({ owner: p.start, progress: p.start === 1 ? -1 : p.start === 2 ? 1 : 0, contested: false }));
+    this.tickets = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
+    this.vehicles.clear();
+    this.creeps.clear();
+    this.shots = [];
+    this.phase = 'battle';
+    this.winner = 0;
+    this.waveIn = { 1: 0, 2: this.sec(TUNE.creeps.waveIntervalSec / 2) };
+    for (const p of this.players.values()) {
+      p.vehicle = 0;
+      p.respawnAt = this.tick;
+      p.diedX = BASES[p.side].x;
+      p.diedY = BASES[p.side].y;
+    }
+  }
+
+  /** Run the battle forward without anyone watching, so a new war starts mid-battle. */
+  warmUp(seconds: number) {
+    const n = this.sec(seconds);
+    for (let i = 0; i < n; i++) { this.step(); this.events.length = 0; }
+  }
+
+  // ------------------------------------------------------------------ players
+
+  addPlayer(name: string, bot: boolean, side?: Side): Player {
+    const humans = (s: Side) => [...this.players.values()].filter((p) => p.side === s && !p.bot).length;
+    const s: Side = side ?? (humans(1) <= humans(2) ? 1 : 2);
+    const p: Player = {
+      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', respawnAt: this.tick,
+      diedX: NaN, diedY: NaN, input: { mx: 0, my: 0, ax: 0, ay: 0, fire: false }, brain: bot ? newBrain() : null, kills: 0, deaths: 0,
+    };
+    this.players.set(p.id, p);
+    if (!bot) this.trimBots(s);
+    return p;
+  }
+
+  removePlayer(id: number) {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (p.vehicle) this.vehicles.delete(p.vehicle);
+    this.players.delete(id);
+    this.fillBots();
+  }
+
+  /** Keep each side at TUNE.bots.vehiclesPerSide drivers: bots fill empty seats. */
+  fillBots() {
+    for (const s of [1, 2] as Side[]) {
+      let n = [...this.players.values()].filter((p) => p.side === s).length;
+      while (n < TUNE.bots.vehiclesPerSide) {
+        this.addPlayer(`Bot ${this.nextPlayer}`, true, s);
+        n++;
+      }
+      this.trimBots(s);
+    }
+  }
+
+  /** A human took a seat: drop a bot on that side, preferring one waiting to respawn. */
+  private trimBots(s: Side) {
+    const side = [...this.players.values()].filter((p) => p.side === s);
+    let extra = side.length - TUNE.bots.vehiclesPerSide;
+    const bots = side.filter((p) => p.bot).sort((a, b) => Number(!!a.vehicle) - Number(!!b.vehicle));
+    for (const b of bots) {
+      if (extra <= 0) break;
+      if (b.vehicle) this.vehicles.delete(b.vehicle);
+      this.players.delete(b.id);
+      extra--;
+    }
+  }
+
+  setInput(playerId: number, input: PlayerInput) {
+    const p = this.players.get(playerId);
+    if (p && !p.bot) p.input = input;
+  }
+
+  // ------------------------------------------------------------------ step
+
+  step() {
+    this.tick++;
+    const dt = this.dt;
+    if (this.phase === 'over') {
+      if (this.tick >= this.phaseUntil) { this.round++; this.resetRound(); }
+      return;
+    }
+    this.spawnPlayers();
+    this.spawnWaves();
+    for (const p of this.players.values()) {
+      const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
+      if (!v) continue;
+      if (p.bot && p.brain) p.input = botInput(this, p, v, p.brain);
+      this.driveVehicle(v, p.input, dt);
+    }
+    this.separateVehicles();
+    this.stepCreeps(dt);
+    this.stepShots(dt);
+    this.stepPoints(dt);
+    this.stepTickets(dt);
+  }
+
+  private spawnPlayers() {
+    for (const p of this.players.values()) {
+      if (p.vehicle || this.tick < p.respawnAt) continue;
+      if (p.bot) p.choice = pickVehicle(this, p.side);
+      const at = this.spawnSpot(p);
+      const st = stats(p.choice);
+      const v: Vehicle = {
+        id: this.id(), side: p.side, type: p.choice, player: p.id, x: at.x, y: at.y, vx: 0, vy: 0, speed: 0,
+        heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, reload: 0,
+      };
+      this.vehicles.set(v.id, v);
+      p.vehicle = v.id;
+      if (p.brain) p.brain.goal = -1;
+    }
+  }
+
+  /** Nearest held point to where the player died; the most forward held point on first spawn; base if none held. */
+  private spawnSpot(p: Player): { x: number; y: number } {
+    const held = POINTS.filter((pt, i) => this.points[i].owner === p.side && !this.underAttack(i, p.side));
+    let at: { x: number; y: number } = BASES[p.side];
+    if (held.length) {
+      if (Number.isNaN(p.diedX)) {
+        held.sort((a, b) => (p.side === 1 ? b.x - a.x : a.x - b.x));
+        at = held[0];
+      } else {
+        held.sort((a, b) => Math.hypot(a.x - p.diedX, a.y - p.diedY) - Math.hypot(b.x - p.diedX, b.y - p.diedY));
+        at = held[0];
+      }
+    }
+    const a = this.rng() * TAU, r = 3 + this.rng() * 5;
+    const spot = { x: at.x + Math.cos(a) * r, y: at.y + Math.sin(a) * r };
+    this.collideStatic(spot, 3, true);
+    return spot;
+  }
+
+  /** Enemy ground units near a point: no spawning there, so a point can actually be taken. */
+  underAttack(i: number, side: Side): boolean {
+    const pt = POINTS[i], r = TUNE.capture.radius * 2;
+    for (const k of this.creeps.values()) if (k.side !== side && Math.hypot(k.x - pt.x, k.y - pt.y) < r) return true;
+    for (const v of this.vehicles.values()) if (v.side !== side && v.type !== 'heli' && Math.hypot(v.x - pt.x, v.y - pt.y) < r) return true;
+    return false;
+  }
+
+  private spawnWaves() {
+    const c = TUNE.creeps;
+    for (const s of [1, 2] as Side[]) {
+      if (--this.waveIn[s] > 0) continue;
+      this.waveIn[s] = this.sec(c.waveIntervalSec);
+      let count = 0;
+      for (const k of this.creeps.values()) if (k.side === s) count++;
+      const base = BASES[s];
+      for (let i = 0; i < c.waveSize && count < c.maxPerSide; i++, count++) {
+        const k: Creep = {
+          id: this.id(), side: s, x: base.x + (this.rng() - 0.5) * 8, y: base.y + (i - c.waveSize / 2) * 2.2,
+          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true,
+        };
+        this.creeps.set(k.id, k);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ vehicles
+
+  /** Apply one tick of input to a vehicle: movement, turret, fire. Shared by humans and bots. */
+  driveVehicle(v: Vehicle, input: PlayerInput, dt: number) {
+    const st = stats(v.type);
+    const mag = Math.min(1, Math.hypot(input.mx, input.my));
+    const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
+    if (v.type === 'heli') {
+      const tvx = mag > 0.05 ? (input.mx / Math.max(mag, 1e-6)) * mag * st.speed : 0;
+      const tvy = mag > 0.05 ? (input.my / Math.max(mag, 1e-6)) * mag * st.speed : 0;
+      const k = Math.min(1, (st.accel / st.speed) * dt * 2);
+      v.vx += (tvx - v.vx) * k;
+      v.vy += (tvy - v.vy) * k;
+      v.x = clamp(v.x + v.vx * dt, 4, MAP_W - 4);
+      v.y = clamp(v.y + v.vy * dt, 4, MAP_H - 4);
+      v.heading = turnToward(v.heading, aimA, st.turnRate * dt);
+      v.turret = v.heading;
+    } else {
+      let target = 0;
+      if (mag > 0.1) {
+        let want = Math.atan2(input.my, input.mx);
+        let dir = 1;
+        if (Math.abs(wrapAngle(want - v.heading)) > 2.2) { want = wrapAngle(want + Math.PI); dir = -1; }
+        v.heading = turnToward(v.heading, want, st.turnRate * dt);
+        const align = Math.cos(wrapAngle(want - v.heading));
+        target = dir * mag * st.speed * Math.max(0, align) * (dir < 0 ? 0.6 : 1);
+      }
+      if (this.nav.slow('veh', v.x, v.y)) target *= TUNE.buildings.rubbleSpeedMult;
+      const ds = st.accel * dt;
+      v.speed += clamp(target - v.speed, -ds * 1.5, ds);
+      const ox = v.x, oy = v.y;
+      v.x += Math.cos(v.heading) * v.speed * dt;
+      v.y += Math.sin(v.heading) * v.speed * dt;
+      if (this.collideStatic(v, st.radius, true)) v.speed *= 0.85;
+      v.vx = (v.x - ox) / dt;
+      v.vy = (v.y - oy) / dt;
+      v.turret = turnToward(v.turret, aimA, st.turretRate * dt);
+    }
+    v.reload = Math.max(0, v.reload - dt);
+    if (input.fire && v.reload <= 0 && Math.abs(wrapAngle(aimA - v.turret)) < 0.2) this.fire(v, input);
+  }
+
+  /** Keep a ground body out of buildings (and spills, for vehicles) and inside the map. */
+  collideStatic(p: { x: number; y: number }, rad: number, vehicle: boolean): boolean {
+    let hit = false;
+    for (const b of this.buildings) {
+      if (!b.collapsed) { if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true; }
+      else if (vehicle && b.spill && inRect(b.spill, p.x, p.y, rad) && pushOut(p, rad, b.spill)) hit = true;
+    }
+    const cx = clamp(p.x, rad, MAP_W - rad), cy = clamp(p.y, rad, MAP_H - rad);
+    if (cx !== p.x || cy !== p.y) { p.x = cx; p.y = cy; hit = true; }
+    return hit;
+  }
+
+  private separateVehicles() {
+    const vs = [...this.vehicles.values()];
+    for (let i = 0; i < vs.length; i++) {
+      for (let j = i + 1; j < vs.length; j++) {
+        const a = vs[i], b = vs[j];
+        if ((a.type === 'heli') !== (b.type === 'heli')) continue;
+        const ra = stats(a.type).radius, rb = stats(b.type).radius;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = ra + rb;
+        if (d >= min || d < 1e-4) continue;
+        const push = (min - d) / 2;
+        a.x -= (dx / d) * push; a.y -= (dy / d) * push;
+        b.x += (dx / d) * push; b.y += (dy / d) * push;
+      }
+    }
+  }
+
+  private fire(v: Vehicle, input: PlayerInput) {
+    const st = stats(v.type);
+    v.reload = st.reloadSec;
+    const dx = Math.cos(v.turret), dy = Math.sin(v.turret);
+    let dist = st.range;
+    if (st.toAimPoint) dist = clamp(Math.hypot(input.ax - v.x, input.ay - v.y), 6, st.range);
+    const x = v.x + dx * st.radius, y = v.y + dy * st.radius;
+    const s: Shot = { id: this.id(), side: v.side, weapon: v.type, owner: v.id, x, y, dx, dy, left: dist };
+    this.shots.push(s);
+    this.events.push({ k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist });
+  }
+
+  // ------------------------------------------------------------------ shots
+
+  private stepShots(dt: number) {
+    const keep: Shot[] = [];
+    for (const s of this.shots) {
+      const st = stats(s.weapon);
+      const step = Math.min(s.left, st.shotSpeed * dt);
+      const x1 = s.x + s.dx * step, y1 = s.y + s.dy * step;
+      let best = 1.01;
+      let hitV: Vehicle | null = null, hitC: Creep | null = null, hitB: Building | null = null;
+      // Buildings stop ground-layer shots fired from the ground. Heli rockets come down from above.
+      if (st.hitsGround && s.weapon !== 'heli') {
+        for (const b of this.buildings) {
+          if (b.collapsed) continue;
+          const t = segRect(s.x, s.y, x1, y1, b);
+          if (t >= 0 && t < best) { best = t; hitB = b; }
+        }
+      }
+      for (const v of this.vehicles.values()) {
+        if (v.side === s.side) continue;
+        const air = v.type === 'heli';
+        if (air ? !st.hitsAir : !st.hitsGround) continue;
+        const r = stats(v.type).radius + (air && st.proximity ? st.proximity : 0);
+        const t = segCircle(s.x, s.y, x1, y1, v.x, v.y, r);
+        if (t >= 0 && t < best) { best = t; hitV = v; hitB = null; }
+      }
+      if (st.hitsGround && TUNE.counters[s.weapon].creep > 0) {
+        for (const c of this.creeps.values()) {
+          if (c.side === s.side) continue;
+          const t = segCircle(s.x, s.y, x1, y1, c.x, c.y, TUNE.creeps.radius + 0.4);
+          if (t >= 0 && t < best) { best = t; hitC = c; hitV = null; hitB = null; }
+        }
+      }
+      if (best <= 1) {
+        const hx = s.x + (x1 - s.x) * best, hy = s.y + (y1 - s.y) * best;
+        this.impact(s, hx, hy, hitV, hitC, hitB);
+        continue;
+      }
+      s.x = x1; s.y = y1; s.left -= step;
+      if (s.left <= 0.01) {
+        // End of flight: aimed weapons burst at the aim point (and can hit the roof below).
+        if (st.toAimPoint) {
+          const b = s.weapon === 'heli' ? this.buildings.find((q) => !q.collapsed && inRect(q, s.x, s.y)) ?? null : null;
+          this.impact(s, s.x, s.y, null, null, b);
+        }
+        continue;
+      }
+      keep.push(s);
+    }
+    this.shots = keep;
+  }
+
+  private impact(s: Shot, x: number, y: number, v: Vehicle | null, c: Creep | null, b: Building | null) {
+    const st = stats(s.weapon);
+    const cnt = TUNE.counters[s.weapon];
+    if (v) this.damageVehicle(v, st.damage * (v.type === 'heli' ? cnt.air : cnt.ground), s.owner);
+    if (c) this.damageCreep(c, st.damage * cnt.creep, s.owner);
+    if (b) this.damageBuilding(b, st.damage * st.buildingMult, s.dx, s.dy);
+    if (st.splash > 0) {
+      for (const o of [...this.vehicles.values()]) {
+        if (o === v || o.side === s.side || o.type === 'heli') continue;
+        const d = Math.hypot(o.x - x, o.y - y);
+        if (d < st.splash + stats(o.type).radius) this.damageVehicle(o, st.damage * cnt.ground * 0.5, s.owner);
+      }
+      for (const o of [...this.creeps.values()]) {
+        if (o === c || o.side === s.side) continue;
+        const d = Math.hypot(o.x - x, o.y - y);
+        if (d < st.splash) this.damageCreep(o, st.damage * cnt.creep * (1 - d / st.splash * 0.5), s.owner);
+      }
+    }
+    const air = !!v && v.type === 'heli';
+    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air });
+  }
+
+  damageVehicle(v: Vehicle, dmg: number, by: number) {
+    if (dmg <= 0 || !this.vehicles.has(v.id)) return;
+    v.hp -= dmg;
+    if (v.hp > 0) return;
+    this.vehicles.delete(v.id);
+    const p = this.players.get(v.player);
+    const killer = this.vehicles.get(by);
+    const kp = killer ? this.players.get(killer.player) : undefined;
+    if (kp) kp.kills++;
+    if (p) {
+      p.vehicle = 0;
+      p.deaths++;
+      p.diedX = v.x; p.diedY = v.y;
+      p.respawnAt = this.tick + this.sec(TUNE.round.respawnSeconds);
+    }
+    this.tickets[v.side] -= TUNE.round.vehicleDeathCost;
+    this.events.push({ k: 'kill', x: v.x, y: v.y, side: v.side, type: v.type, victim: v.player, killer: kp?.id ?? 0 });
+    this.events.push({ k: 'boom', x: v.x, y: v.y, size: 5, air: v.type === 'heli' });
+  }
+
+  damageCreep(c: Creep, dmg: number, by: number) {
+    if (dmg <= 0 || !this.creeps.has(c.id)) return;
+    if (this.inRubble(c.x, c.y)) dmg *= 1 - TUNE.creeps.rubbleCover;
+    c.hp -= dmg;
+    if (c.hp > 0) return;
+    this.creeps.delete(c.id);
+    this.tickets[c.side] -= TUNE.round.creepDeathCost;
+    const killer = this.vehicles.get(by);
+    this.events.push({ k: 'kill', x: c.x, y: c.y, side: c.side, type: 'creep', victim: 0, killer: killer?.player ?? 0 });
+  }
+
+  damageBuilding(b: Building, dmg: number, dx: number, dy: number) {
+    if (b.collapsed || dmg <= 0) return;
+    b.hp -= dmg;
+    if (b.hp > 0) { this.events.push({ k: 'bhit', id: b.id, hp: b.hp / b.maxHp }); return; }
+    b.hp = 0;
+    b.collapsed = true;
+    b.dir = cardinal(dx, dy);
+    b.spill = spillRect(b, b.dir);
+    this.events.push({ k: 'collapse', id: b.id, dir: b.dir });
+    // Anything standing in the fall zone is crushed.
+    for (const v of [...this.vehicles.values()]) {
+      if (v.type !== 'heli' && inRect(b.spill, v.x, v.y, 1)) this.damageVehicle(v, stats(v.type).hp * 0.5, 0);
+    }
+    for (const c of [...this.creeps.values()]) if (inRect(b.spill, c.x, c.y) || inRect(b, c.x, c.y)) this.damageCreep(c, 999, 0);
+    this.nav.rebuild(this.buildings);
+    // Vehicles caught inside the new spill are pushed out.
+    for (const v of this.vehicles.values()) if (v.type !== 'heli') this.collideStatic(v, stats(v.type).radius, true);
+  }
+
+  inRubble(x: number, y: number): boolean {
+    return this.nav.slow('inf', x, y);
+  }
+
+  /** True when no standing building blocks the line between two ground points. */
+  lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
+    for (const b of this.buildings) if (!b.collapsed && segRect(x0, y0, x1, y1, b) >= 0) return false;
+    return true;
+  }
+
+  // ------------------------------------------------------------------ creeps
+
+  private stepCreeps(dt: number) {
+    const c = TUNE.creeps;
+    const all = [...this.creeps.values()];
+    for (const k of all) {
+      if (!this.creeps.has(k.id)) continue;
+      k.reload = Math.max(0, k.reload - dt);
+      if (--k.think <= 0) {
+        k.think = this.sec(1) + (k.id % 7);
+        k.goal = this.creepGoal(k);
+      }
+      // Engage the nearest visible enemy in range.
+      let tx = 0, ty = 0, tgt: Creep | Vehicle | null = null, best = c.range;
+      for (const o of all) {
+        if (o.side === k.side || !this.creeps.has(o.id)) continue;
+        const d = Math.hypot(o.x - k.x, o.y - k.y);
+        if (d < best) { best = d; tgt = o; tx = o.x; ty = o.y; }
+      }
+      for (const v of this.vehicles.values()) {
+        if (v.side === k.side) continue;
+        const d = Math.hypot(v.x - k.x, v.y - k.y);
+        if (d < best) { best = d; tgt = v; tx = v.x; ty = v.y; }
+      }
+      if (tgt && !this.lineOfSight(k.x, k.y, tx, ty)) tgt = null;
+      k.moving = !tgt;
+      if (tgt) {
+        k.heading = Math.atan2(ty - k.y, tx - k.x);
+        if (k.reload <= 0) {
+          k.reload = c.reloadSec * (0.8 + this.rng() * 0.4);
+          this.events.push({ k: 'tracer', side: k.side, x0: k.x, y0: k.y, x1: tx, y1: ty });
+          if ('type' in tgt) this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle), 0);
+          else this.damageCreep(tgt, c.damage, 0);
+        }
+        continue;
+      }
+      if (k.goal < 0) continue;
+      const pt = POINTS[k.goal];
+      const atPoint = Math.hypot(pt.x - k.x, pt.y - k.y) < TUNE.capture.radius * 0.55;
+      if (atPoint) { k.moving = false; continue; }
+      const d = this.nav.dir('inf', k.goal, k.x, k.y);
+      if (!d) continue;
+      let sp = c.speed * (this.nav.slow('inf', k.x, k.y) ? 0.7 : 1);
+      // Light separation so a wave spreads into a squad.
+      let sx = 0, sy = 0;
+      for (const o of all) {
+        if (o === k || o.side !== k.side) continue;
+        const ox = k.x - o.x, oy = k.y - o.y, d2 = ox * ox + oy * oy;
+        if (d2 < 2.2 && d2 > 1e-4) { sx += ox / d2; sy += oy / d2; }
+      }
+      const mx = d.x + sx * 0.4, my = d.y + sy * 0.4, ml = Math.hypot(mx, my) || 1;
+      k.x += (mx / ml) * sp * dt;
+      k.y += (my / ml) * sp * dt;
+      k.heading = Math.atan2(my, mx);
+      this.collideStatic(k, c.radius, false);
+    }
+  }
+
+  /** The nearest point the creep's side does not hold; else the held point nearest the enemy base. */
+  private creepGoal(k: Creep): number {
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < POINTS.length; i++) {
+      const ps = this.points[i];
+      if (ps.owner === k.side && !ps.contested) continue;
+      const d = this.nav.dist('inf', i, k.x, k.y);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) return best;
+    return frontPoint(this, k.side);
+  }
+
+  // ------------------------------------------------------------------ points and tickets
+
+  private stepPoints(dt: number) {
+    const cap = TUNE.capture;
+    for (let i = 0; i < POINTS.length; i++) {
+      const pt = POINTS[i], ps = this.points[i];
+      const n: Record<Side, number> = { 1: 0, 2: 0 };
+      for (const k of this.creeps.values()) if (Math.hypot(k.x - pt.x, k.y - pt.y) < cap.radius) n[k.side]++;
+      for (const v of this.vehicles.values()) if (v.type !== 'heli' && Math.hypot(v.x - pt.x, v.y - pt.y) < cap.radius) n[v.side]++;
+      ps.contested = n[1] > 0 && n[2] > 0;
+      if (ps.contested || (n[1] === 0 && n[2] === 0)) continue;
+      const s: Side = n[1] > 0 ? 1 : 2;
+      const sign = s === 1 ? -1 : 1;
+      ps.progress = clamp(ps.progress + sign * cap.ratePerSec * Math.min(n[s], cap.maxCounted) * dt, -1, 1);
+      // The holder loses the point once the bar is pulled back to neutral.
+      if (ps.owner !== 0 && ps.owner !== s && ps.progress * sign >= 0) {
+        this.tickets[ps.owner] -= TUNE.round.pointLostCost;
+        ps.owner = 0;
+        this.events.push({ k: 'point', id: i, owner: 0 });
+      }
+      if (ps.owner === 0 && Math.abs(ps.progress) >= 1) {
+        ps.owner = s;
+        this.events.push({ k: 'point', id: i, owner: s });
+      }
+    }
+  }
+
+  private stepTickets(dt: number) {
+    const held: Record<Side, number> = { 1: 0, 2: 0 };
+    for (const ps of this.points) if (ps.owner) held[ps.owner]++;
+    const diff = held[1] - held[2];
+    if (diff > 0) this.tickets[2] -= diff * TUNE.round.bleedPerPointPerSec * dt;
+    else if (diff < 0) this.tickets[1] -= -diff * TUNE.round.bleedPerPointPerSec * dt;
+    for (const s of [1, 2] as Side[]) {
+      if (this.tickets[s] > 0) continue;
+      this.tickets[s] = 0;
+      this.winner = s === 1 ? 2 : 1;
+      this.phase = 'over';
+      this.phaseUntil = this.tick + this.sec(TUNE.round.overSeconds);
+      this.events.push({ k: 'round', winner: this.winner });
+      break;
+    }
+  }
+
+  takeEvents(): WorldEvent[] {
+    return this.events.splice(0, this.events.length);
+  }
+}
+
+/** The held point closest to the enemy base (where a side holds the line). */
+export function frontPoint(w: World, side: Side): number {
+  let best = -1, bx = side === 1 ? -Infinity : Infinity;
+  for (let i = 0; i < POINTS.length; i++) {
+    if (w.points[i].owner !== side) continue;
+    const x = POINTS[i].x;
+    if (side === 1 ? x > bx : x < bx) { bx = x; best = i; }
+  }
+  return best < 0 ? 2 : best;
+}
+
+export const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
+
+export function turnToward(a: number, target: number, maxStep: number): number {
+  const d = wrapAngle(target - a);
+  if (Math.abs(d) <= maxStep) return wrapAngle(target);
+  return wrapAngle(a + Math.sign(d) * maxStep);
+}
+
+/** Segment against a circle: entry fraction 0..1 or -1. */
+export function segCircle(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): number {
+  const dx = x1 - x0, dy = y1 - y0;
+  const fx = x0 - cx, fy = y0 - cy;
+  const a = dx * dx + dy * dy;
+  const c = fx * fx + fy * fy - r * r;
+  if (c <= 0) return 0;
+  if (a < 1e-9) return -1;
+  const b = 2 * (fx * dx + fy * dy);
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return -1;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t >= 0 && t <= 1 ? t : -1;
+}
+

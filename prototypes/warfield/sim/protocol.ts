@@ -1,0 +1,125 @@
+// Warfield wire protocol (shared by the Worker and the browser client).
+//
+// Client -> server, JSON text frames:
+//   {t:'i', mx, my, ax, ay, f}   input (move vector, aim point, fire 0/1), sent every client tick
+//   {t:'c', v:'tank'|'apc'|'heli'|'aa'}   vehicle for the next spawn
+// Server -> client:
+//   JSON {t:'welcome', proto, player, tickHz, b:{hp[],dir[]}}  on join (buildings as they stand now)
+//   JSON {t:'reset', b:{hp[],dir[]}}                          a new round started (fresh city)
+//   JSON {t:'ev', k:tick, e:WorldEvent[]}                     one tick's events (shots, booms, collapses...)
+//   binary SNAPSHOT (little-endian), TUNE.net.snapshotHz:
+//     u8 kind=1, u32 tick, u8 phase (0 battle, 1 over), u8 winner, u16 round, f32 tickets1, f32 tickets2, u16 overLeft*10
+//     me: u16 player, u8 side, u16 vehicle, u8 choice, u16 respawnIn*10, u16 kills, u16 deaths
+//     u8 humans1, u8 humans2
+//     5 x point: u8 owner, i8 progress*127, u8 contested
+//     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255)
+//     u16 nCreeps,   n x (u16 id, u8 side | moving<<2, u16 x*100, u16 y*100, u8 heading)
+import { POINTS, type Side } from './map';
+import { TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
+import type { Phase, PlayerInput, PointState, World } from './world';
+
+export const PROTOCOL_VERSION = 1;
+export const SNAPSHOT = 1;
+export const MAX_HUMANS = 32;
+
+export interface SnapshotMsg {
+  tick: number;
+  phase: Phase;
+  winner: 0 | Side;
+  round: number;
+  tickets: Record<Side, number>;
+  overLeft: number;
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number };
+  humans: Record<Side, number>;
+  points: PointState[];
+  vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number }[];
+  creeps: { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }[];
+}
+
+const A = (a: number) => Math.round(((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * 256) & 255;
+const unA = (b: number) => (b / 256) * Math.PI * 2;
+const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
+
+export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
+  const p = w.players.get(playerId);
+  const nV = w.vehicles.size, nC = w.creeps.size;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + POINTS.length * 3 + 2 + nV * 13 + 2 + nC * 8;
+  const buf = new ArrayBuffer(size);
+  const d = new DataView(buf);
+  let o = 0;
+  const u8 = (v: number) => { d.setUint8(o, v); o += 1; };
+  const i8 = (v: number) => { d.setInt8(o, v); o += 1; };
+  const u16 = (v: number) => { d.setUint16(o, Math.max(0, Math.min(65535, Math.round(v))), true); o += 2; };
+  const u32 = (v: number) => { d.setUint32(o, v, true); o += 4; };
+  const f32 = (v: number) => { d.setFloat32(o, v, true); o += 4; };
+  u8(SNAPSHOT); u32(w.tick); u8(w.phase === 'over' ? 1 : 0); u8(w.winner); u16(w.round);
+  f32(w.tickets[1]); f32(w.tickets[2]);
+  u16(w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) * 10 : 0);
+  u16(p?.id ?? 0); u8(p?.side ?? 1); u16(p?.vehicle ?? 0); u8(VEHICLE_TYPES.indexOf(p?.choice ?? 'tank'));
+  u16(p && !p.vehicle ? Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz) * 10 : 0);
+  u16(p?.kills ?? 0); u16(p?.deaths ?? 0);
+  let h1 = 0, h2 = 0;
+  for (const q of w.players.values()) if (!q.bot) { if (q.side === 1) h1++; else h2++; }
+  u8(h1); u8(h2);
+  for (const ps of w.points) { u8(ps.owner); i8(Math.round(ps.progress * 127)); u8(ps.contested ? 1 : 0); }
+  u16(nV);
+  for (const v of w.vehicles.values()) {
+    u16(v.id); u8(v.side | (VEHICLE_TYPES.indexOf(v.type) << 2)); u16(v.player);
+    u16(P(v.x)); u16(P(v.y)); u8(A(v.heading)); u8(A(v.turret));
+    u8(Math.round(Math.max(0, Math.min(1, v.hp / TUNE.vehicles[v.type].hp)) * 255));
+  }
+  u16(nC);
+  for (const c of w.creeps.values()) {
+    u16(c.id); u8(c.side | (c.moving ? 4 : 0)); u16(P(c.x)); u16(P(c.y)); u8(A(c.heading));
+  }
+  return buf;
+}
+
+export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
+  const d = new DataView(buf);
+  if (d.byteLength < 1 || d.getUint8(0) !== SNAPSHOT) return null;
+  let o = 1;
+  const u8 = () => d.getUint8(o++);
+  const i8 = () => d.getInt8(o++);
+  const u16 = () => { const v = d.getUint16(o, true); o += 2; return v; };
+  const u32 = () => { const v = d.getUint32(o, true); o += 4; return v; };
+  const f32 = () => { const v = d.getFloat32(o, true); o += 4; return v; };
+  const tick = u32();
+  const phase: Phase = u8() ? 'over' : 'battle';
+  const winner = u8() as 0 | Side;
+  const round = u16();
+  const tickets = { 1: f32(), 2: f32() } as Record<Side, number>;
+  const overLeft = u16() / 10;
+  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16() };
+  const humans = { 1: u8(), 2: u8() } as Record<Side, number>;
+  const points: PointState[] = POINTS.map(() => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
+  const vehicles: SnapshotMsg['vehicles'] = [];
+  for (let n = u16(); n > 0; n--) {
+    const id = u16(), st = u8(), player = u16(), x = u16() / 100, y = u16() / 100, heading = unA(u8()), turret = unA(u8()), hp = u8() / 255;
+    vehicles.push({ id, side: (st & 3) as Side, type: VEHICLE_TYPES[st >> 2] ?? 'tank', player, x, y, heading, turret, hp });
+  }
+  const creeps: SnapshotMsg['creeps'] = [];
+  for (let n = u16(); n > 0; n--) {
+    const id = u16(), st = u8(), x = u16() / 100, y = u16() / 100, heading = unA(u8());
+    creeps.push({ id, side: (st & 3) as Side, x, y, heading, moving: (st & 4) !== 0 });
+  }
+  return { tick, phase, winner, round, tickets, overLeft, me, humans, points, vehicles, creeps };
+}
+
+/** Validate a client input frame; anything malformed becomes a neutral input. */
+export function parseInput(m: Record<string, unknown>): PlayerInput {
+  const n = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
+  let mx = n(m.mx, -1, 1), my = n(m.my, -1, 1);
+  const l = Math.hypot(mx, my);
+  if (l > 1) { mx /= l; my /= l; }
+  return { mx, my, ax: n(m.ax, -50, 400), ay: n(m.ay, -50, 300), fire: m.f === 1 || m.f === true };
+}
+
+/** Events rounded for the wire (positions to 0.1 m, directions to 3 decimals). */
+export function compactEvents<T extends object>(events: T[]): T[] {
+  return events.map((e) => {
+    const o: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(e)) o[k] = typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v;
+    return o as T;
+  });
+}

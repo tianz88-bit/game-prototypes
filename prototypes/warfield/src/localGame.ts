@@ -1,0 +1,98 @@
+// The offline war: the full World runs in this tab with bots in every other seat. Used when the
+// server cannot be reached (or with ?offline=1), so a player is always fighting within seconds.
+import type { Side } from '../sim/map';
+import { TUNE, type VehicleType } from '../sim/tune';
+import { World, type PlayerInput, type WorldEvent } from '../sim/world';
+import { SnapshotBuffer, type GameSource, type GameState, type Snapshot } from './view';
+
+export class LocalGame implements GameSource {
+  readonly world: World;
+  private readonly playerId: number;
+  private readonly buf = new SnapshotBuffer();
+  private simMs = 0;
+  private lastNow = -1;
+  private events: WorldEvent[] = [];
+  private reset: { hp: number[]; dir: number[] } | null = null;
+
+  constructor(seed: number, choice: VehicleType) {
+    this.world = new World(seed);
+    this.world.fillBots();
+    // The war is already happening when the player arrives.
+    this.world.warmUp(TUNE.round.warmupSeconds);
+    const p = this.world.addPlayer('You', false);
+    p.choice = choice;
+    this.playerId = p.id;
+    this.reset = buildingState(this.world);
+    this.buf.push(this.snapshot(0));
+  }
+
+  get tickMs(): number { return 1000 / TUNE.net.tickHz; }
+
+  update(nowMs: number, input: PlayerInput) {
+    if (this.lastNow < 0) this.lastNow = nowMs;
+    const dt = Math.min(250, nowMs - this.lastNow);
+    this.lastNow = nowMs;
+    this.simMs += dt;
+    this.world.setInput(this.playerId, input);
+    const wasRound = this.world.round;
+    while (this.buf.latest()!.t + this.tickMs <= this.simMs) {
+      const t = this.buf.latest()!.t + this.tickMs;
+      this.world.step();
+      this.events.push(...this.world.takeEvents());
+      if (this.world.round !== wasRound) this.reset = buildingState(this.world);
+      this.buf.push(this.snapshot(t));
+    }
+  }
+
+  private snapshot(t: number): Snapshot {
+    const w = this.world;
+    return {
+      t,
+      vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / TUNE.vehicles[v.type].hp })),
+      creeps: [...w.creeps.values()].map((c) => ({ id: c.id, side: c.side, x: c.x, y: c.y, heading: c.heading, moving: c.moving })),
+    };
+  }
+
+  choose(type: VehicleType) {
+    const p = this.world.players.get(this.playerId);
+    if (p) p.choice = type;
+  }
+
+  sample(): Snapshot | null {
+    return this.buf.sample(this.simMs - this.tickMs);
+  }
+
+  state(): GameState {
+    const w = this.world;
+    const p = w.players.get(this.playerId)!;
+    const humans: Record<Side, number> = { 1: 0, 2: 0 };
+    for (const q of w.players.values()) if (!q.bot) humans[q.side]++;
+    return {
+      points: w.points.map((x) => ({ ...x })),
+      tickets: { ...w.tickets },
+      phase: w.phase,
+      winner: w.winner,
+      round: w.round,
+      overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) : 0,
+      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths },
+      humans,
+      online: false,
+    };
+  }
+
+  takeEvents(): WorldEvent[] {
+    return this.events.splice(0, this.events.length);
+  }
+
+  takeBuildingReset() {
+    const r = this.reset;
+    this.reset = null;
+    return r;
+  }
+
+  dispose() {}
+}
+
+export function buildingState(w: World): { hp: number[]; dir: number[] } {
+  return { hp: w.buildings.map((b) => b.hp / b.maxHp), dir: w.buildings.map((b) => (b.collapsed ? b.dir : -1)) };
+}

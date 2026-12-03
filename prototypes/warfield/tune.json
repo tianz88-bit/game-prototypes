@@ -1,0 +1,151 @@
+{
+  "round": {
+    "tickets": 150,
+    "vehicleDeathCost": 0.25,
+    "creepDeathCost": 0.1,
+    "pointLostCost": 3,
+    "bleedPerPointPerSec": 0.12,
+    "warmupSeconds": 75,
+    "overSeconds": 10,
+    "respawnSeconds": 3
+  },
+  "capture": {
+    "radius": 12,
+    "ratePerSec": 0.08,
+    "maxCounted": 3
+  },
+  "creeps": {
+    "waveSize": 6,
+    "waveIntervalSec": 24,
+    "maxPerSide": 48,
+    "hp": 40,
+    "speed": 3.4,
+    "radius": 0.6,
+    "range": 22,
+    "damage": 6,
+    "reloadSec": 0.8,
+    "vsVehicle": 0.25,
+    "vsAir": 0.15,
+    "rubbleCover": 0.5
+  },
+  "vehicles": {
+    "tank": {
+      "hp": 1000,
+      "speed": 9,
+      "accel": 10,
+      "turnRate": 1.8,
+      "turretRate": 2.4,
+      "radius": 2.6,
+      "damage": 180,
+      "reloadSec": 2.2,
+      "shotSpeed": 75,
+      "range": 70,
+      "splash": 4.5,
+      "hitsGround": 1,
+      "hitsAir": 0,
+      "buildingMult": 1,
+      "toAimPoint": 1
+    },
+    "apc": {
+      "hp": 650,
+      "speed": 13,
+      "accel": 14,
+      "turnRate": 2.4,
+      "turretRate": 4,
+      "radius": 2.3,
+      "damage": 22,
+      "reloadSec": 0.18,
+      "shotSpeed": 95,
+      "range": 55,
+      "splash": 0,
+      "hitsGround": 1,
+      "hitsAir": 1,
+      "buildingMult": 0.35,
+      "toAimPoint": 0
+    },
+    "heli": {
+      "hp": 520,
+      "speed": 20,
+      "accel": 16,
+      "turnRate": 3,
+      "turretRate": 6,
+      "radius": 2.8,
+      "damage": 70,
+      "reloadSec": 0.6,
+      "shotSpeed": 60,
+      "range": 50,
+      "splash": 2.5,
+      "hitsGround": 1,
+      "hitsAir": 0,
+      "buildingMult": 0.6,
+      "toAimPoint": 1,
+      "altitude": 14
+    },
+    "aa": {
+      "hp": 560,
+      "speed": 12,
+      "accel": 12,
+      "turnRate": 2.2,
+      "turretRate": 5,
+      "radius": 2.4,
+      "damage": 30,
+      "reloadSec": 0.25,
+      "shotSpeed": 110,
+      "range": 75,
+      "splash": 0,
+      "hitsGround": 0,
+      "hitsAir": 1,
+      "buildingMult": 0,
+      "toAimPoint": 0,
+      "proximity": 3
+    }
+  },
+  "counters": {
+    "tank": {
+      "ground": 1,
+      "air": 0,
+      "creep": 1
+    },
+    "apc": {
+      "ground": 0.35,
+      "air": 0.6,
+      "creep": 1.4
+    },
+    "heli": {
+      "ground": 1.6,
+      "air": 0,
+      "creep": 0.8
+    },
+    "aa": {
+      "ground": 0,
+      "air": 2,
+      "creep": 0
+    }
+  },
+  "buildings": {
+    "hpPerCubicMeter": 0.6,
+    "minHp": 600,
+    "spillDepth": 8,
+    "spillWidthFrac": 0.7,
+    "rubbleSpeedMult": 0.6
+  },
+  "bots": {
+    "vehiclesPerSide": 16,
+    "aimJitter": 0.06,
+    "engageMult": 0.95,
+    "stuckSec": 1.6
+  },
+  "camera": {
+    "height": 96,
+    "back": 30,
+    "lookAhead": 10,
+    "follow": 6,
+    "fov": 34
+  },
+  "net": {
+    "tickHz": 20,
+    "snapshotHz": 20,
+    "interpDelayMs": 110,
+    "connectTimeoutMs": 3500
+  }
+}
