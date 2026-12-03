@@ -10,6 +10,10 @@ vehicle seats), sides named Cobalt Vanguard vs Crimson Sentinel, step 3 defined 
 vehicle perks, alt skins; transport stays cut), collapse model written into the brief, ticket
 bleed stays tuning until after the playtest, hub link added (index.html → itch page).
 
+BRIEF.md v6 (3 Dec 2026): commanders added — 8 to start, Delta Force operators style, free pick
+(any commander, any vehicle), one active + one passive each, 2D portraits. Mechanics first with
+placeholder portraits; portrait designs chosen later. Commanders sit in scope step 3.
+
 ## What was implemented
 
 - Campaign (`sim/campaign.ts`): a linear chain of 8 territories. Blue holds Harbor..Downtown and Red
