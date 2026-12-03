@@ -68,7 +68,9 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.143.0"
           workingDirectory: prototypes/warfield/server
-          command: deploy
+          # npx runs from the nearest package.json (prototypes/warfield), so name the config by
+          # absolute path; otherwise wrangler misses it and hangs in its project auto-setup.
+          command: deploy --config ${{ github.workspace }}/prototypes/warfield/server/wrangler.jsonc
 
       - name: Check the deployed Worker answers
         if: steps.cloudflare.outputs.configured == 'true'
