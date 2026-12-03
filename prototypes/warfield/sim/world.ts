@@ -4,9 +4,10 @@
 // offline match. Fixed tick (TUNE.net.tickHz); everything that clients draw is also emitted as an
 // event (shots, booms, collapses), so the network layer only forwards them.
 import {
-  BASES, MAP_H, MAP_W, POINTS, buildCity, cardinal, inRect, pushOut, segRect, spillRect,
-  type Building, type Side,
+  BASES, MAP_H, MAP_W, buildMap, cardinal, inRect, pushOut, segRect, spillRect,
+  type Building, type GameMap, type Side,
 } from './map';
+import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
 import { Nav } from './nav';
 import { makeRng } from './rng';
 import { TUNE, stats, type VehicleType } from './tune';
@@ -92,7 +93,7 @@ export type WorldEvent =
   | { k: 'bhit'; id: number; hp: number }
   | { k: 'collapse'; id: number; dir: number }
   | { k: 'point'; id: number; owner: 0 | Side }
-  | { k: 'round'; winner: Side };
+  | { k: 'round'; winner: Side; taken: number; campaignWon: boolean };
 
 export type Phase = 'battle' | 'over';
 
@@ -111,6 +112,12 @@ export class World {
   round = 1;
   tickets: Record<Side, number> = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
   buildings: Building[] = [];
+  map!: GameMap;
+  campaign: Campaign;
+  /** The last round's result, shown while the round is over. */
+  result: RoundResult | null = null;
+  /** Called whenever the campaign changes (the server stores it). */
+  onCampaign: (c: Campaign) => void = () => {};
   readonly nav = new Nav();
   points: PointState[] = [];
   vehicles = new Map<number, Vehicle>();
@@ -124,10 +131,12 @@ export class World {
   private nextPlayer = 1;
   readonly rng: () => number;
 
-  constructor(seed = 1) {
+  constructor(seed = 1, campaign: Campaign = newCampaign()) {
     this.rng = makeRng(seed);
+    this.campaign = campaign;
     this.resetRound();
   }
+
 
   get dt(): number { return 1 / TUNE.net.tickHz; }
   private sec(s: number): number { return Math.round(s * TUNE.net.tickHz); }
@@ -141,9 +150,17 @@ export class World {
   // ------------------------------------------------------------------ round
 
   resetRound() {
-    this.buildings = buildCity();
-    this.nav.rebuild(this.buildings);
-    this.points = POINTS.map((p) => ({ owner: p.start, progress: p.start === 1 ? -1 : p.start === 2 ? 1 : 0, contested: false }));
+    const [left, right] = roundPair(this.campaign);
+    this.map = buildMap(left, right);
+    this.buildings = this.map.buildings;
+    // Old Town starts with some buildings already down: rubble cover from earlier fighting.
+    for (const b of this.buildings) {
+      if (!b.ruin) continue;
+      b.collapsed = true; b.hp = 0; b.dir = b.ruinDir; b.spill = spillRect(b, b.dir);
+    }
+    this.nav.rebuild(this.buildings, this.map.water, this.map.points);
+    this.result = null;
+    this.points = this.map.points.map((p) => ({ owner: p.start, progress: p.start === 1 ? -1 : p.start === 2 ? 1 : 0, contested: false }));
     this.tickets = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
     this.vehicles.clear();
     this.creeps.clear();
@@ -259,7 +276,7 @@ export class World {
 
   /** Nearest held point to where the player died; the most forward held point on first spawn; base if none held. */
   private spawnSpot(p: Player): { x: number; y: number } {
-    const held = POINTS.filter((pt, i) => this.points[i].owner === p.side && !this.underAttack(i, p.side));
+    const held = this.map.points.filter((pt, i) => this.points[i].owner === p.side && !this.underAttack(i, p.side));
     let at: { x: number; y: number } = BASES[p.side];
     if (held.length) {
       if (Number.isNaN(p.diedX)) {
@@ -278,7 +295,7 @@ export class World {
 
   /** Enemy ground units near a point: no spawning there, so a point can actually be taken. */
   underAttack(i: number, side: Side): boolean {
-    const pt = POINTS[i], r = TUNE.capture.radius * 2;
+    const pt = this.map.points[i], r = TUNE.capture.radius * 2;
     for (const k of this.creeps.values()) if (k.side !== side && Math.hypot(k.x - pt.x, k.y - pt.y) < r) return true;
     for (const v of this.vehicles.values()) if (v.side !== side && v.type !== 'heli' && Math.hypot(v.x - pt.x, v.y - pt.y) < r) return true;
     return false;
@@ -347,6 +364,7 @@ export class World {
   /** Keep a ground body out of buildings (and spills, for vehicles) and inside the map. */
   collideStatic(p: { x: number; y: number }, rad: number, vehicle: boolean): boolean {
     let hit = false;
+    for (const w of this.map.water) if (inRect(w, p.x, p.y, rad) && pushOut(p, rad, w)) hit = true;
     for (const b of this.buildings) {
       if (!b.collapsed) { if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true; }
       else if (vehicle && b.spill && inRect(b.spill, p.x, p.y, rad) && pushOut(p, rad, b.spill)) hit = true;
@@ -503,7 +521,7 @@ export class World {
       if (v.type !== 'heli' && inRect(b.spill, v.x, v.y, 1)) this.damageVehicle(v, stats(v.type).hp * 0.5, 0);
     }
     for (const c of [...this.creeps.values()]) if (inRect(b.spill, c.x, c.y) || inRect(b, c.x, c.y)) this.damageCreep(c, 999, 0);
-    this.nav.rebuild(this.buildings);
+    this.nav.rebuild(this.buildings, this.map.water, this.map.points);
     // Vehicles caught inside the new spill are pushed out.
     for (const v of this.vehicles.values()) if (v.type !== 'heli') this.collideStatic(v, stats(v.type).radius, true);
   }
@@ -555,7 +573,7 @@ export class World {
         continue;
       }
       if (k.goal < 0) continue;
-      const pt = POINTS[k.goal];
+      const pt = this.map.points[k.goal];
       const atPoint = Math.hypot(pt.x - k.x, pt.y - k.y) < TUNE.capture.radius * 0.55;
       if (atPoint) { k.moving = false; continue; }
       const d = this.nav.dir('inf', k.goal, k.x, k.y);
@@ -579,7 +597,7 @@ export class World {
   /** The nearest point the creep's side does not hold; else the held point nearest the enemy base. */
   private creepGoal(k: Creep): number {
     let best = -1, bd = Infinity;
-    for (let i = 0; i < POINTS.length; i++) {
+    for (let i = 0; i < this.map.points.length; i++) {
       const ps = this.points[i];
       if (ps.owner === k.side && !ps.contested) continue;
       const d = this.nav.dist('inf', i, k.x, k.y);
@@ -593,8 +611,8 @@ export class World {
 
   private stepPoints(dt: number) {
     const cap = TUNE.capture;
-    for (let i = 0; i < POINTS.length; i++) {
-      const pt = POINTS[i], ps = this.points[i];
+    for (let i = 0; i < this.map.points.length; i++) {
+      const pt = this.map.points[i], ps = this.points[i];
       const n: Record<Side, number> = { 1: 0, 2: 0 };
       for (const k of this.creeps.values()) if (Math.hypot(k.x - pt.x, k.y - pt.y) < cap.radius) n[k.side]++;
       for (const v of this.vehicles.values()) if (v.type !== 'heli' && Math.hypot(v.x - pt.x, v.y - pt.y) < cap.radius) n[v.side]++;
@@ -628,7 +646,9 @@ export class World {
       this.winner = s === 1 ? 2 : 1;
       this.phase = 'over';
       this.phaseUntil = this.tick + this.sec(TUNE.round.overSeconds);
-      this.events.push({ k: 'round', winner: this.winner });
+      this.result = applyRound(this.campaign, this.winner);
+      this.onCampaign(this.campaign);
+      this.events.push({ k: 'round', winner: this.winner, taken: this.result.taken, campaignWon: this.result.campaignWon });
       break;
     }
   }
@@ -641,9 +661,9 @@ export class World {
 /** The held point closest to the enemy base (where a side holds the line). */
 export function frontPoint(w: World, side: Side): number {
   let best = -1, bx = side === 1 ? -Infinity : Infinity;
-  for (let i = 0; i < POINTS.length; i++) {
+  for (let i = 0; i < w.map.points.length; i++) {
     if (w.points[i].owner !== side) continue;
-    const x = POINTS[i].x;
+    const x = w.map.points[i].x;
     if (side === 1 ? x > bx : x < bx) { bx = x; best = i; }
   }
   return best < 0 ? 2 : best;

@@ -1,4 +1,5 @@
 // Rules test for Warfield's shared simulation (prototypes/warfield/sim): the map and flow fields,
+// all 8 districts and every front's map, the campaign (territory shift, campaign win and reset),
 // a full bot war (rounds end on tickets, points change hands, buildings collapse and block lanes),
 // the counter triangle, human seats replacing bots, and the snapshot wire format.
 // Run: node scripts/test-warfield-sim.mjs
@@ -12,25 +13,53 @@ import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sim = path.join(root, 'prototypes/warfield/sim');
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'warfield-sim-'));
-const entry = ['world.ts', 'map.ts', 'protocol.ts', 'tune.ts', 'nav.ts'].map((f) => `export * from ${JSON.stringify(path.join(sim, f))};`).join('\n');
+const entry = ['world.ts', 'map.ts', 'protocol.ts', 'tune.ts', 'nav.ts', 'campaign.ts'].map((f) => `export * from ${JSON.stringify(path.join(sim, f))};`).join('\n');
 const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, POINTS, TUNE, encodeSnapshot, decodeSnapshot, parseInput, stats } = S;
+const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, stats, newCampaign, applyRound, parseCampaign } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
 };
 
-test('every point is reachable by vehicles and infantry from both bases', () => {
-  const w = new World(1);
-  for (const layer of ['veh', 'inf']) {
-    for (let i = 0; i < POINTS.length; i++) {
-      assert.ok(Number.isFinite(w.nav.dist(layer, i, 14, 96)), `${layer} Blue base -> ${POINTS[i].name}`);
-      assert.ok(Number.isFinite(w.nav.dist(layer, i, 306, 96)), `${layer} Red base -> ${POINTS[i].name}`);
+test('every front map: 5 points, all reachable by vehicles and infantry from both bases', () => {
+  for (let front = 0; front <= 6; front++) {
+    const w = new World(1, { front, tally: { 1: 0, 2: 0 }, number: 1 });
+    const pair = `${DISTRICTS[front]} vs ${DISTRICTS[front + 1]}`;
+    assert.deepEqual(w.map.districts, [front, front + 1]);
+    assert.equal(w.map.points.length, 5, pair);
+    assert.ok(w.buildings.length > 20, `${pair} has buildings`);
+    for (const layer of ['veh', 'inf']) {
+      for (let i = 0; i < 5; i++) {
+        for (const side of [1, 2]) assert.ok(Number.isFinite(w.nav.dist(layer, i, BASES[side].x, BASES[side].y)), `${pair}: ${layer} side ${side} -> ${w.map.points[i].name}`);
+      }
     }
   }
+});
+
+test('district features: Harbor and Riverside have water, Old Town starts with rubble', () => {
+  const at = (front) => new World(1, { front, tally: { 1: 0, 2: 0 }, number: 1 });
+  assert.ok(at(0).map.water.length >= 1, 'Harbor water');
+  assert.ok(at(5).map.water.length >= 3, 'Riverside river (split by bridges)');
+  assert.ok(at(2).buildings.some((b) => b.district === 2 && b.collapsed), 'Old Town ruins');
+  assert.ok(at(6).buildings.some((b) => b.district === 7 && b.tall), 'Airfield control tower');
+});
+
+test('campaign: winner takes the loser territory; 8-0 tallies and resets to 4-4', () => {
+  const c = newCampaign();
+  assert.equal(c.front, 3, 'starts 4-4: Downtown vs Civic Plaza');
+  let r = applyRound(c, 1);
+  assert.deepEqual([r.taken, c.front, r.campaignWon], [4, 4, false], 'Blue takes Civic Plaza');
+  r = applyRound(c, 2);
+  assert.deepEqual([r.taken, c.front], [4, 3], 'Red takes it back');
+  for (let i = 0; i < 3; i++) r = applyRound(c, 2);
+  assert.equal(c.front, 0);
+  r = applyRound(c, 2);
+  assert.ok(r.campaignWon && r.taken === 0, 'Red takes Harbor: all 8');
+  assert.deepEqual([c.front, c.tally[2], c.number], [3, 1, 2], 'reset to 4-4, tallied');
+  assert.equal(parseCampaign({ front: 99 }).front, 3, 'bad stored campaign starts fresh');
 });
 
 test('bots fill 16 seats per side; a human takes a bot seat', () => {
@@ -60,7 +89,7 @@ test('counter triangle: tank cannot hit helis, AA cannot hit ground, heli shreds
 test('a destroyed building collapses, spills rubble and changes the flow field', () => {
   const w = new World(3);
   // A Downtown building with a street on its east side.
-  const b = w.buildings.find((x) => x.district === 0 && x.x1 > 70 && x.x1 < 76);
+  const b = w.buildings.find((x) => x.district === 3 && x.x1 > 70 && x.x1 < 76);
   assert.ok(b, 'found a building');
   const before = w.nav.grid.veh.slice();
   w.damageBuilding(b, b.maxHp + 1, 1, 0);
@@ -72,8 +101,10 @@ test('a destroyed building collapses, spills rubble and changes the flow field',
   assert.ok(changed > 0, 'nav grid changed');
 });
 
-test('a 12-minute bot war: rounds end, points change hands, buildings fall, no NaN', () => {
+test('a 12-minute bot war: rounds end, the front moves, points change hands, buildings fall, no NaN', () => {
   const w = new World(7);
+  let stored = null;
+  w.onCampaign = (c) => { stored = { ...c }; };
   w.fillBots();
   let rounds = 0, flips = 0, collapses = 0, kinds = new Set();
   const t0 = performance.now();
@@ -81,7 +112,7 @@ test('a 12-minute bot war: rounds end, points change hands, buildings fall, no N
   for (let i = 0; i < ticks; i++) {
     w.step();
     for (const e of w.takeEvents()) {
-      if (e.k === 'round') rounds++;
+      if (e.k === 'round') { rounds++; assert.deepEqual(w.map.districts.length, 2); }
       if (e.k === 'point') flips++;
       if (e.k === 'collapse') collapses++;
       if (e.k === 'kill' && e.type !== 'creep') kinds.add(e.type);
@@ -94,6 +125,7 @@ test('a 12-minute bot war: rounds end, points change hands, buildings fall, no N
   const ms = (performance.now() - t0) / ticks;
   console.log(`    rounds ${rounds}, point changes ${flips}, collapses ${collapses}, ${ms.toFixed(3)} ms/tick`);
   assert.ok(rounds >= 1, 'at least one round ended');
+  assert.ok(stored && stored.front !== 3 || rounds >= 2, 'the campaign moved and was handed to storage');
   assert.ok(flips >= 4, 'points changed hands');
   assert.ok(collapses >= 3, 'buildings collapsed');
   assert.equal(kinds.size, 4, 'all four vehicle types fought and died');

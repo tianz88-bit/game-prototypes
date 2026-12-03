@@ -1,15 +1,18 @@
 // The live war: one World ticking at TUNE.net.tickHz while anyone is connected. Bots fill every
-// seat a human does not take. The war keeps its state between visits while this object stays in
-// memory; a fresh object starts a new war and runs it forward first, so nobody joins at minute zero.
+// seat a human does not take. The round in progress lives in memory; the campaign (macro map and
+// tally) is stored in Durable Object storage, so it survives restarts. A fresh object starts the
+// round at the stored front and runs it forward first, so nobody joins at minute zero.
 import { MAX_HUMANS, PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseInput } from '../../sim/protocol';
 import { TUNE, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import { World } from '../../sim/world';
+import { parseCampaign, type Campaign } from '../../sim/campaign';
 
 /** A Cloudflare server-side socket (accepted here, not hibernated: the war ticks continuously). */
 interface CfSocket extends WebSocket { accept(): void }
 declare const WebSocketPair: { new (): { 0: CfSocket; 1: CfSocket } };
 
 interface Conn { ws: CfSocket; player: number }
+interface Storage { get<T>(key: string): Promise<T | undefined>; put(key: string, value: unknown): Promise<void> }
 
 export class WarRoom {
   private world: World | null = null;
@@ -18,11 +21,23 @@ export class WarRoom {
   private round = 0;
   private readonly snapEvery = Math.max(1, Math.round(TUNE.net.tickHz / TUNE.net.snapshotHz));
 
-  constructor(_state: unknown, _env: unknown) {}
+  private campaign: Campaign | null = null;
+
+  /** TEST_TICKETS: testing only (a `--var` on `wrangler dev`), short rounds so a round end can be checked. Unset in production. */
+  constructor(private state: { storage: Storage }, env: { TEST_TICKETS?: string }) {
+    const t = Number(env.TEST_TICKETS);
+    if (Number.isFinite(t) && t > 0) TUNE.round.tickets = t;
+  }
+
+  private async load(): Promise<void> {
+    if (this.campaign) return;
+    this.campaign = parseCampaign(await this.state.storage.get<Campaign>('campaign'));
+  }
 
   private war(): World {
     if (!this.world) {
-      const w = new World((Date.now() & 0x7fffffff) >>> 0);
+      const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined);
+      w.onCampaign = (c) => void this.state.storage.put('campaign', c);
       w.fillBots();
       w.warmUp(TUNE.round.warmupSeconds);
       this.world = w;
@@ -33,9 +48,10 @@ export class WarRoom {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    await this.load();
     if (url.pathname === '/status') {
       const w = this.world;
-      return Response.json({ players: this.conns.size, humans: this.conns.size, round: w?.round ?? 0, tickets: w ? [Math.ceil(w.tickets[1]), Math.ceil(w.tickets[2])] : null }, { headers: { 'Access-Control-Allow-Origin': '*' } });
+      return Response.json({ players: this.conns.size, round: w?.round ?? 0, tickets: w ? [Math.ceil(w.tickets[1]), Math.ceil(w.tickets[2])] : null, campaign: w?.campaign ?? this.campaign }, { headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('expected websocket', { status: 426 });
     const pair = new WebSocketPair();
@@ -53,7 +69,7 @@ export class WarRoom {
     const p = w.addPlayer(name, false);
     const conn: Conn = { ws, player: p.id };
     this.conns.add(conn);
-    ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, b: buildings(w) }));
+    ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w) }));
     ws.addEventListener('message', (e: MessageEvent) => this.onMessage(conn, e.data));
     const leave = () => {
       if (!this.conns.delete(conn)) return;
@@ -93,8 +109,9 @@ export class WarRoom {
     const events = w.takeEvents();
     if (w.round !== this.round) {
       this.round = w.round;
-      this.broadcast(JSON.stringify({ t: 'reset', b: buildings(w) }));
+      this.broadcast(JSON.stringify({ t: 'reset', c: w.campaign, b: buildings(w) }));
     }
+    if (events.some((e) => e.k === 'round')) this.broadcast(JSON.stringify({ t: 'campaign', c: w.campaign, r: w.result }));
     if (events.length) this.broadcast(JSON.stringify({ t: 'ev', k: w.tick, e: compactEvents(events) }));
     if (w.tick % this.snapEvery !== 0) return;
     for (const c of this.conns) {

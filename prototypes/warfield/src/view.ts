@@ -2,6 +2,7 @@
 // server). Positions arrive as timed snapshots and are drawn slightly in the past, interpolated,
 // so motion is smooth at any frame rate. One-off things (shots, booms, collapses) arrive as events.
 import type { Side } from '../sim/map';
+import type { Campaign, RoundResult } from '../sim/campaign';
 import type { VehicleType } from '../sim/tune';
 import type { Phase, PlayerInput, PointState, WorldEvent } from '../sim/world';
 
@@ -20,7 +21,13 @@ export interface GameState {
   me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number };
   humans: Record<Side, number>;
   online: boolean;
+  campaign: Campaign;
+  /** The round just won (while the round is over), else null. */
+  result: RoundResult | null;
 }
+
+/** A (new) round map: the campaign it belongs to and the buildings as they stand. */
+export interface MapReset { campaign: Campaign; hp: number[]; dir: number[] }
 
 /** A running game: the offline World or the server connection. */
 export interface GameSource {
@@ -31,8 +38,8 @@ export interface GameSource {
   sample(nowMs: number): Snapshot | null;
   state(): GameState | null;
   takeEvents(): WorldEvent[];
-  /** Building hp fractions and collapse directions (-1 standing) when (re)joining a round. */
-  takeBuildingReset(): { hp: number[]; dir: number[] } | null;
+  /** On join and on every new round: the map to build and its buildings' state. */
+  takeMapReset(): MapReset | null;
   dispose(): void;
 }
 

@@ -4,8 +4,10 @@
 //   {t:'i', mx, my, ax, ay, f}   input (move vector, aim point, fire 0/1), sent every client tick
 //   {t:'c', v:'tank'|'apc'|'heli'|'aa'}   vehicle for the next spawn
 // Server -> client:
-//   JSON {t:'welcome', proto, player, tickHz, b:{hp[],dir[]}}  on join (buildings as they stand now)
-//   JSON {t:'reset', b:{hp[],dir[]}}                          a new round started (fresh city)
+//   JSON {t:'welcome', proto, player, tickHz, c:Campaign, r:RoundResult|null, b:{hp[],dir[]}}  on join
+//        (the campaign gives the round map: the two territories at the front; b = buildings as they stand)
+//   JSON {t:'campaign', c:Campaign, r:RoundResult}            a round was won; the front moved
+//   JSON {t:'reset', c:Campaign, b:{hp[],dir[]}}              the next round started on the new map
 //   JSON {t:'ev', k:tick, e:WorldEvent[]}                     one tick's events (shots, booms, collapses...)
 //   binary SNAPSHOT (little-endian), TUNE.net.snapshotHz:
 //     u8 kind=1, u32 tick, u8 phase (0 battle, 1 over), u8 winner, u16 round, f32 tickets1, f32 tickets2, u16 overLeft*10
@@ -14,11 +16,11 @@
 //     5 x point: u8 owner, i8 progress*127, u8 contested
 //     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255)
 //     u16 nCreeps,   n x (u16 id, u8 side | moving<<2, u16 x*100, u16 y*100, u8 heading)
-import { POINTS, type Side } from './map';
+import { POINT_COUNT, type Side } from './map';
 import { TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
 import type { Phase, PlayerInput, PointState, World } from './world';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const SNAPSHOT = 1;
 export const MAX_HUMANS = 32;
 
@@ -43,7 +45,7 @@ const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
 export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const p = w.players.get(playerId);
   const nV = w.vehicles.size, nC = w.creeps.size;
-  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + POINTS.length * 3 + 2 + nV * 13 + 2 + nC * 8;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + POINT_COUNT * 3 + 2 + nV * 13 + 2 + nC * 8;
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -92,7 +94,7 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const overLeft = u16() / 10;
   const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16() };
   const humans = { 1: u8(), 2: u8() } as Record<Side, number>;
-  const points: PointState[] = POINTS.map(() => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
+  const points: PointState[] = Array.from({ length: POINT_COUNT }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
   const vehicles: SnapshotMsg['vehicles'] = [];
   for (let n = u16(); n > 0; n--) {
     const id = u16(), st = u8(), player = u16(), x = u16() / 100, y = u16() / 100, heading = unA(u8()), turret = unA(u8()), hp = u8() / 255;

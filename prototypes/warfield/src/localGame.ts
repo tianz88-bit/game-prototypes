@@ -3,7 +3,8 @@
 import type { Side } from '../sim/map';
 import { TUNE, type VehicleType } from '../sim/tune';
 import { World, type PlayerInput, type WorldEvent } from '../sim/world';
-import { SnapshotBuffer, type GameSource, type GameState, type Snapshot } from './view';
+import { SnapshotBuffer, type GameSource, type GameState, type MapReset, type Snapshot } from './view';
+import type { Campaign } from '../sim/campaign';
 
 export class LocalGame implements GameSource {
   readonly world: World;
@@ -12,10 +13,11 @@ export class LocalGame implements GameSource {
   private simMs = 0;
   private lastNow = -1;
   private events: WorldEvent[] = [];
-  private reset: { hp: number[]; dir: number[] } | null = null;
+  private reset: MapReset | null = null;
 
-  constructor(seed: number, choice: VehicleType) {
-    this.world = new World(seed);
+  constructor(seed: number, choice: VehicleType, campaign: Campaign, onCampaign: (c: Campaign) => void) {
+    this.world = new World(seed, campaign);
+    this.world.onCampaign = onCampaign;
     this.world.fillBots();
     // The war is already happening when the player arrives.
     this.world.warmUp(TUNE.round.warmupSeconds);
@@ -77,6 +79,8 @@ export class LocalGame implements GameSource {
       me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths },
       humans,
       online: false,
+      campaign: w.campaign,
+      result: w.phase === 'over' ? w.result : null,
     };
   }
 
@@ -84,7 +88,7 @@ export class LocalGame implements GameSource {
     return this.events.splice(0, this.events.length);
   }
 
-  takeBuildingReset() {
+  takeMapReset() {
     const r = this.reset;
     this.reset = null;
     return r;
@@ -93,6 +97,6 @@ export class LocalGame implements GameSource {
   dispose() {}
 }
 
-export function buildingState(w: World): { hp: number[]; dir: number[] } {
-  return { hp: w.buildings.map((b) => b.hp / b.maxHp), dir: w.buildings.map((b) => (b.collapsed ? b.dir : -1)) };
+export function buildingState(w: World): MapReset {
+  return { campaign: { ...w.campaign, tally: { ...w.campaign.tally } }, hp: w.buildings.map((b) => b.hp / b.maxHp), dir: w.buildings.map((b) => (b.collapsed ? b.dir : -1)) };
 }
