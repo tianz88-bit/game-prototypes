@@ -1,10 +1,10 @@
 ## Current milestone
 
-Design discussion complete (3 Dec 2026); BRIEF.md v1 written. No code yet.
+Design discussion complete (3 Dec 2026); BRIEF.md v2 written with all decisions locked. No code yet. Ready for Claude to scaffold milestone 1.
 
 ## What was implemented
 
-- Folder renamed `prototypes/new-game/` → `prototypes/warfield/`; BRIEF.md v1 written from the design discussion.
+- BRIEF.md v2: vehicle roster (Tank, APC/IFV, Attack heli, Mobile AA; transport cut), map (5 points, urban), creeps (waves of 6), respawn (fresh vehicle at nearest held point), tickets (150/side), input (WASD + mouse PC, dual sticks mobile), hosting (itch.io via Butler client, Cloudflare Worker server).
 
 ## Key technical decisions
 
@@ -15,9 +15,7 @@ Design discussion complete (3 Dec 2026); BRIEF.md v1 written. No code yet.
 
 ## Open questions
 
-- Vehicle roster for v1.
-- Vehicle-destroyed respawn rule (fresh vehicle at base — to confirm).
-- Hosting choice before first deploy.
+- None blocking. Creep tuning and vehicle stats are tune.json values to set during milestone 1.
 
 ## Known issues
 
@@ -25,4 +23,4 @@ Design discussion complete (3 Dec 2026); BRIEF.md v1 written. No code yet.
 
 ## Next proposed step
 
-- Confirm open questions, then Claude scaffolds milestone 1 from BRIEF.md.
+- Claude scaffolds milestone 1 from BRIEF.md v2: one map, tickets, creeps, 4 vehicles, destruction, 16v16 netcode. Playtest.

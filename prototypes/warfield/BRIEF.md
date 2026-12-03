@@ -26,12 +26,15 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 - 16v16 humans, conservative for now.
 - Infantry are bots/creeps, MOBA-style: they advance, fight, and capture points.
 - Humans play in vehicles. No on-foot human play in v1.
-- Destroyed vehicle: player respawns in a fresh vehicle at base (or a held point). Confirm in open questions.
+- Creeps spawn in waves of 6 at base and push toward the capture points.
+- Destroyed vehicle: player respawns in a fresh vehicle at the nearest held point.
 
 ## Vehicles
 
 - Full vehicle combat is the core, not a side feature. Infantry-only play is out.
-- Roster TBD (open question). Working assumption: tank, transport/APC, attack helicopter. Decide before milestone 1.
+- V1 roster (locked): Tank (MBT), APC/IFV (autocannon fire support), Attack helicopter, Mobile AA.
+- Counter triangle: tank beats ground, heli beats tank, AA beats heli. Every piece answers another piece; nothing dominates for free.
+- Transport is cut entirely for v1: no transport helicopter, no jeep, and the APC has no transport role. Fast-paced game — players spawn straight into the fight.
 - Vehicles respawn at base / held points.
 
 ## Destruction
@@ -40,16 +43,27 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 - Destruction changes the map: collapsed buildings become rubble (new cover, blocked lanes).
 - Destruction state resets each round; maps are per-round.
 
+## Map (v1)
+
+- One map for milestone 1: 5 capture points, urban. Urban shows off the destruction.
+- Map layout (streets, building placement, point positions) is Claude's design within those constraints.
+
 ## Tickets and rounds
 
-- Each side has tickets. Deaths and lost capture points bleed tickets.
+- Each side starts with 150 tickets (starting value, tune.json). Deaths and lost capture points bleed tickets.
 - Round ends when one side hits zero. Win recorded on the macro map.
 - Next round: a map at the new border.
 
 ## Input
 
-- Top-down shooter defaults: WASD move, mouse aim, click fire. (Assumption — confirm.)
-- Intent layer per repo rules; phone play with touch joysticks (crude bindings acceptable, absent ones are not).
+- PC: WASD move, mouse aim, click fire.
+- Mobile: dual virtual sticks (left move, right aim/fire).
+- Intent layer per repo rules; phone play required (crude touch bindings acceptable, absent ones are not).
+
+## Hosting
+
+- Client: itch.io via Butler (same as Steroids-Alpha).
+- Server: Cloudflare Workers (same pattern as Steroids-Alpha).
 
 ## Look and feel
 
@@ -58,13 +72,13 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 ## Scope order
 
-1. One map, tickets, creeps, 2 vehicles, destruction, 16v16 netcode (Cloudflare Workers, same pattern as Steroids-Alpha). Playtest.
+1. One map (5 points, urban), tickets (150/side), creeps (waves of 6), 4 vehicles, destruction, 16v16 netcode (Cloudflare Workers, same pattern as Steroids-Alpha). Playtest.
 2. Macro map + round-to-round territory shift.
-3. Third vehicle, more maps, progression.
+3. More maps, jeep / transport heli, progression.
 
 ## Out of scope for now
 
-Real-money purchases, accounts, backend beyond the game server, ranked matchmaking, voice chat, single-player campaign, console builds.
+Real-money purchases, accounts, backend beyond the game server, ranked matchmaking, voice chat, single-player campaign, console builds, transport vehicles in v1.
 
 ## Success test
 
@@ -72,8 +86,5 @@ A player joins mid-battle, is fighting within 10 seconds of load, and a 5-second
 
 ## Open questions
 
-- Vehicle roster for v1 (tank + ?).
-- Vehicle destroyed: respawn in a fresh vehicle at base — confirm.
-- Input defaults (WASD + mouse) — confirm.
-- Creep tuning: count, strength, capture speed.
-- Hosting for the client (itch.io, GitHub Pages, Cloudflare): the owner picks per prototype, decide before the first deploy.
+- Creep tuning: strength, capture speed, wave interval (tune.json values — set during milestone 1).
+- Vehicle stats (speed, health, damage) — tune.json values, set during milestone 1.
