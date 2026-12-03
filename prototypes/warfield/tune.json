@@ -130,7 +130,7 @@
     "rubbleSpeedMult": 0.6
   },
   "bots": {
-    "vehiclesPerSide": 16,
+    "vehiclesPerSide": 8,
     "aimJitter": 0.06,
     "engageMult": 0.95,
     "stuckSec": 1.6

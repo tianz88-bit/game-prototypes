@@ -65,14 +65,14 @@ test('campaign: winner takes the loser territory; 8-0 tallies and resets to 4-4'
   assert.equal(parseCampaign({ front: 99 }).front, 3, 'bad stored campaign starts fresh');
 });
 
-test('bots fill 16 seats per side; a human takes a bot seat', () => {
+test('bots fill every seat per side; a human takes a bot seat', () => {
   const w = new World(2);
   w.fillBots();
   const count = (side, bot) => [...w.players.values()].filter((p) => p.side === side && (bot === undefined || p.bot === bot)).length;
   assert.equal(count(1), TUNE.bots.vehiclesPerSide);
   assert.equal(count(2), TUNE.bots.vehiclesPerSide);
   const h = w.addPlayer('Tester', false);
-  assert.equal(count(h.side), TUNE.bots.vehiclesPerSide, 'still 16 on the human side');
+  assert.equal(count(h.side), TUNE.bots.vehiclesPerSide, 'still a full side on the human side');
   assert.equal(count(h.side, false), 1);
   w.removePlayer(h.id);
   assert.equal(count(h.side), TUNE.bots.vehiclesPerSide, 'a bot takes the seat back');

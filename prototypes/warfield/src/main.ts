@@ -10,7 +10,7 @@ import { Hud } from './render/hud';
 import { bindDevices, drainActions, intents } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
-import { mountDebugPanel } from './debug/panel';
+import { mountDebugPanel, type PerfStats } from './debug/panel';
 import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings } from './save';
 import { COMMANDER_COUNT } from '../sim/commanders';
 import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
@@ -22,7 +22,16 @@ import type { GameSource } from './view';
 // UI_MAX_PIXEL_RATIO, so text stays sharp on every screen. When the scene's ratio is lower, it renders
 // into an offscreen target that is scaled up behind the HUD.
 const MAX_PIXEL_RATIO = { high: 2, low: 1.5 };
-const UI_MAX_PIXEL_RATIO = 3;
+/** Touch screens cap the HUD at 2x: its canvas is uploaded to the GPU when it changes, and a 3x
+ *  phone-sized canvas costs 2.25 times as much to upload for a barely visible gain. */
+const UI_MAX_PIXEL_RATIO = window.matchMedia('(pointer: coarse)').matches ? 2 : 3;
+/**
+ * Adaptive resolution: while frames run slow, the 3D scene renders at a lower resolution (down to
+ * MIN_WORLD_SCALE of its cap) and climbs back when there is headroom. If a drop does not help (the
+ * frame is not limited by pixels, or the screen runs at 30 Hz), it is undone and not retried for a while.
+ */
+const MIN_WORLD_SCALE = 0.6;
+let worldScale = 1;
 const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.autoClear = false;
@@ -87,7 +96,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   const device = window.devicePixelRatio || 1;
   const ui = Math.min(device, UI_MAX_PIXEL_RATIO);
-  const world = Math.min(device, MAX_PIXEL_RATIO[settings.quality]);
+  const world = Math.min(device, MAX_PIXEL_RATIO[settings.quality]) * worldScale;
   renderer.setPixelRatio(ui);
   renderer.setSize(w, h);
   scene.setAspect(w / h);
@@ -183,7 +192,46 @@ function loadoutAction(a: string) {
   if (t === choice) source.choose(loadout());
   sfx.click();
 }
-mountDebugPanel(() => { if (source instanceof LocalGame) startOffline(); }, () => { if (source instanceof LocalGame) source.selfDestruct(); });
+const perf: PerfStats = { fps: 0, frameMs: 0, renderScale: 1, hudRedrawsPerSec: 0, drawCalls: 0, triangles: 0 };
+mountDebugPanel(() => { if (source instanceof LocalGame) startOffline(); }, () => { if (source instanceof LocalGame) source.selfDestruct(); }, perf);
+
+let perfAt = performance.now(), perfFrames = 0, perfRedraws = 0;
+function perfTick(now: number) {
+  perfFrames++;
+  if (now - perfAt < 500) return;
+  const sec = (now - perfAt) / 1000;
+  perf.fps = Math.round(perfFrames / sec);
+  perf.frameMs = Math.round(adapt.ema * 10) / 10;
+  perf.renderScale = worldScale;
+  perf.hudRedrawsPerSec = Math.round((hud.redraws - perfRedraws) / sec);
+  perf.drawCalls = renderer.info.render.calls;
+  perf.triangles = renderer.info.render.triangles;
+  perfAt = now; perfFrames = 0; perfRedraws = hud.redraws;
+}
+
+const adapt = { ema: 16.7, t: 0, start: performance.now(), good: 0, drop: null as null | { ema: number; scale: number }, holdUntil: 0 };
+/** Once a second: lower the 3D resolution while frames are slow, raise it while there is headroom. */
+function adaptResolution(frameMs: number, dt: number, now: number) {
+  adapt.ema += (Math.min(100, frameMs) - adapt.ema) * 0.05;
+  adapt.t += dt;
+  if (adapt.t < 1 || now - adapt.start < 4000) return;
+  adapt.t = 0;
+  const slow = adapt.ema > 21, fast = adapt.ema < 17.5;
+  if (adapt.drop) {
+    // The last drop did not help: undo it and leave the resolution alone for a while.
+    if (adapt.ema > adapt.drop.ema * 0.95) { worldScale = adapt.drop.scale; adapt.holdUntil = now + 30000; resize(); }
+    adapt.drop = null;
+    return;
+  }
+  if (slow && worldScale > MIN_WORLD_SCALE + 0.01 && now > adapt.holdUntil) {
+    adapt.drop = { ema: adapt.ema, scale: worldScale };
+    worldScale = Math.max(MIN_WORLD_SCALE, worldScale - 0.1);
+    adapt.good = 0;
+    resize();
+  } else if (fast && worldScale < 1) {
+    if (++adapt.good >= 4) { worldScale = Math.min(1, worldScale + 0.1); adapt.good = 0; resize(); }
+  } else adapt.good = 0;
+}
 
 function currentInput(meX: number, meY: number, alive: boolean, range: number): PlayerInput {
   const mv = intents.move;
@@ -201,11 +249,14 @@ function currentInput(meX: number, meY: number, alive: boolean, range: number): 
 }
 
 let last = performance.now();
+let prewarmed = false;
 let aimPoint: { x: number; y: number } | null = null;
 function frame() {
   const now = performance.now();
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const frameMs = now - last;
+  const dt = Math.min(0.1, frameMs / 1000);
   last = now;
+  adaptResolution(frameMs, dt, now);
 
   for (const a of drainActions()) handleAction(a);
 
@@ -233,6 +284,7 @@ function frame() {
     map = buildMap(left, right);
     scene.loadMap(map, reset.hp, reset.dir);
     hud.setMap(map, reset.dir);
+    if (!prewarmed) { scene.prewarm(renderer); prewarmed = true; }
   }
   const meInfo = st ? { player: st.me.player, side: st.me.side, vehicle: st.me.vehicle } : null;
   for (const e of source.takeEvents()) {
@@ -243,7 +295,7 @@ function frame() {
     if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
-  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint);
+  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0);
   renderer.info.reset();
   if (sceneTarget) {
     renderer.setRenderTarget(sceneTarget);
@@ -259,6 +311,7 @@ function frame() {
   hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch, intents.touch ? null : intents.aimScreen);
   renderer.clearDepth();
   renderer.render(hud.scene, hud.camera);
+  perfTick(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -283,6 +336,6 @@ function buildingAt(id: number) {
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
-    drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
+    perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
 };

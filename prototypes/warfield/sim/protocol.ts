@@ -27,7 +27,7 @@ import type { Phase, PlayerInput, PointState, World } from './world';
 
 export const PROTOCOL_VERSION = 4;
 export const SNAPSHOT = 1;
-export const MAX_HUMANS = 32;
+export const MAX_HUMANS = 16;
 
 export interface SnapshotMsg {
   tick: number;

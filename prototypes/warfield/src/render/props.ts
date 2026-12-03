@@ -87,6 +87,7 @@ interface Slot { mesh: THREE.InstancedMesh; i: number }
 export class PropsView {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
+  private readonly outlines: THREE.InstancedMesh[] = [];
   private readonly mats: THREE.Material[] = [];
   private readonly slot = new Map<number, Slot>();
   private readonly props = new Map<number, Building>();
@@ -126,6 +127,7 @@ export class PropsView {
         o.instanceMatrix = mesh.instanceMatrix;
         o.frustumCulled = false;
         mesh.add(o);
+        this.outlines.push(o);
       }
       mesh.frustumCulled = false;
       list.forEach((b, i) => {
@@ -214,6 +216,9 @@ export class PropsView {
   }
 
   get drawGroups(): number { return this.meshes.length; }
+
+  /** Outlines on props (Low graphics turns them off: they double the props' triangles). */
+  setOutlines(on: boolean) { for (const o of this.outlines) o.visible = on; }
 
   dispose() {
     for (const m of this.meshes) { m.geometry.dispose(); m.dispose(); }
