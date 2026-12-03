@@ -7,6 +7,10 @@ creeps, buildings and the ground. The client is on itch.io (deploy workflow gree
 is live on Cloudflare Workers (`/health` ok, a browser joined it online). Not yet playtested by a
 person.
 
+BRIEF.md v6 (3 Dec 2026): commanders added — 8 to start, Delta Force operators style, free pick
+(any commander, any vehicle), one active + one passive each, 2D portraits. Mechanics first with
+placeholder portraits; portrait designs chosen later. Commanders sit in scope step 3.
+
 ## What was implemented
 
 - Art (Chimera Reels pipeline, all generated in code, no asset files):
