@@ -17,15 +17,26 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 1. Join a live round mid-battle. Spawn at base or a held point, in a vehicle.
 2. Fight for territory: capture points with creep infantry support, destroy cover and buildings to open lanes.
 3. Tickets bleed on deaths and lost points. When one side runs out, the round ends and the win is recorded.
-4. The macro map shifts: the losing side loses that territory map; the next round is fought on the new clashing border.
+4. The macro map shifts: the losing side loses that territory; the next round is fought on the new clashing border.
 5. Leave whenever; the war continues without you.
 
 ## Campaign (macro map)
 
-- A macro map of territories; each territory is one playable map.
-- Each round is fought on one map at the clashing border between the two sides.
-- Loser loses that map; the front line moves. Wins are recorded on the macro map.
-- Reference: TF2 Hydro (Territorial Control) — winning a round changes which map is fought next.
+- A linear chain of 8 territories, Hydro-style (TF2 Territorial Control). Even number so the chain splits evenly with no unowned middle territory.
+- Each side starts with 4; the front starts between territories 4 and 5.
+- Each round is fought on one map made of the 2 territories at the front — one from each side.
+- Winner takes the loser's territory in the pair; the front moves one step toward the loser.
+- Campaign ends when one side owns all 8. It resets to 4-4 and the win is recorded on the tally.
+- The 8 territories are distinct districts, in chain order:
+  1. Harbor — docks, containers, cranes, water edge
+  2. Industrial — factories, warehouses, wide streets
+  3. Old Town — dense alleys, low buildings, rubble cover
+  4. Downtown — tall buildings, the destruction showcase
+  5. Civic Plaza — wide open square, government buildings
+  6. Riverside — river and bridges, natural chokepoints
+  7. Suburbs — low houses, gardens, open streets
+  8. Airfield — runways, hangars, wide open, heli-friendly
+- First round fights Downtown + Civic Plaza, the city center.
 
 ## Players and creeps
 
@@ -51,7 +62,8 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 ## Map (v1)
 
-- One map for milestone 1: 5 capture points, urban. Urban shows off the destruction.
+- One map for milestone 1: the Downtown + Civic Plaza pair (territories 4 and 5), 5 capture points, urban. Urban shows off the destruction.
+- Remaining districts are built over time (milestone 2+); each round's map is the pair of districts at the front.
 - Map layout (streets, building placement, point positions) is Claude's design within those constraints.
 
 ## Tickets and rounds
@@ -78,8 +90,8 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 ## Scope order
 
-1. One map (5 points, urban), tickets (150/side), creeps (waves of 6), 4 vehicles, destruction, 16v16 netcode (Cloudflare Workers, same pattern as Steroids-Alpha). Playtest.
-2. Macro map + round-to-round territory shift.
+1. One map (Downtown + Civic Plaza, 5 points), tickets (150/side), creeps (waves of 6), 4 vehicles, destruction, 16v16 netcode (Cloudflare Workers, same pattern as Steroids-Alpha). Playtest.
+2. Macro map + round-to-round territory shift (remaining districts built over time).
 3. More maps, jeep / transport heli, progression.
 
 ## Out of scope for now
