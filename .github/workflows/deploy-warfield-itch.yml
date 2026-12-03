@@ -20,6 +20,7 @@ on:
       - 'vite.config.ts'
       - 'tsconfig.json'
       - '.github/workflows/deploy-warfield-itch.yml'
+      - '.github/warfield-server'
   workflow_dispatch:
 
 concurrency:
@@ -98,10 +99,17 @@ jobs:
 
       - name: Build (relative base for itch.io)
         if: steps.project.outputs.exists == 'true'
-        env:
-          # Public Worker URL (not a secret): where the browser client finds the live war.
-          VITE_WARFIELD_SERVER: wss://warfield-server.tianz-88.workers.dev
-        run: npx vite build --base ./
+        # The public Worker URL (not a secret) tells the client where the live war is. While
+        # .github/warfield-server is off, the build has no server address and the game starts in
+        # the offline war at once (no connect timeout).
+        run: |
+          if [ "$(tr -d '[:space:]' < .github/warfield-server)" = "on" ]; then
+            export VITE_WARFIELD_SERVER=wss://warfield-server.tianz-88.workers.dev
+            echo "Live server on: the client connects to $VITE_WARFIELD_SERVER"
+          else
+            echo "Live server off: the client plays offline"
+          fi
+          npx vite build --base ./
 
       - name: Prune build to Warfield only
         if: steps.project.outputs.exists == 'true'

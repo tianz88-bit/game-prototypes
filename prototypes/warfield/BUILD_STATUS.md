@@ -112,6 +112,12 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- The live server is switched off (owner request, 3 Dec 2026): `.github/warfield-server` says
+  `off`, so the itch.io build plays the offline war with bots, the Worker's workers.dev address is
+  off, and Worker deploys are skipped. Write `on` in that file to bring it back; the switch
+  workflow (`warfield-server-switch.yml`) re-enables the address and the next itch build connects
+  again. The stored campaign is kept. Each switch run writes a usage report from Cloudflare
+  analytics to its run summary (`scripts/warfield-server-usage.mjs`).
 - The HUD texture at full pixel ratio may cost frame time on older phones (see above); if so,
   lower `UI_MAX_PIXEL_RATIO` to 2.
 - Playwright screenshots on the software renderer are too slow to catch animations at full speed;
@@ -129,6 +135,7 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Turn the live server back on when online playtests resume.
 - Check frame rate on a real phone with the sharper HUD.
 - Playtest on phones and desktop: commander balance and cooldowns, the ability button position,
   whether the minimap fog reads clearly, plus props, perks and XP pace.
