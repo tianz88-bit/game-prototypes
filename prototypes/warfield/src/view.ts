@@ -1,0 +1,84 @@
+// What the renderer and HUD draw, whatever runs the game (the offline World in this tab, or the
+// server). Positions arrive as timed snapshots and are drawn slightly in the past, interpolated,
+// so motion is smooth at any frame rate. One-off things (shots, booms, collapses) arrive as events.
+import type { Side } from '../sim/map';
+import type { VehicleType } from '../sim/tune';
+import type { Phase, PlayerInput, PointState, WorldEvent } from '../sim/world';
+
+export interface VVehicle { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number }
+export interface VCreep { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }
+export interface Snapshot { t: number; vehicles: VVehicle[]; creeps: VCreep[] }
+
+export interface GameState {
+  points: PointState[];
+  tickets: Record<Side, number>;
+  phase: Phase;
+  winner: 0 | Side;
+  round: number;
+  /** Seconds left in the round-over pause. */
+  overLeft: number;
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number };
+  humans: Record<Side, number>;
+  online: boolean;
+}
+
+/** A running game: the offline World or the server connection. */
+export interface GameSource {
+  /** Advance by real time; the latest input is sent / applied. */
+  update(nowMs: number, input: PlayerInput): void;
+  choose(type: VehicleType): void;
+  /** Interpolated units at the time the renderer should draw now. */
+  sample(nowMs: number): Snapshot | null;
+  state(): GameState | null;
+  takeEvents(): WorldEvent[];
+  /** Building hp fractions and collapse directions (-1 standing) when (re)joining a round. */
+  takeBuildingReset(): { hp: number[]; dir: number[] } | null;
+  dispose(): void;
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const lerpAngle = (a: number, b: number, t: number) => {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+};
+
+export class SnapshotBuffer {
+  private snaps: Snapshot[] = [];
+
+  push(s: Snapshot) {
+    this.snaps.push(s);
+    if (this.snaps.length > 40) this.snaps.shift();
+  }
+
+  clear() { this.snaps = []; }
+
+  latest(): Snapshot | null { return this.snaps[this.snaps.length - 1] ?? null; }
+
+  sample(t: number): Snapshot | null {
+    const s = this.snaps;
+    if (!s.length) return null;
+    if (t <= s[0].t) return s[0];
+    let i = s.length - 1;
+    while (i > 0 && s[i - 1].t > t) i--;
+    if (i === 0 || t >= s[s.length - 1].t) return s[s.length - 1];
+    const a = s[i - 1], b = s[i];
+    const k = (t - a.t) / Math.max(1, b.t - a.t);
+    const prevV = new Map(a.vehicles.map((v) => [v.id, v]));
+    const prevC = new Map(a.creeps.map((c) => [c.id, c]));
+    return {
+      t,
+      vehicles: b.vehicles.map((v) => {
+        const p = prevV.get(v.id);
+        if (!p) return v;
+        return { ...v, x: lerp(p.x, v.x, k), y: lerp(p.y, v.y, k), heading: lerpAngle(p.heading, v.heading, k), turret: lerpAngle(p.turret, v.turret, k) };
+      }),
+      creeps: b.creeps.map((c) => {
+        const p = prevC.get(c.id);
+        if (!p) return c;
+        return { ...c, x: lerp(p.x, c.x, k), y: lerp(p.y, c.y, k), heading: lerpAngle(p.heading, c.heading, k) };
+      }),
+    };
+  }
+}

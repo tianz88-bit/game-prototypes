@@ -1,0 +1,36 @@
+// Tweakpane panel for tune.json, shown only with ?debug=1 (production too). Edits apply live to the
+// offline war; online, the server's copy of the values is the one that counts.
+import { Pane } from 'tweakpane';
+import defaults from '../../tune.json';
+import { TUNE } from '../../sim/tune';
+
+type Bag = Record<string, unknown>;
+
+function rangeFor(def: number): { min: number; max: number; step: number } {
+  const isInt = Number.isInteger(def);
+  const max = def === 0 ? 10 : Math.abs(def) * 4;
+  return { min: def < 0 ? -max : 0, max: isInt ? Math.max(10, max) : Math.max(1, max), step: isInt ? 1 : 0.01 };
+}
+
+interface Container {
+  addBinding: (obj: Bag, key: string, opts: object) => unknown;
+  addFolder: (opts: { title: string; expanded: boolean }) => Container;
+}
+
+function addGroup(parent: Container, obj: Bag, defs: Bag) {
+  for (const key of Object.keys(obj)) {
+    const v = obj[key];
+    if (typeof v === 'number') parent.addBinding(obj, key, { ...rangeFor(defs[key] as number), label: key });
+    else if (v && typeof v === 'object') addGroup(parent.addFolder({ title: key, expanded: false }), v as Bag, defs[key] as Bag);
+  }
+}
+
+export function mountDebugPanel(onRestart: () => void) {
+  if (new URLSearchParams(location.search).get('debug') !== '1') return;
+  const pane = new Pane({ title: 'Warfield tune' });
+  pane.addButton({ title: 'Restart offline round' }).on('click', onRestart);
+  pane.addButton({ title: 'Copy JSON' }).on('click', () => {
+    void navigator.clipboard.writeText(JSON.stringify(TUNE, null, 2));
+  });
+  addGroup(pane as unknown as Container, TUNE as unknown as Bag, defaults as unknown as Bag);
+}

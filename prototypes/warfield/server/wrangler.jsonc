@@ -1,0 +1,22 @@
+{
+  "name": "warfield-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WAR_ROOMS",
+        "class_name": "WarRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "WarRoom"
+      ]
+    }
+  ]
+}
