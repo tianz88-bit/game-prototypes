@@ -2,9 +2,10 @@
 
 Scope step 3 (BRIEF.md v5/v6) is built: destructible environment and level design on all 8
 districts, perks and alternate shapes, XP progression, and the 8 commanders, plus a polish pass.
-This session: a mobile performance pass and the switch to 8v8 (owner request, 3 Dec 2026). A
-genre and market study with a tactical-depth proposal comes next, for the owner to confirm before
-anything new is built. Not yet playtested by a person.
+Earlier this session: a mobile performance pass and the switch to 8v8 (PR #688). Then, after a
+genre and market study, the owner picked tactical depth (3 Dec 2026): Brawl Stars style controls,
+a main and an alternate weapon per vehicle with ammo pips, armour facing, out-of-combat
+regeneration, repair at held points and longer vehicle lives. Built; not yet playtested by a person.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -15,6 +16,41 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Weapons (owner's design, 3 Dec 2026; `tune.json` `weapons`, each vehicle names `main` and `alt`):
+  - Tank: Cannon (aimed, splash) and Heavy MG (anti-infantry, light damage to helis).
+  - APC: Autocannon and AT missile (heavy damage to ground vehicles, flies over infantry).
+  - Heli: Gun cannon (bursts that hurt ground vehicles) and Rocket salvo (8 rockets on an area).
+  - AA: AA gun (3 rounds per shot in a tight cone; air and infantry) and AT mines (dropped
+    behind, arm after 1 s, go off under enemy ground vehicles, at most 6 each, last 90 s; enemy
+    mines show only within 12 m of you).
+  - Ammo pips (Brawl Stars style): each weapon holds a few pips that refill one at a time; a pip
+    fires a burst. Vehicle `damage`, `reloadSec` and `range` are now multipliers on both weapons,
+    so perks and commander passives still apply.
+- Controls:
+  - Phone: drag the right thumb to aim (a line on the ground shows where; aimed weapons land where
+    the stick says, with a ring for the blast), release to fire. Release without dragging (a tap)
+    fires at the nearest target in range, infantry first. Drag back to the centre to cancel. The
+    orange button on the right is the alternate weapon and works the same way.
+  - Desktop: hold left mouse or Space for the main weapon, right mouse or Q for the alternate;
+    the ability moved to E or Shift only.
+- Weapon status: a panel bottom-left shows both weapons, their pips (the refilling one drawn in
+  part) and the seconds to the next pip when empty; the phone alt button shows its pips and
+  refill ring; your main weapon's pips also sit under your health bar in 3D.
+- Armour facing (`tune.json` `armor`): ground vehicles take 0.75x from the front, 1x from the side
+  and 1.5x from behind (helis have none). Your rear hits show "REAR HIT" over the target.
+- Repair (`tune.json` `repair`): 2% of max HP a second after 6 s out of combat (no damage taken or
+  shot fired); 6% a second inside a point your side holds and is not contested, even in combat.
+  Wrench's passive is now faster (2x) and sooner (half the wait) regeneration.
+- Longer lives: vehicle HP raised (tank 4000, APC 3600, heli 3000, AA 3200), and a vehicle death
+  now costs 0.5 tickets (was 0.25) so rounds still end. Bot war (4 seeds, 10 min each): median
+  vehicle life 28 to 43 s by type (was about 10 to 14 s), rounds 6 to 8 min.
+- Bots: pick the best loaded weapon per target, fire alternates and lay mines. They now split
+  into front, raider and defender roles, because with tougher vehicles every bot parked on the
+  middle point and no point changed hands in 10 minutes.
+- Protocol v5: your ammo, mines and the alternate-fire bit travel on the wire, plus a trigger
+  message for a released stick or tap.
+- Tests: 5 new sim tests (weapons and triggers, mines, armour, repair, bots' alternates and
+  vehicle life); controls test checks right-click alt fire, the phone tap, and the alt button drag.
 - 8v8 (owner request, 3 Dec 2026): `tune.json` `bots.vehiclesPerSide` 16 to 8, and the live server
   takes at most 16 humans (`MAX_HUMANS`). Bot-war measurement (4 seeds, 40 min each): median
   round 7.1 min (was 5.5), 69 vehicle kills a minute (was 144), point flips 2.7 a minute (was 1.4).
@@ -59,7 +95,7 @@ Brief history kept from the owner's notes:
   - None of these block input or play; buttons answer only while their panel is open.
 - Commanders (`sim/commanders.ts`, `tune.json` `commanders`), decided in chat on 3 Dec 2026:
   - Blitz (Assault): Overdrive, a short speed and damage boost; passive +damage.
-  - Wrench (Engineer): Field repair, an instant heal; passive slow self-repair.
+  - Wrench (Engineer): Field repair, an instant heal; passive faster and sooner regeneration.
   - Lifeline (Support): Resupply, faster reload for a few seconds; passive: friendly troops near
     your vehicle capture faster.
   - Ghost (Recon): Spotting pulse, reveals enemies in a wide radius on the minimap; passive
@@ -72,7 +108,7 @@ Brief history kept from the owner's notes:
   - Any commander works with any vehicle. Bots pick commanders at random and use their abilities.
 - Light fog on the minimap only: enemies show only inside the vision of a friendly vehicle, a
   point your side holds, or an active Ghost pulse. The 3D view is unchanged.
-- Controls: the ability is on E, Shift or right-click on desktop, and a round button on the right
+- Controls: the ability is on E or Shift on desktop (right-click is now the alternate weapon), and a round button on the right
   edge on phones. C opens the commander screen.
 - Commander screen: menu row "Commander", the C key, or the button on the death screen. Eight cards
   with placeholder portraits (coloured tiles with a letter). Free pick, saved per browser, used
@@ -115,12 +151,22 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md needs updating for the weapons and controls decided in chat (3 Dec 2026): the main
+  and alternate weapon per vehicle, ammo pips, drag-aim and release-to-fire, tap to auto-fire
+  (infantry first), the alternate weapon on its own button (a second stick), armour facing,
+  out-of-combat regeneration, and Wrench's passive changing to faster regeneration.
+- Weapon, armour, repair and the new HP values are my starting placeholders, as is the vehicle
+  death cost (0.25 to 0.5, to keep rounds near 7 minutes with tougher vehicles).
+- Point repair (6% a second on a held point) came from my proposal; keep it, or rely on
+  out-of-combat regeneration only?
+- Bots now split into roles (front, raider, defender) to stop a stalemate on the middle point.
+  This was not asked for; it was needed for the longer lives to work.
 - BRIEF.md says 16v16; the owner asked for 8v8 in chat on 3 Dec 2026. BRIEF.md needs updating.
 - With 8v8 and 150 tickets, rounds run about 7 minutes. Keep, or adjust tickets?
 - BRIEF.md may need lines covering decisions made in chat for commanders (3 Dec 2026):
   - Ghost's vision means a light fog on the minimap only (no fog in the 3D view).
   - Flak's lock-on is a burst of homing shots at helis; Ace's flares break those locks.
-  - The ability is on E / Shift / right-click, plus a phone button.
+  - The ability is on E / Shift, plus a phone button.
   - Free pick from the death screen and a commander screen, applied at the next deploy.
 - BRIEF.md may need updating to record the earlier step 3 answers given in chat:
   - "more maps" means the same 8 districts improved, with destructible props;
@@ -141,6 +187,9 @@ Brief history kept from the owner's notes:
   workflow (`warfield-server-switch.yml`) re-enables the address and the next itch build connects
   again. The stored campaign is kept. Each switch run writes a usage report from Cloudflare
   analytics to its run summary (`scripts/warfield-server-usage.mjs`).
+- Online play with protocol v5 was checked by the wire-format tests only, not against
+  `wrangler dev` this session (the live server is off).
+- On landscape phones the ability button overlaps the minimap corner (as before this session).
 - Performance was profiled with a software renderer, not a real phone GPU. The `?debug=1` readout
   is there to get real numbers.
 - Playwright screenshots on the software renderer are too slow to catch animations at full speed;
@@ -158,7 +207,9 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Owner reviews the genre and market study and picks which tactical-depth changes to build.
+- Playtest the new weapons on a phone: whether drag-aim and tap feel right, the alt button
+  position, ammo and refill times, armour and repair values, and vehicle life.
+- Next tactical layer from the study, if wanted: points with roles, or squad orders to bots.
 - Turn the live server back on when online playtests resume.
 - Check frame rate on a real phone with `?debug=1`.
 - Playtest on phones and desktop: commander balance and cooldowns, the ability button position,
