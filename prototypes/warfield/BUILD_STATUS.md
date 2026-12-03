@@ -1,8 +1,9 @@
 ## Current milestone
 
 Scope step 3 (BRIEF.md v5/v6) is built: destructible environment and level design on all 8
-districts, perks and alternate shapes, XP progression, and now the 8 commanders. Not yet playtested
-by a person.
+districts, perks and alternate shapes, XP progression, and the 8 commanders. This session added a
+polish pass: a sharp HUD on every screen, plus animated UI, effects and transitions. Not yet
+playtested by a person.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -13,6 +14,29 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Sharp HUD (owner request, 3 Dec 2026): the HUD draws at the screen's own pixel ratio (up to 3x),
+  independent of the 3D quality cap. Before, phones on Low drew text at 1.5x and stretched it to
+  3x. When the 3D scene's ratio is lower than the HUD's, the scene renders into an offscreen target
+  that is scaled up behind the HUD. Text outlines use round joins (no spiky edges).
+- Animated UI and transitions (owner request, 3 Dec 2026), all in `src/render/hud.ts`:
+  - Menu, help, loadout and commander panels scale and fade in over a light dim, and fade out.
+  - Buttons light up on hover (desktop) and flash when pressed.
+  - Toasts drop in, reflow smoothly and fade; level-up toasts pop in larger with a gold sweep.
+  - Kill-feed lines slide in from the right, glide up and fade out.
+  - Ticket bars and the XP bar ease to their values; the XP bar glows on level-up.
+  - Your health bar eases, shows a light trail for damage just taken, and pulses red when low.
+  - Captured points send out two rings in the new owner's colour (top bar and over the flag);
+    contested points pulse smoothly instead of blinking.
+  - A cross snaps in where your kills die, then fades.
+  - Ability: a ring bursts out when it comes off cooldown, the edge breathes while it is ready,
+    and pulses while it is active.
+  - Death screen: the band fades in, the title drops in, the vehicle cards rise in one after
+    another, with a deploy countdown bar.
+  - Deploy: a short fade from dark hides the camera cut, and a ring marks your new vehicle.
+  - New round map: a fade in from dark covers the map swap. The battle intro band opens from the
+    centre and its lines slide in.
+  - Round over: the band opens and VICTORY or DEFEAT stamps in, with the lines below following.
+  - None of these block input or play; buttons answer only while their panel is open.
 - Commanders (`sim/commanders.ts`, `tune.json` `commanders`), decided in chat on 3 Dec 2026:
   - Blitz (Assault): Overdrive, a short speed and damage boost; passive +damage.
   - Wrench (Engineer): Field repair, an instant heal; passive slow self-repair.
@@ -50,6 +74,11 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- HUD pixel ratio cap 3 (`UI_MAX_PIXEL_RATIO` in `src/main.ts`); the 3D caps stay High 2, Low 1.5.
+  On a 3x phone the HUD canvas is 1170 px wide instead of 585, which costs a larger texture
+  upload each frame. Not yet measured on a real phone.
+- Animation timings (0.14 to 0.9 s) are UI presentation constants in the HUD, not game feel, so
+  they are not in `tune.json`. Say if you want them there.
 - Passives are folded into the vehicle's stats at spawn, like perks, so most of them need no
   per-tick code. Wrench regen, Lifeline capture and the actives run in the sim tick.
 - Homing is a flag on the shot, steered in the sim and mirrored in the client's shot drawing. Ace
@@ -83,6 +112,10 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- The HUD texture at full pixel ratio may cost frame time on older phones (see above); if so,
+  lower `UI_MAX_PIXEL_RATIO` to 2.
+- Playwright screenshots on the software renderer are too slow to catch animations at full speed;
+  they were checked with a slowed page clock.
 - No client-side prediction for your own vehicle online: input lag is about 110 ms plus the round
   trip, which also delays the ability by that much.
 - Unlocks and commander picks are per browser and trusted by the server (by design).
@@ -96,6 +129,7 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Check frame rate on a real phone with the sharper HUD.
 - Playtest on phones and desktop: commander balance and cooldowns, the ability button position,
   whether the minimap fog reads clearly, plus props, perks and XP pace.
 - Swap in the owner's commander portraits once they exist.

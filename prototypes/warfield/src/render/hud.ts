@@ -26,8 +26,16 @@ const ROLE: Record<VehicleType, string> = { tank: 'beats ground', apc: 'kills in
 const SHORT: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Heli', aa: 'AA' };
 const other = (s: Side): Side => (s === 1 ? 2 : 1);
 
-interface FeedLine { parts: { t: string; c: string }[]; until: number; mine: boolean }
-interface Toast { text: string; color: string; until: number }
+// Easing for HUD animation (t in 0..1, clamped).
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const easeOut = (t: number) => 1 - (1 - clamp01(t)) ** 3;
+const easeBack = (t: number) => { const y = clamp01(t) - 1; return 1 + y * y * (2.7 * y + 1.7); };
+/** Fraction to move toward a target this frame, frame-rate independent. */
+const follow = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
+
+interface FeedLine { parts: { t: string; c: string }[]; until: number; mine: boolean; born: number; y: number }
+interface Toast { text: string; color: string; until: number; born: number; y: number; big: boolean }
+type Overlay = '' | 'menu' | 'help' | 'loadout' | 'commander';
 
 export interface HudSettings { sound: boolean; quality: 'high' | 'low' }
 
@@ -65,6 +73,32 @@ export class Hud {
   private roundXp = 0;
   private myCommander = 0;
 
+  // Animation state. Everything eases toward the game state; nothing here changes the game.
+  private ga = 1;
+  private lastNow = 0;
+  private dt = 0;
+  private hover: { x: number; y: number } | null = null;
+  private pressed: { r: Rect; at: number } | null = null;
+  private ov: { kind: Overlay; a: number } = { kind: '', a: 0 };
+  private deadAt = 0;
+  private deadTotal = 1;
+  private wasDead = false;
+  private deployAt = 0;
+  private mapAt = 0;
+  private overAt = 0;
+  private wasOver = false;
+  private tDisp: Record<Side, number> = { 1: 1, 2: 1 };
+  private hpDisp = 1;
+  private hpTrail = 1;
+  private hpHold = 0;
+  private xpDisp = -1;
+  private lastLevel = 0;
+  private levelAt = 0;
+  private pointFlash: number[] = [];
+  private killMarks: { x: number; y: number; h: number; at: number }[] = [];
+  private readyAt = 0;
+  private lastCd = 0;
+
   constructor() {
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.tex.minFilter = THREE.LinearFilter;
@@ -88,7 +122,9 @@ export class Hud {
     this.map = map;
     this.fallen = new Set(dir.flatMap((d, i) => (d >= 0 ? [i] : [])));
     this.miniDirty = true;
-    this.introUntil = performance.now() + 5500;
+    this.mapAt = performance.now();
+    this.introUntil = this.mapAt + 5500;
+    this.pointFlash = [];
     this.feed = [];
     this.roundXp = 0;
   }
@@ -99,7 +135,7 @@ export class Hud {
     this.toast(`+${g.xp} XP · ${g.reason}`, '#9fe8ff');
     for (let lv = before + 1; lv <= after; lv++) {
       const u = UNLOCKS.find((x) => x.level === lv);
-      this.toast(`LEVEL ${lv}${u ? ` · unlocked ${unlockName(u)}` : ''}`, '#ffe14d');
+      this.toast(`LEVEL ${lv}${u ? ` · unlocked ${unlockName(u)}` : ''}`, '#ffe14d', true);
     }
   }
 
@@ -108,7 +144,7 @@ export class Hud {
 
   /** CSS px -> UI action, or null (the press goes to the game). */
   hitTest(x: number, y: number): string | null {
-    for (const b of this.buttons) if (inside(b.r, x, y)) return b.a;
+    for (const b of this.buttons) if (inside(b.r, x, y)) { this.pressed = { r: b.r, at: performance.now() }; return b.a; }
     if (this.menuOpen || this.loadoutOpen || this.commanderOpen) return this.panel && inside(this.panel, x, y) ? 'noop' : 'outside';
     return null;
   }
@@ -122,6 +158,7 @@ export class Hud {
       const name = this.map.points[e.id]?.name ?? '?';
       const text = e.owner ? `Point ${name} captured by ${SIDE_NAMES[e.owner]}` : `Point ${name} neutralised`;
       this.toast(text, e.owner ? SIDE_COL[e.owner] : '#e8e8e8');
+      this.pointFlash[e.id] = now;
       return;
     }
     if (e.k !== 'kill' || e.type === 'creep') return;
@@ -130,20 +167,27 @@ export class Hud {
     const killer = killerV ? `${SIDE_SHORT[ks]} ${SHORT[killerV.type]}` : `${SIDE_SHORT[ks]} infantry`;
     const victim = `${SIDE_SHORT[e.side]} ${SHORT[e.type]}`;
     const mine = e.killer === st.me.player || e.victim === st.me.player;
-    this.feed.push({ parts: [{ t: e.killer === st.me.player ? 'You' : killer, c: SIDE_COL[ks] }, { t: ' destroyed ', c: 'rgba(255,255,255,0.75)' }, { t: e.victim === st.me.player ? 'you' : victim, c: SIDE_COL[e.side] }], until: now + 6000, mine });
+    if (e.killer === st.me.player) this.killMarks.push({ x: e.x, y: e.y, h: e.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 2, at: now });
+    this.feed.push({ born: now, y: -1, parts: [{ t: e.killer === st.me.player ? 'You' : killer, c: SIDE_COL[ks] }, { t: ' destroyed ', c: 'rgba(255,255,255,0.75)' }, { t: e.victim === st.me.player ? 'you' : victim, c: SIDE_COL[e.side] }], until: now + 6000, mine });
     if (this.feed.length > 5) this.feed.shift();
     if (e.victim === st.me.player) this.killedBy = killerV ? `${SIDE_SHORT[ks]} ${VEHICLE_NAMES[killerV.type]}` : `${SIDE_SHORT[ks]} infantry`;
     else if (e.killer === st.me.player) this.toast(`You destroyed a ${victim}`, '#ffe14d');
   }
 
-  private toast(text: string, color: string) {
-    this.toasts.push({ text, color, until: performance.now() + 2600 });
+  private toast(text: string, color: string, big = false) {
+    const now = performance.now();
+    this.toasts.push({ text, color, until: now + (big ? 3400 : 2600), born: now, y: -1, big });
     if (this.toasts.length > 3) this.toasts.shift();
   }
 
-  draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean) {
+  draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean, pointer: { x: number; y: number } | null = null) {
     const c = this.ctx, W = this.w, H = this.h;
     const now = performance.now();
+    this.dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
+    this.lastNow = now;
+    this.hover = pointer;
+    this.ga = 1;
+    c.globalAlpha = 1;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, W, H);
     this.buttons = [];
@@ -163,8 +207,9 @@ export class Hud {
 
     if (st) this.myCommander = st.me.commander;
     if (!st || !map) {
+      const dots = '.'.repeat(1 + (Math.floor(now / 400) % 3));
       this.label(mid, H / 2 - 20, 'WARFIELD', 30, '#ffe9a8', 'center');
-      this.label(mid, H / 2 + 20, this.status || 'Joining the war...', 15, '#ffffff', 'center');
+      this.label(mid, H / 2 + 20, this.status || `Joining the war${dots}`, 15, '#ffffff', 'center');
       this.flush();
       return;
     }
@@ -175,9 +220,13 @@ export class Hud {
       if (meV.id === this.lastVehicle && meV.hp < this.lastHp - 0.005) this.hurt = Math.min(1, this.hurt + 0.35 + (this.lastHp - meV.hp) * 3);
       this.lastHp = meV.hp;
     }
-    if (st.me.vehicle && st.me.vehicle !== this.lastVehicle) this.killedBy = '';
+    if (st.me.vehicle && st.me.vehicle !== this.lastVehicle) {
+      this.killedBy = '';
+      this.deployAt = now;
+      this.hpDisp = this.hpTrail = meV?.hp ?? 1;
+    }
     this.lastVehicle = st.me.vehicle;
-    this.hurt = Math.max(0, this.hurt - 0.03);
+    this.hurt = Math.max(0, this.hurt - this.dt * 1.8);
     if (this.hurt > 0.01) {
       const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.35, mid, H / 2, Math.max(W, H) * 0.75);
       g.addColorStop(0, 'rgba(255,40,30,0)');
@@ -205,13 +254,16 @@ export class Hud {
       const s = toPx(p);
       const ps = st.points[i];
       this.badge(s.x, s.y, map.points[i].name, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8', 13, ps.contested);
+      this.captureRing(i, s.x, s.y, 13, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
     }
+    this.drawKillMarks(project, toPx);
 
     // Top bar: tickets and points.
     const barW = Math.min(150, W * 0.26);
     for (const side of [1, 2] as Side[]) {
       const t = Math.max(0, st.tickets[side]);
-      const frac = t / TUNE.round.tickets;
+      this.tDisp[side] += (t / TUNE.round.tickets - this.tDisp[side]) * follow(this.dt, 6);
+      const frac = clamp01(this.tDisp[side]);
       const x = side === 1 ? mid - 92 - barW : mid + 92;
       c.fillStyle = 'rgba(0,0,0,0.5)';
       c.fillRect(x, top + 16, barW, 8);
@@ -223,6 +275,7 @@ export class Hud {
     for (let i = 0; i < map.points.length; i++) {
       const ps = st.points[i];
       this.badge(mid + (i - 2) * 34, top + 14, map.points[i].name, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
+      this.captureRing(i, mid + (i - 2) * 34, top + 14, 12, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
     }
     const youSide = `You: ${SIDE_NAMES[st.me.side]}`;
     this.macro(st, map, small ? 8 : 12, top + (small ? 86 : 40), small);
@@ -241,31 +294,68 @@ export class Hud {
 
     // Kill feed: under the minimap on small screens, under the vehicle row on large ones.
     const fx = W - (small ? 8 : 12), fy0 = small ? mm.y + mm.h + 6 : top + 90;
+    // Lines slide in from the right, glide up as older ones leave, and fade out.
     let fy = fy0;
     this.feed = this.feed.filter((f) => f.until > now);
     for (const f of this.feed.slice(small ? -3 : -5)) {
+      f.y = f.y < 0 ? fy : f.y + (fy - f.y) * follow(this.dt, 14);
+      const ain = easeOut((now - f.born) / 240);
+      this.alpha(ain * clamp01((f.until - now) / 450));
       c.font = `600 ${small ? 10 : 11}px system-ui, sans-serif`;
       const widths = f.parts.map((p) => c.measureText(p.t).width);
       const total = widths.reduce((a, b) => a + b, 0);
+      const ox = (1 - ain) * 40;
       c.fillStyle = f.mine ? 'rgba(255,225,77,0.28)' : 'rgba(0,0,0,0.4)';
-      c.fillRect(fx - total - 8, fy - 2, total + 8, small ? 15 : 17);
-      let x = fx - total - 4;
-      f.parts.forEach((p, i) => { this.label(x, fy, p.t, small ? 10 : 11, p.c, 'left'); x += widths[i]; });
+      c.fillRect(fx - total - 8 + ox, f.y - 2, total + 8, small ? 15 : 17);
+      let x = fx - total - 4 + ox;
+      f.parts.forEach((p, i) => { this.label(x, f.y, p.t, small ? 10 : 11, p.c, 'left'); x += widths[i]; });
       fy += small ? 16 : 18;
     }
+    this.alpha(1);
 
     // Toasts: points changing hands, your kills.
+    // Toasts drop in, reflow smoothly and fade; level-ups pop in larger.
     this.toasts = this.toasts.filter((t) => t.until > now);
-    this.toasts.forEach((t, i) => this.label(mid, H * (small ? 0.24 : 0.2) + i * 20, t.text, 14, t.color, 'center'));
+    const ty0 = H * (small ? 0.24 : 0.2);
+    let ty = ty0;
+    for (const t of this.toasts) {
+      t.y = t.y < 0 ? ty : t.y + (ty - t.y) * follow(this.dt, 14);
+      const age = now - t.born, ain = easeOut(age / 220);
+      const k = t.big ? 0.6 + 0.4 * easeBack(age / 380) : 1;
+      c.save();
+      c.translate(mid, t.y - (1 - ain) * 12);
+      c.scale(k, k);
+      this.alpha(ain * clamp01((t.until - now) / 350));
+      if (t.big) {
+        c.font = '600 16px system-ui, sans-serif';
+        const w = c.measureText(t.text).width + 28;
+        c.fillStyle = 'rgba(20,16,4,0.6)';
+        c.fillRect(-w / 2, -3, w, 24);
+        c.fillStyle = `rgba(255,225,77,${0.9 * (1 - clamp01(age / 600))})`;
+        c.fillRect(-w / 2, -3, w * easeOut(age / 400), 2);
+      }
+      this.label(0, 0, t.text, t.big ? 16 : 14, t.color, 'center');
+      c.restore();
+      this.alpha(1);
+      ty += t.big ? 26 : 20;
+    }
 
     // Bottom-left: my vehicle.
     if (meV) {
       const y = H - (touch ? 30 : 44);
       this.label(12, y - 18, `${VEHICLE_NAMES[meV.type]} · ${ROLE[meV.type]}`, 13, '#ffffff', 'left');
+      // Health eases to its value; a light trail shows the damage just taken, then drains.
+      const hp = clamp01(meV.hp);
+      this.hpDisp += (hp - this.hpDisp) * follow(this.dt, 16);
+      if (hp >= this.hpTrail) { this.hpTrail = hp; this.hpHold = 0.35; }
+      else if ((this.hpHold -= this.dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - this.dt * 0.7);
       c.fillStyle = 'rgba(0,0,0,0.55)';
       c.fillRect(12, y, 150, 9);
-      c.fillStyle = meV.hp > 0.35 ? '#ffe14d' : '#ff5a4d';
-      c.fillRect(12, y, 150 * Math.max(0, meV.hp), 9);
+      c.fillStyle = 'rgba(255,240,220,0.85)';
+      c.fillRect(12 + 150 * this.hpDisp, y, 150 * Math.max(0, this.hpTrail - this.hpDisp), 9);
+      const low = hp <= 0.35 ? 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 4) : 0;
+      c.fillStyle = hp > 0.35 ? '#ffe14d' : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
+      c.fillRect(12, y, 150 * this.hpDisp, 9);
       this.label(12, y + 12, `K ${st.me.kills}  D ${st.me.deaths}`, 11, 'rgba(255,255,255,0.7)', 'left');
       this.abilityWidget(st, meV.cmd, touch, small, y - 18);
     }
@@ -273,19 +363,36 @@ export class Hud {
 
     // Vehicle choice: big cards while waiting to deploy, a small row otherwise.
     const dead = !st.me.vehicle && st.phase === 'battle';
+    if (dead && !this.wasDead) { this.deadAt = now; this.deadTotal = Math.max(0.5, st.me.respawnIn); }
+    this.wasDead = dead;
     if (dead) {
+      // The band fades in, the title drops in, and the cards rise in one after another.
+      const age = now - this.deadAt, a = easeOut(age / 300);
       const cw = Math.min(110, (W - 40) / 4 - 8), ch = small ? 54 : 64;
       const total = cw * 4 + 8 * 3;
       const y = H * 0.62;
-      c.fillStyle = 'rgba(0,0,0,0.35)';
+      c.fillStyle = `rgba(0,0,0,${0.35 * a})`;
       c.fillRect(0, y - 74, W, ch + 132);
-      if (this.killedBy) this.label(mid, y - 66, `Destroyed by ${this.killedBy}`, 14, '#ff8f80', 'center');
-      this.label(mid, y - 44, `Deploying in ${st.me.respawnIn.toFixed(1)}s · pick your vehicle`, 17, '#ffffff', 'center');
+      const sy = (1 - a) * -10;
+      this.alpha(a);
+      if (this.killedBy) this.label(mid, y - 66 + sy, `Destroyed by ${this.killedBy}`, 14, '#ff8f80', 'center');
+      this.label(mid, y - 44 + sy, `Deploying in ${st.me.respawnIn.toFixed(1)}s · pick your vehicle`, 17, '#ffffff', 'center');
+      const bw = Math.min(220, W - 60), prog = clamp01(1 - st.me.respawnIn / this.deadTotal);
+      c.fillStyle = 'rgba(0,0,0,0.5)';
+      c.fillRect(mid - bw / 2, y - 18, bw, 3);
+      c.fillStyle = '#ffe14d';
+      c.fillRect(mid - bw / 2, y - 18, bw * prog, 3);
       VEHICLE_TYPES.forEach((t, i) => {
         const r = { x: mid - total / 2 + i * (cw + 8), y, w: cw, h: ch };
+        const k = (age - 80 - i * 60) / 300;
+        c.save();
+        c.translate(0, (1 - easeBack(k)) * 24);
+        this.alpha(clamp01(k * 1.6));
         this.card(r, `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`, ROLE[t], t === st.me.choice);
+        c.restore();
         this.buttons.push({ r, a: `choose:${i}` });
       });
+      this.alpha(clamp01((age - 380) / 250));
       const lo = this.progress?.loadouts[st.me.choice];
       if (lo) {
         const perk = perkDef(st.me.choice, lo.perk)?.name ?? 'No perk';
@@ -299,6 +406,7 @@ export class Hud {
         this.card(r2, 'Commander', '', false, true);
         this.buttons.push({ r: r2, a: 'commander' });
       }
+      this.alpha(1);
     } else {
       const bw = small ? 46 : 58, bh = 24;
       const y = top + 46;
@@ -311,22 +419,46 @@ export class Hud {
     }
 
     // Battle intro: names the fight and the goal, fades out; play continues underneath.
+    // The band opens from the centre, the title slides in, then all of it fades out.
     if (now < this.introUntil && st.phase === 'battle' && !dead) {
-      const a = Math.min(1, (this.introUntil - now) / 800);
-      c.globalAlpha = a;
+      const age = now - (this.introUntil - 5500);
+      const out = Math.min(1, (this.introUntil - now) / 700);
+      const open = easeOut((age - 250) / 400);
+      const bh = small ? 70 : 76;
+      this.alpha(out);
       c.fillStyle = 'rgba(0,0,0,0.45)';
-      c.fillRect(0, H * 0.3, W, small ? 70 : 76);
-      this.label(mid, H * 0.3 + 10, `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
-      this.label(mid, H * 0.3 + (small ? 40 : 44), 'Capture points, destroy what stands in the way. The winner takes the district.', small ? 11 : 13, '#ffffff', 'center');
-      c.globalAlpha = 1;
+      c.fillRect(mid - (W / 2) * open, H * 0.3, W * open, bh);
+      c.fillStyle = 'rgba(255,225,77,0.85)';
+      c.fillRect(mid - (W / 2) * open, H * 0.3, W * open, 2);
+      c.fillRect(mid - (W / 2) * open, H * 0.3 + bh - 2, W * open, 2);
+      const t1 = easeOut((age - 450) / 350), t2 = easeOut((age - 600) / 350);
+      this.alpha(out * t1);
+      this.label(mid - (1 - t1) * 40, H * 0.3 + 10, `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
+      this.alpha(out * t2);
+      this.label(mid + (1 - t2) * 40, H * 0.3 + (small ? 40 : 44), 'Capture points, destroy what stands in the way. The winner takes the district.', small ? 11 : 13, '#ffffff', 'center');
+      this.alpha(1);
     }
 
-    if (st.phase === 'over' && st.winner) {
+    const over = st.phase === 'over' && !!st.winner;
+    if (over && !this.wasOver) this.overAt = now;
+    this.wasOver = over;
+    if (over && st.winner) {
+      // The band opens, the result stamps in, and the lines below follow.
       const r = st.result;
       const won = st.winner === st.me.side;
+      const age = now - this.overAt, open = easeOut(age / 320);
       c.fillStyle = 'rgba(0,0,0,0.55)';
-      c.fillRect(0, H * 0.32, W, 124);
-      this.label(mid, H * 0.32 + 10, won ? 'VICTORY' : 'DEFEAT', small ? 24 : 30, won ? '#ffe14d' : '#ff8f80', 'center');
+      c.fillRect(0, H * 0.32 + 62 * (1 - open), W, 124 * open);
+      c.fillStyle = won ? 'rgba(255,225,77,0.85)' : 'rgba(255,143,128,0.85)';
+      c.fillRect(0, H * 0.32 + 62 * (1 - open), W, 2);
+      const k = 1.8 - 0.8 * easeBack((age - 150) / 420);
+      c.save();
+      c.translate(mid, H * 0.32 + 10 + (small ? 12 : 15));
+      c.scale(k, k);
+      this.alpha(clamp01((age - 150) / 200));
+      this.label(0, -(small ? 12 : 15), won ? 'VICTORY' : 'DEFEAT', small ? 24 : 30, won ? '#ffe14d' : '#ff8f80', 'center');
+      c.restore();
+      this.alpha(clamp01((age - 500) / 300));
       const head = r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
       this.label(mid, H * 0.32 + 46, head, small ? 15 : 17, SIDE_COL[st.winner], 'center');
       if (r?.campaignWon) {
@@ -341,6 +473,7 @@ export class Hud {
         this.label(mid, H * 0.32 + 70, `The front moves. Next battle: ${districtName(l)} vs ${districtName(rr)}`, 12, '#ffffff', 'center');
       }
       this.label(mid, H * 0.32 + (small ? 98 : 92), `Your round: ${st.me.kills} kills, ${st.me.deaths} deaths, +${this.roundXp} XP · next round in ${Math.ceil(st.overLeft)}s`, 12, 'rgba(255,255,255,0.8)', 'center');
+      this.alpha(1);
     }
 
     if (now < this.hintUntil && !dead && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
@@ -359,10 +492,118 @@ export class Hud {
       c.beginPath(); c.arc(s.x, s.y, 20, 0, Math.PI * 2); c.fill();
     }
 
-    if (this.commanderOpen) this.drawCommanders(st, small);
-    else if (this.loadoutOpen) this.drawLoadout(st, small);
-    else if (this.menuOpen) this.drawMenu(touch, small);
+    // Deploy: a quick fade from dark hides the camera cut, and a ring marks your new vehicle.
+    const dAge = now - this.deployAt;
+    if (this.deployAt && dAge < 600) {
+      const u = dAge / 600;
+      c.fillStyle = `rgba(8,10,14,${0.6 * (1 - easeOut(u * 1.4))})`;
+      c.fillRect(0, 0, W, H);
+      if (meV) {
+        const p = project(meV.x, meV.y, meV.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 1);
+        if (p.visible) {
+          const s = toPx(p);
+          c.strokeStyle = `rgba(255,225,77,${1 - u})`;
+          c.lineWidth = 3 * (1 - u) + 1;
+          c.beginPath(); c.arc(s.x, s.y, 16 + 70 * easeOut(u), 0, Math.PI * 2); c.stroke();
+        }
+      }
+    }
+    this.drawOverlay(st, touch, small);
+    this.drawPress(now);
+    // New map: fade in from dark (covers the map swap at a round change).
+    const mAge = now - this.mapAt;
+    if (mAge < 900) {
+      c.fillStyle = `rgba(8,10,14,${0.95 * (1 - easeOut(mAge / 900))})`;
+      c.fillRect(0, 0, W, H);
+    }
     this.flush();
+  }
+
+  /** Set the alpha for what is drawn next, on top of the current layer's fade. */
+  private alpha(a: number) { this.ctx.globalAlpha = this.ga * a; }
+
+  /**
+   * The open panel (menu, help, loadout, commander) scales and fades in over a light dim, and fades
+   * out when closed. Buttons answer only while it is open.
+   */
+  private drawOverlay(st: GameState, touch: boolean, small: boolean) {
+    const kind: Overlay = this.commanderOpen ? 'commander' : this.loadoutOpen ? 'loadout' : this.menuOpen ? (this.helpOpen ? 'help' : 'menu') : '';
+    if (kind && kind !== this.ov.kind) { this.ov.a = this.ov.kind ? Math.min(this.ov.a, 0.55) : this.ov.a; this.ov.kind = kind; }
+    this.ov.a = clamp01(this.ov.a + (kind ? this.dt / 0.2 : -this.dt / 0.14));
+    if (this.ov.a <= 0) { this.ov.kind = ''; return; }
+    const c = this.ctx, W = this.w, H = this.h;
+    const open = !!kind, e = easeOut(this.ov.a);
+    c.fillStyle = `rgba(4,6,10,${0.3 * e})`;
+    c.fillRect(0, 0, W, H);
+    const k = 0.94 + 0.06 * (open ? easeBack(this.ov.a) : e);
+    c.save();
+    c.translate(W / 2, H / 2); c.scale(k, k); c.translate(-W / 2, -H / 2);
+    this.ga = e;
+    this.alpha(1);
+    const n = this.buttons.length, help = this.helpOpen;
+    this.helpOpen = this.ov.kind === 'help';
+    if (this.ov.kind === 'commander') this.drawCommanders(st, small);
+    else if (this.ov.kind === 'loadout') this.drawLoadout(st, small);
+    else this.drawMenu(touch, small);
+    this.helpOpen = help;
+    if (!open) { this.buttons.length = n; this.panel = null; }
+    c.restore();
+    this.ga = 1;
+    this.alpha(1);
+  }
+
+  /** A pressed button flashes and its outline swells for a moment. */
+  private drawPress(now: number) {
+    const p = this.pressed;
+    if (!p) return;
+    const u = (now - p.at) / 260;
+    if (u >= 1) { this.pressed = null; return; }
+    const c = this.ctx, g = 5 * easeOut(u);
+    c.fillStyle = `rgba(255,255,255,${0.28 * (1 - u)})`;
+    c.fillRect(p.r.x, p.r.y, p.r.w, p.r.h);
+    c.strokeStyle = `rgba(255,225,77,${0.9 * (1 - u)})`;
+    c.lineWidth = 2;
+    c.strokeRect(p.r.x - g, p.r.y - g, p.r.w + g * 2, p.r.h + g * 2);
+  }
+
+  /** A point that just changed hands sends out two rings in the new owner's colour. */
+  private captureRing(i: number, x: number, y: number, r: number, color: string) {
+    const at = this.pointFlash[i];
+    if (!at) return;
+    const age = performance.now() - at;
+    if (age > 900) return;
+    const c = this.ctx;
+    c.strokeStyle = color;
+    for (const d of [0, 220]) {
+      const u = (age - d) / 680;
+      if (u < 0 || u > 1) continue;
+      this.alpha(1 - u);
+      c.lineWidth = 3 * (1 - u) + 1;
+      c.beginPath(); c.arc(x, y, r + 3 + 20 * easeOut(u), 0, Math.PI * 2); c.stroke();
+    }
+    this.alpha(1);
+  }
+
+  /** Your kills: a cross that snaps in where the target died, then fades. */
+  private drawKillMarks(project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
+    const now = performance.now(), c = this.ctx;
+    this.killMarks = this.killMarks.filter((m) => now - m.at < 900);
+    for (const m of this.killMarks) {
+      const p = project(m.x, m.y, m.h);
+      if (!p.visible) continue;
+      const s = toPx(p), age = now - m.at;
+      const k = 11 * easeBack(age / 200), r0 = 4;
+      this.alpha(1 - clamp01((age - 450) / 450));
+      c.lineCap = 'round';
+      for (const [w, col] of [[5, 'rgba(0,0,0,0.6)'], [2.5, '#ffe14d']] as const) {
+        c.strokeStyle = col; c.lineWidth = w;
+        c.beginPath();
+        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(s.x + dx * r0, s.y + dy * r0); c.lineTo(s.x + dx * (r0 + k), s.y + dy * (r0 + k)); }
+        c.stroke();
+      }
+      c.lineCap = 'butt';
+    }
+    this.alpha(1);
   }
 
   private drawMenu(touch: boolean, small: boolean) {
@@ -419,12 +660,21 @@ export class Hud {
   private xpBar(x: number, y: number) {
     if (!this.progress) return;
     const { level, into, need } = levelOf(this.progress.xp);
-    const c = this.ctx, w = 120;
-    this.label(x, y, level >= MAX_LEVEL ? `Level ${level} (max)` : `Level ${level} · ${into}/${need} XP`, 10, '#9fe8ff', 'left');
+    const c = this.ctx, w = 120, now = performance.now();
+    const target = need ? into / need : 1;
+    if (this.lastLevel && level > this.lastLevel) { this.levelAt = now; this.xpDisp = 0; }
+    this.lastLevel = level;
+    this.xpDisp = this.xpDisp < 0 ? target : this.xpDisp + (target - this.xpDisp) * follow(this.dt, 5);
+    const glow = 1 - clamp01((now - this.levelAt) / 1200);
+    this.label(x, y, level >= MAX_LEVEL ? `Level ${level} (max)` : `Level ${level} · ${into}/${need} XP`, 10, glow > 0 ? '#ffe14d' : '#9fe8ff', 'left');
+    if (glow > 0) {
+      c.fillStyle = `rgba(255,225,77,${0.5 * glow})`;
+      c.fillRect(x - 2, y + 12, w + 4, 8);
+    }
     c.fillStyle = 'rgba(0,0,0,0.5)';
     c.fillRect(x, y + 14, w, 4);
     c.fillStyle = '#9fe8ff';
-    c.fillRect(x, y + 14, need ? (w * into) / need : w, 4);
+    c.fillRect(x, y + 14, w * clamp01(this.xpDisp), 4);
   }
 
   /**
@@ -496,10 +746,11 @@ export class Hud {
   /** A selectable row: title left, detail right (or below when centred). Locked rows are dimmed. */
   private option(r: Rect, title: string, detail: string, selected: boolean, locked: boolean, small: boolean, centred = false) {
     const c = this.ctx;
-    c.globalAlpha = locked ? 0.5 : 1;
-    c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : 'rgba(20,24,30,0.78)';
+    this.alpha(locked ? 0.5 : 1);
+    const hot = !selected && !locked && this.isHover(r);
+    c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
     c.fillRect(r.x, r.y, r.w, r.h);
-    c.strokeStyle = selected ? '#fff' : 'rgba(255,255,255,0.35)';
+    c.strokeStyle = selected ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.35)';
     c.lineWidth = 1.5;
     c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
     c.textBaseline = 'middle';
@@ -524,7 +775,7 @@ export class Hud {
       c.fillStyle = sub;
       c.fillText(detail, r.x + r.w - 10, r.y + r.h / 2);
     }
-    c.globalAlpha = 1;
+    this.alpha(1);
   }
 
   /** Enemy vehicles your side can see: near a friendly vehicle (Ghost sees further), near a point
@@ -565,7 +816,7 @@ export class Hud {
   /** Placeholder portrait: the commander's colour and initial (2D portrait art comes later). */
   private portrait(x: number, y: number, size: number, cmd: number, dim = false) {
     const c = this.ctx, d = COMMANDERS[cmd] ?? COMMANDERS[0];
-    c.globalAlpha = dim ? 0.55 : 1;
+    this.alpha(dim ? 0.55 : 1);
     c.fillStyle = d.color;
     c.fillRect(x, y, size, size);
     c.fillStyle = 'rgba(0,0,0,0.18)';
@@ -576,23 +827,36 @@ export class Hud {
     c.font = `800 ${Math.round(size * 0.5)}px system-ui, sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(d.name[0], x + size / 2, y + size * 0.45);
-    c.globalAlpha = 1;
+    this.alpha(1);
   }
 
   /** Your ability: a panel bottom-left on desktop (click or E); a round button on the right on phones. */
   private abilityWidget(st: GameState, cmd: number, touch: boolean, small: boolean, bottom: number) {
-    const c = this.ctx, W = this.w, H = this.h;
+    const c = this.ctx, W = this.w, H = this.h, now = performance.now();
     const d = COMMANDERS[cmd] ?? COMMANDERS[0];
     const { cooldown } = abilityTimes(cmd);
     const cd = st.me.abilityCd, on = st.me.abilityLeft > 0, ready = cd <= 0;
+    // Coming off cooldown: a ring bursts out once; while ready the edge breathes; while active it pulses.
+    if (this.lastCd > 0 && ready) this.readyAt = now;
+    this.lastCd = cd;
+    const fu = (now - this.readyAt) / 650;
+    const breathe = 0.5 + 0.5 * Math.sin((now / 1000) * Math.PI * (on ? 4 : 1.6));
     if (touch) {
       const r = small ? 30 : 34;
       const cx = W - r - 22, cy = H * 0.5;
       c.fillStyle = on ? 'rgba(255,225,77,0.9)' : 'rgba(20,24,30,0.78)';
       c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
       this.portrait(cx - r * 0.55, cy - r * 0.62, r * 1.1, cmd, !ready && !on);
-      c.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.35)'; c.lineWidth = 3;
+      c.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.35)'; c.lineWidth = ready ? 3 + breathe * 1.5 : 3;
       c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (ready ? 1 : 1 - cd / cooldown)); c.stroke();
+      if (on) {
+        c.strokeStyle = `rgba(255,225,77,${0.4 + 0.5 * breathe})`; c.lineWidth = 2;
+        c.beginPath(); c.arc(cx, cy, r + 5 + breathe * 3, 0, Math.PI * 2); c.stroke();
+      }
+      if (fu >= 0 && fu < 1) {
+        c.strokeStyle = `rgba(255,225,77,${1 - fu})`; c.lineWidth = 3 * (1 - fu) + 1;
+        c.beginPath(); c.arc(cx, cy, r + 26 * easeOut(fu), 0, Math.PI * 2); c.stroke();
+      }
       this.label(cx, cy + r + 4, ready ? d.active : `${Math.ceil(cd)}s`, 10, '#ffffff', 'center');
       this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'ability' });
       return;
@@ -602,7 +866,18 @@ export class Hud {
     const { duration } = abilityTimes(cmd);
     c.fillStyle = 'rgba(20,24,30,0.7)';
     c.fillRect(r.x, r.y, r.w, r.h);
-    if (on) { c.strokeStyle = '#ffe14d'; c.lineWidth = 2; c.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); }
+    if (on || ready) {
+      c.strokeStyle = on ? `rgba(255,225,77,${0.6 + 0.4 * breathe})` : `rgba(255,225,77,${0.3 + 0.4 * breathe})`;
+      c.lineWidth = on ? 2 + breathe : 1.5;
+      c.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+    }
+    if (fu >= 0 && fu < 1) {
+      const g = 10 * easeOut(fu);
+      c.fillStyle = `rgba(255,240,180,${0.3 * (1 - fu)})`;
+      c.fillRect(r.x, r.y, r.w, r.h);
+      c.strokeStyle = `rgba(255,225,77,${1 - fu})`; c.lineWidth = 2;
+      c.strokeRect(r.x - g, r.y - g, r.w + g * 2, r.h + g * 2);
+    }
     this.portrait(r.x + 3, r.y + 3, 32, cmd, !ready && !on);
     this.label(r.x + 42, r.y + 3, `${d.name} · E: ${d.active}`, 11, on ? '#ffe14d' : '#ffffff', 'left');
     c.fillStyle = 'rgba(0,0,0,0.5)';
@@ -631,10 +906,10 @@ export class Hud {
     const sel = st.me.commander;
     COMMANDERS.forEach((d, i) => {
       const r = { x: p.x + 16 + (i % 2) * (cw + 8), y: p.y + 56 + Math.floor(i / 2) * (ch + 6), w: cw, h: ch };
-      const on = i === sel;
-      c.fillStyle = on ? 'rgba(255,225,77,0.92)' : 'rgba(20,24,30,0.78)';
+      const on = i === sel, hot = !on && this.isHover(r);
+      c.fillStyle = on ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
       c.fillRect(r.x, r.y, r.w, r.h);
-      c.strokeStyle = on ? '#fff' : 'rgba(255,255,255,0.3)'; c.lineWidth = 1.5;
+      c.strokeStyle = on ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.3)'; c.lineWidth = 1.5;
       c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
       const ps = ch - 12;
       this.portrait(r.x + 6, r.y + 6, ps, i);
@@ -689,9 +964,9 @@ export class Hud {
       m.fillRect((MAP_W / 2) * s - 0.5, 0, 1, cv.height);
       this.miniMap = cv;
     }
-    c.globalAlpha = 0.88;
+    this.alpha(0.88);
     c.drawImage(this.miniMap, r.x, r.y, r.w, r.h);
-    c.globalAlpha = 1;
+    this.alpha(1);
     c.strokeStyle = 'rgba(255,255,255,0.45)';
     c.lineWidth = 1;
     c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
@@ -723,9 +998,9 @@ export class Hud {
       const o = owner(st.campaign, i);
       const fighting = i === map.districts[0] || i === map.districts[1];
       c.fillStyle = SIDE_COL[o];
-      c.globalAlpha = fighting ? 1 : 0.6;
+      this.alpha(fighting ? 1 : 0.6);
       c.fillRect(x + i * (w + gap), y, w, h);
-      c.globalAlpha = 1;
+      this.alpha(1);
       if (fighting) {
         c.strokeStyle = '#ffe14d'; c.lineWidth = 1.5;
         c.strokeRect(x + i * (w + gap) - 1, y - 1, w + 2, h + 2);
@@ -744,9 +1019,12 @@ export class Hud {
     c.font = `600 ${size}px system-ui, sans-serif`;
     c.textAlign = align;
     c.textBaseline = 'top';
+    // Round joins: mitred outlines spike on sharp glyph corners and smear small text.
     c.lineWidth = 3;
+    c.lineJoin = 'round';
     c.strokeStyle = 'rgba(0,0,0,0.6)';
     c.strokeText(text, x, y);
+    c.lineJoin = 'miter';
     c.fillStyle = color;
     c.fillText(text, x, y);
   }
@@ -762,9 +1040,11 @@ export class Hud {
       c.lineWidth = 3;
       c.beginPath(); c.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.abs(progress) * Math.PI * 2); c.stroke();
     }
-    if (blink && Math.floor(performance.now() / 250) % 2) {
-      c.strokeStyle = '#ffe14d'; c.lineWidth = 2;
-      c.beginPath(); c.arc(x, y, r + 2, 0, Math.PI * 2); c.stroke();
+    if (blink) {
+      // Contested: a smooth pulse rather than a hard blink.
+      const u = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * Math.PI * 3);
+      c.strokeStyle = `rgba(255,225,77,${0.35 + 0.65 * u})`; c.lineWidth = 2;
+      c.beginPath(); c.arc(x, y, r + 2 + u * 1.5, 0, Math.PI * 2); c.stroke();
     }
     c.font = `700 ${Math.round(r * 1.1)}px system-ui, sans-serif`;
     c.textAlign = 'center';
@@ -784,11 +1064,16 @@ export class Hud {
     for (let i = 0; i < 3; i++) c.fillRect(r.x + 9, r.y + r.h / 2 - 6 + i * 5, r.w - 18, 2.5);
   }
 
+  private isHover(r: Rect): boolean {
+    return !!this.hover && inside(r, this.hover.x, this.hover.y);
+  }
+
   private card(r: Rect, title: string, sub: string, selected: boolean, compact = false) {
     const c = this.ctx;
-    c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : 'rgba(20,24,30,0.78)';
+    const hot = !selected && this.isHover(r);
+    c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
     c.fillRect(r.x, r.y, r.w, r.h);
-    c.strokeStyle = selected ? '#fff' : 'rgba(255,255,255,0.35)';
+    c.strokeStyle = selected ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.35)';
     c.lineWidth = 1.5;
     c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
     c.fillStyle = selected ? '#111' : '#fff';
