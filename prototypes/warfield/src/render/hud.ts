@@ -1,10 +1,16 @@
 // Canvas HUD: drawn with the 2D API onto an offscreen canvas at the device pixel ratio, then shown
 // inside the WebGL canvas as a full-screen textured quad (no DOM UI). Owns the button layout and
-// answers hit tests for the pointer device.
+// answers hit tests for the pointer device with UI action names (see input/intents.ts).
+//
+// Flows: joining -> battle intro banner (non-blocking) -> fight (kill feed, point toasts, damage
+// flash, minimap) -> destroyed (who got you, pick the next vehicle, deploy countdown) -> round over
+// (who took which district, your score, the next battle) -> next map. The menu (button, Esc or P)
+// holds sound, graphics and how-to-play; the war keeps going underneath it and it never blocks play.
 import * as THREE from 'three';
-import { SIDE_NAMES, districtName, type GameMap, type Side } from '../../sim/map';
+import { MAP_H, MAP_W, SIDE_NAMES, districtName, type GameMap, type Side } from '../../sim/map';
 import { TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
+import type { WorldEvent } from '../../sim/world';
 import { VERSION_STAMP } from '../version.generated';
 import { STICK_R, sticks } from '../input/intents';
 import type { GameState, Snapshot } from '../view';
@@ -14,6 +20,13 @@ interface Rect { x: number; y: number; w: number; h: number }
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 const ROLE: Record<VehicleType, string> = { tank: 'beats ground', apc: 'kills infantry', heli: 'beats tanks', aa: 'beats helis' };
+const SHORT: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Heli', aa: 'AA' };
+const other = (s: Side): Side => (s === 1 ? 2 : 1);
+
+interface FeedLine { parts: { t: string; c: string }[]; until: number; mine: boolean }
+interface Toast { text: string; color: string; until: number }
+
+export interface HudSettings { sound: boolean; quality: 'high' | 'low' }
 
 export class Hud {
   readonly scene = new THREE.Scene();
@@ -24,9 +37,24 @@ export class Hud {
   private w = 1;
   private h = 1;
   private dpr = 1;
-  private buttons: { r: Rect; i: number }[] = [];
+  private buttons: { r: Rect; a: string }[] = [];
+  private panel: Rect | null = null;
   private hintUntil = 0;
+  private introUntil = 0;
+  private feed: FeedLine[] = [];
+  private toasts: Toast[] = [];
+  private killedBy = '';
+  private lastHp = 1;
+  private lastVehicle = 0;
+  private hurt = 0;
+  private miniMap: HTMLCanvasElement | null = null;
+  private miniDirty = true;
+  private map: GameMap | null = null;
+  private fallen = new Set<number>();
   status = '';
+  menuOpen = false;
+  helpOpen = false;
+  settings: HudSettings = { sound: true, quality: 'high' };
 
   constructor() {
     this.tex.colorSpace = THREE.SRGBColorSpace;
@@ -34,7 +62,7 @@ export class Hud {
     this.tex.generateMipmaps = false;
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false }));
     this.scene.add(quad);
-    this.hintUntil = performance.now() + 9000;
+    this.hintUntil = performance.now() + 10000;
   }
 
   resize(w: number, h: number, dpr: number) {
@@ -46,17 +74,57 @@ export class Hud {
     this.tex.needsUpdate = true;
   }
 
-  /** CSS px -> vehicle button index, or null. */
-  hitTest(x: number, y: number): number | null {
-    for (const b of this.buttons) if (inside(b.r, x, y)) return b.i;
+  /** A new round map: show the battle intro and redraw the minimap. `dir` >= 0 marks fallen buildings. */
+  setMap(map: GameMap, dir: number[]) {
+    this.map = map;
+    this.fallen = new Set(dir.flatMap((d, i) => (d >= 0 ? [i] : [])));
+    this.miniDirty = true;
+    this.introUntil = performance.now() + 5500;
+    this.feed = [];
+  }
+
+  /** CSS px -> UI action, or null (the press goes to the game). */
+  hitTest(x: number, y: number): string | null {
+    for (const b of this.buttons) if (inside(b.r, x, y)) return b.a;
+    if (this.menuOpen) return this.panel && inside(this.panel, x, y) ? 'noop' : 'outside';
     return null;
+  }
+
+  /** World events that the HUD reports: kills, point changes, collapses (for the minimap). */
+  onEvent(e: WorldEvent, st: GameState | null, snap: Snapshot | null) {
+    const now = performance.now();
+    if (e.k === 'collapse') { this.fallen.add(e.id); this.miniDirty = true; return; }
+    if (!st) return;
+    if (e.k === 'point' && this.map) {
+      const name = this.map.points[e.id]?.name ?? '?';
+      const text = e.owner ? `Point ${name} captured by ${SIDE_NAMES[e.owner]}` : `Point ${name} neutralised`;
+      this.toast(text, e.owner ? SIDE_COL[e.owner] : '#e8e8e8');
+      return;
+    }
+    if (e.k !== 'kill' || e.type === 'creep') return;
+    const killerV = e.killer ? snap?.vehicles.find((v) => v.player === e.killer) : undefined;
+    const ks = other(e.side);
+    const killer = killerV ? `${SIDE_NAMES[ks]} ${SHORT[killerV.type]}` : `${SIDE_NAMES[ks]} infantry`;
+    const victim = `${SIDE_NAMES[e.side]} ${SHORT[e.type]}`;
+    const mine = e.killer === st.me.player || e.victim === st.me.player;
+    this.feed.push({ parts: [{ t: e.killer === st.me.player ? 'You' : killer, c: SIDE_COL[ks] }, { t: ' destroyed ', c: 'rgba(255,255,255,0.75)' }, { t: e.victim === st.me.player ? 'you' : victim, c: SIDE_COL[e.side] }], until: now + 6000, mine });
+    if (this.feed.length > 5) this.feed.shift();
+    if (e.victim === st.me.player) this.killedBy = killerV ? `${SIDE_NAMES[ks]} ${VEHICLE_NAMES[killerV.type]}` : `${SIDE_NAMES[ks]} infantry`;
+    else if (e.killer === st.me.player) this.toast(`You destroyed a ${victim}`, '#ffe14d');
+  }
+
+  private toast(text: string, color: string) {
+    this.toasts.push({ text, color, until: performance.now() + 2600 });
+    if (this.toasts.length > 3) this.toasts.shift();
   }
 
   draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
+    const now = performance.now();
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, W, H);
     this.buttons = [];
+    this.panel = null;
     const small = Math.min(W, H) < 500;
     const toPx = (p: { x: number; y: number }) => ({ x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H });
 
@@ -67,10 +135,31 @@ export class Hud {
     c.textBaseline = 'top';
     c.fillText(VERSION_STAMP, 4, 3);
 
+    const top = small ? 16 : 8, mid = W / 2;
+    const menuBtn = small ? { x: W - 44, y: top + 86, w: 36, h: 28 } : { x: W - 44, y: top, w: 36, h: 30 };
+
     if (!st || !map) {
-      this.label(W / 2, H / 2, this.status || 'Joining the war...', 18, '#ffffff', 'center');
+      this.label(mid, H / 2 - 20, 'WARFIELD', 30, '#ffe9a8', 'center');
+      this.label(mid, H / 2 + 20, this.status || 'Joining the war...', 15, '#ffffff', 'center');
       this.flush();
       return;
+    }
+
+    // Damage flash: a red edge when your vehicle takes a hit.
+    const meV = snap?.vehicles.find((v) => v.id === st.me.vehicle);
+    if (meV) {
+      if (meV.id === this.lastVehicle && meV.hp < this.lastHp - 0.005) this.hurt = Math.min(1, this.hurt + 0.35 + (this.lastHp - meV.hp) * 3);
+      this.lastHp = meV.hp;
+    }
+    if (st.me.vehicle && st.me.vehicle !== this.lastVehicle) this.killedBy = '';
+    this.lastVehicle = st.me.vehicle;
+    this.hurt = Math.max(0, this.hurt - 0.03);
+    if (this.hurt > 0.01) {
+      const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.35, mid, H / 2, Math.max(W, H) * 0.75);
+      g.addColorStop(0, 'rgba(255,40,30,0)');
+      g.addColorStop(1, `rgba(255,40,30,${0.45 * this.hurt})`);
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
     }
 
     // World-anchored: health bars over vehicles, point letters over flags.
@@ -95,7 +184,6 @@ export class Hud {
     }
 
     // Top bar: tickets and points.
-    const top = small ? 16 : 8, mid = W / 2;
     const barW = Math.min(150, W * 0.26);
     for (const side of [1, 2] as Side[]) {
       const t = Math.max(0, st.tickets[side]);
@@ -117,8 +205,35 @@ export class Hud {
     this.label(mid, top + 34, `${districtName(map.districts[0])} vs ${districtName(map.districts[1])}`, 12, '#ffe9a8', 'center');
     this.label(mid, small ? H - 14 : top + 50, `${youSide} · ${st.online ? `online · ${st.humans[1] + st.humans[2]} ${st.humans[1] + st.humans[2] === 1 ? 'player' : 'players'}` : 'offline (bots)'}`, 11, 'rgba(255,255,255,0.75)', 'center');
 
+    // Menu button.
+    this.iconButton(menuBtn, this.menuOpen);
+    this.buttons.push({ r: menuBtn, a: 'menu' });
+
+    // Minimap: top-right under the buttons on small screens, bottom-right on large ones.
+    const mw = small ? 128 : 200, mh = mw * (MAP_H / MAP_W);
+    const mm = small ? { x: W - 8 - mw, y: top + 122, w: mw, h: mh } : { x: W - 12 - mw, y: H - 12 - mh, w: mw, h: mh };
+    this.minimap(st, snap, map, mm);
+
+    // Kill feed: under the minimap on small screens, under the vehicle row on large ones.
+    const fx = W - (small ? 8 : 12), fy0 = small ? mm.y + mm.h + 6 : top + 90;
+    let fy = fy0;
+    this.feed = this.feed.filter((f) => f.until > now);
+    for (const f of this.feed.slice(small ? -3 : -5)) {
+      c.font = `600 ${small ? 10 : 11}px system-ui, sans-serif`;
+      const widths = f.parts.map((p) => c.measureText(p.t).width);
+      const total = widths.reduce((a, b) => a + b, 0);
+      c.fillStyle = f.mine ? 'rgba(255,225,77,0.28)' : 'rgba(0,0,0,0.4)';
+      c.fillRect(fx - total - 8, fy - 2, total + 8, small ? 15 : 17);
+      let x = fx - total - 4;
+      f.parts.forEach((p, i) => { this.label(x, fy, p.t, small ? 10 : 11, p.c, 'left'); x += widths[i]; });
+      fy += small ? 16 : 18;
+    }
+
+    // Toasts: points changing hands, your kills.
+    this.toasts = this.toasts.filter((t) => t.until > now);
+    this.toasts.forEach((t, i) => this.label(mid, H * (small ? 0.24 : 0.2) + i * 20, t.text, 14, t.color, 'center'));
+
     // Bottom-left: my vehicle.
-    const meV = snap?.vehicles.find((v) => v.id === st.me.vehicle);
     if (meV) {
       const y = H - (touch ? 30 : 44);
       this.label(12, y - 18, `${VEHICLE_NAMES[meV.type]} · ${ROLE[meV.type]}`, 13, '#ffffff', 'left');
@@ -135,41 +250,57 @@ export class Hud {
       const cw = Math.min(110, (W - 40) / 4 - 8), ch = small ? 54 : 64;
       const total = cw * 4 + 8 * 3;
       const y = H * 0.62;
-      this.label(mid, y - 30, `Deploying in ${st.me.respawnIn.toFixed(1)}s`, 18, '#ffffff', 'center');
+      c.fillStyle = 'rgba(0,0,0,0.35)';
+      c.fillRect(0, y - 74, W, ch + 96);
+      if (this.killedBy) this.label(mid, y - 66, `Destroyed by ${this.killedBy}`, 14, '#ff8f80', 'center');
+      this.label(mid, y - 44, `Deploying in ${st.me.respawnIn.toFixed(1)}s · pick your vehicle`, 17, '#ffffff', 'center');
       VEHICLE_TYPES.forEach((t, i) => {
         const r = { x: mid - total / 2 + i * (cw + 8), y, w: cw, h: ch };
-        this.card(r, `${i + 1} ${VEHICLE_NAMES[t]}`, ROLE[t], t === st.me.choice);
-        this.buttons.push({ r, i });
+        this.card(r, `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`, ROLE[t], t === st.me.choice);
+        this.buttons.push({ r, a: `choose:${i}` });
       });
     } else {
       const bw = small ? 46 : 58, bh = 24;
       const y = top + 46;
       VEHICLE_TYPES.forEach((t, i) => {
         const r = { x: W - 8 - (4 - i) * (bw + 4), y, w: bw, h: bh };
-        this.card(r, t === 'heli' ? 'Heli' : VEHICLE_NAMES[t].replace('Mobile ', ''), '', t === st.me.choice, true);
-        this.buttons.push({ r, i });
+        this.card(r, SHORT[t], '', t === st.me.choice, true);
+        this.buttons.push({ r, a: `choose:${i}` });
       });
       this.label(W - 8, y + bh + 4, 'next spawn', 10, 'rgba(255,255,255,0.6)', 'right');
     }
 
-    if (st.phase === 'over' && st.winner) {
-      const r = st.result;
-      c.fillStyle = 'rgba(0,0,0,0.5)';
-      c.fillRect(0, H * 0.34, W, 98);
-      const head = r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
-      this.label(mid, H * 0.34 + 10, head, small ? 22 : 26, SIDE_COL[st.winner], 'center');
-      if (r?.campaignWon) {
-        this.label(mid, H * 0.34 + 44, `${SIDE_NAMES[st.winner]} holds all ${TERRITORIES} districts and wins campaign ${st.campaign.number - 1}! The war resets to 4-4.`, 13, '#ffe14d', 'center');
-      } else {
-        const [l, rr] = [st.campaign.front, st.campaign.front + 1];
-        this.label(mid, H * 0.34 + 44, `The front moves: next battle ${districtName(l)} vs ${districtName(rr)}`, 13, '#ffffff', 'center');
-      }
-      this.label(mid, H * 0.34 + 70, `Next round in ${Math.ceil(st.overLeft)}s`, 12, 'rgba(255,255,255,0.8)', 'center');
+    // Battle intro: names the fight and the goal, fades out; play continues underneath.
+    if (now < this.introUntil && st.phase === 'battle' && !dead) {
+      const a = Math.min(1, (this.introUntil - now) / 800);
+      c.globalAlpha = a;
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      c.fillRect(0, H * 0.3, W, small ? 70 : 76);
+      this.label(mid, H * 0.3 + 10, `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
+      this.label(mid, H * 0.3 + (small ? 40 : 44), 'Capture points, destroy what stands in the way. The winner takes the district.', small ? 11 : 13, '#ffffff', 'center');
+      c.globalAlpha = 1;
     }
 
-    if (performance.now() < this.hintUntil && !dead) {
-      const hint = touch ? 'Left thumb: drive · Right thumb: aim and fire' : 'WASD drive · mouse aim · click fire · 1-4 pick vehicle';
-      this.label(mid, H - 26, hint, 12, 'rgba(255,255,255,0.8)', 'center');
+    if (st.phase === 'over' && st.winner) {
+      const r = st.result;
+      const won = st.winner === st.me.side;
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(0, H * 0.32, W, 124);
+      this.label(mid, H * 0.32 + 10, won ? 'VICTORY' : 'DEFEAT', small ? 24 : 30, won ? '#ffe14d' : '#ff8f80', 'center');
+      const head = r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
+      this.label(mid, H * 0.32 + 46, head, small ? 15 : 17, SIDE_COL[st.winner], 'center');
+      if (r?.campaignWon) {
+        this.label(mid, H * 0.32 + 70, `${SIDE_NAMES[st.winner]} holds all ${TERRITORIES} districts and wins campaign ${st.campaign.number - 1}. The war resets to 4-4.`, 12, '#ffe14d', 'center');
+      } else {
+        const [l, rr] = [st.campaign.front, st.campaign.front + 1];
+        this.label(mid, H * 0.32 + 70, `The front moves. Next battle: ${districtName(l)} vs ${districtName(rr)}`, 12, '#ffffff', 'center');
+      }
+      this.label(mid, H * 0.32 + 92, `Your round: ${st.me.kills} kills, ${st.me.deaths} deaths · next round in ${Math.ceil(st.overLeft)}s`, 12, 'rgba(255,255,255,0.8)', 'center');
+    }
+
+    if (now < this.hintUntil && !dead && !this.menuOpen) {
+      const hint = touch ? 'Left thumb: drive · Right thumb: aim and fire' : 'WASD drive · mouse aim · click fire · 1-4 vehicle · Esc menu';
+      this.label(mid, H - (small ? 34 : 26), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
     if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
 
@@ -182,7 +313,103 @@ export class Hud {
       c.fillStyle = s === sticks.aim ? 'rgba(255,120,90,0.55)' : 'rgba(255,255,255,0.45)';
       c.beginPath(); c.arc(s.x, s.y, 20, 0, Math.PI * 2); c.fill();
     }
+
+    if (this.menuOpen) this.drawMenu(touch, small);
     this.flush();
+  }
+
+  private drawMenu(touch: boolean, small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const pw = Math.min(340, W - 32);
+    const rows = this.helpOpen ? [] : ['resume', 'sound', 'quality', 'help'];
+    const helpLines = touch
+      ? ['Left thumb: drive', 'Right thumb: aim; push past the ring to fire', 'Tap a vehicle button to pick your next spawn']
+      : ['WASD or arrows: drive', 'Mouse: aim · click or Space: fire', '1-4: pick your next vehicle · M: sound · Esc: menu'];
+    const rules = [
+      'Hold capture points (A-E) with your infantry.',
+      'Deaths and lost points drain tickets; at zero the',
+      'round is lost and so is the district.',
+      'Tank beats ground · Heli beats tanks · AA beats helis',
+      'APC shreds infantry. Shoot buildings to open lanes.',
+    ];
+    const ph = this.helpOpen ? 84 + (helpLines.length + rules.length) * 18 + 58 : 84 + rows.length * 50;
+    const p = { x: (W - pw) / 2, y: Math.max(8, (H - ph) / 2), w: pw, h: ph };
+    this.panel = p;
+    c.fillStyle = 'rgba(14,18,24,0.92)';
+    c.fillRect(p.x, p.y, p.w, p.h);
+    c.strokeStyle = 'rgba(255,225,77,0.7)';
+    c.lineWidth = 2;
+    c.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
+    this.label(W / 2, p.y + 14, this.helpOpen ? 'How to play' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
+    this.label(W / 2, p.y + 44, 'The war goes on while this menu is open', 11, 'rgba(255,255,255,0.6)', 'center');
+    let y = p.y + 72;
+    if (this.helpOpen) {
+      for (const l of helpLines) { this.label(p.x + 18, y, l, 12, '#ffffff', 'left'); y += 18; }
+      y += 6;
+      for (const l of rules) { this.label(p.x + 18, y, l, 12, 'rgba(255,255,255,0.8)', 'left'); y += 18; }
+      const r = { x: p.x + 16, y: y + 8, w: p.w - 32, h: 38 };
+      this.card(r, 'Back', '', false);
+      this.buttons.push({ r, a: 'help' });
+      return;
+    }
+    const text: Record<string, string> = {
+      resume: 'Resume',
+      sound: `Sound: ${this.settings.sound ? 'On' : 'Off'}`,
+      quality: `Graphics: ${this.settings.quality === 'high' ? 'High (shadows)' : 'Low (faster)'}`,
+      help: 'How to play',
+    };
+    for (const a of rows) {
+      const r = { x: p.x + 16, y, w: p.w - 32, h: 40 };
+      this.card(r, text[a], '', a === 'resume');
+      this.buttons.push({ r, a: a === 'resume' ? 'close' : a });
+      y += 50;
+    }
+  }
+
+  private minimap(st: GameState, snap: Snapshot | null, map: GameMap, r: Rect) {
+    const c = this.ctx;
+    const k = r.w / MAP_W;
+    if (this.miniDirty || !this.miniMap) {
+      this.miniDirty = false;
+      const cv = this.miniMap ?? document.createElement('canvas');
+      cv.width = Math.round(r.w * this.dpr);
+      cv.height = Math.round(r.h * this.dpr);
+      const m = cv.getContext('2d')!;
+      const s = k * this.dpr;
+      m.fillStyle = '#3e4247';
+      m.fillRect(0, 0, cv.width, cv.height);
+      m.fillStyle = '#5a7fa0';
+      for (const w of map.water) m.fillRect(w.x0 * s, w.y0 * s, (w.x1 - w.x0) * s, (w.y1 - w.y0) * s);
+      for (const b of map.buildings) {
+        m.fillStyle = this.fallen.has(b.id) ? '#6f6a60' : '#b9b4a8';
+        m.fillRect(b.x0 * s, b.y0 * s, Math.max(1, (b.x1 - b.x0) * s), Math.max(1, (b.y1 - b.y0) * s));
+      }
+      m.fillStyle = 'rgba(224,201,94,0.8)';
+      m.fillRect((MAP_W / 2) * s - 0.5, 0, 1, cv.height);
+      this.miniMap = cv;
+    }
+    c.globalAlpha = 0.88;
+    c.drawImage(this.miniMap, r.x, r.y, r.w, r.h);
+    c.globalAlpha = 1;
+    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.lineWidth = 1;
+    c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+    for (let i = 0; i < map.points.length; i++) {
+      const p = map.points[i], ps = st.points[i];
+      c.fillStyle = ps.owner ? SIDE_COL[ps.owner] : '#e8e8e8';
+      c.beginPath(); c.arc(r.x + p.x * k, r.y + p.y * k, 4.5, 0, Math.PI * 2); c.fill();
+      c.font = '700 7px system-ui, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = '#111';
+      c.fillText(p.name, r.x + p.x * k, r.y + p.y * k + 0.5);
+    }
+    if (!snap) return;
+    for (const v of snap.vehicles) {
+      const me = v.id === st.me.vehicle;
+      c.fillStyle = me ? '#ffe14d' : SIDE_COL[v.side];
+      const s = me ? 3.2 : 2;
+      c.fillRect(r.x + v.x * k - s, r.y + v.y * k - s, s * 2, s * 2);
+    }
   }
 
   /** The macro map: the 8-district chain, coloured by owner, with the front marked; and the tally. */
@@ -241,6 +468,17 @@ export class Hud {
     c.textBaseline = 'middle';
     c.fillStyle = '#111';
     c.fillText(text, x, y + 1);
+  }
+
+  private iconButton(r: Rect, active: boolean) {
+    const c = this.ctx;
+    c.fillStyle = active ? 'rgba(255,225,77,0.92)' : 'rgba(20,24,30,0.78)';
+    c.fillRect(r.x, r.y, r.w, r.h);
+    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.lineWidth = 1.5;
+    c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    c.fillStyle = active ? '#111' : '#fff';
+    for (let i = 0; i < 3; i++) c.fillRect(r.x + 9, r.y + r.h / 2 - 6 + i * 5, r.w - 18, 2.5);
   }
 
   private card(r: Rect, title: string, sub: string, selected: boolean, compact = false) {
