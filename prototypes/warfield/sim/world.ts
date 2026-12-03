@@ -4,13 +4,13 @@
 // offline match. Fixed tick (TUNE.net.tickHz); everything that clients draw is also emitted as an
 // event (shots, booms, collapses), so the network layer only forwards them.
 import {
-  BASES, MAP_H, MAP_W, buildMap, cardinal, inRect, pushOut, segRect, spillRect,
+  BASES, KIND_RULES, MAP_H, MAP_W, buildMap, cardinal, inRect, pushOut, segRect, spillRect,
   type Building, type GameMap, type Side,
 } from './map';
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
 import { Nav } from './nav';
 import { makeRng } from './rng';
-import { TUNE, stats, type VehicleType } from './tune';
+import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, perkStats, stats, type VehicleStats, type VehicleType } from './tune';
 import { botInput, newBrain, pickVehicle, type Brain } from './bots';
 
 export interface PlayerInput {
@@ -38,7 +38,13 @@ export interface Vehicle {
   heading: number;
   turret: number;
   hp: number;
+  maxHp: number;
   reload: number;
+  /** Perk (0 none, 1..3) and shape skin (0..2), chosen by the driver. */
+  perk: number;
+  skin: number;
+  /** This vehicle's stats: its type's, with the perk applied. */
+  st: VehicleStats;
 }
 
 export interface Creep {
@@ -64,6 +70,8 @@ export interface Shot {
   dx: number;
   dy: number;
   left: number;
+  /** Damage at impact (the firing vehicle's, perk included). */
+  dmg: number;
 }
 
 export interface Player {
@@ -73,6 +81,9 @@ export interface Player {
   bot: boolean;
   vehicle: number;
   choice: VehicleType;
+  /** Loadout for the chosen vehicle: perk (0 none, 1..3) and shape skin (0..2). */
+  perk: number;
+  skin: number;
   /** Tick the player respawns (when vehicle is 0). */
   respawnAt: number;
   diedX: number;
@@ -128,6 +139,9 @@ export class World {
   /** Ticks until each side's next creep wave. */
   private waveIn: Record<Side, number> = { 1: 0, 2: 0 };
   private nextId = 1;
+  /** Props fell since the last flow-field rebuild; rebuilt at most every TUNE.props.navRebuildSec. */
+  private navDirty = false;
+  private navAt = 0;
   private nextPlayer = 1;
   readonly rng: () => number;
 
@@ -158,7 +172,7 @@ export class World {
       if (!b.ruin) continue;
       b.collapsed = true; b.hp = 0; b.dir = b.ruinDir; b.spill = spillRect(b, b.dir);
     }
-    this.nav.rebuild(this.buildings, this.map.water, this.map.points);
+    this.rebuildNav();
     this.result = null;
     this.points = this.map.points.map((p) => ({ owner: p.start, progress: p.start === 1 ? -1 : p.start === 2 ? 1 : 0, contested: false }));
     this.tickets = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
@@ -188,7 +202,7 @@ export class World {
     const humans = (s: Side) => [...this.players.values()].filter((p) => p.side === s && !p.bot).length;
     const s: Side = side ?? (humans(1) <= humans(2) ? 1 : 2);
     const p: Player = {
-      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', respawnAt: this.tick,
+      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', perk: 0, skin: 0, respawnAt: this.tick,
       diedX: NaN, diedY: NaN, input: { mx: 0, my: 0, ax: 0, ay: 0, fire: false }, brain: bot ? newBrain() : null, kills: 0, deaths: 0,
     };
     this.players.set(p.id, p);
@@ -256,17 +270,24 @@ export class World {
     this.stepShots(dt);
     this.stepPoints(dt);
     this.stepTickets(dt);
+    if (this.navDirty && this.tick - this.navAt >= this.sec(TUNE.props.navRebuildSec)) this.rebuildNav();
   }
 
   private spawnPlayers() {
     for (const p of this.players.values()) {
       if (p.vehicle || this.tick < p.respawnAt) continue;
-      if (p.bot) p.choice = pickVehicle(this, p.side);
+      if (p.bot) {
+        p.choice = pickVehicle(this, p.side);
+        // Bots run varied loadouts too, so the battlefield shows every perk and shape.
+        p.perk = Math.floor(this.rng() * (PERKS_PER_VEHICLE + 1));
+        p.skin = Math.floor(this.rng() * SKINS_PER_VEHICLE);
+      }
       const at = this.spawnSpot(p);
-      const st = stats(p.choice);
+      const st = perkStats(p.choice, p.perk);
       const v: Vehicle = {
         id: this.id(), side: p.side, type: p.choice, player: p.id, x: at.x, y: at.y, vx: 0, vy: 0, speed: 0,
-        heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, reload: 0,
+        heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, maxHp: st.hp, reload: 0,
+        perk: p.perk, skin: p.skin, st,
       };
       this.vehicles.set(v.id, v);
       p.vehicle = v.id;
@@ -287,7 +308,8 @@ export class World {
         at = held[0];
       }
     }
-    const a = this.rng() * TAU, r = 3 + this.rng() * 5;
+    // Inside the point's corner cover (which starts about 8 m out), never in one of its pockets.
+    const a = this.rng() * TAU, r = 3 + this.rng() * 2.5;
     const spot = { x: at.x + Math.cos(a) * r, y: at.y + Math.sin(a) * r };
     this.collideStatic(spot, 3, true);
     return spot;
@@ -323,7 +345,7 @@ export class World {
 
   /** Apply one tick of input to a vehicle: movement, turret, fire. Shared by humans and bots. */
   driveVehicle(v: Vehicle, input: PlayerInput, dt: number) {
-    const st = stats(v.type);
+    const st = v.st;
     const mag = Math.min(1, Math.hypot(input.mx, input.my));
     const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
     if (v.type === 'heli') {
@@ -353,6 +375,7 @@ export class World {
       v.x += Math.cos(v.heading) * v.speed * dt;
       v.y += Math.sin(v.heading) * v.speed * dt;
       if (this.collideStatic(v, st.radius, true)) v.speed *= 0.85;
+      this.crushProps(v);
       v.vx = (v.x - ox) / dt;
       v.vy = (v.y - oy) / dt;
       v.turret = turnToward(v.turret, aimA, st.turretRate * dt);
@@ -361,12 +384,26 @@ export class World {
     if (input.fire && v.reload <= 0 && Math.abs(wrapAngle(aimA - v.turret)) < 0.2) this.fire(v, input);
   }
 
-  /** Keep a ground body out of buildings (and spills, for vehicles) and inside the map. */
+  /** A ground vehicle driving into a car or fence flattens it (and loses a little speed). */
+  private crushProps(v: Vehicle) {
+    const r = v.st.radius * 0.8;
+    for (const b of this.buildings) {
+      if (b.collapsed || !KIND_RULES[b.kind].crush || !inRect(b, v.x, v.y, r)) continue;
+      this.damageBuilding(b, b.hp + 1, Math.cos(v.heading), Math.sin(v.heading));
+      v.speed *= TUNE.props.crushSlow;
+    }
+  }
+
+  /** Keep a ground body out of buildings (and spills, for vehicles) and inside the map. Vehicles
+   *  pass into crushable props (crushProps flattens them); infantry never do. */
   collideStatic(p: { x: number; y: number }, rad: number, vehicle: boolean): boolean {
     let hit = false;
     for (const w of this.map.water) if (inRect(w, p.x, p.y, rad) && pushOut(p, rad, w)) hit = true;
     for (const b of this.buildings) {
-      if (!b.collapsed) { if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true; }
+      if (!b.collapsed) {
+        if (vehicle && KIND_RULES[b.kind].crush) continue;
+        if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true;
+      }
       else if (vehicle && b.spill && inRect(b.spill, p.x, p.y, rad) && pushOut(p, rad, b.spill)) hit = true;
     }
     const cx = clamp(p.x, rad, MAP_W - rad), cy = clamp(p.y, rad, MAP_H - rad);
@@ -391,13 +428,13 @@ export class World {
   }
 
   private fire(v: Vehicle, input: PlayerInput) {
-    const st = stats(v.type);
+    const st = v.st;
     v.reload = st.reloadSec;
     const dx = Math.cos(v.turret), dy = Math.sin(v.turret);
     let dist = st.range;
     if (st.toAimPoint) dist = clamp(Math.hypot(input.ax - v.x, input.ay - v.y), 6, st.range);
     const x = v.x + dx * st.radius, y = v.y + dy * st.radius;
-    const s: Shot = { id: this.id(), side: v.side, weapon: v.type, owner: v.id, x, y, dx, dy, left: dist };
+    const s: Shot = { id: this.id(), side: v.side, weapon: v.type, owner: v.id, x, y, dx, dy, left: dist, dmg: st.damage };
     this.shots.push(s);
     this.events.push({ k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist });
   }
@@ -415,7 +452,7 @@ export class World {
       // Buildings stop ground-layer shots fired from the ground. Heli rockets come down from above.
       if (st.hitsGround && s.weapon !== 'heli') {
         for (const b of this.buildings) {
-          if (b.collapsed) continue;
+          if (b.collapsed || !KIND_RULES[b.kind].shots) continue;
           const t = segRect(s.x, s.y, x1, y1, b);
           if (t >= 0 && t < best) { best = t; hitB = b; }
         }
@@ -457,19 +494,25 @@ export class World {
   private impact(s: Shot, x: number, y: number, v: Vehicle | null, c: Creep | null, b: Building | null) {
     const st = stats(s.weapon);
     const cnt = TUNE.counters[s.weapon];
-    if (v) this.damageVehicle(v, st.damage * (v.type === 'heli' ? cnt.air : cnt.ground), s.owner);
-    if (c) this.damageCreep(c, st.damage * cnt.creep, s.owner);
-    if (b) this.damageBuilding(b, st.damage * st.buildingMult, s.dx, s.dy);
+    const dmg = s.dmg;
+    if (v) this.damageVehicle(v, dmg * (v.type === 'heli' ? cnt.air : cnt.ground), s.owner);
+    if (c) this.damageCreep(c, dmg * cnt.creep, s.owner);
+    if (b) this.damageBuilding(b, dmg * st.buildingMult, s.dx, s.dy);
     if (st.splash > 0) {
       for (const o of [...this.vehicles.values()]) {
         if (o === v || o.side === s.side || o.type === 'heli') continue;
         const d = Math.hypot(o.x - x, o.y - y);
-        if (d < st.splash + stats(o.type).radius) this.damageVehicle(o, st.damage * cnt.ground * 0.5, s.owner);
+        if (d < st.splash + stats(o.type).radius) this.damageVehicle(o, dmg * cnt.ground * 0.5, s.owner);
       }
       for (const o of [...this.creeps.values()]) {
         if (o === c || o.side === s.side) continue;
         const d = Math.hypot(o.x - x, o.y - y);
-        if (d < st.splash) this.damageCreep(o, st.damage * cnt.creep * (1 - d / st.splash * 0.5), s.owner);
+        if (d < st.splash) this.damageCreep(o, dmg * cnt.creep * (1 - d / st.splash * 0.5), s.owner);
+      }
+      // Blast damage chips nearby props (walls, sandbags, cars), so explosions clear cover.
+      for (const pb of this.buildings) {
+        if (pb === b || pb.collapsed || pb.kind === 'building') continue;
+        if (inRect(pb, x, y, st.splash)) this.damageBuilding(pb, dmg * st.buildingMult * 0.5, pb.x0 + pb.x1 - 2 * x, pb.y0 + pb.y1 - 2 * y);
       }
     }
     const air = !!v && v.type === 'heli';
@@ -498,7 +541,7 @@ export class World {
 
   damageCreep(c: Creep, dmg: number, by: number) {
     if (dmg <= 0 || !this.creeps.has(c.id)) return;
-    if (this.inRubble(c.x, c.y)) dmg *= 1 - TUNE.creeps.rubbleCover;
+    if (this.inRubble(c.x, c.y) || this.inCover(c.x, c.y)) dmg *= 1 - TUNE.creeps.rubbleCover;
     c.hp -= dmg;
     if (c.hp > 0) return;
     this.creeps.delete(c.id);
@@ -514,14 +557,20 @@ export class World {
     b.hp = 0;
     b.collapsed = true;
     b.dir = cardinal(dx, dy);
+    if (b.kind !== 'building') {
+      // A prop: rubble on its own footprint, no crush zone. Lanes update on the next batched rebuild.
+      this.events.push({ k: 'collapse', id: b.id, dir: b.dir });
+      this.navDirty = true;
+      return;
+    }
     b.spill = spillRect(b, b.dir);
     this.events.push({ k: 'collapse', id: b.id, dir: b.dir });
     // Anything standing in the fall zone is crushed.
     for (const v of [...this.vehicles.values()]) {
-      if (v.type !== 'heli' && inRect(b.spill, v.x, v.y, 1)) this.damageVehicle(v, stats(v.type).hp * 0.5, 0);
+      if (v.type !== 'heli' && inRect(b.spill, v.x, v.y, 1)) this.damageVehicle(v, v.maxHp * 0.5, 0);
     }
     for (const c of [...this.creeps.values()]) if (inRect(b.spill, c.x, c.y) || inRect(b, c.x, c.y)) this.damageCreep(c, 999, 0);
-    this.nav.rebuild(this.buildings, this.map.water, this.map.points);
+    this.rebuildNav();
     // Vehicles caught inside the new spill are pushed out.
     for (const v of this.vehicles.values()) if (v.type !== 'heli') this.collideStatic(v, stats(v.type).radius, true);
   }
@@ -530,10 +579,26 @@ export class World {
     return this.nav.slow('inf', x, y);
   }
 
-  /** True when no standing building blocks the line between two ground points. */
+  /** Infantry hugging a standing wall or sandbag line take less fire. */
+  inCover(x: number, y: number): boolean {
+    for (const b of this.buildings) {
+      if (!b.collapsed && (b.kind === 'wall' || b.kind === 'sandbag') && inRect(b, x, y, 2.2)) return true;
+    }
+    return false;
+  }
+
+  /** True when no standing building blocks the line between two ground points. Props are low:
+   *  troops see and fire over them (and the props give cover instead, see inCover). */
   lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
-    for (const b of this.buildings) if (!b.collapsed && segRect(x0, y0, x1, y1, b) >= 0) return false;
+    for (const b of this.buildings) if (!b.collapsed && b.kind === 'building' && segRect(x0, y0, x1, y1, b) >= 0) return false;
     return true;
+  }
+
+  /** Rebuild the flow fields now (a building fell) or soon (props fell: batched, see step). */
+  private rebuildNav() {
+    this.nav.rebuild(this.buildings, this.map.water, this.map.points);
+    this.navDirty = false;
+    this.navAt = this.tick;
   }
 
   // ------------------------------------------------------------------ creeps

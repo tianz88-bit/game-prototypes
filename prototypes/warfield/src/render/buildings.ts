@@ -94,6 +94,13 @@ export class BuildingsView {
     this.city = city;
     const rng = makeRng(99);
     for (const b of this.city) {
+      if (b.kind !== 'building') {
+        // Props are drawn by PropsView; keep the id slots so ranges stay indexed by building id.
+        this.ranges.push([this.chunks.length, 0]);
+        this.hp.push(1);
+        this.fall.push(-1);
+        continue;
+      }
       const w = b.x1 - b.x0, d = b.y1 - b.y0;
       const nx = Math.max(1, Math.round(w / 5.5)), nz = Math.max(1, Math.round(d / 5.5)), ny = Math.max(2, Math.round(b.h / 4.2));
       const cw = w / nx, cd = d / nz, ch = b.h / ny;
@@ -115,6 +122,20 @@ export class BuildingsView {
               base: col.clone().multiplyScalar(band), plain,
             });
           }
+        }
+      }
+      // Rooftop clutter (AC units, water tanks): extra chunks, so they fall with the rubble.
+      if (b.h >= 8 && !b.tall && w > 6 && d > 6 && b.district !== 0) {
+        const n = 1 + Math.floor(rng() * 3);
+        for (let i = 0; i < n; i++) {
+          const tank = rng() < 0.25;
+          const sx = tank ? 1.8 : 1.4 + rng() * 1.2, sz = tank ? 1.8 : 1.2 + rng() * 1.0, sy = tank ? 2.2 : 0.9 + rng() * 0.5;
+          this.chunks.push({
+            b: b.id, sx, sy, sz,
+            px: b.x0 + 1.5 + sx / 2 + rng() * Math.max(0, w - 3 - sx), py: b.h + sy / 2, pz: b.y0 + 1.5 + sz / 2 + rng() * Math.max(0, d - 3 - sz),
+            ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0,
+            base: new THREE.Color(tank ? '#8a6f55' : '#b4b8bc'), plain: true,
+          });
         }
       }
       this.ranges.push([start, this.chunks.length - start]);
@@ -173,7 +194,7 @@ export class BuildingsView {
     const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0, dz = dir === 1 ? 1 : dir === 3 ? -1 : 0;
     for (let i = start; i < start + n; i++) {
       const k = this.chunks[i];
-      const hf = k.py / Math.max(1, b.h);
+      const hf = Math.min(1, k.py / Math.max(1, b.h));
       // Higher chunks land further out: the top of the building ends up in the street.
       const inSpill = rng() < hf * 0.8;
       if (inSpill) {
@@ -231,7 +252,7 @@ export class BuildingsView {
   }
 
   collapse(id: number, dir: number) {
-    if (this.fall[id] >= 0) return;
+    if (this.fall[id] >= 0 || this.ranges[id][1] === 0) return;
     this.hp[id] = 0;
     this.planFall(id, dir);
     this.fall[id] = 0;

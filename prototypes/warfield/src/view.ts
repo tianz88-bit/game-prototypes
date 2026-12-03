@@ -6,7 +6,10 @@ import type { Campaign, RoundResult } from '../sim/campaign';
 import type { VehicleType } from '../sim/tune';
 import type { Phase, PlayerInput, PointState, WorldEvent } from '../sim/world';
 
-export interface VVehicle { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number }
+export interface VVehicle { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number }
+
+/** The next spawn: vehicle type, perk (0 none, 1..3) and shape skin (0..2). */
+export interface Loadout { type: VehicleType; perk: number; skin: number }
 export interface VCreep { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }
 export interface Snapshot { t: number; vehicles: VVehicle[]; creeps: VCreep[] }
 
@@ -33,7 +36,7 @@ export interface MapReset { campaign: Campaign; hp: number[]; dir: number[] }
 export interface GameSource {
   /** Advance by real time; the latest input is sent / applied. */
   update(nowMs: number, input: PlayerInput): void;
-  choose(type: VehicleType): void;
+  choose(l: Loadout): void;
   /** Interpolated units at the time the renderer should draw now. */
   sample(nowMs: number): Snapshot | null;
   state(): GameState | null;

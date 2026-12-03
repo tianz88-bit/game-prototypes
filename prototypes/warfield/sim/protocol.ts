@@ -2,7 +2,7 @@
 //
 // Client -> server, JSON text frames:
 //   {t:'i', mx, my, ax, ay, f}   input (move vector, aim point, fire 0/1), sent every client tick
-//   {t:'c', v:'tank'|'apc'|'heli'|'aa'}   vehicle for the next spawn
+//   {t:'c', v:'tank'|'apc'|'heli'|'aa', p:0..3, s:0..2}   vehicle for the next spawn, its perk and shape skin
 // Server -> client:
 //   JSON {t:'welcome', proto, player, tickHz, c:Campaign, r:RoundResult|null, b:{hp[],dir[]}}  on join
 //        (the campaign gives the round map: the two territories at the front; b = buildings as they stand)
@@ -14,13 +14,13 @@
 //     me: u16 player, u8 side, u16 vehicle, u8 choice, u16 respawnIn*10, u16 kills, u16 deaths
 //     u8 humans1, u8 humans2
 //     5 x point: u8 owner, i8 progress*127, u8 contested
-//     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255)
+//     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255, u8 perk | skin<<2)
 //     u16 nCreeps,   n x (u16 id, u8 side | moving<<2, u16 x*100, u16 y*100, u8 heading)
 import { POINT_COUNT, type Side } from './map';
-import { TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
+import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
 import type { Phase, PlayerInput, PointState, World } from './world';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const SNAPSHOT = 1;
 export const MAX_HUMANS = 32;
 
@@ -34,7 +34,7 @@ export interface SnapshotMsg {
   me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number };
   humans: Record<Side, number>;
   points: PointState[];
-  vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number }[];
+  vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number }[];
   creeps: { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }[];
 }
 
@@ -45,7 +45,7 @@ const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
 export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const p = w.players.get(playerId);
   const nV = w.vehicles.size, nC = w.creeps.size;
-  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + POINT_COUNT * 3 + 2 + nV * 13 + 2 + nC * 8;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8;
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -68,7 +68,8 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   for (const v of w.vehicles.values()) {
     u16(v.id); u8(v.side | (VEHICLE_TYPES.indexOf(v.type) << 2)); u16(v.player);
     u16(P(v.x)); u16(P(v.y)); u8(A(v.heading)); u8(A(v.turret));
-    u8(Math.round(Math.max(0, Math.min(1, v.hp / TUNE.vehicles[v.type].hp)) * 255));
+    u8(Math.round(Math.max(0, Math.min(1, v.hp / v.maxHp)) * 255));
+    u8((v.perk & 3) | ((v.skin & 3) << 2));
   }
   u16(nC);
   for (const c of w.creeps.values()) {
@@ -97,8 +98,8 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const points: PointState[] = Array.from({ length: POINT_COUNT }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
   const vehicles: SnapshotMsg['vehicles'] = [];
   for (let n = u16(); n > 0; n--) {
-    const id = u16(), st = u8(), player = u16(), x = u16() / 100, y = u16() / 100, heading = unA(u8()), turret = unA(u8()), hp = u8() / 255;
-    vehicles.push({ id, side: (st & 3) as Side, type: VEHICLE_TYPES[st >> 2] ?? 'tank', player, x, y, heading, turret, hp });
+    const id = u16(), st = u8(), player = u16(), x = u16() / 100, y = u16() / 100, heading = unA(u8()), turret = unA(u8()), hp = u8() / 255, ps = u8();
+    vehicles.push({ id, side: (st & 3) as Side, type: VEHICLE_TYPES[st >> 2] ?? 'tank', player, x, y, heading, turret, hp, perk: ps & 3, skin: (ps >> 2) & 3 });
   }
   const creeps: SnapshotMsg['creeps'] = [];
   for (let n = u16(); n > 0; n--) {
@@ -124,4 +125,11 @@ export function compactEvents<T extends object>(events: T[]): T[] {
     for (const [k, v] of Object.entries(e)) o[k] = typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v;
     return o as T;
   });
+}
+
+/** Validate a vehicle choice frame: type, perk and skin, or null if malformed. */
+export function parseChoice(m: Record<string, unknown>): { type: VehicleType; perk: number; skin: number } | null {
+  if (!VEHICLE_TYPES.includes(m.v as VehicleType)) return null;
+  const int = (v: unknown, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : 0);
+  return { type: m.v as VehicleType, perk: int(m.p, PERKS_PER_VEHICLE), skin: int(m.s, SKINS_PER_VEHICLE - 1) };
 }

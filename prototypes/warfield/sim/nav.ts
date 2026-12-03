@@ -3,12 +3,14 @@
 //   'inf' (creep infantry):  only standing buildings block; infantry climb over spills.
 // Collapsed footprints are passable but cost more (rubble). Rebuilt whenever a building falls,
 // which is how destruction opens and closes lanes for everyone, bots included.
-import { MAP_H, MAP_W, inRect, type Building, type PointDef, type Rect } from './map';
+import { KIND_RULES, MAP_H, MAP_W, type Building, type PointDef, type Rect } from './map';
 
 export const CELL = 4;
 export const COLS = MAP_W / CELL;
 export const ROWS = MAP_H / CELL;
 export type Layer = 'veh' | 'inf';
+/** Padding that makes a prop mark every grid cell it overlaps (rasterizing tests cell centres). */
+const PROP_PAD = CELL / 2 - 0.1;
 
 const SQ2 = Math.SQRT2;
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, SQ2], [1, -1, SQ2], [-1, 1, SQ2], [-1, -1, SQ2]] as const;
@@ -27,20 +29,30 @@ export class Nav {
       const g = this.grid[layer];
       g.fill(0);
       const pad = layer === 'veh' ? 1.6 : 0.2;
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          const x = (c + 0.5) * CELL, y = (r + 0.5) * CELL;
-          let v = 0;
-          for (const w of water) if (inRect(w, x, y, pad)) v = 1;
-          if (v) { g[r * COLS + c] = v; continue; }
-          for (const b of buildings) {
-            if (!b.collapsed) { if (inRect(b, x, y, pad)) { v = 1; break; } }
-            else {
-              if (layer === 'veh' && b.spill && inRect(b.spill, x, y, pad)) { v = 1; break; }
-              if (inRect(b, x, y) || (b.spill && inRect(b.spill, x, y))) v = 2;
-            }
+      // Rasterize each rect over the cells whose centres it covers (with the layer's padding).
+      // Blocked (1) always wins over rubble (2), so the paint order does not matter.
+      const paint = (r: Rect, v: 1 | 2, p: number) => {
+        const c0 = Math.max(0, Math.ceil((r.x0 - p) / CELL - 0.5)), c1 = Math.min(COLS - 1, Math.floor((r.x1 + p) / CELL - 0.5));
+        const r0 = Math.max(0, Math.ceil((r.y0 - p) / CELL - 0.5)), r1 = Math.min(ROWS - 1, Math.floor((r.y1 + p) / CELL - 0.5));
+        for (let row = r0; row <= r1; row++) {
+          for (let col = c0; col <= c1; col++) {
+            const i = row * COLS + col;
+            if (v === 1 || g[i] === 0) g[i] = v;
           }
-          g[r * COLS + c] = v;
+        }
+      };
+      for (const w of water) paint(w, 1, pad);
+      for (const b of buildings) {
+        if (!b.collapsed) {
+          // Vehicles drive through crushable props (slowly: they flatten them); infantry go around.
+          // Props are thinner than a cell, so they mark every cell they touch (PROP_PAD), or the
+          // flow field would lead troops and bots straight into a fence.
+          if (b.kind === 'building') paint(b, 1, pad);
+          else if (layer === 'veh' && KIND_RULES[b.kind].crush) paint(b, 2, PROP_PAD);
+          else paint(b, 1, PROP_PAD);
+        } else {
+          paint(b, 2, 0);
+          if (b.spill) paint(b.spill, layer === 'veh' ? 1 : 2, layer === 'veh' ? pad : 0);
         }
       }
       this.fields[layer] = points.map((p) => this.field(g, p.x, p.y));

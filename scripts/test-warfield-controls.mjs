@@ -53,12 +53,16 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
 
   await check('W drives up the screen, D drives right', async () => {
     const a = await state(page);
-    await page.keyboard.down('KeyW'); await page.waitForTimeout(1500); await page.keyboard.up('KeyW');
+    await shot(page, 'warfield-drive-start.png');
+    await page.keyboard.down('KeyW'); await page.waitForTimeout(2500); await page.keyboard.up('KeyW');
     const b = await state(page);
-    await page.keyboard.down('KeyD'); await page.waitForTimeout(1500); await page.keyboard.up('KeyD');
+    await shot(page, 'warfield-drive-w.png');
+    await page.keyboard.down('KeyD'); await page.waitForTimeout(2500); await page.keyboard.up('KeyD');
     const c = await state(page);
-    assert.ok(b.focus.y < a.focus.y - 2, `W: y ${a.focus.y.toFixed(1)} -> ${b.focus.y.toFixed(1)}`);
-    assert.ok(c.focus.x > b.focus.x + 2, `D: x ${b.focus.x.toFixed(1)} -> ${c.focus.x.toFixed(1)}`);
+    // Moved that way, or (if a wall or point cover stopped it) at least turned to face that way.
+    const facing = (s, want) => s.mine && Math.abs(Math.atan2(Math.sin(s.mine.heading - want), Math.cos(s.mine.heading - want))) < 0.35;
+    assert.ok(b.focus.y < a.focus.y - 2 || facing(b, -Math.PI / 2), `W: y ${a.focus.y.toFixed(1)} -> ${b.focus.y.toFixed(1)}`);
+    assert.ok(c.focus.x > b.focus.x + 2 || facing(c, 0), `D: x ${b.focus.x.toFixed(1)} -> ${c.focus.x.toFixed(1)}`);
     return `dy ${(b.focus.y - a.focus.y).toFixed(1)} m, dx ${(c.focus.x - b.focus.x).toFixed(1)} m`;
   });
 
@@ -106,22 +110,23 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(!(await state(page)).menuOpen, 'P closes it');
   });
 
-  // Menu rows: panel h = 84 + 4 * 50 = 284, centred; rows start at y + 72, 50 apart, 40 tall.
-  const py = (H - 284) / 2;
+  // Menu rows (Resume, Loadout, Sound, Graphics, How to play): panel h = 84 + 5 * 50 = 334,
+  // centred; rows start at y + 72, 50 apart, 40 tall.
+  const py = (H - 334) / 2;
   const row = (i) => [W / 2, py + 72 + i * 50 + 20];
   await check('menu rows toggle sound and graphics, open help, and persist', async () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
-    await page.mouse.click(...row(1));
+    await page.mouse.click(...row(2));
     await page.waitForTimeout(150);
     let s = await state(page);
     assert.equal(s.settings.sound, false, 'sound off');
-    await page.mouse.click(...row(2));
+    await page.mouse.click(...row(3));
     await page.waitForTimeout(250);
     s = await state(page);
     assert.equal(s.settings.quality, 'low');
     assert.equal(s.shadows, false, 'shadows off on low');
-    await page.mouse.click(...row(3));
+    await page.mouse.click(...row(4));
     await page.waitForTimeout(150);
     assert.ok((await state(page)).helpOpen, 'help open');
     await shot(page, 'warfield-help.png');
@@ -143,7 +148,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   await check('death screen names the killer flow, picks a vehicle, redeploys in it', async () => {
     // Back to high graphics for the death screenshot and a draw-call reading.
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    await page.mouse.click(...row(2)); await page.waitForTimeout(250);
+    await page.mouse.click(...row(3)); await page.waitForTimeout(250);
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
     const hi = await state(page);
     await page.getByText('Warfield tune').click(); // the debug pane starts collapsed
@@ -159,6 +164,53 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     const v = await page.evaluate(() => { const w = window.__warfield(); return w.state.me.choice; });
     assert.equal(v, 'aa');
     return `redeployed; draw calls on high ${hi.drawCalls}, ${hi.triangles} tris, ${hi.puffs} puffs`;
+  });
+
+  // Loadout screen (L, or the menu's Loadout row): panel 420 x 394, centred. Perk rows start at
+  // panel y + 110, 38 apart, 34 tall; the three shape buttons sit at panel y + 286, 38 tall.
+  const lp = { x: (W - 420) / 2, y: (H - 394) / 2 };
+  const perkRow = (i) => [W / 2, lp.y + 110 + i * 38 + 17];
+  const sw = (420 - 32 - 12) / 3;
+  const skinBtn = (i) => [lp.x + 16 + i * (sw + 6) + sw / 2, lp.y + 286 + 19];
+  await check('loadout: locked picks stay locked; unlocked perk and shape are used and kept', async () => {
+    await page.keyboard.press('KeyL');
+    await page.waitForTimeout(150);
+    let s = await state(page);
+    assert.ok(s.loadoutOpen, 'L opens the loadout screen');
+    assert.equal(s.level, 1);
+    await page.mouse.click(...perkRow(1));
+    await page.waitForTimeout(120);
+    assert.equal((await state(page)).loadout.perk, 0, 'a locked perk is not picked at level 1');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(120);
+    assert.ok(!(await state(page)).loadoutOpen, 'Esc closes it');
+    // Earn enough XP for everything (stored per browser), then pick perk 2 and shape 2.
+    await page.evaluate(() => {
+      const k = 'warfield:save:v1';
+      const o = JSON.parse(localStorage.getItem(k) ?? '{}');
+      o.progress = { xp: 1e6, loadouts: {} };
+      localStorage.setItem(k, JSON.stringify(o));
+    });
+    await page.reload();
+    await waitFor(page, (x) => x.state?.me.vehicle > 0, 'reload spawn');
+    await page.keyboard.press('KeyL');
+    await page.waitForTimeout(150);
+    await page.mouse.click(...perkRow(2));
+    await page.mouse.click(...skinBtn(2));
+    await page.waitForTimeout(150);
+    await shot(page, 'warfield-loadout.png');
+    s = await state(page);
+    assert.equal(s.loadout.perk, 2);
+    assert.equal(s.loadout.skin, 2);
+    await page.reload();
+    await waitFor(page, (x) => x.state?.me.vehicle > 0, 'reload spawn 2');
+    s = await state(page);
+    assert.equal(s.loadout.perk, 2, 'loadout kept after reload');
+    assert.equal(s.loadout.skin, 2);
+    s = await waitFor(page, (x) => x.mine, 'my vehicle in the snapshot');
+    assert.equal(s.mine.perk, 2, 'the deployed vehicle carries the perk');
+    assert.equal(s.mine.skin, 2, 'and the shape');
+    return `level ${s.level}, ${s.loadout.type} perk ${s.loadout.perk} shape ${s.loadout.skin}`;
   });
   await ctx.close();
 }
@@ -196,12 +248,19 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
 
   await check('tap the vehicle row and the menu button', async () => {
     // Small screens: buttons 46 wide at y = 16 + 46, right-aligned; menu at (W-44, 16+86).
-    await touch('touchStart', [[W - 8 - 4 * 50 + 23, 16 + 46 + 12, 3]]); await touch('touchEnd', []);
-    await page.waitForTimeout(150);
-    assert.equal((await state(page)).choice, 'tank');
-    await touch('touchStart', [[W - 8 - 1 * 50 + 23, 16 + 46 + 12, 4]]); await touch('touchEnd', []);
-    await page.waitForTimeout(150);
-    assert.equal((await state(page)).choice, 'aa');
+    // The row is only there while you have a vehicle (dead, it becomes the big cards), so wait for
+    // one, and try again if a busy war destroys you between the wait and the tap.
+    const tapRow = async (i, want, id) => {
+      for (let k = 0; k < 3; k++) {
+        await waitFor(page, (x) => x.state.me.vehicle > 0, 'a vehicle for the row tap');
+        await touch('touchStart', [[W - 8 - (4 - i) * 50 + 23, 16 + 46 + 12, id + k * 10]]); await touch('touchEnd', []);
+        await page.waitForTimeout(150);
+        if ((await state(page)).choice === want) return;
+      }
+      assert.equal((await state(page)).choice, want);
+    };
+    await tapRow(0, 'tank', 3);
+    await tapRow(3, 'aa', 4);
     await touch('touchStart', [[W - 26, 16 + 86 + 14, 5]]); await touch('touchEnd', []);
     await page.waitForTimeout(200);
     assert.ok((await state(page)).menuOpen, 'menu open');

@@ -11,7 +11,8 @@ import { bindDevices, drainActions, intents } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
 import { mountDebugPanel } from './debug/panel';
-import { loadChoice, loadOfflineCampaign, loadSettings, saveChoice, saveOfflineCampaign, saveSettings } from './save';
+import { loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings } from './save';
+import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { sfx } from './audio/sfx';
 import type { GameSource } from './view';
 
@@ -30,6 +31,9 @@ const scene = new WarScene();
 const hud = new Hud();
 const params = new URLSearchParams(location.search);
 let choice = loadChoice();
+const progress = loadProgress();
+hud.progress = progress;
+const loadout = () => loadoutFor(progress, choice);
 let source: GameSource;
 let focus = { x: BASES[1].x, y: BASES[1].y };
 let lastVehicle = 0;
@@ -41,6 +45,8 @@ scene.setQuality(settings.quality === 'high');
 let lastFrameVehicle = 0;
 /** Shots fired by your own vehicle (read by the controls test). */
 let myShots = 0;
+/** Your vehicle as the game reports it (read by the tests). */
+let mine: { type: string; perk: number; skin: number; hp: number; heading: number } | null = null;
 
 function startOffline(note = '') {
   source?.dispose();
@@ -49,14 +55,14 @@ function startOffline(note = '') {
   const campaign = loadOfflineCampaign();
   const front = Number(params.get('front'));
   if (params.has('front') && Number.isInteger(front) && front >= 0 && front <= 6) campaign.front = front;
-  source = new LocalGame(Number(params.get('seed')) || Math.floor(Math.random() * 1e9), choice, campaign, saveOfflineCampaign);
+  source = new LocalGame(Number(params.get('seed')) || Math.floor(Math.random() * 1e9), loadout(), campaign, saveOfflineCampaign);
   hud.status = note;
 }
 
 function start() {
   const url = serverUrl();
   if (params.get('offline') === '1' || !url) { startOffline(); return; }
-  const net = new NetGame(url, choice, (reason) => {
+  const net = new NetGame(url, loadout(), (reason) => {
     // Never leave the player waiting: fall back to the offline war.
     if (source === net) startOffline(`Server unavailable (${reason}): playing offline with bots`);
   });
@@ -84,13 +90,21 @@ function handleAction(a: string) {
     if (!t) return;
     choice = t;
     saveChoice(t);
-    source.choose(t);
+    source.choose(loadout());
     sfx.click();
     return;
   }
+  if (a.startsWith('lo:')) { loadoutAction(a); return; }
   switch (a) {
-    case 'menu': hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
-    case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; break;
+    case 'menu':
+      if (hud.loadoutOpen) { hud.loadoutOpen = false; break; }
+      hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
+    case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false; break;
+    case 'loadout':
+      hud.loadoutOpen = !hud.loadoutOpen;
+      hud.menuOpen = false; hud.helpOpen = false;
+      if (hud.loadoutOpen) hud.loadoutTab = choice;
+      break;
     case 'help': hud.helpOpen = !hud.helpOpen; break;
     case 'sound':
       settings.sound = !settings.sound;
@@ -105,6 +119,26 @@ function handleAction(a: string) {
       break;
     default: return;
   }
+  sfx.click();
+}
+/** Loadout screen picks: lo:tab:i, lo:perk:i, lo:skin:i. Locked picks only say what unlocks them. */
+function loadoutAction(a: string) {
+  const [, what, n] = a.split(':');
+  const i = Number(n);
+  if (what === 'tab') {
+    const t = VEHICLE_TYPES[i];
+    if (t) hud.loadoutTab = t;
+    sfx.click();
+    return;
+  }
+  if (what !== 'perk' && what !== 'skin') return;
+  const t = hud.loadoutTab;
+  const need = unlockLevel(t, what, i);
+  if (!Number.isFinite(need)) return;
+  if (need > levelOf(progress.xp).level) { hud.notify(`Unlocks at level ${need}`); return; }
+  progress.loadouts[t][what] = i;
+  saveProgress(progress);
+  if (t === choice) source.choose(loadout());
   sfx.click();
 }
 mountDebugPanel(() => { if (source instanceof LocalGame) startOffline(); }, () => { if (source instanceof LocalGame) source.selfDestruct(); });
@@ -141,6 +175,7 @@ function frame() {
     focus = { x: me.x, y: me.y };
   }
   lastVehicle = me?.id ?? 0;
+  mine = me ? { type: me.type, perk: me.perk, skin: me.skin, hp: me.hp, heading: me.heading } : null;
   if (st && st.me.vehicle && st.me.vehicle !== lastFrameVehicle) sfx.spawn();
   lastFrameVehicle = st?.me.vehicle ?? 0;
   sfx.lx = focus.x; sfx.ly = focus.y;
@@ -160,9 +195,10 @@ function frame() {
   const meInfo = st ? { player: st.me.player, side: st.me.side, vehicle: st.me.vehicle } : null;
   for (const e of source.takeEvents()) {
     scene.applyEvent(e, focus.x, focus.y);
-    if (e.k === 'shot' && st && e.side === st.me.side && st.me.vehicle && Math.hypot(e.x - focus.x, e.y - focus.y) < 6) myShots++;
+    if (e.k === 'shot' && st && me && e.side === st.me.side && e.weapon === me.type && Math.hypot(e.x - focus.x, e.y - focus.y) < 3.5) myShots++;
     hud.onEvent(e, st, snap);
     if (meInfo) sfx.event(e, meInfo, buildingAt);
+    if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint);
@@ -176,9 +212,18 @@ function frame() {
 }
 requestAnimationFrame(frame);
 
+/** Add XP, save at once (repo persistence rule) and tell the HUD (gain toast, level-up). */
+function gainXp(g: { xp: number; reason: string } | null) {
+  if (!g || g.xp <= 0) return;
+  const before = levelOf(progress.xp).level;
+  progress.xp += g.xp;
+  saveProgress(progress);
+  hud.onXp(g, before, levelOf(progress.xp).level);
+}
+
 function buildingAt(id: number) {
   const b = scene.buildings?.city[id];
-  return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, size: Math.max(b.x1 - b.x0, b.y1 - b.y0) } : null;
+  return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, size: Math.max(b.x1 - b.x0, b.y1 - b.y0), kind: b.kind } : null;
 }
 
 // Test hook for the Playwright check (read-only state).
@@ -186,7 +231,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
-    menuOpen: hud.menuOpen, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice,
+    menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
 };

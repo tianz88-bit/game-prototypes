@@ -1,7 +1,8 @@
 // Rules test for Warfield's shared simulation (prototypes/warfield/sim): the map and flow fields,
 // all 8 districts and every front's map, the campaign (territory shift, campaign win and reset),
 // a full bot war (rounds end on tickets, points change hands, buildings collapse and block lanes),
-// the counter triangle, human seats replacing bots, and the snapshot wire format.
+// the counter triangle, human seats replacing bots, the snapshot wire format, destructible props
+// (crushed cars and fences, walls that stop vehicles, cover, lanes), and perk / skin loadouts.
 // Run: node scripts/test-warfield-sim.mjs
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,12 +14,13 @@ import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sim = path.join(root, 'prototypes/warfield/sim');
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'warfield-sim-'));
-const entry = ['world.ts', 'map.ts', 'protocol.ts', 'tune.ts', 'nav.ts', 'campaign.ts'].map((f) => `export * from ${JSON.stringify(path.join(sim, f))};`).join('\n');
+const entry = [...['world.ts', 'map.ts', 'protocol.ts', 'tune.ts', 'nav.ts', 'campaign.ts'].map((f) => path.join(sim, f)), path.join(sim, '../src/progress.ts')]
+  .map((f) => `export * from ${JSON.stringify(f)};`).join('\n');
 const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, stats, newCampaign, applyRound, parseCampaign } = S;
+const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -153,6 +155,127 @@ test('malformed input is clamped, never trusted', () => {
   const p = parseInput({ mx: 50, my: 'x', ax: 1e9, ay: NaN, f: 'yes' });
   assert.ok(Math.hypot(p.mx, p.my) <= 1.0001);
   assert.ok(p.ax <= 400 && p.ay === 0 && p.fire === false);
+});
+
+test('every district has props; none sits on a capture point', () => {
+  for (let d = 0; d < DISTRICTS.length; d++) {
+    const m = buildMap(d, d);
+    const props = m.buildings.filter((b) => b.kind !== 'building');
+    assert.ok(props.length >= 20, `${DISTRICTS[d]} has props (${props.length})`);
+    assert.ok(props.length <= 340, `${DISTRICTS[d]} props stay bounded (${props.length})`);
+    for (const b of props) {
+      assert.equal(b.spill, null);
+      for (const p of m.points) {
+        const nx = Math.max(b.x0, Math.min(p.x, b.x1)), ny = Math.max(b.y0, Math.min(p.y, b.y1));
+        assert.ok(Math.hypot(nx - p.x, ny - p.y) >= 5.9, `${DISTRICTS[d]} ${b.kind} clear of point ${p.name}`);
+      }
+    }
+  }
+});
+
+test('props: tanks flatten cars and fences, walls stop them, infantry go round all of them', () => {
+  const w = new World(3, { front: 3, tally: { 1: 0, 2: 0 }, number: 1 }); // Downtown vs Civic Plaza
+  const centre = (b) => cellOf((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+  const cars = w.buildings.filter((b) => b.kind === 'car');
+  // A car with no wall or building sharing its cell (those mark the cell blocked for vehicles).
+  const car = cars.find((c) => w.nav.grid.veh[centre(c)] === 2);
+  const wall = w.buildings.find((b) => b.kind === 'wall');
+  assert.ok(car && wall);
+  assert.ok(cars.filter((c) => w.nav.grid.veh[centre(c)] === 2).length > cars.length / 2, 'most cars only slow vehicles');
+  // Props block infantry cells; crushable ones only slow vehicles.
+  const cc = cellOf((car.x0 + car.x1) / 2, (car.y0 + car.y1) / 2);
+  assert.equal(w.nav.grid.inf[cc], 1, 'a car blocks infantry');
+  // Drive a tank onto the car: it is crushed.
+  w.fillBots();
+  const tank = [...w.vehicles.values()].find((v) => v.type === 'tank') ?? null;
+  const v = tank ?? (() => { for (let i = 0; i < 40; i++) w.step(); return [...w.vehicles.values()].find((x) => x.type !== 'heli'); })();
+  v.x = (car.x0 + car.x1) / 2; v.y = (car.y0 + car.y1) / 2; v.speed = 5;
+  w['crushProps'](v);
+  assert.ok(car.collapsed, 'car crushed');
+  assert.ok(v.speed < 5, 'crushing slows the vehicle');
+  // A wall pushes a ground vehicle out.
+  const p = { x: (wall.x0 + wall.x1) / 2, y: (wall.y0 + wall.y1) / 2 };
+  assert.ok(w.collideStatic(p, 1.5, true), 'wall collides');
+  const nx = Math.max(wall.x0, Math.min(p.x, wall.x1)), ny = Math.max(wall.y0, Math.min(p.y, wall.y1));
+  assert.ok(Math.hypot(nx - p.x, ny - p.y) >= 1.49, 'pushed out of the wall');
+  // Infantry next to a standing wall are in cover; the crushed car gives none.
+  assert.ok(w.inCover(wall.x0 - 1, (wall.y0 + wall.y1) / 2));
+  // The crushed car clears its cell for vehicles after the batched lane rebuild.
+  for (let i = 0; i < w.sec(TUNE.props.navRebuildSec) + 2; i++) w.step();
+  assert.notEqual(w.nav.grid.veh[cc], 1);
+});
+
+test('props: fences do not stop shots, walls do, and props never block line of sight', () => {
+  assert.equal(KIND_RULES.fence.shots, false);
+  assert.equal(KIND_RULES.wall.shots, true);
+  const w = new World(5, { front: 6, tally: { 1: 0, 2: 0 }, number: 1 }); // Suburbs vs Airfield
+  const fence = w.buildings.find((b) => b.kind === 'fence');
+  assert.ok(fence);
+  const y = (fence.y0 + fence.y1) / 2, x = (fence.x0 + fence.x1) / 2;
+  assert.ok(w.lineOfSight(x - 0.01, y - 6, x + 0.01, y + 6) || w.buildings.some((b) => b.kind === 'building' && !b.collapsed), 'props are see-through');
+});
+
+test('perks are sidegrades and loadouts reach the vehicle', () => {
+  for (const t of ['tank', 'apc', 'heli', 'aa']) {
+    for (let k = 1; k <= 3; k++) {
+      const p = perkDef(t, k);
+      assert.ok(p && p.name, `${t} perk ${k}`);
+      const mults = Object.entries(p).filter(([key, m]) => key !== 'name' && typeof m === 'number');
+      const better = mults.some(([key, m]) => (key === 'reloadSec' ? m < 1 : m > 1));
+      const worse = mults.some(([key, m]) => (key === 'reloadSec' ? m > 1 : m < 1));
+      assert.ok(better && worse, `${t} ${p.name} trades something`);
+    }
+  }
+  assert.ok(Math.abs(perkStats('tank', 1).hp - stats('tank').hp * perkDef('tank', 1).hp) < 1e-6);
+  const w = new World(11);
+  const me = w.addPlayer('Me', false);
+  me.choice = 'tank'; me.perk = 1; me.skin = 2;
+  for (let i = 0; i < 5 && !me.vehicle; i++) w.step();
+  const v = w.vehicles.get(me.vehicle);
+  assert.ok(v, 'spawned');
+  assert.equal(v.perk, 1); assert.equal(v.skin, 2);
+  assert.equal(v.maxHp, perkStats('tank', 1).hp);
+  const s = decodeSnapshot(encodeSnapshot(w, me.id));
+  const d = s.vehicles.find((x) => x.id === v.id);
+  assert.equal(d.perk, 1); assert.equal(d.skin, 2);
+  assert.ok(Math.abs(d.hp - 1) < 0.01, 'hp is sent as a fraction of the perk-adjusted max');
+});
+
+test('choice frames are validated', () => {
+  assert.deepEqual(parseChoice({ v: 'heli', p: 2, s: 1 }), { type: 'heli', perk: 2, skin: 1 });
+  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1 }), { type: 'aa', perk: 0, skin: 0 });
+  assert.deepEqual(parseChoice({ v: 'tank', p: 1.5, s: 'x' }), { type: 'tank', perk: 0, skin: 0 });
+  assert.equal(parseChoice({ v: 'boat' }), null);
+});
+
+test('progression: XP curve, one unlock per level, stored loadouts are re-checked', () => {
+  assert.deepEqual(levelOf(0), { level: 1, into: 0, need: levelCost(1) });
+  assert.equal(levelOf(levelCost(1)).level, 2);
+  assert.equal(levelOf(1e9).level, MAX_LEVEL);
+  assert.equal(new Set(UNLOCKS.map((u) => u.level)).size, UNLOCKS.length, 'one unlock per level');
+  assert.equal(UNLOCKS.length, 4 * (3 + 2), 'every perk and alternate shape is on the track');
+  for (const t of ['tank', 'apc', 'heli', 'aa']) assert.equal(unlockLevel(t, 'perk', 0), 1);
+  // A saved pick above the player's level falls back to standard; junk is ignored.
+  const p = parseProgress({ xp: 0, loadouts: { tank: { perk: 3, skin: 2 }, heli: 'x' } });
+  assert.deepEqual(p.loadouts.tank, { perk: 0, skin: 0 });
+  const q = parseProgress({ xp: 1e9, loadouts: { tank: { perk: 3, skin: 2 } } });
+  assert.deepEqual(q.loadouts.tank, { perk: 3, skin: 2 });
+  assert.equal(parseProgress({ xp: -5 }).xp, 0);
+  assert.equal(parseProgress(null).xp, 0);
+});
+
+test('progression: XP from your kills, captures you stand on, and the round result', () => {
+  const me = { player: 7, side: 1 };
+  const P = TUNE.progress;
+  assert.equal(xpFor({ k: 'kill', type: 'tank', side: 2, killer: 7, victim: 3, x: 0, y: 0 }, me, null, null).xp, P.xpKill);
+  assert.equal(xpFor({ k: 'kill', type: 'creep', side: 2, killer: 7, victim: 0, x: 0, y: 0 }, me, null, null).xp, P.xpCreep);
+  assert.equal(xpFor({ k: 'kill', type: 'tank', side: 2, killer: 8, victim: 3, x: 0, y: 0 }, me, null, null), null, 'someone else’s kill');
+  const points = [{ id: 0, name: 'A', x: 50, y: 50, start: 1 }];
+  assert.equal(xpFor({ k: 'point', id: 0, owner: 1 }, me, { x: 52, y: 50 }, points).xp, P.xpCapture);
+  assert.equal(xpFor({ k: 'point', id: 0, owner: 1 }, me, { x: 90, y: 50 }, points), null, 'not on the point');
+  assert.equal(xpFor({ k: 'point', id: 0, owner: 2 }, me, { x: 52, y: 50 }, points), null, 'enemy capture');
+  assert.equal(xpFor({ k: 'round', winner: 1, taken: 3, campaignWon: false }, me, null, null).xp, P.xpWin);
+  assert.equal(xpFor({ k: 'round', winner: 2, taken: 3, campaignWon: false }, me, null, null).xp, P.xpLoss);
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

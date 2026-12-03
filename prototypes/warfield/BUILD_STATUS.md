@@ -1,126 +1,163 @@
 ## Current milestone
 
-Art, VFX, audio and UI pass on top of milestones 1 and 2 (requested in chat on 3 Dec 2026: "keep
-iterating on the graphics so it's not just primitives ... basic VFX and machine audio ... test the
-controls and make sure UI and menu flows are complete"). The Chimera Reels look is now on vehicles,
-creeps, buildings and the ground. The client is on itch.io (deploy workflow green) and the server
-is live on Cloudflare Workers (`/health` ok, a browser joined it online). Not yet playtested by a
-person.
+Scope step 3 (BRIEF.md v5/v6), first part: destructible environment and a level design pass on
+all 8 districts, vehicle perks and alternate shapes, and XP progression that unlocks them. Commanders
+(added to step 3 in BRIEF.md v6) are not built yet; they are the next step. Builds on the art, VFX,
+audio and UI pass (PR #681). Not yet playtested by a person.
 
-BRIEF.md v6 (3 Dec 2026): commanders added — 8 to start, Delta Force operators style, free pick
-(any commander, any vehicle), one active + one passive each, 2D portraits. Mechanics first with
-placeholder portraits; portrait designs chosen later. Commanders sit in scope step 3.
+Brief history kept from the owner's notes:
+- BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
+  Crimson Sentinel (east), step 3 defined (more maps, vehicle perks, alt skins; transport stays
+  cut), collapse model written into the brief, ticket bleed stays tuning, hub links the itch page.
+- BRIEF.md v6 (3 Dec 2026): commanders: 8 to start, free pick, one active and one passive each, 2D
+  portraits (placeholders first).
 
 ## What was implemented
 
-- Art (Chimera Reels pipeline, all generated in code, no asset files):
-  - `src/render/toon.ts`: stepped toon ramp (three's MeshToonMaterial, so shadows and instancing
-    still work), inverted-hull outlines from smoothed normals (also on InstancedMesh), chamfered
-    boxes, and vertex-coloured part merging.
-  - `src/render/models.ts`: toy-army models for the Tank (tracks, road wheels, sloped glacis,
-    barrel), APC (8 wheels, autocannon), Mobile AA (twin angled guns, spinning radar), Attack heli
-    (canopy, tail boom, stub wings with pods, skids, rotor plus blur disc) and a chunky creep soldier.
-    Team colours on each.
-  - Buildings: windowed walls from a canvas texture (plain for sheds, ruins and Harbor's
-    containers), outlines that fall with the rubble, and sidewalk curbs around city blocks.
-  - Ground: kerbed map edge, grass beyond it, a tree line framing the map, trees in gardens and
-    yards that vehicles flatten, animated toon water, a dashed district border, and flag poles on
-    the points.
-  - Motion: turret recoil, heli hover bob and nose-down tilt with speed, and creep walk bob.
-- VFX (`src/render/fx.ts`, one draw call per effect type):
-  - Dissolving toon puffs for muzzle smoke, shell and rocket trails, explosion fire and smoke,
-    impact dust, track dust and collapse dust clouds.
-  - Muzzle and impact flashes, and scorch marks.
-  - Burning wrecks: heli wrecks fall from flight height, and every wreck sinks away after
-    `fx.wreckSec`.
-  - Damaged vehicles smoke, then burn.
-- Audio (`src/audio/sfx.ts`, synthesized WebAudio, no sound files):
-  - Engine loop for your vehicle (pitch follows throttle; the heli has a chopped rotor).
-  - Gun sounds per weapon, rifle crackle, explosions sized by blast, building-collapse rumble.
-  - Capture and lost chimes, victory and defeat stingers, kill confirm, your death, deploy and UI
-    clicks.
-  - Positional: volume falls off with distance and pans left/right. Capped at 26 voices.
-  - Starts on the first tap or key.
-- UI flows (canvas HUD; never blocks play):
-  - Joining screen.
-  - A battle intro banner on every new map ("Battle for X and Y", the goal).
-  - Kill feed (5 lines, 3 on phones).
-  - Toasts for points changing hands and your kills.
-  - Red damage flash at the screen edge when you are hit.
-  - Minimap with buildings (it updates as they fall), water, points and vehicles.
-  - Death screen: who destroyed you, the deploy countdown and the vehicle cards.
-  - Round over: VICTORY/DEFEAT, who took which district, your kills and deaths, the next battle.
-  - Menu (button, Esc or P): Resume, Sound on/off, Graphics High/Low, How to play (controls for your
-    device, the rules and the counter triangle). It says the war goes on underneath. Clicks on it
-    never fire.
-  - M toggles sound.
-- Settings saved in `warfield:save:v1` (sound, graphics). Phones (coarse pointer) default to Low.
-- Debug panel (`?debug=1`):
-  - Moved to the left and starts collapsed, so it no longer covers the vehicle row and menu button.
-  - New "Destroy my vehicle (offline)" button to check the death flow.
+- Step 3 decisions, from questions in chat on 3 Dec 2026:
+  - "More maps" = the same 8 districts with more fidelity and level design, plus a destructible
+    environment.
+  - Progression = XP and levels.
+  - Perks = sidegrades, one slot per vehicle.
+  - Alt skins = shape changes; the team colour stays.
+- Destructible props (`sim/map.ts`, `sim/world.ts`, `sim/nav.ts`), in four kinds:
+  - Walls and sandbags stop vehicles and shots, give infantry cover (less damage taken), and can
+    be shot down.
+  - Cars are crushed by ground vehicles, which lose a little speed doing it, and stop shots.
+  - Fences are crushed and let shots through.
+  - Props never block line of sight (troops see over them).
+  - Fallen props leave low rubble on their own footprint and never spill into the street.
+  - Nav lanes update in batches (`props.navRebuildSec`) rather than per prop.
+- Level design pass, every district:
+  - All districts:
+    - Every capture point has corner cover (four L pieces, 9.5 m out) with open approaches on
+      all four sides.
+    - Both sides of border point C are covered.
+    - Cars are parked along the streets.
+  - Harbor: quay barriers, fuel trucks by the cranes, a mesh fence along the container yard.
+  - Industrial: walled factory yards with gates on every side, trucks.
+  - Old Town: stone half-wall chicanes narrowing the alleys, stone cover at the points.
+  - Downtown: dense parked cars, concrete checkpoints.
+  - Civic Plaza: a grid of planters across the square.
+  - Riverside: sandbagged bridgeheads on both banks.
+  - Suburbs: picket fences and hedges around the gardens, with gaps.
+  - Airfield: earth revetments, fuel trucks, a perimeter mesh fence with gaps, sandbags at the
+    tower.
+- Graphics:
+  - `src/render/props.ts`: an instanced model per prop look, about a dozen looks across the four
+    kinds:
+    - Concrete, stone, planter and revetment walls.
+    - Sandbag rows.
+    - Sedans, trucks and fuel trucks in varied colours.
+    - Picket, hedge and mesh fences.
+  - Props darken when hit, squash into wrecks or rubble when destroyed, with a debris and dust
+    pop, and make their own sounds (metal crunch, wood snap, thud).
+  - Rooftop AC units and water tanks on taller buildings, which fall with the rubble.
+  - The minimap shows walls and sandbags.
+- Perks (`tune.json` `perks`, `sim/tune.ts`): 3 per vehicle, one slot. Each trades one stat
+  against another (for example Reactive Armour: +20% armour, -12% speed). They are applied when
+  the vehicle spawns.
+- Shapes (`src/render/models.ts`): 2 alternates per vehicle, team colours kept, looks only (the
+  sim body is the same):
+  - Tank: Bulwark (squat, armour skirts, short gun), Lancer (long, low, very long gun).
+  - APC: Tracked IFV, Strider (6 big wheels, raised).
+  - Heli: Viper (slim tandem gunship), Hornet (stubby, twin tails, stacked rotor).
+  - AA: Quad Gun, Skyguard (missile boxes, tall dish).
+  - Bots run random perks and shapes, so every look shows up in the war.
+- Progression (`src/progress.ts`), stored in `warfield:save:v1`, per browser:
+  - XP sources:
+    - Your vehicle kills.
+    - Your infantry kills.
+    - Captures while your vehicle is on the point.
+    - The round result (a win, or a smaller amount for a loss).
+  - Levels 1 to 21. Each level from 2 unlocks one perk or shape, cycling through the vehicles.
+  - HUD:
+    - Level and XP bar under the campaign strip.
+    - "+XP" toasts and level-up toasts naming the unlock.
+    - XP earned shown on the round-over banner.
+- Loadout screen: menu row "Loadout", the L key, or the button on the death screen. It has:
+  - Vehicle tabs.
+  - The perk slot, showing each perk's trade.
+  - Shape buttons. Locked picks show the level that unlocks them.
+  - Picks are saved per vehicle and used from your next deploy. The death screen shows your
+    current perk and shape. Play continues underneath.
+- Protocol v3:
+  - Vehicles carry a perk and shape byte.
+  - Hp is sent as a fraction of the perk-adjusted max.
+  - The loadout rides on the connect URL, so your first vehicle already has it. Later changes
+    are sent as a choice message.
 - Tests:
-  - New `scripts/test-warfield-controls.mjs`: 10 browser checks covering desktop WASD, mouse fire,
-    1-4 and the HUD row, Esc / P / menu button, the menu rows and their persistence, clicks on the
-    menu not firing, and death, pick and redeploy.
-  - On phone, the same script checks:
-    - Both sticks at once.
-    - Taps on the vehicle row and the menu.
-    - Tap outside to close.
-    - Landscape keeps playing.
-- Fixed the Warfield Worker deploy, which hung in wrangler's project auto-setup (PR #680). It now
-  deploys.
+  - `scripts/test-warfield-sim.mjs`, 7 new tests (16 in all):
+    - Props in every district, clear of the points.
+    - Crushing, wall collision, cover and lane rebuild.
+    - Shots and line of sight.
+    - Perks are sidegrades, and the loadout reaches the vehicle and the wire.
+    - Choice validation.
+    - The XP curve and unlock re-checks.
+    - XP from events.
+  - `scripts/test-warfield-controls.mjs`: a new loadout check. Locked picks stay locked; unlocked
+    picks persist and reach the deployed vehicle.
+  - The drive and phone-tap checks were made robust to busy wars.
 
 ## Key technical decisions
 
-- Batching over detail: every vehicle piece is one merged mesh, and creeps, trees, building chunks,
-  outlines and each effect type are InstancedMeshes. A busy desktop frame measured about 170 draw
-  calls on High (about 216k triangles including the shadow pass). Low measured about 124 draw calls
-  (no shadows, fewer puffs, pixel ratio capped at 1.5).
-- MeshToonMaterial with a shared 3-step ramp instead of Chimera Reels' custom toon shader, so
-  shadows, fog and instancing keep working. Outlines are the same inverted-hull idea.
-- Audio is synthesized rather than taken from a free sound pack:
-  - The art pipeline keeps all assets out of the repo, and putting packs in R2 needs Tian to upload
-    them.
-  - Synthesis costs no download and keeps the "machine" feel.
-- The toon kit is a copy adapted from Chimera Reels, not a shared package (see Open questions).
-- New tune.json groups `fx` (tread dust interval, smoke threshold, wreck time) and `audio` (volume,
-  engine, hearing range). These are my starting values.
+- Props are buildings with a `kind`, so damage, collapse events, the wire format and map resets
+  needed no new message types. Rubble rules differ by kind.
+- Props are thinner than a nav cell, so they mark every cell they touch. Otherwise the flow field
+  would lead troops and bots into fences. Gates and lanes are at least 8 m wide so this cannot seal
+  a route, and the sim test checks every front's map stays reachable from both bases.
+- Spawn ring at a held point tightened from 3-8 m to 3-5.5 m, so vehicles never spawn inside the
+  point cover.
+- XP is computed in the client from world events everyone receives. No accounts (out of scope),
+  so the server trusts the loadout the client sends. Perks are sidegrades, so a forged unlock buys
+  a trade-off, not an edge.
+- Starting values (mine, not human-tuned):
+  - Prop hp: wall 260, sandbag 360, car 90, fence 30.
+  - Crush slowdown 0.75.
+  - Nav batch 0.5 s.
+  - All perk multipliers.
+  - XP: kill 100, infantry 10, capture 150, win 300, loss 100.
+  - Level cost: 400 + 150 per level.
+- Performance:
+  - Sim tick 0.37-0.44 ms (was 0.18 ms; the props roughly double the static geometry).
+  - Busy desktop frames on High: about 165-320 draw calls (was about 170).
+  - Low: about 77-95 draw calls.
 
 ## Open questions
 
-- Extract the toon kit into a shared package? Chimera Reels and Warfield now carry two variants of
-  the same pipeline (toon ramp, outlines, chamfered boxes, puffs). A `packages/toon3d` that both can
-  opt into is the natural next step; Chimera Reels would not be changed unless asked.
-- Sound packs: if real recorded sounds are wanted, pick a CC0 pack (for example Kenney's) and upload
-  it to R2 as part of `warfield_assets.zip`; the client can then swap the synth per sound.
-- Bots in empty vehicle seats: agreed in chat on 3 Dec 2026. BRIEF.md says only humans play in
-  vehicles, so BRIEF.md may need updating to cover bot-filled seats.
-- Collapse model (server event + client animation + seeded rubble): agreed in chat. BRIEF.md may need
-  a line on it.
-- Side names: BRIEF.md does not name the sides; Blue (west) and Red (east) are used. BRIEF.md may need
-  updating if they should have names.
-- Scope step 3 (more maps, jeep / transport heli, progression) conflicts with "transport out of scope
-  for v1", and "progression" is not defined. BRIEF.md needs updating before step 3.
-- The menu, settings and how-to-play were asked for in chat, not in BRIEF.md (which says "no lobby").
-  The menu never gates play. BRIEF.md may need a line on it.
-- Ticket bleed, fx and audio values are my starting placeholders.
+- BRIEF.md may need updating to record the step 3 answers given in chat:
+  - "more maps" means the same 8 districts improved, with destructible props;
+  - progression is XP and levels in the browser;
+  - perks are sidegrades with one slot per vehicle;
+  - alt skins are shape changes in team colours.
+- Commanders (BRIEF.md v6) refer to systems the game does not have yet:
+  - Ghost's spotting pulse and longer vision range: there is no fog of war or vision limit.
+  - Flak's lock-on missiles and Ace's flares: no weapon locks on today.
+  - The ability button on phones: a new touch button is needed.
+  - BRIEF.md may need lines on these before commanders are built.
+- Extract the toon kit into a shared package (Chimera Reels and Warfield carry variants of it)?
+- Recorded sound packs (CC0, via R2) instead of synthesis?
+- Ticket bleed, fx, audio, prop, perk and XP values are my starting placeholders.
 
 ## Known issues
 
 - No client-side prediction for your own vehicle online: input lag is about 110 ms plus the round
   trip.
-- Verified with Playwright and a software renderer; not yet checked on a real phone's GPU. On Low
-  graphics the outlines remain (they carry the look); if a phone struggles, outlines are the next thing
-  to drop on Low.
-- The kill feed names the killer's vehicle only if it is still alive at the time; otherwise it says
-  infantry.
+- Unlocks are per browser and trusted by the server (by design, see above).
+- Verified with Playwright and a software renderer, offline and against `wrangler dev`. Not yet on
+  a real phone's GPU. The props add draw calls on High; Low has no shadows.
+- The point cover can stop a vehicle that drives into a corner; players steer around it (the lanes
+  are 13 m wide).
+- The kill feed names the killer's vehicle only if it is still alive at the time.
 - A Durable Object restart loses the round in progress (the campaign is kept). A 33rd player falls
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
 
-- Playtest on phones and desktop online (the itch.io page is live). Tune vehicles, creeps, ticket
-  bleed and the new fx / audio values in tune.json.
-- Decide on the toon-kit shared package and on recorded sound packs.
+- Playtest on phones and desktop (props, cover, perks, loadout screen, XP pace).
+- Commanders (BRIEF.md v6), once the open questions above are settled:
+  - Pick screen with placeholder portraits.
+  - One active ability on the secondary intent (a touch button on phones).
+  - One passive each.
+  - Tuning values in tune.json.
 - Own-vehicle prediction online.
-- Brief update for scope step 3.

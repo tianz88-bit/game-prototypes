@@ -157,5 +157,100 @@
     "volume": 0.7,
     "engine": 0.35,
     "hearRange": 70
+  },
+  "props": {
+    "wall": {
+      "hp": 260
+    },
+    "sandbag": {
+      "hp": 360
+    },
+    "car": {
+      "hp": 90
+    },
+    "fence": {
+      "hp": 30
+    },
+    "crushSlow": 0.75,
+    "navRebuildSec": 0.5
+  },
+  "perks": {
+    "tank": [
+      {
+        "name": "Reactive Armour",
+        "hp": 1.2,
+        "speed": 0.88
+      },
+      {
+        "name": "Autoloader",
+        "reloadSec": 0.78,
+        "damage": 0.85
+      },
+      {
+        "name": "Long Barrel",
+        "range": 1.2,
+        "turretRate": 0.8
+      }
+    ],
+    "apc": [
+      {
+        "name": "Uparmoured",
+        "hp": 1.25,
+        "speed": 0.85
+      },
+      {
+        "name": "Turbo Diesel",
+        "speed": 1.18,
+        "hp": 0.85
+      },
+      {
+        "name": "High-Velocity Rounds",
+        "range": 1.2,
+        "reloadSec": 1.15
+      }
+    ],
+    "heli": [
+      {
+        "name": "Armoured Cockpit",
+        "hp": 1.2,
+        "speed": 0.88
+      },
+      {
+        "name": "Rocket Pods",
+        "damage": 1.25,
+        "reloadSec": 1.3
+      },
+      {
+        "name": "Light Frame",
+        "speed": 1.2,
+        "hp": 0.85
+      }
+    ],
+    "aa": [
+      {
+        "name": "Radar Lock",
+        "range": 1.2,
+        "turretRate": 0.85
+      },
+      {
+        "name": "Rapid Feed",
+        "reloadSec": 0.8,
+        "damage": 0.82
+      },
+      {
+        "name": "Hardened Hull",
+        "hp": 1.2,
+        "speed": 0.88
+      }
+    ]
+  },
+  "progress": {
+    "xpKill": 100,
+    "xpCreep": 10,
+    "xpCapture": 150,
+    "xpWin": 300,
+    "xpLoss": 100,
+    "levelBase": 400,
+    "levelStep": 150
   }
 }

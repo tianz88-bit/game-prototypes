@@ -7,11 +7,11 @@ import type { Side } from './map';
 
 export const DISTRICTS = ['Harbor', 'Industrial', 'Old Town', 'Downtown', 'Civic Plaza', 'Riverside', 'Suburbs', 'Airfield'] as const;
 export const TERRITORIES = DISTRICTS.length;
-/** Blue holds 0..START_FRONT at the start; the first round is Downtown + Civic Plaza. */
+/** Cobalt Vanguard (side 1) holds 0..START_FRONT at the start; the first round is Downtown + Civic Plaza. */
 export const START_FRONT = TERRITORIES / 2 - 1;
 
 export interface Campaign {
-  /** Blue holds territories 0..front, Red holds front+1..7. */
+  /** Cobalt Vanguard holds territories 0..front, Crimson Sentinel front+1..7. */
   front: number;
   /** Campaigns won per side. */
   tally: Record<Side, number>;

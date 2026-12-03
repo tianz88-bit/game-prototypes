@@ -32,11 +32,195 @@ export interface VehicleModel {
 
 const cache = new Map<string, VehicleModel>();
 
-export function vehicleModel(type: VehicleType, side: Side): VehicleModel {
-  const key = `${type}${side}`;
+/** Model for a vehicle in its team colours; `skin` picks the shape (0 standard, 1 and 2 the
+ *  alternates unlocked by progression). Shapes are looks only: the sim body is the same. */
+export function vehicleModel(type: VehicleType, side: Side, skin = 0): VehicleModel {
+  const key = `${type}${side}:${skin}`;
   let m = cache.get(key);
-  if (!m) { m = build(type, TEAM[side]); cache.set(key, m); }
+  if (!m) {
+    const t = TEAM[side];
+    m = (skin === 1 ? buildAlt1(type, t) : skin === 2 ? buildAlt2(type, t) : null) ?? build(type, t);
+    cache.set(key, m);
+  }
   return m;
+}
+
+type Colours = { body: string; accent: string; light: string };
+
+/** Skin 1: Bulwark tank, Tracked IFV, Viper heli, Quad Gun AA. */
+function buildAlt1(type: VehicleType, t: Colours): VehicleModel {
+  if (type === 'tank') {
+    // Bulwark: squat and wide, armour skirts over the tracks, a boxy turret and a short thick gun.
+    return {
+      hull: mergeParts([
+        ...tracks(5.6, 1.5, 5),
+        { g: cbox(5.4, 0.7, 0.35, 0.1), c: t.accent, p: [0, 1.0, -1.95] },
+        { g: cbox(5.4, 0.7, 0.35, 0.1), c: t.accent, p: [0, 1.0, 1.95] },
+        { g: cbox(5.0, 0.8, 3.0, 0.2), c: t.body, p: [-0.1, 1.3, 0] },
+        { g: cbox(1.1, 0.55, 2.9, 0.15), c: t.accent, p: [2.4, 1.15, 0], r: [0, 0, -0.5] },
+        { g: cbox(0.8, 0.5, 2.6, 0.1), c: METAL, p: [-2.5, 1.5, 0] },
+      ]),
+      turret: mergeParts([
+        { g: cbox(2.9, 1.0, 2.7, 0.15), c: t.body, p: [-0.3, 0.5, 0] },
+        { g: cbox(1.2, 0.8, 2.3, 0.12), c: t.accent, p: [-2.1, 0.45, 0] },
+        { g: tubeX(0.24, 2.4), c: METAL, p: [2.3, 0.5, 0] },
+        { g: cbox(0.5, 0.5, 0.7, 0.08), c: METAL, p: [3.6, 0.5, 0] },
+        { g: cbox(0.6, 0.35, 0.6, 0.1), c: SAND, p: [-0.6, 1.15, 0.6] },
+      ]),
+      turretY: 1.7, muzzle: [3.85, 0.5], spin: null, spinAt: [0, 0, 0], lift: 0,
+    };
+  }
+  if (type === 'apc') {
+    // Tracked IFV: tracks, an angular hull and a turret with a missile box.
+    return {
+      hull: mergeParts([
+        ...tracks(5.6, 1.3, 5),
+        { g: cbox(5.6, 1.0, 2.5, 0.15), c: t.body, p: [-0.1, 1.45, 0] },
+        { g: cbox(1.4, 0.8, 2.4, 0.12), c: t.body, p: [2.45, 1.3, 0], r: [0, 0, -0.6] },
+        { g: cbox(1.4, 0.14, 2.2, 0.04), c: t.accent, p: [-1.8, 2.0, 0] },
+      ]),
+      turret: mergeParts([
+        { g: cbox(1.9, 0.7, 1.7, 0.12), c: t.accent, p: [0, 0.35, 0], r: [0, 0, -0.05] },
+        { g: cbox(1.1, 0.5, 0.45, 0.08), c: SAND, p: [-0.1, 0.65, 1.05] },
+        { g: tubeX(0.11, 2.4), c: METAL, p: [2.1, 0.35, 0] },
+      ]),
+      turretY: 1.98, muzzle: [3.3, 0.35], spin: null, spinAt: [0, 0, 0], lift: 0,
+    };
+  }
+  if (type === 'aa') {
+    // Quad Gun: an open mount with four barrels and a small dish.
+    const barrels: Part[] = [];
+    for (const z of [-0.85, -0.45, 0.45, 0.85]) barrels.push({ g: tubeX(0.09, 2.4), c: METAL, p: [1.2, 1.15, z], r: [0, 0, 0.6] });
+    return {
+      hull: mergeParts([
+        ...tracks(5.0, 1.35, 4),
+        { g: cbox(4.4, 0.7, 2.5, 0.15), c: t.body, p: [0, 1.2, 0] },
+        { g: cbox(1.2, 0.5, 2.4, 0.12), c: t.accent, p: [-1.8, 1.7, 0] },
+      ]),
+      turret: mergeParts([
+        { g: cyl(1.1, 1.2, 0.5, 12), c: t.accent, p: [0, 0.25, 0] },
+        { g: cbox(1.0, 1.0, 1.4, 0.1), c: t.body, p: [0.1, 0.9, 0] },
+        { g: cbox(0.5, 0.6, 0.12, 0.04), c: GLASS, p: [-0.4, 1.1, 0.7] },
+        ...barrels,
+      ]),
+      turretY: 1.55, muzzle: [2.3, 1.9],
+      spin: mergeParts([{ g: cyl(0.55, 0.2, 0.15, 10), c: SAND, p: [0, 0, 0], r: [0, 0, 0.9] }]),
+      spinAt: [-1.8, 2.3, 0], lift: 0,
+    };
+  }
+  // Viper: a slim tandem-seat gunship with long wings and four pods.
+  const alt = stats('heli').altitude ?? 14;
+  return {
+    hull: mergeParts([
+      { g: ball(1.0, 12, 8), c: t.body, p: [0.2, alt, 0], s: [2.8, 0.85, 0.7] },
+      { g: ball(0.5, 10, 7), c: GLASS, p: [1.6, alt + 0.45, 0], s: [1.1, 0.8, 0.9] },
+      { g: ball(0.5, 10, 7), c: GLASS, p: [0.6, alt + 0.6, 0], s: [1.1, 0.8, 0.9] },
+      { g: tubeX(0.25, 4.8, 8), c: t.body, p: [-3.6, alt + 0.2, 0] },
+      { g: cbox(1.0, 1.6, 0.16, 0.06), c: t.accent, p: [-5.9, alt + 0.9, 0], r: [0, 0, 0.4] },
+      { g: cbox(0.9, 0.14, 4.6, 0.05), c: t.accent, p: [0, alt - 0.15, 0] },
+      ...[-2.1, -1.4, 1.4, 2.1].map((z): Part => ({ g: tubeX(0.2, 1.1), c: METAL, p: [0.05, alt - 0.4, z] })),
+      { g: cyl(0.22, 0.28, 0.6, 8), c: METAL, p: [0.3, alt + 0.85, 0] },
+    ]),
+    turret: mergeParts([
+      { g: ball(0.28, 8, 6), c: METAL, p: [0, 0, 0] },
+      { g: tubeX(0.06, 1.4, 6), c: METAL, p: [0.75, -0.05, 0] },
+    ]),
+    turretY: alt - 0.7, muzzle: [1.45, -0.05],
+    spin: mergeParts([
+      { g: cbox(11, 0.1, 0.45, 0.04), c: TRACK, p: [0, 0, 0] },
+      { g: cbox(0.45, 0.1, 11, 0.04), c: TRACK, p: [0, 0, 0] },
+    ]),
+    spinAt: [0.3, alt + 1.2, 0], lift: alt,
+  };
+}
+
+/** Skin 2: Lancer tank, Strider APC, Hornet heli, Skyguard AA. */
+function buildAlt2(type: VehicleType, t: Colours): VehicleModel {
+  if (type === 'tank') {
+    // Lancer: long and low, a wedge turret set forward and a very long gun.
+    return {
+      hull: mergeParts([
+        ...tracks(6.2, 1.35, 6),
+        { g: cbox(5.6, 0.6, 2.4, 0.2), c: t.body, p: [-0.2, 1.15, 0] },
+        { g: cbox(1.5, 0.4, 2.3, 0.14), c: t.accent, p: [2.6, 1.05, 0], r: [0, 0, -0.32] },
+        { g: cbox(1.6, 0.4, 2.0, 0.1), c: t.accent, p: [-2.4, 1.5, 0] },
+      ]),
+      turret: mergeParts([
+        { g: cbox(2.4, 0.6, 2.0, 0.2), c: t.body, p: [0.1, 0.3, 0] },
+        { g: cbox(1.0, 0.45, 1.7, 0.15), c: t.accent, p: [1.3, 0.25, 0], r: [0, 0, -0.35] },
+        { g: tubeX(0.13, 4.6), c: METAL, p: [3.7, 0.32, 0] },
+        { g: tubeX(0.2, 0.4), c: METAL, p: [6.0, 0.32, 0] },
+        { g: cbox(0.5, 0.3, 0.5, 0.08), c: SAND, p: [-0.5, 0.75, 0.5] },
+      ]),
+      turretY: 1.5, muzzle: [6.2, 0.32], spin: null, spinAt: [0, 0, 0], lift: 0,
+    };
+  }
+  if (type === 'apc') {
+    // Strider: six big wheels, a raised body and a ring-mounted gun.
+    const wheels: Part[] = [];
+    for (const x of [-1.9, 0, 1.9]) for (const s of [-1, 1]) wheels.push({ g: wheelZ(0.75, 0.6, 12), c: TRACK, p: [x, 0.75, s * 1.35] }, { g: wheelZ(0.32, 0.62, 8), c: WHEEL, p: [x, 0.75, s * 1.37] });
+    return {
+      hull: mergeParts([
+        ...wheels,
+        { g: cbox(5.4, 1.1, 2.3, 0.3), c: t.body, p: [-0.1, 1.85, 0] },
+        { g: cbox(1.2, 0.8, 2.2, 0.2), c: t.accent, p: [2.4, 1.7, 0], r: [0, 0, -0.55] },
+        { g: cbox(0.5, 0.6, 2.4, 0.08), c: t.accent, p: [-2.7, 1.7, 0] },
+      ]),
+      turret: mergeParts([
+        { g: cyl(0.75, 0.8, 0.35, 12), c: t.accent, p: [0, 0.18, 0] },
+        { g: cbox(0.6, 0.5, 0.15, 0.04), c: METAL, p: [0.4, 0.55, 0] },
+        { g: tubeX(0.09, 2.0), c: METAL, p: [1.4, 0.55, 0] },
+      ]),
+      turretY: 2.4, muzzle: [2.4, 0.55], spin: null, spinAt: [0, 0, 0], lift: 0,
+    };
+  }
+  if (type === 'aa') {
+    // Skyguard: box missile launchers either side and a tall rotating dish.
+    return {
+      hull: mergeParts([
+        ...tracks(5.4, 1.35, 4),
+        { g: cbox(4.8, 0.9, 2.5, 0.2), c: t.body, p: [0, 1.3, 0] },
+        { g: cbox(1.0, 0.45, 2.4, 0.15), c: t.accent, p: [2.2, 1.1, 0], r: [0, 0, -0.4] },
+      ]),
+      turret: mergeParts([
+        { g: cbox(1.8, 0.9, 1.4, 0.2), c: t.body, p: [0, 0.45, 0] },
+        { g: cbox(1.8, 0.9, 0.7, 0.1), c: t.accent, p: [0.6, 1.2, -1.1], r: [0, 0, 0.45] },
+        { g: cbox(1.8, 0.9, 0.7, 0.1), c: t.accent, p: [0.6, 1.2, 1.1], r: [0, 0, 0.45] },
+        { g: cyl(0.12, 0.12, 1.4, 6), c: METAL, p: [-0.6, 1.4, 0] },
+      ]),
+      turretY: 1.75, muzzle: [1.6, 1.6],
+      spin: mergeParts([{ g: cyl(0.9, 0.3, 0.2, 12), c: SAND, p: [0, 0, 0], r: [0, 0, 1.1] }]),
+      spinAt: [-0.6, 2.4, 0], lift: 0,
+    };
+  }
+  // Hornet: a stubby armoured body, twin tail fins and a stacked rotor.
+  const alt = stats('heli').altitude ?? 14;
+  return {
+    hull: mergeParts([
+      { g: cbox(3.6, 1.7, 2.0, 0.6), c: t.body, p: [0.2, alt, 0] },
+      { g: cbox(1.0, 0.9, 1.6, 0.35), c: GLASS, p: [1.95, alt + 0.2, 0], r: [0, 0, -0.35] },
+      { g: cbox(3.6, 0.5, 0.5, 0.15), c: t.body, p: [-3.0, alt + 0.2, 0] },
+      { g: cbox(0.9, 1.4, 0.16, 0.05), c: t.accent, p: [-4.6, alt + 0.7, -0.9] },
+      { g: cbox(0.9, 1.4, 0.16, 0.05), c: t.accent, p: [-4.6, alt + 0.7, 0.9] },
+      { g: cbox(0.4, 0.12, 2.0, 0.04), c: t.accent, p: [-4.6, alt + 0.2, 0] },
+      { g: cbox(1.2, 0.5, 0.5, 0.12), c: METAL, p: [0.2, alt - 0.3, -1.3] },
+      { g: cbox(1.2, 0.5, 0.5, 0.12), c: METAL, p: [0.2, alt - 0.3, 1.3] },
+      { g: cyl(0.3, 0.35, 1.0, 8), c: METAL, p: [0.2, alt + 1.2, 0] },
+    ]),
+    turret: mergeParts([
+      { g: cbox(0.6, 0.4, 0.6, 0.1), c: METAL, p: [0, 0, 0] },
+      { g: tubeX(0.08, 1.0, 6), c: METAL, p: [0.6, 0, -0.15] },
+      { g: tubeX(0.08, 1.0, 6), c: METAL, p: [0.6, 0, 0.15] },
+    ]),
+    turretY: alt - 1.0, muzzle: [1.1, 0],
+    spin: mergeParts([
+      { g: cbox(9.5, 0.1, 0.55, 0.04), c: TRACK, p: [0, 0, 0] },
+      { g: cbox(0.55, 0.1, 9.5, 0.04), c: TRACK, p: [0, 0, 0] },
+      { g: cbox(9.5, 0.1, 0.55, 0.04), c: TRACK, p: [0, 0.45, 0], r: [0, Math.PI / 4, 0] },
+      { g: cbox(0.55, 0.1, 9.5, 0.04), c: TRACK, p: [0, 0.45, 0], r: [0, Math.PI / 4, 0] },
+    ]),
+    spinAt: [0.2, alt + 1.75, 0], lift: alt,
+  };
 }
 
 function tracks(len: number, z: number, wheels: number): Part[] {
@@ -51,7 +235,7 @@ function tracks(len: number, z: number, wheels: number): Part[] {
   return out;
 }
 
-function build(type: VehicleType, t: { body: string; accent: string; light: string }): VehicleModel {
+function build(type: VehicleType, t: Colours): VehicleModel {
   if (type === 'tank') {
     return {
       hull: mergeParts([

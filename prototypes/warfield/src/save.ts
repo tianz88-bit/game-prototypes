@@ -2,6 +2,7 @@
 import { VEHICLE_TYPES, type VehicleType } from '../sim/tune';
 
 import { newCampaign, parseCampaign, type Campaign } from '../sim/campaign';
+import { parseProgress, type ProgressState } from './progress';
 
 const KEY = 'warfield:save:v1';
 
@@ -45,4 +46,12 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings) {
   write({ sound: s.sound, quality: s.quality });
+}
+
+export function loadProgress(): ProgressState {
+  return parseProgress(read().progress);
+}
+
+export function saveProgress(p: ProgressState) {
+  write({ progress: p });
 }
