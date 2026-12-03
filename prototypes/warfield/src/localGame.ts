@@ -59,11 +59,16 @@ export class LocalGame implements GameSource {
       t,
       vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / v.maxHp, perk: v.perk, skin: v.skin, cmd: v.cmd, active: v.abilityLeft > 0 })),
       creeps: [...w.creeps.values()].map((c) => ({ id: c.id, side: c.side, x: c.x, y: c.y, heading: c.heading, moving: c.moving })),
+      mines: w.mines.map((m) => ({ id: m.id, side: m.side, x: m.x, y: m.y, armed: w.tick >= m.armAt })),
     };
   }
 
   ability() {
     this.world.useAbility(this.playerId);
+  }
+
+  trigger(slot: 0 | 1) {
+    this.world.trigger(this.playerId, slot);
   }
 
   choose(l: Loadout) {
@@ -88,7 +93,7 @@ export class LocalGame implements GameSource {
       winner: w.winner,
       round: w.round,
       overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) : 0,
-      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0 },
+      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0, ammo: [mine?.ws[0].ammo ?? 0, mine?.ws[1].ammo ?? 0] },
       humans,
       online: false,
       campaign: w.campaign,

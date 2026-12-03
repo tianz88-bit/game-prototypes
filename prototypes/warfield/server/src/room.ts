@@ -100,6 +100,8 @@ export class WarRoom {
       if (c && p) { p.choice = c.type; p.perk = c.perk; p.skin = c.skin; p.commander = c.commander; }
     } else if (m.t === 'a') {
       this.world.useAbility(conn.player);
+    } else if (m.t === 'f') {
+      this.world.trigger(conn.player, m.s === 1 ? 1 : 0);
     }
   }
 

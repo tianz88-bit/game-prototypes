@@ -2,7 +2,7 @@
 // through the same PlayerInput a human sends: pick a point to fight for, follow the flow field
 // there (helis fly straight), and shoot the best target their weapon can hurt.
 import { BASES, type Side } from './map';
-import { TUNE, VEHICLE_TYPES, stats, type VehicleType } from './tune';
+import { TUNE, VEHICLE_TYPES, pipDamage, type Slot, type VehicleType, type WeaponStats } from './tune';
 import { frontPoint, type Player, type PlayerInput, type Vehicle, type World } from './world';
 
 export interface Brain {
@@ -13,10 +13,12 @@ export interface Brain {
   reverse: number;
   orbit: number;
   turn: number;
+  /** 0 front (nearest point to take), 1 raider (an enemy point behind the front), 2 defender. */
+  role: number;
 }
 
 export function newBrain(): Brain {
-  return { goal: -1, think: 0, target: 0, stuck: 0, reverse: 0, orbit: 1, turn: 0 };
+  return { goal: -1, think: 0, target: 0, stuck: 0, reverse: 0, orbit: 1, turn: 0, role: -1 };
 }
 
 /** Target mix of a side's vehicles, before countering what the enemy fields. */
@@ -42,57 +44,55 @@ export function pickVehicle(w: World, side: Side): VehicleType {
   return best;
 }
 
-function chooseGoal(w: World, v: Vehicle): number {
-  let best = -1, bd = Infinity;
-  const layer = 'veh';
+/** Where a bot fights. Front bots take the nearest point they do not hold. Raiders go past a
+ *  contested point to an enemy-held one, so the front does not jam on one flag. Defenders return to
+ *  a held point under attack. Each weighs a little randomness so they spread out. */
+function chooseGoal(w: World, v: Vehicle, role: number): number {
   const points = w.map.points;
-  for (let i = 0; i < points.length; i++) {
-    const ps = w.points[i];
-    if (ps.owner === v.side && !ps.contested) continue;
-    const d = v.type === 'heli' ? Math.hypot(points[i].x - v.x, points[i].y - v.y) / 4 : w.nav.dist(layer, i, v.x, v.y);
-    // Spread out: bots weigh a little randomness so they do not all pick the same point.
-    const score = d * (0.8 + w.rng() * 0.5);
-    if (score < bd) { bd = score; best = i; }
-  }
-  return best >= 0 ? best : frontPoint(w, v.side);
+  const dist = (i: number) => (v.type === 'heli' ? Math.hypot(points[i].x - v.x, points[i].y - v.y) / 4 : w.nav.dist('veh', i, v.x, v.y));
+  const pick = (ok: (i: number) => boolean): number => {
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < points.length; i++) {
+      if (!ok(i)) continue;
+      const score = dist(i) * (0.8 + w.rng() * 0.5);
+      if (score < bd) { bd = score; best = i; }
+    }
+    return best;
+  };
+  const ps = w.points;
+  let goal = -1;
+  if (role === 2) goal = pick((i) => ps[i].owner === v.side && (ps[i].contested || w.underAttack(i, v.side)));
+  if (role === 1 && goal < 0) goal = pick((i) => ps[i].owner !== 0 && ps[i].owner !== v.side && !ps[i].contested);
+  if (goal < 0) goal = pick((i) => ps[i].owner !== v.side || ps[i].contested);
+  return goal >= 0 ? goal : frontPoint(w, v.side);
 }
 
-function canHurt(type: VehicleType, target: Vehicle | 'creep'): number {
-  const c = TUNE.counters[type];
-  if (target === 'creep') return c.creep;
-  return target.type === 'heli' ? c.air : c.ground;
-}
+const vsOf = (target: Vehicle | 'creep') => (target === 'creep' ? 'vsCreep' : target.type === 'heli' ? 'vsAir' : 'vsGround');
 
 export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput {
-  const st = stats(v.type);
   const dt = w.dt;
+  const main = v.wpn[0], range = main.range;
+  if (b.role < 0) b.role = [0, 1, 0, 1, 2][p.id % 5];
   if (--b.think <= 0 || b.goal < 0) {
     b.think = Math.round(TUNE.net.tickHz * (1.5 + w.rng()));
-    b.goal = chooseGoal(w, v);
+    b.goal = chooseGoal(w, v, b.role);
     if (w.rng() < 0.25) b.orbit = -b.orbit;
   }
-  // Target: the enemy this weapon hurts most, weighed by distance.
-  const reach = st.range * TUNE.bots.engageMult;
-  let tx = NaN, ty = NaN, tvx = 0, tvy = 0, bestScore = 0, tDist = Infinity;
-  for (const o of w.vehicles.values()) {
-    if (o.side === v.side) continue;
-    const m = canHurt(v.type, o);
-    if (m <= 0) continue;
-    const d = Math.hypot(o.x - v.x, o.y - v.y);
-    if (d > reach) continue;
-    const score = (m * 2) / (1 + d / 20);
-    if (score > bestScore) { bestScore = score; tx = o.x; ty = o.y; tvx = o.vx; tvy = o.vy; tDist = d; }
-  }
-  const cm = canHurt(v.type, 'creep');
-  if (cm > 0) {
-    for (const c of w.creeps.values()) {
-      if (c.side === v.side) continue;
-      const d = Math.hypot(c.x - v.x, c.y - v.y);
-      if (d > reach) continue;
-      const score = cm / (1 + d / 20);
-      if (score > bestScore) { bestScore = score; tx = c.x; ty = c.y; tvx = 0; tvy = 0; tDist = d; }
+  // Target and weapon: the enemy one of its loaded weapons hurts most per pip, weighed by distance.
+  // Mines are not aimed: they are dropped below.
+  const slots: Slot[] = v.ws[1].ammo >= 1 && !v.wpn[1].mine ? [0, 1] : [0];
+  let tx = NaN, ty = NaN, tvx = 0, tvy = 0, bestScore = 0, tDist = Infinity, slot = 0 as Slot;
+  const consider = (o: Vehicle | 'creep', x: number, y: number, vx: number, vy: number) => {
+    const d = Math.hypot(x - v.x, y - v.y);
+    for (const i of slots) {
+      const W: WeaponStats = v.wpn[i];
+      if (d > W.range * TUNE.bots.engageMult) continue;
+      const score = (pipDamage(W, vsOf(o)) * (o === 'creep' ? 1 : 2)) / (1 + d / 20);
+      if (score > bestScore) { bestScore = score; tx = x; ty = y; tvx = vx; tvy = vy; tDist = d; slot = i; }
     }
-  }
+  };
+  for (const o of w.vehicles.values()) if (o.side !== v.side) consider(o, o.x, o.y, o.vx, o.vy);
+  for (const c of w.creeps.values()) if (c.side !== v.side) consider('creep', c.x, c.y, 0, 0);
   const hasTarget = !Number.isNaN(tx);
 
   // Movement toward the goal point.
@@ -100,10 +100,10 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
   const toPt = Math.hypot(pt.x - v.x, pt.y - v.y);
   let mx = 0, my = 0;
   if (v.type === 'heli') {
-    if (hasTarget && tDist < st.range * 0.75) {
+    if (hasTarget && tDist < range * 0.75) {
       // Strafe around the target at a stand-off distance.
       const ax = (tx - v.x) / tDist, ay = (ty - v.y) / tDist;
-      const pull = tDist < st.range * 0.45 ? -0.6 : 0.2;
+      const pull = tDist < range * 0.45 ? -0.6 : 0.2;
       mx = -ay * b.orbit + ax * pull;
       my = ax * b.orbit + ay * pull;
     } else if (toPt > 8) {
@@ -119,7 +119,7 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
       const a = Math.atan2(v.y - pt.y, v.x - pt.x) + b.orbit * 0.6;
       mx = (pt.x + Math.cos(a) * 6 - v.x) * 0.15; my = (pt.y + Math.sin(a) * 6 - v.y) * 0.15;
     }
-    if (hasTarget && v.type === 'tank' && tDist < st.range * 0.6) { mx *= 0.35; my *= 0.35; }
+    if (hasTarget && v.type === 'tank' && tDist < range * 0.6) { mx *= 0.35; my *= 0.35; }
     // Unstick: wanting to move but not moving -> reverse and turn for a moment.
     const wants = Math.hypot(mx, my) > 0.3;
     if (wants && Math.abs(v.speed) < 1) b.stuck += dt; else b.stuck = Math.max(0, b.stuck - dt);
@@ -132,16 +132,23 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
   }
 
   // Aim with lead and a little jitter.
-  let ax = pt.x, ay = pt.y, fire = false;
+  let ax = pt.x, ay = pt.y, fire = false, alt = false;
   if (hasTarget) {
-    const lead = tDist / st.shotSpeed;
+    const lead = tDist / Math.max(1, v.wpn[slot].shotSpeed);
     const j = TUNE.bots.aimJitter * tDist;
     ax = tx + tvx * lead + (w.rng() - 0.5) * j;
     ay = ty + tvy * lead + (w.rng() - 0.5) * j;
-    fire = true;
+    fire = slot === 0;
+    alt = slot === 1;
   } else {
     const h = Math.hypot(mx, my) > 0.1 ? Math.atan2(my, mx) : v.heading;
     ax = v.x + Math.cos(h) * 20; ay = v.y + Math.sin(h) * 20;
   }
-  return { mx, my, ax, ay, fire };
+  // Mine layers drop mines when an enemy ground vehicle comes close, or now and then on a point they hold.
+  if (v.wpn[1].mine && v.ws[1].ammo >= 1) {
+    let near = false;
+    for (const o of w.vehicles.values()) if (o.side !== v.side && o.type !== 'heli' && Math.hypot(o.x - v.x, o.y - v.y) < 30) { near = true; break; }
+    if (near || (toPt < TUNE.capture.radius && w.rng() < 0.01)) alt = true;
+  }
+  return { mx, my, ax, ay, fire, alt };
 }

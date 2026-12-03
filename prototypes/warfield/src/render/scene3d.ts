@@ -8,7 +8,7 @@
 // puffs, no outlines on props and trees); units and buildings keep outlines, which make the style read.
 import * as THREE from 'three';
 import { BASES, MAP_H, MAP_W, inRect, type GameMap, type Rect, type Side } from '../../sim/map';
-import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, type VehicleType } from '../../sim/tune';
+import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, weapon, type VehicleType, type WeaponKey } from '../../sim/tune';
 import type { PointState, WorldEvent } from '../../sim/world';
 import { makeRng } from '../../sim/rng';
 import type { Snapshot, VVehicle } from '../view';
@@ -40,7 +40,23 @@ interface VehicleMesh {
 const BAR_W = 2.3, BAR_H = 0.3;
 /** World size of a capture point's letter badge over its flag. */
 const BADGE = 3;
-interface ShotFx { mesh: THREE.Mesh; weapon: VehicleType; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
+/** How each weapon's rounds look: the vehicle that fires it, colour, size, muzzle flash, smoke trail,
+ *  a flash where it ends, and the height it flies from and to (h1 0 = the ground target). */
+const WFX: Record<WeaponKey, { from: VehicleType; color: string; scale: number; thin: number; flash: number; trail: string; endFlash: boolean; h1: number }> = {
+  cannon: { from: 'tank', color: '#fff3a0', scale: 1.5, thin: 1, flash: 1.6, trail: '#cfc8bb', endFlash: false, h1: 1 },
+  hmg: { from: 'tank', color: '#ffd27a', scale: 0.45, thin: 0.6, flash: 0.45, trail: '', endFlash: true, h1: 1.5 },
+  autocannon: { from: 'apc', color: '#ffbf5e', scale: 0.7, thin: 0.6, flash: 0.7, trail: '', endFlash: true, h1: 1.5 },
+  atm: { from: 'apc', color: '#ff8a5e', scale: 1.2, thin: 0.75, flash: 1, trail: '#e9e4da', endFlash: false, h1: 1 },
+  gunpod: { from: 'heli', color: '#ffe9a8', scale: 0.9, thin: 0.8, flash: 0.9, trail: '', endFlash: true, h1: 0.5 },
+  rockets: { from: 'heli', color: '#ffffff', scale: 1.1, thin: 1, flash: 0.8, trail: '#e9e4da', endFlash: false, h1: 0.5 },
+  aagun: { from: 'aa', color: '#ffe66b', scale: 0.6, thin: 0.7, flash: 0.7, trail: '', endFlash: true, h1: 6 },
+  mines: { from: 'aa', color: '#333333', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
+};
+const MAX_MINES = 96, MAX_PIPS = 6;
+/** The aim guide while an aim stick is dragged: from your vehicle to where the shot goes. */
+export interface Aiming { x0: number; y0: number; x1: number; y1: number; slot: 0 | 1; splash: number }
+
+interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
 interface Tracer { age: number; i: number }
 interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
@@ -72,6 +88,11 @@ export class WarScene {
   private readonly barMats = new Map<string, THREE.MeshBasicMaterial>();
   private readonly tmpE = new THREE.Euler();
   private mySide: Side | 0 = 0;
+  private readonly tmpM = new THREE.Matrix4();
+  private readonly tmpV = new THREE.Vector3();
+  private readonly tmpQ = new THREE.Quaternion();
+  private readonly tmpS = new THREE.Vector3();
+  private readonly tmpC = new THREE.Color();
   private revealTex: THREE.CanvasTexture | null = null;
   private water: THREE.ShaderMaterial | null = null;
   private meRing: THREE.Mesh;
@@ -82,11 +103,6 @@ export class WarScene {
   private high = true;
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private readonly tmpM = new THREE.Matrix4();
-  private readonly tmpV = new THREE.Vector3();
-  private readonly tmpQ = new THREE.Quaternion();
-  private readonly tmpS = new THREE.Vector3();
-  private readonly tmpC = new THREE.Color();
   private readonly unitMat = toonMat({ vertexColors: true });
   private readonly unitLine = outlineMat('#16181d', 0.13);
   private readonly wreckMat = toonMat({ color: '#3a3430' });
@@ -98,12 +114,18 @@ export class WarScene {
   private pulses: Pulse[] = [];
   private readonly blurGeo = new THREE.CircleGeometry(5.3, 28).rotateX(-Math.PI / 2);
   private readonly shotGeo = new THREE.CapsuleGeometry(0.22, 1, 2, 6).rotateZ(Math.PI / 2);
-  private readonly shotMat: Record<VehicleType, THREE.MeshBasicMaterial> = {
-    tank: new THREE.MeshBasicMaterial({ color: '#fff3a0', toneMapped: false }),
-    apc: new THREE.MeshBasicMaterial({ color: '#ffbf5e', toneMapped: false }),
-    heli: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
-    aa: new THREE.MeshBasicMaterial({ color: '#ffe66b', toneMapped: false }),
-  };
+  private readonly shotMat = Object.fromEntries(
+    Object.entries(WFX).map(([k, f]) => [k, new THREE.MeshBasicMaterial({ color: f.color, toneMapped: false })]),
+  ) as Record<WeaponKey, THREE.MeshBasicMaterial>;
+  /** AT mines on the ground (yours and your side's always; enemy ones only close to you). */
+  private readonly mineMesh: THREE.InstancedMesh;
+  /** Aim guide: a line on the ground and a ring where aimed rounds land. */
+  private readonly aimLine: THREE.Mesh;
+  private readonly aimRing: THREE.Mesh;
+  /** Your main weapon's ammo pips, under your health bar. */
+  private readonly ammoBar = new THREE.Group();
+  private readonly pipBg: THREE.Mesh[] = [];
+  private readonly pipFill: THREE.Mesh[] = [];
 
   constructor() {
     this.scene.background = new THREE.Color(SKY);
@@ -138,6 +160,22 @@ export class WarScene {
     // Drawn over everything, so your vehicle stays findable behind tall buildings.
     this.meRing = new THREE.Mesh(new THREE.RingGeometry(3.7, 4.4, 40), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.9, depthTest: false }));
     this.meRing.renderOrder = 10;
+    this.mineMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 0.8, 0.3, 12), new THREE.MeshBasicMaterial({ color: '#ffffff' }), MAX_MINES);
+    this.mineMesh.count = 0;
+    this.mineMesh.frustumCulled = false;
+    this.scene.add(this.mineMesh);
+    const guide = (color: string) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false });
+    this.aimLine = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), guide('#ffffff'));
+    this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), guide('#ffffff'));
+    for (const m of [this.aimLine, this.aimRing]) { m.renderOrder = 9; m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+    for (let i = 0; i < MAX_PIPS; i++) {
+      const bg = new THREE.Mesh(this.barGeo, this.barBg), fill = new THREE.Mesh(this.barGeo, this.barMat('#ffffff'));
+      bg.renderOrder = 30; fill.renderOrder = 31;
+      this.pipBg.push(bg); this.pipFill.push(fill);
+      this.ammoBar.add(bg, fill);
+    }
+    this.ammoBar.visible = false;
+    this.scene.add(this.ammoBar);
     this.meRing.rotation.x = -Math.PI / 2;
     this.meRing.visible = false;
     this.scene.add(this.meRing);
@@ -413,6 +451,64 @@ export class WarScene {
     return this.revealTex;
   }
 
+  private drawAiming(a: Aiming | null) {
+    this.aimLine.visible = this.aimRing.visible = !!a;
+    if (!a) return;
+    const col = a.slot ? '#ff9a5a' : '#ffffff';
+    const dx = a.x1 - a.x0, dy = a.y1 - a.y0, len = Math.hypot(dx, dy);
+    this.aimLine.position.set((a.x0 + a.x1) / 2, 0.15, (a.y0 + a.y1) / 2);
+    this.aimLine.rotation.y = -Math.atan2(dy, dx);
+    this.aimLine.scale.set(Math.max(0.1, len - (a.splash || 0)), 1, 0.5);
+    (this.aimLine.material as THREE.MeshBasicMaterial).color.set(col);
+    this.aimRing.visible = a.splash > 0;
+    this.aimRing.position.set(a.x1, 0.15, a.y1);
+    this.aimRing.scale.setScalar(a.splash);
+    (this.aimRing.material as THREE.MeshBasicMaterial).color.set(col);
+  }
+
+  /** Main weapon pips under your health bar: full ones bright, the refilling one partly drawn. */
+  private drawAmmo(snap: Snapshot | null, myVehicle: number, ammo: { mag: number; ammo: number } | null) {
+    const m = myVehicle ? this.vehicles.get(myVehicle) : undefined;
+    const mag = Math.min(MAX_PIPS, ammo?.mag ?? 0);
+    this.ammoBar.visible = !!(snap && m && ammo && mag > 0);
+    if (!this.ammoBar.visible || !m || !ammo) return;
+    this.ammoBar.position.copy(m.bar.position);
+    this.ammoBar.quaternion.copy(this.camera.quaternion);
+    // Sit just under the health bar in screen space.
+    this.ammoBar.translateY(-(BAR_H + 0.3));
+    const gap = 0.12, w = (BAR_W - gap * (mag - 1)) / mag;
+    for (let i = 0; i < MAX_PIPS; i++) {
+      const bg = this.pipBg[i], fill = this.pipFill[i];
+      bg.visible = fill.visible = i < mag;
+      if (i >= mag) continue;
+      const x = -BAR_W / 2 + w / 2 + i * (w + gap);
+      bg.position.set(x, 0, 0); bg.scale.set(w + 0.1, 0.4, 1);
+      const f = Math.max(0, Math.min(1, ammo.ammo - i));
+      fill.visible = f > 0.02;
+      fill.scale.set(w * f, 0.28, 1);
+      fill.position.set(x - (w * (1 - f)) / 2, 0, 0);
+      fill.material = this.barMat(f >= 1 ? '#fff6cc' : '#8a8f99');
+    }
+  }
+
+  /** Mines: your side's always; an enemy's only within 12 m of your vehicle (you spot it close up). */
+  private drawMines(snap: Snapshot, focus: { x: number; y: number }) {
+    let n = 0;
+    for (const m of snap.mines) {
+      if (n >= MAX_MINES) break;
+      const own = m.side === this.mySide;
+      if (!own && Math.hypot(m.x - focus.x, m.y - focus.y) > 12) continue;
+      this.tmpM.compose(this.tmpV.set(m.x, 0.15, m.y), this.tmpQ.identity(), this.tmpS.set(1, 1, 1));
+      this.mineMesh.setMatrixAt(n, this.tmpM);
+      const blink = m.armed && Math.sin(this.time * 6 + m.id) > 0.6;
+      this.mineMesh.setColorAt(n, this.tmpC.set(blink ? '#ffe14d' : own ? SIDE_COL[m.side] : '#4a1a14'));
+      n++;
+    }
+    this.mineMesh.count = n;
+    this.mineMesh.instanceMatrix.needsUpdate = true;
+    if (this.mineMesh.instanceColor) this.mineMesh.instanceColor.needsUpdate = true;
+  }
+
   private barMat(color: string): THREE.MeshBasicMaterial {
     let m = this.barMats.get(color);
     if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false }); this.barMats.set(color, m); }
@@ -452,24 +548,23 @@ export class WarScene {
   applyEvent(e: WorldEvent, meX: number, meY: number) {
     switch (e.k) {
       case 'shot': {
-        const st = stats(e.weapon);
+        const f = WFX[e.weapon], w = weapon(e.weapon);
         const alt = stats('heli').altitude ?? 14;
         const mesh = new THREE.Mesh(this.shotGeo, this.shotMat[e.weapon]);
-        const s = e.weapon === 'tank' ? 1.5 : e.weapon === 'heli' ? 1.2 : 0.7;
-        mesh.scale.set(s, s * (e.weapon === 'apc' ? 0.6 : 1), s * (e.weapon === 'apc' ? 0.6 : 1));
+        mesh.scale.set(f.scale, f.scale * f.thin, f.scale * f.thin);
         mesh.rotation.y = -Math.atan2(e.dy, e.dx);
         this.scene.add(mesh);
-        const h0 = e.weapon === 'heli' ? alt - 1 : e.weapon === 'aa' ? 3.5 : 2;
-        const h1 = e.weapon === 'heli' ? 0.5 : e.weapon === 'aa' ? alt : e.weapon === 'tank' ? 1 : 1.5;
-        this.shots.push({ mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: st.shotSpeed, left: e.dist, total: e.dist, h0, h1, trail: 0, home: e.home ?? 0 });
+        const fromAir = f.from === 'heli';
+        const h0 = fromAir ? alt - 1 : f.from === 'aa' ? 3.5 : 2;
+        this.shots.push({ mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: w.shotSpeed, left: e.dist, total: e.dist, h0, h1: f.h1, trail: 0, home: e.home ?? 0 });
         // Muzzle flash and recoil on the vehicle that fired (the nearest of that type and side).
-        const v = this.nearestVehicle(e.x, e.y, e.weapon, e.side);
-        const model = vehicleModel(e.weapon, e.side, v?.skin ?? 0);
+        const v = this.nearestVehicle(e.x, e.y, f.from, e.side);
+        const model = vehicleModel(f.from, e.side, v?.skin ?? 0);
         const mx = e.x + e.dx * model.muzzle[0], my = e.y + e.dy * model.muzzle[0];
         const mh = model.turretY + model.muzzle[1];
-        this.fx.flash(mx, mh, my, e.weapon === 'tank' ? 1.6 : e.weapon === 'heli' ? 0.9 : 0.7);
-        if (v) v.recoil = e.weapon === 'tank' ? 1 : 0.35;
-        if (e.weapon === 'tank') {
+        this.fx.flash(mx, mh, my, f.flash);
+        if (v) v.recoil = Math.max(v.recoil, e.weapon === 'cannon' ? 1 : f.scale > 1 ? 0.5 : 0.2);
+        if (e.weapon === 'cannon' || e.weapon === 'atm') {
           this.fx.burst(mx, mh, my, 4, { col: '#d8d2c6', life: 0.7, s0: 0.4, s1: 1.4, speed: 4, up: 0.3, drag: 3, rise: 0.8 });
           this.fx.puff(mx, mh, my, e.dx * 8, 0.5, e.dy * 8, { col: '#eee7da', life: 0.5, s0: 0.5, s1: 1.6, drag: 5 });
         }
@@ -593,8 +688,14 @@ export class WarScene {
 
   // ------------------------------------------------------------------ frame
 
-  update(dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null, mySide: Side | 0 = 0) {
+  update(
+    dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null,
+    mySide: Side | 0 = 0, aiming: Aiming | null = null, ammo: { mag: number; ammo: number } | null = null,
+  ) {
     this.mySide = mySide;
+    this.drawAiming(aiming);
+    this.drawAmmo(snap, myVehicle, ammo);
+    if (snap) this.drawMines(snap, focus);
     this.time += dt;
     this.buildings?.update(dt);
     this.props?.update(dt);
@@ -623,6 +724,7 @@ export class WarScene {
       const hp = Math.max(0, Math.min(1, v.hp));
       m.bar.position.set(v.x, m.type === 'heli' ? (stats('heli').altitude ?? 14) + 3 : 4.5, v.y);
       m.bar.quaternion.copy(this.camera.quaternion);
+      m.bar.translateY(2.6); // above the vehicle on screen, not over it (the camera looks almost straight down)
       m.barFill.scale.x = Math.max(0.001, BAR_W * hp);
       m.barFill.position.x = -BAR_W * (1 - hp) / 2;
       m.barFill.material = this.barMat(v.id === myVehicle ? '#ffe14d' : SIDE_COL[v.side]);
@@ -798,13 +900,14 @@ export class WarScene {
       s.mesh.position.set(s.x, h, s.y);
       // Shells and rockets leave smoke trails.
       s.trail -= dt;
-      if ((s.weapon === 'tank' || s.weapon === 'heli' || s.home) && s.trail <= 0) {
+      const f = WFX[s.weapon];
+      if ((f.trail || s.home) && s.trail <= 0) {
         s.trail = 0.025;
-        this.fx.puff(s.x, h, s.y, 0, 0.3, 0, { col: s.weapon === 'heli' ? '#e9e4da' : '#cfc8bb', life: s.weapon === 'heli' ? 0.6 : 0.35, s0: 0.25, s1: 0.7, drag: 1 });
+        this.fx.puff(s.x, h, s.y, 0, 0.3, 0, { col: f.trail || '#cfc8bb', life: f.trail === '#e9e4da' ? 0.6 : 0.35, s0: 0.25, s1: 0.7, drag: 1 });
       }
       if (s.left <= 0.01) {
         this.scene.remove(s.mesh);
-        if (s.weapon === 'apc' || s.weapon === 'aa') this.fx.flash(s.x, h, s.y, 0.6, '#ffe6a0');
+        if (f.endFlash) this.fx.flash(s.x, h, s.y, 0.6 * f.scale + 0.2, '#ffe6a0');
         continue;
       }
       keep.push(s);

@@ -1,7 +1,7 @@
 // Warfield client. No lobby: on load it joins the live war on the server, or, if the server does
 // not answer in time (or with ?offline=1), starts an offline war already in progress with bots.
 import * as THREE from 'three';
-import { TUNE, VEHICLE_TYPES, stats } from '../sim/tune';
+import { TUNE, VEHICLE_TYPES, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
 import { BASES, buildMap, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
@@ -12,10 +12,10 @@ import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
 import { mountDebugPanel, type PerfStats } from './debug/panel';
 import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings } from './save';
-import { COMMANDER_COUNT } from '../sim/commanders';
+import { COMMANDER_COUNT, loadoutStats } from '../sim/commanders';
 import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { sfx } from './audio/sfx';
-import type { GameSource } from './view';
+import type { GameSource, GameState, Snapshot, VVehicle } from './view';
 
 // Pixel ratio caps (repo DPR rule). The 3D scene is capped per graphics setting, so phones do not
 // pay 3x fill rate for it; the HUD (text, bars, buttons) draws at the screen's own ratio up to
@@ -142,6 +142,7 @@ function handleAction(a: string) {
     return;
   }
   if (a === 'ability') { source.ability(); return; }
+  if (a.startsWith('fire:') || a.startsWith('tap:')) { fireQueue.push(a); return; }
   switch (a) {
     case 'menu':
       if (hud.loadoutOpen || hud.commanderOpen) { hud.loadoutOpen = false; hud.commanderOpen = false; break; }
@@ -233,19 +234,76 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
   } else adapt.good = 0;
 }
 
-function currentInput(meX: number, meY: number, alive: boolean, range: number): PlayerInput {
+/** Stick releases and taps waiting for this frame's snapshot (they need your vehicle and targets). */
+const fireQueue: string[] = [];
+/** After a trigger, the turret keeps aiming at the released point until the shot can leave. */
+let aimLock: { x: number; y: number; until: number } | null = null;
+/** The world point the dragged aim stick points at (what a release fires at). */
+let stickAim: { x: number; y: number } | null = null;
+let myStats: { key: string; st: VehicleStats } | null = null;
+
+/** Your vehicle's weapons, with its perk and commander applied. */
+function myWeapons(me: VVehicle): [WeaponStats & { key: WeaponKey }, WeaponStats & { key: WeaponKey }] {
+  const key = `${me.type}:${me.perk}:${me.cmd}`;
+  if (myStats?.key !== key) myStats = { key, st: loadoutStats(me.type, me.perk, me.cmd) };
+  return [weaponOf(myStats.st, 0), weaponOf(myStats.st, 1)];
+}
+
+/** How far an aim stick throws: aimed weapons land where the stick says, others fly their range. */
+function stickReach(W: WeaponStats, mag: number): number {
+  return W.toAimPoint ? Math.max(6, W.range * Math.min(1, Math.max(0.1, (mag - 0.3) / 0.7))) : W.range * 0.75;
+}
+
+/** A tap: the nearest enemy infantry the weapon can hurt in range, else the nearest enemy vehicle it can hurt. */
+function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null, bd = W.range;
+  if (W.vsCreep > 0) {
+    for (const c of snap.creeps) {
+      if (c.side === st.me.side) continue;
+      const d = Math.hypot(c.x - me.x, c.y - me.y);
+      if (d < bd) { bd = d; best = c; }
+    }
+    if (best) return { x: best.x, y: best.y };
+  }
+  bd = W.range;
+  for (const v of snap.vehicles) {
+    if (v.side === st.me.side || (v.type === 'heli' ? W.vsAir : W.vsGround) <= 0) continue;
+    const d = Math.hypot(v.x - me.x, v.y - me.y);
+    if (d < bd) { bd = d; best = v; }
+  }
+  return best ? { x: best.x, y: best.y } : null;
+}
+
+function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, snap: Snapshot | null, now: number) {
+  if (!me || !st || !snap) return;
+  const slot = (a.endsWith('1') ? 1 : 0) as Slot;
+  const W = myWeapons(me)[slot];
+  let at: { x: number; y: number } | null = null;
+  if (a.startsWith('fire:')) at = stickAim;
+  else if (!W.mine) at = autoTarget(me, W, st, snap) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
+  if (at) aimLock = { x: at.x, y: at.y, until: now + 2000 };
+  source.trigger(slot);
+}
+
+function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: number): PlayerInput {
   const mv = intents.move;
   let ax = meX + 20, ay = meY;
+  stickAim = null;
   if (intents.touch) {
     const d = intents.aimDir;
-    if (d) { ax = meX + d.x * range * 0.75; ay = meY + d.y * range * 0.75; }
+    if (d && me) {
+      const reach = stickReach(myWeapons(me)[intents.aimSlot], intents.aimMag);
+      ax = meX + d.x * reach; ay = meY + d.y * reach;
+      stickAim = { x: ax, y: ay };
+    } else if (aimLock && now < aimLock.until) { ax = aimLock.x; ay = aimLock.y; }
     else if (Math.hypot(mv.x, mv.y) > 0.1) { ax = meX + mv.x * 20; ay = meY + mv.y * 20; }
   } else if (intents.aimScreen) {
     const r = renderer.domElement.getBoundingClientRect();
     const g = scene.groundAt((intents.aimScreen.x / r.width) * 2 - 1, -(intents.aimScreen.y / r.height) * 2 + 1);
     if (g) { ax = g.x; ay = g.y; }
   }
-  return { mx: alive ? mv.x : 0, my: alive ? mv.y : 0, ax, ay, fire: alive && intents.primary };
+  const alive = !!me;
+  return { mx: alive ? mv.x : 0, my: alive ? mv.y : 0, ax, ay, fire: alive && intents.primary, alt: alive && intents.altHeld };
 }
 
 let last = performance.now();
@@ -274,7 +332,8 @@ function frame() {
   sfx.lx = focus.x; sfx.ly = focus.y;
   const engineSpeed = me ? Math.hypot(intents.move.x, intents.move.y) : 0;
   sfx.setEngine(me ? me.type : null, engineSpeed);
-  const input = currentInput(focus.x, focus.y, !!me, me ? stats(me.type).range : 50);
+  for (const a of fireQueue.splice(0)) handleFire(a, me, st, snap, now);
+  const input = currentInput(me, focus.x, focus.y, now);
   aimPoint = me ? { x: input.ax, y: input.ay } : null;
   source.update(now, input);
 
@@ -289,13 +348,15 @@ function frame() {
   const meInfo = st ? { player: st.me.player, side: st.me.side, vehicle: st.me.vehicle } : null;
   for (const e of source.takeEvents()) {
     scene.applyEvent(e, focus.x, focus.y);
-    if (e.k === 'shot' && st && me && e.side === st.me.side && e.weapon === me.type && Math.hypot(e.x - focus.x, e.y - focus.y) < 3.5) myShots++;
+    if (e.k === 'shot' && st && me && e.side === st.me.side && myWeapons(me).some((W) => W.key === e.weapon) && Math.hypot(e.x - focus.x, e.y - focus.y) < 4) myShots++;
     hud.onEvent(e, st, snap);
     if (meInfo) sfx.event(e, meInfo, buildingAt);
     if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
-  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0);
+  const aiming = me && stickAim ? { x0: me.x, y0: me.y, x1: stickAim.x, y1: stickAim.y, slot: intents.aimSlot, splash: myWeapons(me)[intents.aimSlot].toAimPoint ? Math.max(2, myWeapons(me)[intents.aimSlot].splash) : 0 } : null;
+  const ammo = me && st ? { mag: myWeapons(me)[0].mag, ammo: st.me.ammo[0] } : null;
+  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo);
   renderer.info.reset();
   if (sceneTarget) {
     renderer.setRenderTarget(sceneTarget);

@@ -3,7 +3,8 @@
 // a full bot war (rounds end on tickets, points change hands, buildings collapse and block lanes),
 // the counter triangle, human seats replacing bots, the snapshot wire format, destructible props
 // (crushed cars and fences, walls that stop vehicles, cover, lanes), perk / skin loadouts, and the
-// 8 commanders' actives and passives.
+// 8 commanders' actives and passives, and weapons: main and alternate per vehicle, ammo pips,
+// bursts and triggers, AT mines, armour facing, out-of-combat regeneration and point repair.
 // Run: node scripts/test-warfield-sim.mjs
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,7 +22,7 @@ const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats } = S;
+const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -79,14 +80,16 @@ test('bots fill every seat per side; a human takes a bot seat', () => {
 });
 
 test('counter triangle: tank cannot hit helis, AA cannot hit ground, heli shreds tanks', () => {
-  const c = TUNE.counters;
-  assert.equal(c.tank.air, 0);
-  assert.equal(c.aa.ground, 0);
-  const dps = (a, cls) => (stats(a).damage * c[a][cls]) / stats(a).reloadSec;
-  const ttk = (a, t) => stats(t).hp / dps(a, t === 'heli' ? 'air' : 'ground');
-  assert.ok(ttk('heli', 'tank') < ttk('tank', 'heli') || !Number.isFinite(ttk('tank', 'heli')), 'heli beats tank');
-  assert.ok(ttk('aa', 'heli') < ttk('heli', 'aa') || !Number.isFinite(ttk('heli', 'aa')), 'AA beats heli');
+  assert.equal(weapon(stats('tank').main).vsAir, 0, 'the tank cannon cannot hit helis');
+  assert.equal(weapon(stats('aa').main).vsGround, 0, 'the AA gun cannot hurt vehicles on the ground');
+  // Sustained damage a second from both aimed weapons (mines are not aimed).
+  const dps = (a, vs) => [0, 1].map((i) => weaponOf(stats(a), i)).filter((W) => !W.mine).reduce((n, W) => n + pipDamage(W, vs) / W.refillSec, 0);
+  const ttk = (a, t) => stats(t).hp / dps(a, t === 'heli' ? 'vsAir' : 'vsGround');
+  assert.ok(ttk('heli', 'tank') < ttk('tank', 'heli'), 'heli beats tank');
+  assert.ok(ttk('aa', 'heli') < ttk('heli', 'aa'), 'AA beats heli');
   assert.ok(ttk('tank', 'apc') < ttk('apc', 'tank'), 'tank beats APC');
+  assert.ok(pipDamage(weapon('hmg'), 'vsCreep') > pipDamage(weapon('cannon'), 'vsCreep'), 'the HMG is the anti-infantry weapon');
+  assert.ok(pipDamage(weapon('atm'), 'vsGround') > pipDamage(weapon('autocannon'), 'vsGround') * 3, 'the AT missile lets an APC hurt tanks');
 });
 
 test('a destroyed building collapses, spills rubble and changes the flow field', () => {
@@ -342,16 +345,17 @@ test('commanders: Wrench repairs, Rush shrugs off hits and rams, Lifeline reload
   assert.equal(foe.hp, after, 'one ram per target per shield');
 
   const life = add(1, 'tank', 'lifeline', 40, 150).v;
-  life.reload = 3;
+  life.ws[0].ammo = 0; life.ws[1].ammo = 0;
   w.activateAbility(life);
-  assert.equal(life.reload, 0, 'resupply reloads at once');
+  assert.equal(life.ws[0].ammo, life.wpn[0].mag, 'resupply refills the main weapon at once');
+  assert.equal(life.ws[1].ammo, life.wpn[1].mag, 'and the alternate');
 
   const br = add(1, 'tank', 'breaker', 200, 40).v;
   w.activateAbility(br);
   const b = w.buildings.find((q) => q.kind === 'building' && !q.collapsed && q.maxHp > 2000);
   const hp = b.hp;
-  w['impact']({ weapon: 'tank', dmg: 10, bmult: C.breaker.passiveBuildingMult * C.breaker.buildingMult, airMult: 1, owner: br.id, side: 1, dx: 1, dy: 0 }, b.x0, b.y0, null, null, b);
-  assert.ok(hp - b.hp >= 10 * stats('tank').buildingMult * C.breaker.buildingMult - 1e-6, 'breaching damage');
+  w['impact']({ weapon: 'cannon', dmg: 10, bmult: C.breaker.passiveBuildingMult * C.breaker.buildingMult, airMult: 1, owner: br.id, side: 1, dx: 1, dy: 0 }, b.x0, b.y0, null, null, b);
+  assert.ok(hp - b.hp >= 10 * weapon('cannon').buildingMult * C.breaker.buildingMult - 1e-6, 'breaching damage');
 });
 
 test('commanders: Flak missiles home on helis; Ace flares break the lock', () => {
@@ -359,14 +363,14 @@ test('commanders: Flak missiles home on helis; Ace flares break the lock', () =>
   const flak = add(1, 'aa', 'flak', 100, 40).v;
   const heli = add(2, 'heli', 'ghost', 130, 40).v;
   w.activateAbility(flak);
-  flak.turret = 0; flak.reload = 0;
-  w['fire'](flak, { mx: 0, my: 0, ax: 140, ay: 40, fire: true });
+  flak.turret = 0;
+  w['fireRound'](flak, flak.wpn[0], { mx: 0, my: 0, ax: 140, ay: 40, fire: true });
   const s = w.shots[w.shots.length - 1];
   assert.equal(s.homing, heli.id, 'locked on');
   assert.ok(w.events.some((e) => e.k === 'shot' && e.home === heli.id));
   const ace = add(2, 'heli', 'ace', 100, 70).v;
-  flak.turret = Math.atan2(30, 0); flak.reload = 0;
-  w['fire'](flak, { mx: 0, my: 0, ax: 100, ay: 70, fire: true });
+  flak.turret = Math.atan2(30, 0);
+  w['fireRound'](flak, flak.wpn[0], { mx: 0, my: 0, ax: 100, ay: 70, fire: true });
   const s2 = w.shots[w.shots.length - 1];
   assert.equal(s2.homing, ace.id);
   w.activateAbility(ace);
@@ -394,8 +398,113 @@ test('commanders: bots use their abilities in a bot war; the wire carries comman
   assert.ok(Math.abs(s.me.abilityLeft - v.abilityLeft) < 0.11);
   const d = s.vehicles.find((x) => x.id === v.id);
   assert.equal(d.cmd, 3); assert.equal(d.active, true);
+  assert.ok(Math.abs(s.me.ammo[0] - v.ws[0].ammo) < 0.011 && Math.abs(s.me.ammo[1] - v.ws[1].ammo) < 0.011, 'ammo on the wire');
   assert.equal(parseChoice({ v: 'tank', k: 7 }).commander, 7);
   assert.equal(parseChoice({ v: 'tank', k: 8 }).commander, 0);
+});
+
+test('weapons: every vehicle has a main and an alternate; a pip fires a burst; triggers fire once', () => {
+  const pairs = { tank: ['cannon', 'hmg'], apc: ['autocannon', 'atm'], heli: ['gunpod', 'rockets'], aa: ['aagun', 'mines'] };
+  for (const [t, [m, a]] of Object.entries(pairs)) assert.deepEqual([stats(t).main, stats(t).alt], [m, a], t);
+  const { w, add } = arena();
+  const { p, v } = add(1, 'tank', 'ghost', 100, 96);
+  v.turret = 0;
+  const aim = { mx: 0, my: 0, ax: 140, ay: 96, fire: false, alt: false };
+  w.setInput(p.id, aim);
+  const shots = (key) => w.events.filter((e) => e.k === 'shot' && e.weapon === key).length;
+  w.events.length = 0;
+  w.trigger(p.id, 1);
+  for (let i = 0; i < 40; i++) w.step();
+  assert.equal(shots('hmg'), weapon('hmg').burst, 'one trigger, one burst of the HMG');
+  assert.ok(Math.abs(v.ws[1].ammo - (weapon('hmg').mag - 1 + 40 / 20 / weapon('hmg').refillSec)) < 0.1, 'one pip spent, refilling');
+  w.events.length = 0;
+  w.setInput(p.id, { ...aim, fire: true });
+  for (let i = 0; i < 20; i++) w.step();
+  assert.equal(shots('cannon'), weapon('cannon').mag, 'holding fire empties the magazine');
+  assert.ok(v.ws[0].ammo < 1, 'then waits for the next pip');
+  w.events.length = 0;
+  w.setInput(p.id, aim);
+  for (let i = 0; i < w.sec(weapon('cannon').refillSec) + 2; i++) w.step();
+  assert.equal(shots('cannon'), 0, 'nothing fires without the trigger');
+  assert.ok(v.ws[0].ammo >= 1, 'a pip refilled');
+});
+
+test('weapons: AT mines arm, go off under an enemy ground vehicle, and ignore friends and helis', () => {
+  const { w, add } = arena();
+  const aa = add(1, 'aa', 'ghost', 100, 96);
+  w.setInput(aa.p.id, { mx: 0, my: 0, ax: 120, ay: 96, fire: false, alt: true });
+  w.step();
+  w.setInput(aa.p.id, { mx: 0, my: 0, ax: 120, ay: 96, fire: false, alt: false });
+  assert.equal(w.mines.length, 1, 'a mine dropped');
+  const m = w.mines[0];
+  assert.ok(m.x < aa.v.x, 'behind the vehicle');
+  aa.v.x = 30;
+  const heli = add(2, 'heli', 'ghost', m.x, m.y).v;
+  const friend = add(1, 'tank', 'ghost', m.x, m.y + 0.5).v;
+  for (let i = 0; i < w.sec(TUNE.mines.armSec) + 2; i++) { heli.x = m.x; heli.y = m.y; friend.x = m.x; friend.y = m.y + 0.5; w.step(); }
+  assert.equal(w.mines.length, 1, 'helis and friends do not set it off');
+  friend.x = 30; friend.y = 30; heli.x = 30; heli.y = 200;
+  const foe = add(2, 'tank', 'ghost', m.x + 1, m.y).v;
+  const hp = foe.hp;
+  w.step();
+  assert.equal(w.mines.length, 0, 'the mine went off');
+  assert.ok(hp - foe.hp >= weapon('mines').damage * 0.99, 'and hit hard');
+});
+
+test('armour: hits from behind hurt most, from the front least (ground vehicles only)', () => {
+  const { w, add } = arena();
+  const t = add(1, 'tank', 'ghost', 100, 96).v;
+  t.heading = 0;
+  const hit = (dx, dy) => { t.hp = t.maxHp; w.damageVehicle(t, 100, 0, dx, dy); return t.maxHp - t.hp; };
+  const front = hit(-1, 0), side = hit(0, 1), rear = hit(1, 0);
+  assert.ok(Math.abs(front - 100 * TUNE.armor.front) < 1e-6 && Math.abs(side - 100 * TUNE.armor.side) < 1e-6 && Math.abs(rear - 100 * TUNE.armor.rear) < 1e-6);
+  assert.ok(rear > side && side > front);
+  const h = add(1, 'heli', 'ghost', 150, 96).v;
+  h.hp = h.maxHp; w.damageVehicle(h, 100, 0, 1, 0);
+  assert.equal(h.maxHp - h.hp, 100, 'helis have no facing armour');
+});
+
+test('repair: slow regeneration out of combat only, faster on a held point, faster still for Wrench', () => {
+  const { w, add } = arena();
+  const R = TUNE.repair;
+  const far = (v) => { v.x = 30; v.y = 30; };
+  const a = add(1, 'apc', 'ghost', 30, 30).v;
+  const wr = add(1, 'apc', 'wrench', 30, 30).v;
+  for (const v of [a, wr]) { far(v); v.hp = v.maxHp * 0.5; v.combatAt = w.tick; }
+  for (let i = 0; i < w.sec(R.delaySec * TUNE.commanders.wrench.passiveDelayMult) + 1; i++) { far(a); far(wr); w.step(); }
+  assert.ok(Math.abs(a.hp - a.maxHp * 0.5) < 1e-6, 'no regeneration while in combat');
+  assert.ok(wr.hp > wr.maxHp * 0.5, 'Wrench starts sooner');
+  for (let i = 0; i < w.sec(R.delaySec); i++) { far(a); far(wr); w.step(); }
+  const h0 = a.hp;
+  for (let i = 0; i < 20; i++) { far(a); far(wr); w.step(); }
+  assert.ok(Math.abs(a.hp - h0 - a.maxHp * R.regenPerSec) < a.maxHp * 0.002, 'about regenPerSec a second out of combat');
+  const i = w.points.findIndex((ps) => ps.owner === 1);
+  const pt = w.map.points[i];
+  a.hp = a.maxHp * 0.5; a.combatAt = w.tick;
+  for (let k = 0; k < 20; k++) { a.x = pt.x; a.y = pt.y; w.step(); }
+  assert.ok(a.hp > a.maxHp * (0.5 + R.pointPerSec * 0.9), 'a held point repairs, even in combat');
+});
+
+test('weapons: bots fire their alternate weapons in a bot war, and vehicles live longer', () => {
+  const w = new World(17);
+  w.fillBots();
+  const alt = new Set(), born = new Map(), lives = [];
+  for (let i = 0; i < 20 * 240; i++) {
+    w.step();
+    for (const v of w.vehicles.values()) if (!born.has(v.id)) born.set(v.id, w.tick);
+    for (const e of w.events) {
+      if (e.k === 'shot') alt.add(e.weapon);
+      if (e.k === 'kill' && e.type !== 'creep') { /* counted below */ }
+    }
+    for (const [id, t] of born) if (!w.vehicles.has(id)) { lives.push((w.tick - t) / 20); born.delete(id); }
+    w.events.length = 0;
+  }
+  if (w.mines.length) alt.add('mines');
+  for (const k of ['hmg', 'atm', 'rockets']) assert.ok(alt.has(k), `bots fired ${k}`);
+  lives.sort((x, y) => x - y);
+  const med = lives[Math.floor(lives.length / 2)];
+  console.log(`    median vehicle life ${med.toFixed(1)} s over ${lives.length} deaths`);
+  assert.ok(med > 20, 'vehicles live longer than 20 s');
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

@@ -11,7 +11,8 @@ export interface VVehicle { id: number; side: Side; type: VehicleType; player: n
 /** The next spawn: vehicle type, perk (0 none, 1..3), shape skin (0..2) and commander (0..7). */
 export interface Loadout { type: VehicleType; perk: number; skin: number; commander: number }
 export interface VCreep { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }
-export interface Snapshot { t: number; vehicles: VVehicle[]; creeps: VCreep[] }
+export interface VMine { id: number; side: Side; x: number; y: number; armed: boolean }
+export interface Snapshot { t: number; vehicles: VVehicle[]; creeps: VCreep[]; mines: VMine[] }
 
 export interface GameState {
   points: PointState[];
@@ -21,7 +22,7 @@ export interface GameState {
   round: number;
   /** Seconds left in the round-over pause. */
   overLeft: number;
-  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number };
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number] };
   humans: Record<Side, number>;
   online: boolean;
   campaign: Campaign;
@@ -39,6 +40,8 @@ export interface GameSource {
   choose(l: Loadout): void;
   /** Use the commander ability (if ready). */
   ability(): void;
+  /** Pull a weapon's trigger once: main (0) or alternate (1). */
+  trigger(slot: 0 | 1): void;
   /** Interpolated units at the time the renderer should draw now. */
   sample(nowMs: number): Snapshot | null;
   state(): GameState | null;
@@ -91,6 +94,7 @@ export class SnapshotBuffer {
         if (!p) return c;
         return { ...c, x: lerp(p.x, c.x, k), y: lerp(p.y, c.y, k), heading: lerpAngle(p.heading, c.heading, k) };
       }),
+      mines: b.mines,
     };
   }
 }

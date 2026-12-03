@@ -16,8 +16,8 @@ import { STICK_R, sticks } from '../input/intents';
 import type { GameState, Snapshot } from '../view';
 import { SIDE_COL } from './scene3d';
 import { MAX_LEVEL, SKIN_NAMES, UNLOCKS, levelOf, perkSummary, unlockLevel, unlockName, type ProgressState } from '../progress';
-import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef } from '../../sim/tune';
-import { COMMANDERS, abilityTimes, visionRange } from '../../sim/commanders';
+import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, weaponOf, type WeaponStats } from '../../sim/tune';
+import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
 
 interface Rect { x: number; y: number; w: number; h: number }
 
@@ -106,6 +106,10 @@ export class Hud {
   private levelAt = 0;
   private pointFlash: number[] = [];
   private killMarks: { x: number; y: number; h: number; at: number }[] = [];
+  /** Your hits on an enemy's rear armour: a short popup over the target. */
+  private rearMarks: { x: number; y: number; at: number }[] = [];
+  /** Whole ammo pips last drawn (a pip spent or loaded redraws at once). */
+  private lastPips = '';
   private readyAt = 0;
   private lastCd = 0;
   // Redraw control (see IDLE_HZ) and the GPU layer.
@@ -141,7 +145,8 @@ export class Hud {
     const ring = new THREE.RingGeometry(1 - 2 / STICK_R, 1, 48), disc = new THREE.CircleGeometry(1, 24);
     this.stickParts = [
       new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ffffff', 0.45)),
-      new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ff785a', 0.55)),
+      new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ffffff', 0.6)),
+      new THREE.Mesh(ring, flat('#ff9a5a', 0.45)), new THREE.Mesh(disc, flat('#ff9a5a', 0.7)),
     ];
     for (const m of this.stickParts) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
     this.scene.add(this.dots, ...this.stickParts);
@@ -201,6 +206,13 @@ export class Hud {
       const text = e.owner ? `Point ${name} captured by ${SIDE_NAMES[e.owner]}` : `Point ${name} neutralised`;
       this.toast(text, e.owner ? SIDE_COL[e.owner] : '#e8e8e8');
       this.pointFlash[e.id] = now;
+      return;
+    }
+    if (e.k === 'rear') {
+      if (e.by !== st.me.player) return;
+      if (this.rearMarks.some((m) => now - m.at < 500 && Math.hypot(m.x - e.x, m.y - e.y) < 4)) return;
+      this.rearMarks.push({ x: e.x, y: e.y, at: now });
+      this.dirty = true;
       return;
     }
     if (e.k !== 'kill' || e.type === 'creep') return;
@@ -296,6 +308,7 @@ export class Hud {
 
     // Health bars and point badges over the world are drawn in 3D (scene3d.ts).
     this.drawKillMarks(project, toPx);
+    this.drawRearMarks(project, toPx);
 
     // Top bar: tickets and points.
     const barW = Math.min(150, W * 0.26);
@@ -400,6 +413,7 @@ export class Hud {
       c.fillRect(12, y, 150 * this.hpDisp, 9);
       this.label(12, y + 12, `K ${st.me.kills}  D ${st.me.deaths}`, 11, 'rgba(255,255,255,0.7)', 'left');
       this.abilityWidget(st, meV.cmd, touch, small, y - 18);
+      this.weaponWidget(st, meV, touch, small, touch ? y - 22 : y - 18 - 50);
     }
 
     // Vehicle choice: big cards while waiting to deploy, a small row otherwise.
@@ -521,7 +535,7 @@ export class Hud {
     }
 
     if (now < this.hintUntil && !dead && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
-      const hint = touch ? 'Left thumb: drive · Right thumb: aim and fire' : 'WASD drive · mouse aim · click fire · E ability · 1-4 vehicle · Esc menu';
+      const hint = touch ? 'Left thumb: drive · Right thumb: drag to aim, release to fire · tap: nearest target' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
       this.label(mid, H - (small ? 34 : 26), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
     if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
@@ -646,13 +660,86 @@ export class Hud {
     this.alpha(1);
   }
 
+  /** "Rear hit": rises and fades over the target you hit from behind. */
+  private drawRearMarks(project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
+    const now = performance.now();
+    this.rearMarks = this.rearMarks.filter((m) => now - m.at < 800);
+    if (this.rearMarks.length) this.busy = true;
+    for (const m of this.rearMarks) {
+      const p = project(m.x, m.y, 5);
+      if (!p.visible) continue;
+      const s = toPx(p), age = now - m.at;
+      this.alpha(1 - clamp01((age - 450) / 350));
+      this.label(s.x, s.y - 14 - 16 * easeOut(age / 800), 'REAR HIT', 12 + 3 * (1 - clamp01(age / 150)), '#ff9a5a', 'center');
+    }
+    this.alpha(1);
+  }
+
+  /** Ammo pips: full ones bright, the one refilling drawn in part. */
+  private pips(x: number, y: number, W: WeaponStats, ammo: number, pw: number, ph: number) {
+    const c = this.ctx;
+    for (let i = 0; i < W.mag; i++) {
+      const px = x + i * (pw + 3), f = clamp01(ammo - i);
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(px, y, pw, ph);
+      if (f <= 0) continue;
+      c.fillStyle = f >= 1 ? '#fff6cc' : 'rgba(200,205,215,0.6)';
+      c.fillRect(px, y + (1 - f) * ph, pw, f * ph);
+    }
+  }
+
+  /** Seconds until the next pip loads (shown only while the magazine is empty). */
+  private refillText(W: WeaponStats, ammo: number): string {
+    return ammo >= 1 ? '' : `${((1 - (ammo % 1)) * W.refillSec).toFixed(1)}s`;
+  }
+
+  /**
+   * Weapon status, bottom-left: main and alternate weapon, their ammo pips and the refill time when
+   * empty. On phones the alternate weapon also has its own drag-to-aim button on the right.
+   */
+  private weaponWidget(st: GameState, meV: { type: VehicleType; perk: number; cmd: number }, touch: boolean, small: boolean, bottom: number) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const ls = loadoutStats(meV.type, meV.perk, meV.cmd);
+    const wpn = [weaponOf(ls, 0), weaponOf(ls, 1)];
+    const ammo = st.me.ammo;
+    const key = `${Math.floor(ammo[0])}:${Math.floor(ammo[1])}`;
+    if (key !== this.lastPips) { this.lastPips = key; this.dirty = true; }
+    const keys = touch ? ['', ''] : ['LMB', 'RMB'];
+    for (let i = 0; i < 2; i++) {
+      const Wp = wpn[i], y = bottom - (2 - i) * 18;
+      const name = `${keys[i] ? keys[i] + ' ' : ''}${Wp.name}`;
+      c.fillStyle = 'rgba(20,24,30,0.55)';
+      c.fillRect(10, y - 1, 176, 16);
+      this.label(14, y, name, 11, i ? '#ffc29a' : '#ffffff', 'left');
+      const pw = Wp.mag > 4 ? 9 : 14;
+      this.pips(110, y + 3, Wp, ammo[i], pw, 8);
+      const t = this.refillText(Wp, ammo[i]);
+      if (t) this.label(182, y, t, 10, 'rgba(255,255,255,0.8)', 'right');
+    }
+    if (!touch) return;
+    // Phone: the alternate weapon's button. Press and drag to aim, release to fire; tap: nearest target.
+    const r = small ? 32 : 36;
+    const cx = W - r - 22, cy = Math.min(H - r - 30, H * 0.5 + (small ? 30 : 34) + r + 22);
+    const A = wpn[1], a = ammo[1], ready = a >= 1;
+    c.fillStyle = ready ? 'rgba(60,30,14,0.82)' : 'rgba(20,24,30,0.7)';
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = ready ? '#ff9a5a' : 'rgba(255,255,255,0.3)'; c.lineWidth = 3;
+    c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (a >= A.mag ? 1 : a % 1)); c.stroke();
+    this.fitText(A.name, cx - r + 4, cy - 12, r * 2 - 8, 10, 600, '#ffffff', 'center');
+    const pw = A.mag > 4 ? 6 : 9;
+    this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + 4, A, a, pw, 7);
+    const t = this.refillText(A, a);
+    this.label(cx, cy + r + 4, t || (A.mine ? 'tap: drop' : 'drag · tap'), 10, '#ffffff', 'center');
+    this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'altstick' });
+  }
+
   private drawMenu(touch: boolean, small: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
     const pw = Math.min(340, W - 32);
     const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help'];
     const helpLines = touch
-      ? ['Left thumb: drive', 'Right thumb: aim; push past the ring to fire', 'Round button: commander ability', 'Tap a vehicle button to pick your next spawn']
-      : ['WASD or arrows: drive', 'Mouse: aim · click or Space: fire', 'E, Shift or right-click: commander ability', '1-4: next vehicle · L: loadout · C: commander · M: sound'];
+      ? ['Left thumb: drive', 'Right thumb: drag to aim, release to fire; tap: nearest target', 'Orange button: alternate weapon (drag or tap)', 'Round button: commander ability', 'Tap a vehicle button to pick your next spawn']
+      : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · M: sound'];
     const rules = [
       'Hold capture points (A-E) with your infantry.',
       'Deaths and lost points drain tickets; at zero the',
@@ -672,7 +759,7 @@ export class Hud {
     this.label(W / 2, p.y + 44, 'The war goes on while this menu is open', 11, 'rgba(255,255,255,0.6)', 'center');
     let y = p.y + 72;
     if (this.helpOpen) {
-      for (const l of helpLines) { this.label(p.x + 18, y, l, 12, '#ffffff', 'left'); y += 18; }
+      for (const l of helpLines) { this.fitText(l, p.x + 18, y, p.w - 36, 12, 500, '#ffffff'); y += 18; }
       y += 6;
       for (const l of rules) { this.label(p.x + 18, y, l, 12, 'rgba(255,255,255,0.8)', 'left'); y += 18; }
       const r = { x: p.x + 16, y: y + 8, w: p.w - 32, h: 38 };
@@ -1033,7 +1120,7 @@ export class Hud {
     this.dots.count = n;
     this.dots.instanceMatrix.needsUpdate = true;
     if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true;
-    [sticks.move, sticks.aim].forEach((s, i) => {
+    [sticks.move, sticks.aim, sticks.alt].forEach((s, i) => {
       const ring = this.stickParts[i * 2], knob = this.stickParts[i * 2 + 1];
       ring.visible = knob.visible = !!s;
       if (!s) return;

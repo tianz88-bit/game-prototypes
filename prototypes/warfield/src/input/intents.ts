@@ -2,30 +2,44 @@
 // a key, mouse or touch directly.
 //   move      vector in screen space (x right, y down), length 0..1
 //   aimScreen pointer aim in CSS px (mouse), or null
-//   aimDir    stick aim direction (screen space), or null
-//   primary   fire held
+//   aimDir    stick aim direction (screen space) while an aim stick is dragged, or null
+//   aimMag    how far that stick is pushed, 0..1 (aimed weapons throw that share of their range)
+//   aimSlot   which weapon the dragged stick aims: 0 main, 1 alternate
+//   primary   main weapon held (mouse / Space)
+//   altHeld   alternate weapon held (right mouse / Q)
 //   actions   UI actions, drained once per frame: 'choose:0'..'choose:3' (vehicle for the next
 //             spawn: Tank, APC, Heli, AA), 'menu' (the pause intent: opens or closes the menu; the
 //             live war never pauses), 'loadout', 'lo:tab|perk|skin:i', 'commander', 'cmd:i',
 //             'ability' (the secondary intent: the commander ability), 'sound', 'quality', 'help', 'close', 'outside' (a tap off
-//             an open menu panel)
-// PC: WASD / arrows move, mouse aims, click (or Space) fires, E / Shift / right-click ability,
-// 1-4 choose, Esc or P menu, M sound, L loadout, C commander.
-// Touch: left half is a floating move stick; right half is a floating aim stick that fires while
-// pushed past the dead zone. Taps on HUD buttons go to `hitTest` first.
+//             an open menu panel), 'fire:0|1' (an aim stick released: fire that weapon where it aimed),
+//             'tap:0|1' (an aim stick tapped: fire that weapon at the nearest target, infantry first)
+// PC: WASD / arrows move, mouse aims, left click (or Space) fires the main weapon, right click or Q
+// the alternate, E / Shift ability, 1-4 choose, Esc or P menu, M sound, L loadout, C commander.
+// Touch (drag to aim, release to fire): left half is a floating move stick; right half is a floating
+// aim stick for the main weapon; the alt button (HUD hit 'altstick') starts an aim stick for the
+// alternate weapon. Releasing without dragging (a tap) fires at the nearest target instead;
+// dragging back to the centre before letting go cancels. Taps on HUD buttons
+// go to `hitTest` first.
 
 export interface Intents {
   move: { x: number; y: number };
   aimScreen: { x: number; y: number } | null;
   aimDir: { x: number; y: number } | null;
+  aimMag: number;
+  aimSlot: 0 | 1;
   primary: boolean;
+  altHeld: boolean;
   touch: boolean;
 }
 
-export interface Stick { id: number; ox: number; oy: number; x: number; y: number }
+/** A touch stick; `far`: it has left the dead zone (an aim, not a tap). */
+export interface Stick { id: number; ox: number; oy: number; x: number; y: number; far: boolean }
 
-export const intents: Intents = { move: { x: 0, y: 0 }, aimScreen: null, aimDir: null, primary: false, touch: false };
-export const sticks: { move: Stick | null; aim: Stick | null } = { move: null, aim: null };
+export const intents: Intents = { move: { x: 0, y: 0 }, aimScreen: null, aimDir: null, aimMag: 0, aimSlot: 0, primary: false, altHeld: false, touch: false };
+export const sticks: { move: Stick | null; aim: Stick | null; alt: Stick | null } = { move: null, aim: null, alt: null };
+/** Inside this share of the stick radius a release counts as a tap (auto-fire), not an aim; a stick
+ *  dragged out and brought back inside it cancels. */
+const DEAD = 0.3;
 const actionQueue: string[] = [];
 /** Called on any key or pointer press (audio can only start from a user gesture). */
 let onGesture: () => void = () => {};
@@ -37,6 +51,8 @@ export function drainActions(): string[] {
 const keys = new Set<string>();
 let mouseFire = false;
 let keyFire = false;
+let mouseAlt = false;
+let keyAlt = false;
 /** Stick radius in CSS px. */
 export const STICK_R = 56;
 
@@ -52,8 +68,8 @@ function updateKeyMove() {
 }
 
 function updateFire() {
-  const stickFire = !!sticks.aim && Math.hypot(sticks.aim.x - sticks.aim.ox, sticks.aim.y - sticks.aim.oy) > STICK_R * 0.35;
-  intents.primary = mouseFire || keyFire || stickFire;
+  intents.primary = mouseFire || keyFire;
+  intents.altHeld = mouseAlt || keyAlt;
 }
 
 export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => string | null, gesture: () => void) {
@@ -68,17 +84,19 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     // Secondary intent: the commander ability.
     if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (!e.repeat) actionQueue.push('ability'); return; }
     if (e.code === 'Space') { keyFire = true; updateFire(); e.preventDefault(); return; }
+    if (e.code === 'KeyQ') { keyAlt = true; updateFire(); return; }
     keys.add(e.code);
     updateKeyMove();
     if (e.code.startsWith('Arrow')) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') { keyFire = false; updateFire(); return; }
+    if (e.code === 'KeyQ') { keyAlt = false; updateFire(); return; }
     keys.delete(e.code);
     updateKeyMove();
   });
   window.addEventListener('blur', () => {
-    keys.clear(); mouseFire = keyFire = false; sticks.move = sticks.aim = null;
+    keys.clear(); mouseFire = keyFire = mouseAlt = keyAlt = false; sticks.move = sticks.aim = sticks.alt = null;
     intents.aimDir = null; updateKeyMove(); updateFire();
   });
 
@@ -91,15 +109,22 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     onGesture();
     const p = local(e);
     const hit = hitTest(p.x, p.y);
-    if (hit !== null) { actionQueue.push(hit); e.preventDefault(); return; }
+    const s: Stick = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y, far: false };
+    if (hit === 'altstick' && e.pointerType !== 'mouse') {
+      intents.touch = true;
+      if (!sticks.alt) sticks.alt = s;
+      el.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    if (hit !== null && hit !== 'altstick') { actionQueue.push(hit); e.preventDefault(); return; }
     if (e.pointerType === 'mouse') {
       intents.touch = false;
       intents.aimScreen = { x: p.x, y: p.y };
       if (e.button === 0) mouseFire = true;
-      if (e.button === 2) actionQueue.push('ability');
+      if (e.button === 2) mouseAlt = true;
     } else {
       intents.touch = true;
-      const s: Stick = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y };
       if (p.x < p.w / 2) { if (!sticks.move) sticks.move = s; }
       else if (!sticks.aim) sticks.aim = s;
     }
@@ -110,7 +135,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
   el.addEventListener('pointermove', (e) => {
     const p = local(e);
     if (e.pointerType === 'mouse') { intents.aimScreen = { x: p.x, y: p.y }; return; }
-    for (const which of ['move', 'aim'] as const) {
+    for (const which of ['move', 'aim', 'alt'] as const) {
       const s = sticks[which];
       if (!s || s.id !== e.pointerId) continue;
       s.x = p.x; s.y = p.y;
@@ -120,16 +145,29 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       if (d > STICK_R) { s.ox = s.x - (dx / d) * STICK_R; s.oy = s.y - (dy / d) * STICK_R; dx = s.x - s.ox; dy = s.y - s.oy; }
       const m = Math.min(1, d / STICK_R);
       const len = Math.hypot(dx, dy) || 1;
-      if (which === 'move') intents.move = m < 0.15 ? { x: 0, y: 0 } : { x: (dx / len) * m, y: (dy / len) * m };
-      else if (m > 0.2) intents.aimDir = { x: dx / len, y: dy / len };
+      if (which === 'move') { intents.move = m < 0.15 ? { x: 0, y: 0 } : { x: (dx / len) * m, y: (dy / len) * m }; continue; }
+      if (m > DEAD) s.far = true;
+      if (s.far) { intents.aimDir = { x: dx / len, y: dy / len }; intents.aimMag = m; intents.aimSlot = which === 'alt' ? 1 : 0; }
     }
     updateFire();
   });
   const end = (e: PointerEvent) => {
     onGesture();
-    if (e.pointerType === 'mouse') { if (e.button === 0) mouseFire = false; updateFire(); return; }
+    if (e.pointerType === 'mouse') { if (e.button === 0) mouseFire = false; if (e.button === 2) mouseAlt = false; updateFire(); return; }
     if (sticks.move?.id === e.pointerId) { sticks.move = null; intents.move = { x: 0, y: 0 }; updateKeyMove(); }
-    if (sticks.aim?.id === e.pointerId) sticks.aim = null;
+    for (const [which, slot] of [['aim', 0], ['alt', 1]] as const) {
+      const st = sticks[which];
+      if (st?.id !== e.pointerId) continue;
+      sticks[which] = null;
+      // Released after aiming: fire there. Released without aiming (a tap): fire at the nearest
+      // target. Dragged out and back to the centre, or a cancelled gesture: no shot.
+      if (e.type === 'pointerup') {
+        const back = Math.hypot(st.x - st.ox, st.y - st.oy) < STICK_R * DEAD;
+        if (!st.far) actionQueue.push(`tap:${slot}`);
+        else if (!back) actionQueue.push(`fire:${slot}`);
+      }
+      if (!sticks.aim && !sticks.alt) intents.aimDir = null;
+    }
     updateFire();
   };
   el.addEventListener('pointerup', end);

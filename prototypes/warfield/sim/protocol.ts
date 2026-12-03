@@ -1,7 +1,8 @@
 // Warfield wire protocol (shared by the Worker and the browser client).
 //
 // Client -> server, JSON text frames:
-//   {t:'i', mx, my, ax, ay, f}   input (move vector, aim point, fire 0/1), sent every client tick
+//   {t:'i', mx, my, ax, ay, f, g}  input (move vector, aim point, main fire held 0/1, alt held 0/1), every client tick
+//   {t:'f', s:0|1}               trigger: fire one ammo pip of the main (0) or alternate (1) weapon
 //   {t:'c', v:'tank'|'apc'|'heli'|'aa', p:0..3, s:0..2, k:0..7}   next spawn: vehicle, perk, shape skin, commander
 //   {t:'a'}                      use the commander ability now
 //   (the connect URL carries the same loadout as c, p, s, k, so the first vehicle has it)
@@ -14,18 +15,19 @@
 //   binary SNAPSHOT (little-endian), TUNE.net.snapshotHz:
 //     u8 kind=1, u32 tick, u8 phase (0 battle, 1 over), u8 winner, u16 round, f32 tickets1, f32 tickets2, u16 overLeft*10
 //     me: u16 player, u8 side, u16 vehicle, u8 choice, u16 respawnIn*10, u16 kills, u16 deaths,
-//         u8 commander, u16 abilityCooldown*10, u16 abilityActive*10 (of your vehicle)
+//         u8 commander, u16 abilityCooldown*10, u16 abilityActive*10, u16 mainAmmo*100, u16 altAmmo*100 (of your vehicle)
 //     u8 humans1, u8 humans2
 //     5 x point: u8 owner, i8 progress*127, u8 contested
 //     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255,
 //                   u8 perk | skin<<2 | commander<<4 | abilityActive<<7)
 //     u16 nCreeps,   n x (u16 id, u8 side | moving<<2, u16 x*100, u16 y*100, u8 heading)
+//     u16 nMines,    n x (u16 id, u8 side | armed<<2, u16 x*100, u16 y*100)
 import { POINT_COUNT, type Side } from './map';
 import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
 import { COMMANDER_COUNT } from './commanders';
 import type { Phase, PlayerInput, PointState, World } from './world';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const SNAPSHOT = 1;
 export const MAX_HUMANS = 16;
 
@@ -36,11 +38,12 @@ export interface SnapshotMsg {
   round: number;
   tickets: Record<Side, number>;
   overLeft: number;
-  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number };
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number] };
   humans: Record<Side, number>;
   points: PointState[];
   vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number; cmd: number; active: boolean }[];
   creeps: { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }[];
+  mines: { id: number; side: Side; x: number; y: number; armed: boolean }[];
 }
 
 const A = (a: number) => Math.round(((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * 256) & 255;
@@ -49,8 +52,8 @@ const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
 
 export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const p = w.players.get(playerId);
-  const nV = w.vehicles.size, nC = w.creeps.size;
-  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 5 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8;
+  const nV = w.vehicles.size, nC = w.creeps.size, nM = w.mines.length;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 4 + 5 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8 + 2 + nM * 7;
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -67,6 +70,7 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   u16(p?.kills ?? 0); u16(p?.deaths ?? 0);
   const mine = p?.vehicle ? w.vehicles.get(p.vehicle) : undefined;
   u8(p?.commander ?? 0); u16((mine?.abilityCd ?? 0) * 10); u16((mine?.abilityLeft ?? 0) * 10);
+  u16((mine?.ws[0].ammo ?? 0) * 100); u16((mine?.ws[1].ammo ?? 0) * 100);
   let h1 = 0, h2 = 0;
   for (const q of w.players.values()) if (!q.bot) { if (q.side === 1) h1++; else h2++; }
   u8(h1); u8(h2);
@@ -82,6 +86,8 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   for (const c of w.creeps.values()) {
     u16(c.id); u8(c.side | (c.moving ? 4 : 0)); u16(P(c.x)); u16(P(c.y)); u8(A(c.heading));
   }
+  u16(nM);
+  for (const m of w.mines) { u16(m.id); u8(m.side | (w.tick >= m.armAt ? 4 : 0)); u16(P(m.x)); u16(P(m.y)); }
   return buf;
 }
 
@@ -100,7 +106,7 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const round = u16();
   const tickets = { 1: f32(), 2: f32() } as Record<Side, number>;
   const overLeft = u16() / 10;
-  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16(), commander: u8(), abilityCd: u16() / 10, abilityLeft: u16() / 10 };
+  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16(), commander: u8(), abilityCd: u16() / 10, abilityLeft: u16() / 10, ammo: [u16() / 100, u16() / 100] as [number, number] };
   const humans = { 1: u8(), 2: u8() } as Record<Side, number>;
   const points: PointState[] = Array.from({ length: POINT_COUNT }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
   const vehicles: SnapshotMsg['vehicles'] = [];
@@ -113,7 +119,12 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
     const id = u16(), st = u8(), x = u16() / 100, y = u16() / 100, heading = unA(u8());
     creeps.push({ id, side: (st & 3) as Side, x, y, heading, moving: (st & 4) !== 0 });
   }
-  return { tick, phase, winner, round, tickets, overLeft, me, humans, points, vehicles, creeps };
+  const mines: SnapshotMsg['mines'] = [];
+  for (let n = u16(); n > 0; n--) {
+    const id = u16(), st = u8(), x = u16() / 100, y = u16() / 100;
+    mines.push({ id, side: (st & 3) as Side, x, y, armed: (st & 4) !== 0 });
+  }
+  return { tick, phase, winner, round, tickets, overLeft, me, humans, points, vehicles, creeps, mines };
 }
 
 /** Validate a client input frame; anything malformed becomes a neutral input. */
@@ -122,7 +133,7 @@ export function parseInput(m: Record<string, unknown>): PlayerInput {
   let mx = n(m.mx, -1, 1), my = n(m.my, -1, 1);
   const l = Math.hypot(mx, my);
   if (l > 1) { mx /= l; my /= l; }
-  return { mx, my, ax: n(m.ax, -50, 400), ay: n(m.ay, -50, 300), fire: m.f === 1 || m.f === true };
+  return { mx, my, ax: n(m.ax, -50, 400), ay: n(m.ay, -50, 300), fire: m.f === 1 || m.f === true, alt: m.g === 1 || m.g === true };
 }
 
 /** Events rounded for the wire (positions to 0.1 m, directions to 3 decimals). */
