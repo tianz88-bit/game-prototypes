@@ -86,8 +86,8 @@ export function parseProgress(raw: unknown): ProgressState {
   return out;
 }
 
-export function loadoutFor(p: ProgressState, type: VehicleType): Loadout {
-  return { type, perk: p.loadouts[type].perk, skin: p.loadouts[type].skin };
+export function loadoutFor(p: ProgressState, type: VehicleType, commander: number): Loadout {
+  return { type, perk: p.loadouts[type].perk, skin: p.loadouts[type].skin, commander };
 }
 
 export interface XpGain { xp: number; reason: string }

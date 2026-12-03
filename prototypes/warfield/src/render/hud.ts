@@ -17,6 +17,7 @@ import type { GameState, Snapshot } from '../view';
 import { SIDE_COL } from './scene3d';
 import { MAX_LEVEL, SKIN_NAMES, UNLOCKS, levelOf, perkSummary, unlockLevel, unlockName, type ProgressState } from '../progress';
 import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef } from '../../sim/tune';
+import { COMMANDERS, abilityTimes, visionRange } from '../../sim/commanders';
 
 interface Rect { x: number; y: number; w: number; h: number }
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -59,8 +60,10 @@ export class Hud {
   settings: HudSettings = { sound: true, quality: 'high' };
   progress: ProgressState | null = null;
   loadoutOpen = false;
+  commanderOpen = false;
   loadoutTab: VehicleType = 'tank';
   private roundXp = 0;
+  private myCommander = 0;
 
   constructor() {
     this.tex.colorSpace = THREE.SRGBColorSpace;
@@ -106,7 +109,7 @@ export class Hud {
   /** CSS px -> UI action, or null (the press goes to the game). */
   hitTest(x: number, y: number): string | null {
     for (const b of this.buttons) if (inside(b.r, x, y)) return b.a;
-    if (this.menuOpen || this.loadoutOpen) return this.panel && inside(this.panel, x, y) ? 'noop' : 'outside';
+    if (this.menuOpen || this.loadoutOpen || this.commanderOpen) return this.panel && inside(this.panel, x, y) ? 'noop' : 'outside';
     return null;
   }
 
@@ -158,6 +161,7 @@ export class Hud {
     const top = small ? 16 : 8, mid = W / 2;
     const menuBtn = small ? { x: W - 44, y: top + 86, w: 36, h: 28 } : { x: W - 44, y: top, w: 36, h: 30 };
 
+    if (st) this.myCommander = st.me.commander;
     if (!st || !map) {
       this.label(mid, H / 2 - 20, 'WARFIELD', 30, '#ffe9a8', 'center');
       this.label(mid, H / 2 + 20, this.status || 'Joining the war...', 15, '#ffffff', 'center');
@@ -263,7 +267,9 @@ export class Hud {
       c.fillStyle = meV.hp > 0.35 ? '#ffe14d' : '#ff5a4d';
       c.fillRect(12, y, 150 * Math.max(0, meV.hp), 9);
       this.label(12, y + 12, `K ${st.me.kills}  D ${st.me.deaths}`, 11, 'rgba(255,255,255,0.7)', 'left');
+      this.abilityWidget(st, meV.cmd, touch, small, y - 18);
     }
+    this.markRevealed(st, snap, project, toPx);
 
     // Vehicle choice: big cards while waiting to deploy, a small row otherwise.
     const dead = !st.me.vehicle && st.phase === 'battle';
@@ -283,11 +289,15 @@ export class Hud {
       const lo = this.progress?.loadouts[st.me.choice];
       if (lo) {
         const perk = perkDef(st.me.choice, lo.perk)?.name ?? 'No perk';
-        const text = `${perk} · ${SKIN_NAMES[st.me.choice][lo.skin]} shape`;
+        const cmd = COMMANDERS[st.me.commander] ?? COMMANDERS[0];
+        const text = `${cmd.name} (${cmd.role}) · ${perk} · ${SKIN_NAMES[st.me.choice][lo.skin]} shape`;
         this.label(mid, y + ch + 8, text, 12, 'rgba(255,255,255,0.85)', 'center');
-        const r = { x: mid - 60, y: y + ch + 26, w: 120, h: 26 };
+        const r = { x: mid - 126, y: y + ch + 26, w: 120, h: 26 };
         this.card(r, 'Loadout', '', false, true);
         this.buttons.push({ r, a: 'loadout' });
+        const r2 = { x: mid + 6, y: y + ch + 26, w: 120, h: 26 };
+        this.card(r2, 'Commander', '', false, true);
+        this.buttons.push({ r: r2, a: 'commander' });
       }
     } else {
       const bw = small ? 46 : 58, bh = 24;
@@ -333,8 +343,8 @@ export class Hud {
       this.label(mid, H * 0.32 + (small ? 98 : 92), `Your round: ${st.me.kills} kills, ${st.me.deaths} deaths, +${this.roundXp} XP · next round in ${Math.ceil(st.overLeft)}s`, 12, 'rgba(255,255,255,0.8)', 'center');
     }
 
-    if (now < this.hintUntil && !dead && !this.menuOpen && !this.loadoutOpen) {
-      const hint = touch ? 'Left thumb: drive · Right thumb: aim and fire' : 'WASD drive · mouse aim · click fire · 1-4 vehicle · Esc menu';
+    if (now < this.hintUntil && !dead && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
+      const hint = touch ? 'Left thumb: drive · Right thumb: aim and fire' : 'WASD drive · mouse aim · click fire · E ability · 1-4 vehicle · Esc menu';
       this.label(mid, H - (small ? 34 : 26), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
     if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
@@ -349,7 +359,8 @@ export class Hud {
       c.beginPath(); c.arc(s.x, s.y, 20, 0, Math.PI * 2); c.fill();
     }
 
-    if (this.loadoutOpen) this.drawLoadout(st, small);
+    if (this.commanderOpen) this.drawCommanders(st, small);
+    else if (this.loadoutOpen) this.drawLoadout(st, small);
     else if (this.menuOpen) this.drawMenu(touch, small);
     this.flush();
   }
@@ -357,10 +368,10 @@ export class Hud {
   private drawMenu(touch: boolean, small: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
     const pw = Math.min(340, W - 32);
-    const rows = this.helpOpen ? [] : ['resume', 'loadout', 'sound', 'quality', 'help'];
+    const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help'];
     const helpLines = touch
-      ? ['Left thumb: drive', 'Right thumb: aim; push past the ring to fire', 'Tap a vehicle button to pick your next spawn']
-      : ['WASD or arrows: drive', 'Mouse: aim · click or Space: fire', '1-4: pick your next vehicle · M: sound · Esc: menu'];
+      ? ['Left thumb: drive', 'Right thumb: aim; push past the ring to fire', 'Round button: commander ability', 'Tap a vehicle button to pick your next spawn']
+      : ['WASD or arrows: drive', 'Mouse: aim · click or Space: fire', 'E, Shift or right-click: commander ability', '1-4: next vehicle · L: loadout · C: commander · M: sound'];
     const rules = [
       'Hold capture points (A-E) with your infantry.',
       'Deaths and lost points drain tickets; at zero the',
@@ -391,6 +402,7 @@ export class Hud {
     const text: Record<string, string> = {
       resume: 'Resume',
       loadout: 'Loadout: perks and shapes',
+      commander: `Commander: ${COMMANDERS[this.myCommander]?.name ?? '?'}`,
       sound: `Sound: ${this.settings.sound ? 'On' : 'Off'}`,
       quality: `Graphics: ${this.settings.quality === 'high' ? 'High (shadows)' : 'Low (faster)'}`,
       help: 'How to play',
@@ -515,6 +527,144 @@ export class Hud {
     c.globalAlpha = 1;
   }
 
+  /** Enemy vehicles your side can see: near a friendly vehicle (Ghost sees further), near a point
+   *  you hold, or inside a friendly Ghost's spotting pulse. Decides what the minimap shows. */
+  private spotted(st: GameState, snap: Snapshot): Set<number> {
+    const out = new Set<number>();
+    const C = TUNE.commanders;
+    const eyes: { x: number; y: number; r: number }[] = [];
+    for (const v of snap.vehicles) {
+      if (v.side !== st.me.side) continue;
+      eyes.push({ x: v.x, y: v.y, r: visionRange(v.cmd) });
+      if (v.active && v.cmd === 3) eyes.push({ x: v.x, y: v.y, r: C.ghost.pulseRadius });
+    }
+    if (this.map) this.map.points.forEach((p, i) => { if (st.points[i]?.owner === st.me.side) eyes.push({ x: p.x, y: p.y, r: C.pointVision }); });
+    for (const v of snap.vehicles) {
+      if (v.side === st.me.side) continue;
+      if (eyes.some((e) => (e.x - v.x) ** 2 + (e.y - v.y) ** 2 < e.r * e.r)) out.add(v.id);
+    }
+    return out;
+  }
+
+  /** While a friendly Ghost's pulse runs, enemies inside it get a marker, even behind buildings. */
+  private markRevealed(st: GameState, snap: Snapshot | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
+    if (!snap) return;
+    const ghosts = snap.vehicles.filter((v) => v.side === st.me.side && v.active && v.cmd === 3);
+    if (!ghosts.length) return;
+    const c = this.ctx, R = TUNE.commanders.ghost.pulseRadius;
+    for (const v of snap.vehicles) {
+      if (v.side === st.me.side || !ghosts.some((g) => Math.hypot(g.x - v.x, g.y - v.y) < R)) continue;
+      const p = project(v.x, v.y, v.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 2);
+      if (!p.visible) continue;
+      const s = toPx(p);
+      c.strokeStyle = '#ff6b5a'; c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(s.x, s.y - 14); c.lineTo(s.x + 11, s.y); c.lineTo(s.x, s.y + 14); c.lineTo(s.x - 11, s.y); c.closePath(); c.stroke();
+    }
+  }
+
+  /** Placeholder portrait: the commander's colour and initial (2D portrait art comes later). */
+  private portrait(x: number, y: number, size: number, cmd: number, dim = false) {
+    const c = this.ctx, d = COMMANDERS[cmd] ?? COMMANDERS[0];
+    c.globalAlpha = dim ? 0.55 : 1;
+    c.fillStyle = d.color;
+    c.fillRect(x, y, size, size);
+    c.fillStyle = 'rgba(0,0,0,0.18)';
+    c.fillRect(x, y + size * 0.62, size, size * 0.38);
+    c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1.5;
+    c.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+    c.fillStyle = '#111';
+    c.font = `800 ${Math.round(size * 0.5)}px system-ui, sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(d.name[0], x + size / 2, y + size * 0.45);
+    c.globalAlpha = 1;
+  }
+
+  /** Your ability: a panel bottom-left on desktop (click or E); a round button on the right on phones. */
+  private abilityWidget(st: GameState, cmd: number, touch: boolean, small: boolean, bottom: number) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const d = COMMANDERS[cmd] ?? COMMANDERS[0];
+    const { cooldown } = abilityTimes(cmd);
+    const cd = st.me.abilityCd, on = st.me.abilityLeft > 0, ready = cd <= 0;
+    if (touch) {
+      const r = small ? 30 : 34;
+      const cx = W - r - 22, cy = H * 0.5;
+      c.fillStyle = on ? 'rgba(255,225,77,0.9)' : 'rgba(20,24,30,0.78)';
+      c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+      this.portrait(cx - r * 0.55, cy - r * 0.62, r * 1.1, cmd, !ready && !on);
+      c.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.35)'; c.lineWidth = 3;
+      c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (ready ? 1 : 1 - cd / cooldown)); c.stroke();
+      this.label(cx, cy + r + 4, ready ? d.active : `${Math.ceil(cd)}s`, 10, '#ffffff', 'center');
+      this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'ability' });
+      return;
+    }
+    const r = { x: 12, y: bottom - 44, w: 190, h: 38 };
+    // Active: the panel stays dark (labels carry a dark outline) with a yellow border and a draining bar.
+    const { duration } = abilityTimes(cmd);
+    c.fillStyle = 'rgba(20,24,30,0.7)';
+    c.fillRect(r.x, r.y, r.w, r.h);
+    if (on) { c.strokeStyle = '#ffe14d'; c.lineWidth = 2; c.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); }
+    this.portrait(r.x + 3, r.y + 3, 32, cmd, !ready && !on);
+    this.label(r.x + 42, r.y + 3, `${d.name} · E: ${d.active}`, 11, on ? '#ffe14d' : '#ffffff', 'left');
+    c.fillStyle = 'rgba(0,0,0,0.5)';
+    c.fillRect(r.x + 42, r.y + 24, r.w - 50, 6);
+    c.fillStyle = on || ready ? '#ffe14d' : '#9fe8ff';
+    const frac = on ? (duration > 0 ? Math.min(1, st.me.abilityLeft / duration) : 1) : ready ? 1 : 1 - cd / cooldown;
+    c.fillRect(r.x + 42, r.y + 24, (r.w - 50) * frac, 6);
+    if (!ready && !on) this.label(r.x + r.w - 6, r.y + 3, `${Math.ceil(cd)}s`, 11, 'rgba(255,255,255,0.8)', 'right');
+    this.buttons.push({ r, a: 'ability' });
+  }
+
+  /** Commander pick (menu row, C, or the death screen): 8 cards, free pick, from your next deploy. */
+  private drawCommanders(st: GameState, small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const pw = Math.min(480, W - 16);
+    const cw = (pw - 32 - 8) / 2, ch = small ? 54 : 60;
+    const ph = 64 + 4 * (ch + 6) + 34 + 46;
+    const p = { x: (W - pw) / 2, y: Math.max(4, (H - ph) / 2), w: pw, h: ph };
+    this.panel = p;
+    c.fillStyle = 'rgba(14,18,24,0.94)';
+    c.fillRect(p.x, p.y, p.w, p.h);
+    c.strokeStyle = 'rgba(255,225,77,0.7)'; c.lineWidth = 2;
+    c.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
+    this.label(W / 2, p.y + 10, 'Commander', small ? 18 : 20, '#ffe9a8', 'center');
+    this.label(W / 2, p.y + 34, 'Free pick · any vehicle · from your next deploy', 11, 'rgba(255,255,255,0.65)', 'center');
+    const sel = st.me.commander;
+    COMMANDERS.forEach((d, i) => {
+      const r = { x: p.x + 16 + (i % 2) * (cw + 8), y: p.y + 56 + Math.floor(i / 2) * (ch + 6), w: cw, h: ch };
+      const on = i === sel;
+      c.fillStyle = on ? 'rgba(255,225,77,0.92)' : 'rgba(20,24,30,0.78)';
+      c.fillRect(r.x, r.y, r.w, r.h);
+      c.strokeStyle = on ? '#fff' : 'rgba(255,255,255,0.3)'; c.lineWidth = 1.5;
+      c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      const ps = ch - 12;
+      this.portrait(r.x + 6, r.y + 6, ps, i);
+      const tx = r.x + ps + 14, tw = r.w - ps - 20;
+      this.fitText(`${d.name} · ${d.role}`, tx, r.y + 6, tw, 12, 700, on ? '#111' : '#fff');
+      this.fitText(`Active: ${d.active}`, tx, r.y + 6 + ch * 0.32, tw, 10, 500, on ? '#333' : 'rgba(255,255,255,0.8)');
+      this.fitText(`Passive: ${d.passive}`, tx, r.y + 6 + ch * 0.56, tw, 10, 500, on ? '#333' : 'rgba(255,255,255,0.8)');
+      this.buttons.push({ r, a: `cmd:${i}` });
+    });
+    const d = COMMANDERS[sel] ?? COMMANDERS[0];
+    const ty = p.y + 56 + 4 * (ch + 6) + 4;
+    this.fitText(`${d.active}: ${d.activeText} (${abilityTimes(sel).cooldown}s cooldown)`, p.x + 16, ty, p.w - 32, 11, 500, '#9fe8ff', 'center');
+    const r = { x: p.x + 16, y: ty + 24, w: p.w - 32, h: 34 };
+    this.card(r, 'Done', '', true);
+    this.buttons.push({ r, a: 'commander' });
+  }
+
+  /** Text that shrinks (down to 8 px) and then truncates to fit a width. */
+  private fitText(text: string, x: number, y: number, w: number, size: number, weight: number, color: string, align: CanvasTextAlign = 'left') {
+    const c = this.ctx;
+    let s = size;
+    c.font = `${weight} ${s}px system-ui, sans-serif`;
+    while (s > 8 && c.measureText(text).width > w) { s--; c.font = `${weight} ${s}px system-ui, sans-serif`; }
+    let t = text;
+    while (t.length > 3 && c.measureText(t).width > w) t = t.slice(0, -2);
+    if (t !== text) t = t.slice(0, -1) + '…';
+    c.textAlign = align; c.textBaseline = 'top'; c.fillStyle = color;
+    c.fillText(t, align === 'center' ? x + w / 2 : x, y);
+  }
+
   private minimap(st: GameState, snap: Snapshot | null, map: GameMap, r: Rect) {
     const c = this.ctx;
     const k = r.w / MAP_W;
@@ -555,7 +705,9 @@ export class Hud {
       c.fillText(p.name, r.x + p.x * k, r.y + p.y * k + 0.5);
     }
     if (!snap) return;
+    const seen = this.spotted(st, snap);
     for (const v of snap.vehicles) {
+      if (v.side !== st.me.side && !seen.has(v.id)) continue; // fog: unseen enemies stay off the map
       const me = v.id === st.me.vehicle;
       c.fillStyle = me ? '#ffe14d' : SIDE_COL[v.side];
       const s = me ? 3.2 : 2;

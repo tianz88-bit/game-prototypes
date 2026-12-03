@@ -166,6 +166,17 @@ export class Sfx {
     for (let i = 0; i < 7; i++) this.hiss(o, 0.25, { vol: 0.35, freq: 600 + Math.random() * 1500, q: 2, delay: 0.2 + Math.random() * 1.8 });
   }
 
+  /** A commander ability: a rising chime, coloured by what it does (repair, pulse, flares, ...). */
+  ability(cmd: number, x: number, y: number) {
+    const o = this.out(x, y, 0.55, 1.2, `ab${cmd}`, 100);
+    if (!o) return;
+    const base = [330, 392, 523, 262, 440, 196, 294, 587][cmd] ?? 330;
+    [1, 1.25, 1.5].forEach((m, i) => this.tone(o, base * m, 0.16, { type: cmd === 5 ? 'square' : 'triangle', vol: 0.4, delay: i * 0.06 }));
+    if (cmd === 3) this.tone(o, 880, 0.9, { type: 'sine', vol: 0.3, slide: 0.5, delay: 0.15 }); // sonar ping
+    if (cmd === 7) for (let i = 0; i < 4; i++) this.hiss(o, 0.25, { vol: 0.4, freq: 3000, q: 1, delay: i * 0.07 }); // flares
+    if (cmd === 1) this.hiss(o, 0.5, { vol: 0.3, freq: 5000, q: 4, delay: 0.1 }); // welding fizz
+  }
+
   /** A prop going down: metal crunch (car), wood snap (fence), thud (wall, sandbags). */
   crunch(x: number, y: number, kind: string) {
     const o = this.out(x, y, 0.45, 0.6, 'prop', 70);
@@ -231,6 +242,7 @@ export class Sfx {
       case 'boom': this.boom(e.x, e.y, e.size); break;
       case 'collapse': { const b = resolve(e.id); if (b) { if (b.kind === 'building') this.collapse(b.x, b.y, b.size); else this.crunch(b.x, b.y, b.kind); } break; }
       case 'point': if (e.owner) this.point(e.owner === me.side); break;
+      case 'ability': this.ability(e.c, e.x, e.y); break;
       case 'round': this.round(e.winner === me.side); break;
       case 'kill':
         if (e.type === 'creep') break;

@@ -10,7 +10,8 @@ import {
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
 import { Nav } from './nav';
 import { makeRng } from './rng';
-import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, perkStats, stats, type VehicleStats, type VehicleType } from './tune';
+import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, type VehicleStats, type VehicleType } from './tune';
+import { COMMANDER_COUNT, abilityTimes, commanderKey, loadoutStats } from './commanders';
 import { botInput, newBrain, pickVehicle, type Brain } from './bots';
 
 export interface PlayerInput {
@@ -43,8 +44,14 @@ export interface Vehicle {
   /** Perk (0 none, 1..3) and shape skin (0..2), chosen by the driver. */
   perk: number;
   skin: number;
-  /** This vehicle's stats: its type's, with the perk applied. */
+  /** This vehicle's stats: its type's, with the perk and the commander's passive applied. */
   st: VehicleStats;
+  /** The driver's commander (0..7, see commanders.ts), ability cooldown and active time left (s). */
+  cmd: number;
+  abilityCd: number;
+  abilityLeft: number;
+  /** Enemy vehicles already rammed during this Ram shield. */
+  rammed: number[];
 }
 
 export interface Creep {
@@ -70,8 +77,13 @@ export interface Shot {
   dx: number;
   dy: number;
   left: number;
-  /** Damage at impact (the firing vehicle's, perk included). */
+  /** Damage at impact (the firing vehicle's, perk and commander included). */
   dmg: number;
+  /** Multipliers from the firer's commander: vs buildings, vs aircraft. */
+  bmult: number;
+  airMult: number;
+  /** Vehicle id this shot homes on (Flak's lock-on burst), or 0. */
+  homing: number;
 }
 
 export interface Player {
@@ -84,6 +96,9 @@ export interface Player {
   /** Loadout for the chosen vehicle: perk (0 none, 1..3) and shape skin (0..2). */
   perk: number;
   skin: number;
+  /** Commander (0..7), applied from the next deploy, and a pending ability press. */
+  commander: number;
+  wantAbility: boolean;
   /** Tick the player respawns (when vehicle is 0). */
   respawnAt: number;
   diedX: number;
@@ -97,7 +112,8 @@ export interface Player {
 export interface PointState { owner: 0 | Side; /** -1 (Blue) .. 1 (Red) */ progress: number; contested: boolean }
 
 export type WorldEvent =
-  | { k: 'shot'; id: number; weapon: VehicleType; side: Side; x: number; y: number; dx: number; dy: number; dist: number }
+  | { k: 'shot'; id: number; weapon: VehicleType; side: Side; x: number; y: number; dx: number; dy: number; dist: number; home?: number }
+  | { k: 'ability'; v: number; c: number; side: Side; x: number; y: number }
   | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number }
   | { k: 'boom'; x: number; y: number; size: number; air: boolean }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
@@ -202,7 +218,7 @@ export class World {
     const humans = (s: Side) => [...this.players.values()].filter((p) => p.side === s && !p.bot).length;
     const s: Side = side ?? (humans(1) <= humans(2) ? 1 : 2);
     const p: Player = {
-      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', perk: 0, skin: 0, respawnAt: this.tick,
+      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', perk: 0, skin: 0, commander: 0, wantAbility: false, respawnAt: this.tick,
       diedX: NaN, diedY: NaN, input: { mx: 0, my: 0, ax: 0, ay: 0, fire: false }, brain: bot ? newBrain() : null, kills: 0, deaths: 0,
     };
     this.players.set(p.id, p);
@@ -243,6 +259,12 @@ export class World {
     }
   }
 
+  /** The ability key or button: used on the next tick if the vehicle's ability is ready. */
+  useAbility(playerId: number) {
+    const p = this.players.get(playerId);
+    if (p) p.wantAbility = true;
+  }
+
   setInput(playerId: number, input: PlayerInput) {
     const p = this.players.get(playerId);
     if (p && !p.bot) p.input = input;
@@ -263,6 +285,7 @@ export class World {
       const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
       if (!v) continue;
       if (p.bot && p.brain) p.input = botInput(this, p, v, p.brain);
+      this.stepAbility(p, v, dt);
       this.driveVehicle(v, p.input, dt);
     }
     this.separateVehicles();
@@ -281,13 +304,14 @@ export class World {
         // Bots run varied loadouts too, so the battlefield shows every perk and shape.
         p.perk = Math.floor(this.rng() * (PERKS_PER_VEHICLE + 1));
         p.skin = Math.floor(this.rng() * SKINS_PER_VEHICLE);
+        p.commander = Math.floor(this.rng() * COMMANDER_COUNT);
       }
       const at = this.spawnSpot(p);
-      const st = perkStats(p.choice, p.perk);
+      const st = loadoutStats(p.choice, p.perk, p.commander);
       const v: Vehicle = {
         id: this.id(), side: p.side, type: p.choice, player: p.id, x: at.x, y: at.y, vx: 0, vy: 0, speed: 0,
         heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, maxHp: st.hp, reload: 0,
-        perk: p.perk, skin: p.skin, st,
+        perk: p.perk, skin: p.skin, st, cmd: p.commander, abilityCd: 0, abilityLeft: 0, rammed: [],
       };
       this.vehicles.set(v.id, v);
       p.vehicle = v.id;
@@ -346,12 +370,13 @@ export class World {
   /** Apply one tick of input to a vehicle: movement, turret, fire. Shared by humans and bots. */
   driveVehicle(v: Vehicle, input: PlayerInput, dt: number) {
     const st = v.st;
+    const spd = st.speed * (this.active(v, 'blitz') ? TUNE.commanders.blitz.speedMult : 1);
     const mag = Math.min(1, Math.hypot(input.mx, input.my));
     const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
     if (v.type === 'heli') {
-      const tvx = mag > 0.05 ? (input.mx / Math.max(mag, 1e-6)) * mag * st.speed : 0;
-      const tvy = mag > 0.05 ? (input.my / Math.max(mag, 1e-6)) * mag * st.speed : 0;
-      const k = Math.min(1, (st.accel / st.speed) * dt * 2);
+      const tvx = mag > 0.05 ? (input.mx / Math.max(mag, 1e-6)) * mag * spd : 0;
+      const tvy = mag > 0.05 ? (input.my / Math.max(mag, 1e-6)) * mag * spd : 0;
+      const k = Math.min(1, (st.accel / spd) * dt * 2);
       v.vx += (tvx - v.vx) * k;
       v.vy += (tvy - v.vy) * k;
       v.x = clamp(v.x + v.vx * dt, 4, MAP_W - 4);
@@ -366,7 +391,7 @@ export class World {
         if (Math.abs(wrapAngle(want - v.heading)) > 2.2) { want = wrapAngle(want + Math.PI); dir = -1; }
         v.heading = turnToward(v.heading, want, st.turnRate * dt);
         const align = Math.cos(wrapAngle(want - v.heading));
-        target = dir * mag * st.speed * Math.max(0, align) * (dir < 0 ? 0.6 : 1);
+        target = dir * mag * spd * Math.max(0, align) * (dir < 0 ? 0.6 : 1);
       }
       if (this.nav.slow('veh', v.x, v.y)) target *= TUNE.buildings.rubbleSpeedMult;
       const ds = st.accel * dt;
@@ -421,22 +446,103 @@ export class World {
         const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = ra + rb;
         if (d >= min || d < 1e-4) continue;
         const push = (min - d) / 2;
+        if (a.side !== b.side && a.type !== 'heli') { this.ram(a, b); this.ram(b, a); }
         a.x -= (dx / d) * push; a.y -= (dy / d) * push;
         b.x += (dx / d) * push; b.y += (dy / d) * push;
       }
     }
   }
 
+  /** Rush's ram shield: touching an enemy vehicle hurts it once per activation. */
+  private ram(r: Vehicle, o: Vehicle) {
+    if (!this.active(r, 'rush') || r.rammed.includes(o.id)) return;
+    r.rammed.push(o.id);
+    this.damageVehicle(o, TUNE.commanders.rush.ramDamage, r.id);
+  }
+
   private fire(v: Vehicle, input: PlayerInput) {
-    const st = v.st;
-    v.reload = st.reloadSec;
+    const st = v.st, C = TUNE.commanders;
+    const fast = this.active(v, 'lifeline') ? C.lifeline.reloadMult : this.active(v, 'flak') ? C.flak.reloadMult : 1;
+    v.reload = st.reloadSec * fast;
     const dx = Math.cos(v.turret), dy = Math.sin(v.turret);
     let dist = st.range;
     if (st.toAimPoint) dist = clamp(Math.hypot(input.ax - v.x, input.ay - v.y), 6, st.range);
     const x = v.x + dx * st.radius, y = v.y + dy * st.radius;
-    const s: Shot = { id: this.id(), side: v.side, weapon: v.type, owner: v.id, x, y, dx, dy, left: dist, dmg: st.damage };
+    const key = commanderKey(v.cmd);
+    const dmg = st.damage * (this.active(v, 'blitz') ? C.blitz.damageMult : 1);
+    const bmult = key === 'breaker' ? C.breaker.passiveBuildingMult * (this.active(v, 'breaker') ? C.breaker.buildingMult : 1) : 1;
+    const airMult = key === 'flak' ? C.flak.passiveAirDamage : 1;
+    // Flak's lock-on burst: anti-air shots home on the nearest enemy aircraft in front.
+    let homing = 0;
+    if (this.active(v, 'flak') && st.hitsAir) {
+      let bd = C.flak.lockRange;
+      for (const o of this.vehicles.values()) {
+        if (o.side === v.side || o.type !== 'heli' || this.active(o, 'ace')) continue;
+        const d = Math.hypot(o.x - v.x, o.y - v.y);
+        if (d < bd && ((o.x - v.x) * dx + (o.y - v.y) * dy) / Math.max(d, 1e-6) > 0.3) { bd = d; homing = o.id; }
+      }
+      if (homing) dist = st.range * 1.3;
+    }
+    const s: Shot = { id: this.id(), side: v.side, weapon: v.type, owner: v.id, x, y, dx, dy, left: dist, dmg, bmult, airMult, homing };
     this.shots.push(s);
-    this.events.push({ k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist });
+    this.events.push(homing ? { k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist, home: homing } : { k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist });
+  }
+
+  // ------------------------------------------------------------------ commanders
+
+  /** True while the vehicle's commander ability `key` is running. */
+  active(v: Vehicle, key: string): boolean {
+    return v.abilityLeft > 0 && commanderKey(v.cmd) === key;
+  }
+
+  /** Timers, passives over time, and using the ability (a human's press, or a bot's choice). */
+  private stepAbility(p: Player, v: Vehicle, dt: number) {
+    v.abilityCd = Math.max(0, v.abilityCd - dt);
+    if (v.abilityLeft > 0) { v.abilityLeft = Math.max(0, v.abilityLeft - dt); if (v.abilityLeft === 0) v.rammed.length = 0; }
+    if (commanderKey(v.cmd) === 'wrench') v.hp = Math.min(v.maxHp, v.hp + v.maxHp * TUNE.commanders.wrench.passiveRegenPerSec * dt);
+    const want = p.bot ? v.abilityCd <= 0 && this.botWantsAbility(v) : p.wantAbility;
+    p.wantAbility = false;
+    if (want) this.activateAbility(v);
+  }
+
+  activateAbility(v: Vehicle): boolean {
+    if (v.abilityCd > 0 || !this.vehicles.has(v.id)) return false;
+    const { cooldown, duration } = abilityTimes(v.cmd);
+    v.abilityCd = cooldown;
+    v.abilityLeft = duration;
+    v.rammed.length = 0;
+    const C = TUNE.commanders;
+    switch (commanderKey(v.cmd)) {
+      case 'wrench': v.hp = Math.min(v.maxHp, v.hp + v.maxHp * C.wrench.repairFrac); break;
+      case 'lifeline': v.reload = 0; break;
+      case 'ace': for (const s of this.shots) if (s.homing === v.id) s.homing = 0; break;
+      default: break;
+    }
+    this.events.push({ k: 'ability', v: v.id, c: v.cmd, side: v.side, x: v.x, y: v.y });
+    return true;
+  }
+
+  /** Simple bot judgement: use the ability when it would help right now. */
+  private botWantsAbility(v: Vehicle): boolean {
+    let foe = Infinity, foeHeli = Infinity, foeGround = Infinity, foeAA = Infinity;
+    for (const o of this.vehicles.values()) {
+      if (o.side === v.side) continue;
+      const d = Math.hypot(o.x - v.x, o.y - v.y);
+      foe = Math.min(foe, d);
+      if (o.type === 'heli') foeHeli = Math.min(foeHeli, d); else foeGround = Math.min(foeGround, d);
+      if (o.type === 'aa') foeAA = Math.min(foeAA, d);
+    }
+    const hp = v.hp / v.maxHp, range = v.st.range;
+    switch (commanderKey(v.cmd)) {
+      case 'blitz': case 'lifeline': return foe < range;
+      case 'wrench': return hp < 0.5;
+      case 'ghost': return foe < TUNE.commanders.ghost.pulseRadius * 0.7;
+      case 'flak': return !!v.st.hitsAir && foeHeli < range;
+      case 'breaker': return foeGround < range;
+      case 'rush': return foeGround < 14 || hp < 0.35;
+      case 'ace': return v.type === 'heli' ? foeAA < stats('aa').range || this.shots.some((s) => s.homing === v.id) : hp < 0.4;
+      default: return false;
+    }
   }
 
   // ------------------------------------------------------------------ shots
@@ -445,6 +551,15 @@ export class World {
     const keep: Shot[] = [];
     for (const s of this.shots) {
       const st = stats(s.weapon);
+      if (s.homing) {
+        const t = this.vehicles.get(s.homing);
+        if (!t || this.active(t, 'ace')) s.homing = 0;
+        else {
+          const want = Math.atan2(t.y - s.y, t.x - s.x);
+          const a = turnToward(Math.atan2(s.dy, s.dx), want, TUNE.commanders.flak.missileTurn * dt);
+          s.dx = Math.cos(a); s.dy = Math.sin(a);
+        }
+      }
       const step = Math.min(s.left, st.shotSpeed * dt);
       const x1 = s.x + s.dx * step, y1 = s.y + s.dy * step;
       let best = 1.01;
@@ -461,7 +576,8 @@ export class World {
         if (v.side === s.side) continue;
         const air = v.type === 'heli';
         if (air ? !st.hitsAir : !st.hitsGround) continue;
-        const r = stats(v.type).radius + (air && st.proximity ? st.proximity : 0);
+        // Flares (Ace) spoof proximity fuses: only a direct hit counts.
+        const r = stats(v.type).radius + (air && st.proximity && !this.active(v, 'ace') ? st.proximity : 0);
         const t = segCircle(s.x, s.y, x1, y1, v.x, v.y, r);
         if (t >= 0 && t < best) { best = t; hitV = v; hitB = null; }
       }
@@ -495,9 +611,9 @@ export class World {
     const st = stats(s.weapon);
     const cnt = TUNE.counters[s.weapon];
     const dmg = s.dmg;
-    if (v) this.damageVehicle(v, dmg * (v.type === 'heli' ? cnt.air : cnt.ground), s.owner);
+    if (v) this.damageVehicle(v, dmg * (v.type === 'heli' ? cnt.air * s.airMult : cnt.ground), s.owner);
     if (c) this.damageCreep(c, dmg * cnt.creep, s.owner);
-    if (b) this.damageBuilding(b, dmg * st.buildingMult, s.dx, s.dy);
+    if (b) this.damageBuilding(b, dmg * st.buildingMult * s.bmult, s.dx, s.dy);
     if (st.splash > 0) {
       for (const o of [...this.vehicles.values()]) {
         if (o === v || o.side === s.side || o.type === 'heli') continue;
@@ -520,7 +636,7 @@ export class World {
   }
 
   damageVehicle(v: Vehicle, dmg: number, by: number) {
-    if (dmg <= 0 || !this.vehicles.has(v.id)) return;
+    if (dmg <= 0 || !this.vehicles.has(v.id) || this.active(v, 'rush')) return;
     v.hp -= dmg;
     if (v.hp > 0) return;
     this.vehicles.delete(v.id);
@@ -685,7 +801,13 @@ export class World {
       if (ps.contested || (n[1] === 0 && n[2] === 0)) continue;
       const s: Side = n[1] > 0 ? 1 : 2;
       const sign = s === 1 ? -1 : 1;
-      ps.progress = clamp(ps.progress + sign * cap.ratePerSec * Math.min(n[s], cap.maxCounted) * dt, -1, 1);
+      // Lifeline's passive: troops near a friendly Lifeline capture faster.
+      const L = TUNE.commanders.lifeline;
+      let boost = 1;
+      for (const v of this.vehicles.values()) {
+        if (v.side === s && commanderKey(v.cmd) === 'lifeline' && Math.hypot(v.x - pt.x, v.y - pt.y) < L.passiveCaptureRadius) { boost = L.passiveCaptureMult; break; }
+      }
+      ps.progress = clamp(ps.progress + sign * cap.ratePerSec * Math.min(n[s], cap.maxCounted) * boost * dt, -1, 1);
       // The holder loses the point once the bar is pulled back to neutral.
       if (ps.owner !== 0 && ps.owner !== s && ps.progress * sign >= 0) {
         this.tickets[ps.owner] -= TUNE.round.pointLostCost;

@@ -2,7 +2,8 @@
 // all 8 districts and every front's map, the campaign (territory shift, campaign win and reset),
 // a full bot war (rounds end on tickets, points change hands, buildings collapse and block lanes),
 // the counter triangle, human seats replacing bots, the snapshot wire format, destructible props
-// (crushed cars and fences, walls that stop vehicles, cover, lanes), and perk / skin loadouts.
+// (crushed cars and fences, walls that stop vehicles, cover, lanes), perk / skin loadouts, and the
+// 8 commanders' actives and passives.
 // Run: node scripts/test-warfield-sim.mjs
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,13 +15,13 @@ import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sim = path.join(root, 'prototypes/warfield/sim');
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'warfield-sim-'));
-const entry = [...['world.ts', 'map.ts', 'protocol.ts', 'tune.ts', 'nav.ts', 'campaign.ts'].map((f) => path.join(sim, f)), path.join(sim, '../src/progress.ts')]
+const entry = [...['world.ts', 'map.ts', 'protocol.ts', 'tune.ts', 'nav.ts', 'campaign.ts', 'commanders.ts'].map((f) => path.join(sim, f)), path.join(sim, '../src/progress.ts')]
   .map((f) => `export * from ${JSON.stringify(f)};`).join('\n');
 const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL } = S;
+const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -242,9 +243,9 @@ test('perks are sidegrades and loadouts reach the vehicle', () => {
 });
 
 test('choice frames are validated', () => {
-  assert.deepEqual(parseChoice({ v: 'heli', p: 2, s: 1 }), { type: 'heli', perk: 2, skin: 1 });
-  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1 }), { type: 'aa', perk: 0, skin: 0 });
-  assert.deepEqual(parseChoice({ v: 'tank', p: 1.5, s: 'x' }), { type: 'tank', perk: 0, skin: 0 });
+  assert.deepEqual(parseChoice({ v: 'heli', p: 2, s: 1 }), { type: 'heli', perk: 2, skin: 1, commander: 0 });
+  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1 }), { type: 'aa', perk: 0, skin: 0, commander: 0 });
+  assert.deepEqual(parseChoice({ v: 'tank', p: 1.5, s: 'x' }), { type: 'tank', perk: 0, skin: 0, commander: 0 });
   assert.equal(parseChoice({ v: 'boat' }), null);
 });
 
@@ -276,6 +277,125 @@ test('progression: XP from your kills, captures you stand on, and the round resu
   assert.equal(xpFor({ k: 'point', id: 0, owner: 2 }, me, { x: 52, y: 50 }, points), null, 'enemy capture');
   assert.equal(xpFor({ k: 'round', winner: 1, taken: 3, campaignWon: false }, me, null, null).xp, P.xpWin);
   assert.equal(xpFor({ k: 'round', winner: 2, taken: 3, campaignWon: false }, me, null, null).xp, P.xpLoss);
+});
+
+// A quiet world (no bots) with chosen vehicles placed by hand, for commander rules.
+function arena(seed = 21) {
+  const w = new World(seed);
+  const add = (side, type, cmd, x, y) => {
+    const p = w.addPlayer(`P${side}${type}`, false, side);
+    p.choice = type; p.commander = COMMANDER_KEYS.indexOf(cmd);
+    for (let i = 0; i < 3 && !p.vehicle; i++) w.step();
+    const v = w.vehicles.get(p.vehicle);
+    v.x = x; v.y = y; v.speed = 0; v.vx = 0; v.vy = 0;
+    return { p, v };
+  };
+  return { w, add };
+}
+
+test('commanders: 8 to pick, passives change the vehicle', () => {
+  assert.equal(COMMANDERS.length, 8);
+  assert.equal(new Set(COMMANDERS.map((c) => c.name)).size, 8);
+  const C = TUNE.commanders;
+  assert.ok(Math.abs(loadoutStats('tank', 0, 0).damage - stats('tank').damage * C.blitz.passiveDamage) < 1e-9, 'Blitz +damage');
+  assert.ok(Math.abs(loadoutStats('apc', 0, 6).speed - stats('apc').speed * C.rush.passiveSpeed) < 1e-9, 'Rush +speed');
+  assert.ok(loadoutStats('heli', 0, 7).turnRate > stats('heli').turnRate, 'Ace handles helis better');
+  assert.equal(loadoutStats('tank', 0, 7).turnRate, stats('tank').turnRate, 'Ace changes nothing on the ground');
+});
+
+test('commanders: abilities run on a cooldown and announce themselves', () => {
+  const { w, add } = arena();
+  const { p, v } = add(1, 'tank', 'blitz', 100, 96);
+  w.events.length = 0;
+  w.useAbility(p.id); w.step();
+  assert.ok(v.abilityLeft > 0 && v.abilityCd > 0, 'Overdrive running, cooldown started');
+  assert.ok(w.events.some((e) => e.k === 'ability' && e.v === v.id && e.c === 0));
+  const cd = v.abilityCd;
+  w.useAbility(p.id); w.step();
+  assert.ok(v.abilityCd < cd, 'a second press during cooldown does not restart it');
+  for (let i = 0; i < w.sec(TUNE.commanders.blitz.durationSec) + 2; i++) w.step();
+  assert.equal(v.abilityLeft, 0, 'Overdrive ends');
+});
+
+test('commanders: Wrench repairs, Rush shrugs off hits and rams, Lifeline reloads, Breaker wrecks buildings', () => {
+  const { w, add } = arena();
+  const C = TUNE.commanders;
+  const wr = add(1, 'tank', 'wrench', 60, 60).v;
+  wr.hp = wr.maxHp * 0.2;
+  w.activateAbility(wr);
+  assert.ok(wr.hp >= wr.maxHp * (0.2 + C.wrench.repairFrac) - 1e-6, 'field repair');
+  const hp0 = wr.hp; w.step();
+  assert.ok(wr.hp > hp0, 'self-repair ticks');
+
+  const rush = add(1, 'apc', 'rush', 150, 150).v;
+  const foe = add(2, 'tank', 'blitz', 153, 150).v;
+  w.activateAbility(rush);
+  const rhp = rush.hp;
+  w.damageVehicle(rush, 999, foe.id);
+  assert.equal(rush.hp, rhp, 'invulnerable under the shield');
+  rush.x = 150; rush.y = 150; foe.x = 152; foe.y = 150;
+  const fhp = foe.hp;
+  w.step();
+  assert.ok(foe.hp <= fhp - C.rush.ramDamage + 1e-6, 'the ram hurts');
+  const after = foe.hp;
+  rush.x = 150; foe.x = 152; w.step();
+  assert.equal(foe.hp, after, 'one ram per target per shield');
+
+  const life = add(1, 'tank', 'lifeline', 40, 150).v;
+  life.reload = 3;
+  w.activateAbility(life);
+  assert.equal(life.reload, 0, 'resupply reloads at once');
+
+  const br = add(1, 'tank', 'breaker', 200, 40).v;
+  w.activateAbility(br);
+  const b = w.buildings.find((q) => q.kind === 'building' && !q.collapsed && q.maxHp > 2000);
+  const hp = b.hp;
+  w['impact']({ weapon: 'tank', dmg: 10, bmult: C.breaker.passiveBuildingMult * C.breaker.buildingMult, airMult: 1, owner: br.id, side: 1, dx: 1, dy: 0 }, b.x0, b.y0, null, null, b);
+  assert.ok(hp - b.hp >= 10 * stats('tank').buildingMult * C.breaker.buildingMult - 1e-6, 'breaching damage');
+});
+
+test('commanders: Flak missiles home on helis; Ace flares break the lock', () => {
+  const { w, add } = arena();
+  const flak = add(1, 'aa', 'flak', 100, 40).v;
+  const heli = add(2, 'heli', 'ghost', 130, 40).v;
+  w.activateAbility(flak);
+  flak.turret = 0; flak.reload = 0;
+  w['fire'](flak, { mx: 0, my: 0, ax: 140, ay: 40, fire: true });
+  const s = w.shots[w.shots.length - 1];
+  assert.equal(s.homing, heli.id, 'locked on');
+  assert.ok(w.events.some((e) => e.k === 'shot' && e.home === heli.id));
+  const ace = add(2, 'heli', 'ace', 100, 70).v;
+  flak.turret = Math.atan2(30, 0); flak.reload = 0;
+  w['fire'](flak, { mx: 0, my: 0, ax: 100, ay: 70, fire: true });
+  const s2 = w.shots[w.shots.length - 1];
+  assert.equal(s2.homing, ace.id);
+  w.activateAbility(ace);
+  assert.equal(s2.homing, 0, 'flares break the lock');
+});
+
+test('commanders: bots use their abilities in a bot war; the wire carries commander state', () => {
+  const w = new World(13);
+  w.fillBots();
+  const used = new Set();
+  for (let i = 0; i < 20 * 120; i++) {
+    w.step();
+    for (const e of w.events) if (e.k === 'ability') used.add(e.c);
+    w.events.length = 0;
+  }
+  assert.ok(used.size >= 6, `bots used ${used.size} of 8 commanders' abilities`);
+  const me = w.addPlayer('Me', false);
+  me.commander = 3;
+  for (let i = 0; i < 5 && !me.vehicle; i++) w.step();
+  const v = w.vehicles.get(me.vehicle);
+  w.activateAbility(v);
+  const s = decodeSnapshot(encodeSnapshot(w, me.id));
+  assert.equal(s.me.commander, 3);
+  assert.ok(Math.abs(s.me.abilityCd - v.abilityCd) < 0.11);
+  assert.ok(Math.abs(s.me.abilityLeft - v.abilityLeft) < 0.11);
+  const d = s.vehicles.find((x) => x.id === v.id);
+  assert.equal(d.cmd, 3); assert.equal(d.active, true);
+  assert.equal(parseChoice({ v: 'tank', k: 7 }).commander, 7);
+  assert.equal(parseChoice({ v: 'tank', k: 8 }).commander, 0);
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

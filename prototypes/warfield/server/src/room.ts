@@ -63,7 +63,7 @@ export class WarRoom {
       // The loadout rides on the connect URL so the first vehicle (spawned on the next tick, before
       // any message could arrive) already has it.
       const q = url.searchParams;
-      this.join(server, q.get('name') ?? 'Player', parseChoice({ v: q.get('c'), p: Number(q.get('p')), s: Number(q.get('s')) }));
+      this.join(server, q.get('name') ?? 'Player', parseChoice({ v: q.get('c'), p: Number(q.get('p')), s: Number(q.get('s')), k: Number(q.get('k')) }));
     }
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
@@ -72,7 +72,7 @@ export class WarRoom {
     const w = this.war();
     const name = rawName.replace(/[^\w .-]/g, '').slice(0, 16) || 'Player';
     const p = w.addPlayer(name, false);
-    if (loadout) { p.choice = loadout.type; p.perk = loadout.perk; p.skin = loadout.skin; }
+    if (loadout) { p.choice = loadout.type; p.perk = loadout.perk; p.skin = loadout.skin; p.commander = loadout.commander; }
     const conn: Conn = { ws, player: p.id };
     this.conns.add(conn);
     ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w) }));
@@ -97,7 +97,9 @@ export class WarRoom {
       // loadout as sent. Perks are sidegrades, so a forged unlock buys a trade-off, not an edge.
       const c = parseChoice(m);
       const p = this.world.players.get(conn.player);
-      if (c && p) { p.choice = c.type; p.perk = c.perk; p.skin = c.skin; }
+      if (c && p) { p.choice = c.type; p.perk = c.perk; p.skin = c.skin; p.commander = c.commander; }
+    } else if (m.t === 'a') {
+      this.world.useAbility(conn.player);
     }
   }
 

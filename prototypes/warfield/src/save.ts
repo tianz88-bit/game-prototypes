@@ -3,6 +3,7 @@ import { VEHICLE_TYPES, type VehicleType } from '../sim/tune';
 
 import { newCampaign, parseCampaign, type Campaign } from '../sim/campaign';
 import { parseProgress, type ProgressState } from './progress';
+import { COMMANDER_COUNT } from '../sim/commanders';
 
 const KEY = 'warfield:save:v1';
 
@@ -54,4 +55,14 @@ export function loadProgress(): ProgressState {
 
 export function saveProgress(p: ProgressState) {
   write({ progress: p });
+}
+
+/** The commander picked (free pick, BRIEF.md v6), 0..7. */
+export function loadCommander(): number {
+  const k = Number(read().commander);
+  return Number.isInteger(k) && k >= 0 && k < COMMANDER_COUNT ? k : 0;
+}
+
+export function saveCommander(k: number) {
+  write({ commander: k });
 }

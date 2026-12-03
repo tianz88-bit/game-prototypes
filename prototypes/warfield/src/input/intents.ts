@@ -6,9 +6,11 @@
 //   primary   fire held
 //   actions   UI actions, drained once per frame: 'choose:0'..'choose:3' (vehicle for the next
 //             spawn: Tank, APC, Heli, AA), 'menu' (the pause intent: opens or closes the menu; the
-//             live war never pauses), 'loadout', 'lo:tab|perk|skin:i', 'sound', 'quality', 'help', 'close', 'outside' (a tap off
+//             live war never pauses), 'loadout', 'lo:tab|perk|skin:i', 'commander', 'cmd:i',
+//             'ability' (the secondary intent: the commander ability), 'sound', 'quality', 'help', 'close', 'outside' (a tap off
 //             an open menu panel)
-// PC: WASD / arrows move, mouse aims, click (or Space) fires, 1-4 choose, Esc or P menu, M sound.
+// PC: WASD / arrows move, mouse aims, click (or Space) fires, E / Shift / right-click ability,
+// 1-4 choose, Esc or P menu, M sound, L loadout, C commander.
 // Touch: left half is a floating move stick; right half is a floating aim stick that fires while
 // pushed past the dead zone. Taps on HUD buttons go to `hitTest` first.
 
@@ -62,6 +64,9 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) actionQueue.push('menu'); e.preventDefault(); return; }
     if (e.code === 'KeyM') { if (!e.repeat) actionQueue.push('sound'); return; }
     if (e.code === 'KeyL') { if (!e.repeat) actionQueue.push('loadout'); return; }
+    if (e.code === 'KeyC') { if (!e.repeat) actionQueue.push('commander'); return; }
+    // Secondary intent: the commander ability.
+    if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (!e.repeat) actionQueue.push('ability'); return; }
     if (e.code === 'Space') { keyFire = true; updateFire(); e.preventDefault(); return; }
     keys.add(e.code);
     updateKeyMove();
@@ -91,6 +96,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       intents.touch = false;
       intents.aimScreen = { x: p.x, y: p.y };
       if (e.button === 0) mouseFire = true;
+      if (e.button === 2) actionQueue.push('ability');
     } else {
       intents.touch = true;
       const s: Stick = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y };
