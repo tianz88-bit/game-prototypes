@@ -1,0 +1,77 @@
+name: Warfield server switch and usage
+
+# .github/warfield-server holds "on" or "off" for the live Warfield server (Cloudflare Worker).
+# On a change to that file, or run by hand, this workflow:
+#   1. writes a usage report from Cloudflare analytics to the run summary (and the log);
+#   2. turns the Worker's public workers.dev address on or off to match.
+# Off keeps the Worker and its stored campaign; it only stops answering. The Worker deploy skips
+# while the switch is off, and the itch.io client is then built with no server address, so players
+# start in the offline war at once (deploy-warfield-worker.yml, deploy-warfield-itch.yml).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/warfield-server'
+      - '.github/workflows/warfield-server-switch.yml'
+      - 'scripts/warfield-server-usage.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warfield-worker
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Usage report
+        run: node scripts/warfield-server-usage.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply the switch
+        shell: bash
+        run: |
+          want="$(tr -d '[:space:]' < .github/warfield-server)"
+          case "$want" in
+            on) enabled=true ;;
+            off) enabled=false ;;
+            *) echo "::error::.github/warfield-server must be on or off, not '$want'"; exit 1 ;;
+          esac
+          if [[ -z "$CF_TOKEN" || -z "$CF_ACCOUNT" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are needed to switch the Worker"
+            exit 1
+          fi
+          body="$(curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/warfield-server/subdomain" \
+            -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+            --data "{\"enabled\": $enabled, \"previews_enabled\": $enabled}")"
+          echo "$body" | jq -c '{success, errors, result}'
+          [[ "$(echo "$body" | jq -r .success)" == "true" ]] || { echo "::error::Cloudflare refused the switch"; exit 1; }
+          echo "Warfield server switched $want" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the server matches the switch
+        shell: bash
+        run: |
+          want="$(tr -d '[:space:]' < .github/warfield-server)"
+          for attempt in 1 2 3 4 5 6 7 8 9; do
+            if curl -fsS --max-time 10 https://warfield-server.tianz-88.workers.dev/health >/dev/null 2>&1; then up=on; else up=off; fi
+            echo "attempt $attempt: server answers: $up"
+            [[ "$up" == "$want" ]] && exit 0
+            sleep 10
+          done
+          echo "::error::the server is still $up after 90 s; the switch says $want"
+          exit 1
