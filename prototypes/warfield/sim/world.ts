@@ -10,7 +10,10 @@ import {
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
 import { Nav } from './nav';
 import { makeRng } from './rng';
-import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, type VehicleStats, type VehicleType } from './tune';
+import {
+  PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, weapon, weaponOf,
+  type Slot, type VehicleStats, type VehicleType, type WeaponKey, type WeaponStats,
+} from './tune';
 import { COMMANDER_COUNT, abilityTimes, commanderKey, loadoutStats } from './commanders';
 import { botInput, newBrain, pickVehicle, type Brain } from './bots';
 
@@ -21,8 +24,17 @@ export interface PlayerInput {
   /** Aim point in world space. */
   ax: number;
   ay: number;
+  /** Main weapon held (fires each ammo pip as it is ready). */
   fire: boolean;
+  /** Alternate weapon held. */
+  alt?: boolean;
 }
+
+/** One weapon slot's state: ammo pips (fractional while refilling), the gap before the next pip,
+ *  the rounds left in the burst being fired, and a queued trigger (ticks it stays queued). */
+export interface WeaponState { ammo: number; gap: number; burst: number; burstT: number; queued: number }
+
+export interface Mine { id: number; side: Side; owner: number; x: number; y: number; armAt: number; until: number }
 
 export interface Vehicle {
   id: number;
@@ -40,7 +52,11 @@ export interface Vehicle {
   turret: number;
   hp: number;
   maxHp: number;
-  reload: number;
+  /** Main (0) and alternate (1) weapons: stats with the loadout applied, and their state. */
+  wpn: [WeaponStats & { key: WeaponKey }, WeaponStats & { key: WeaponKey }];
+  ws: [WeaponState, WeaponState];
+  /** Last tick this vehicle fired or was hit (out-of-combat regeneration waits on it). */
+  combatAt: number;
   /** Perk (0 none, 1..3) and shape skin (0..2), chosen by the driver. */
   perk: number;
   skin: number;
@@ -70,7 +86,9 @@ export interface Creep {
 export interface Shot {
   id: number;
   side: Side;
-  weapon: VehicleType;
+  weapon: WeaponKey;
+  /** Fired from a heli: comes down from above, so buildings do not stop it on the way. */
+  air: boolean;
   owner: number;
   x: number;
   y: number;
@@ -112,7 +130,8 @@ export interface Player {
 export interface PointState { owner: 0 | Side; /** -1 (Blue) .. 1 (Red) */ progress: number; contested: boolean }
 
 export type WorldEvent =
-  | { k: 'shot'; id: number; weapon: VehicleType; side: Side; x: number; y: number; dx: number; dy: number; dist: number; home?: number }
+  | { k: 'shot'; id: number; weapon: WeaponKey; side: Side; x: number; y: number; dx: number; dy: number; dist: number; home?: number }
+  | { k: 'rear'; x: number; y: number; by: number }
   | { k: 'ability'; v: number; c: number; side: Side; x: number; y: number }
   | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number }
   | { k: 'boom'; x: number; y: number; size: number; air: boolean }
@@ -150,6 +169,7 @@ export class World {
   vehicles = new Map<number, Vehicle>();
   creeps = new Map<number, Creep>();
   shots: Shot[] = [];
+  mines: Mine[] = [];
   players = new Map<number, Player>();
   events: WorldEvent[] = [];
   /** Ticks until each side's next creep wave. */
@@ -195,6 +215,7 @@ export class World {
     this.vehicles.clear();
     this.creeps.clear();
     this.shots = [];
+    this.mines = [];
     this.phase = 'battle';
     this.winner = 0;
     this.waveIn = { 1: 0, 2: this.sec(TUNE.creeps.waveIntervalSec / 2) };
@@ -219,7 +240,7 @@ export class World {
     const s: Side = side ?? (humans(1) <= humans(2) ? 1 : 2);
     const p: Player = {
       id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', perk: 0, skin: 0, commander: 0, wantAbility: false, respawnAt: this.tick,
-      diedX: NaN, diedY: NaN, input: { mx: 0, my: 0, ax: 0, ay: 0, fire: false }, brain: bot ? newBrain() : null, kills: 0, deaths: 0,
+      diedX: NaN, diedY: NaN, input: { mx: 0, my: 0, ax: 0, ay: 0, fire: false, alt: false }, brain: bot ? newBrain() : null, kills: 0, deaths: 0,
     };
     this.players.set(p.id, p);
     if (!bot) this.trimBots(s);
@@ -259,6 +280,14 @@ export class World {
     }
   }
 
+  /** A trigger pull (a released aim stick, a tap, a click): fires one ammo pip of the slot as soon
+   *  as it is loaded and the turret is on target, if that happens within 2 s (time for the turret to come round). */
+  trigger(playerId: number, slot: Slot) {
+    const p = this.players.get(playerId);
+    const v = p?.vehicle ? this.vehicles.get(p.vehicle) : undefined;
+    if (v) v.ws[slot].queued = this.sec(2);
+  }
+
   /** The ability key or button: used on the next tick if the vehicle's ability is ready. */
   useAbility(playerId: number) {
     const p = this.players.get(playerId);
@@ -286,11 +315,13 @@ export class World {
       if (!v) continue;
       if (p.bot && p.brain) p.input = botInput(this, p, v, p.brain);
       this.stepAbility(p, v, dt);
+      this.stepRepair(v, dt);
       this.driveVehicle(v, p.input, dt);
     }
     this.separateVehicles();
     this.stepCreeps(dt);
     this.stepShots(dt);
+    this.stepMines();
     this.stepPoints(dt);
     this.stepTickets(dt);
     if (this.navDirty && this.tick - this.navAt >= this.sec(TUNE.props.navRebuildSec)) this.rebuildNav();
@@ -310,7 +341,8 @@ export class World {
       const st = loadoutStats(p.choice, p.perk, p.commander);
       const v: Vehicle = {
         id: this.id(), side: p.side, type: p.choice, player: p.id, x: at.x, y: at.y, vx: 0, vy: 0, speed: 0,
-        heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, maxHp: st.hp, reload: 0,
+        heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, maxHp: st.hp,
+        wpn: [weaponOf(st, 0), weaponOf(st, 1)], ws: [newWeaponState(st, 0), newWeaponState(st, 1)], combatAt: -9999,
         perk: p.perk, skin: p.skin, st, cmd: p.commander, abilityCd: 0, abilityLeft: 0, rammed: [],
       };
       this.vehicles.set(v.id, v);
@@ -405,8 +437,32 @@ export class World {
       v.vy = (v.y - oy) / dt;
       v.turret = turnToward(v.turret, aimA, st.turretRate * dt);
     }
-    v.reload = Math.max(0, v.reload - dt);
-    if (input.fire && v.reload <= 0 && Math.abs(wrapAngle(aimA - v.turret)) < 0.2) this.fire(v, input);
+    const onTarget = Math.abs(wrapAngle(aimA - v.turret)) < 0.2;
+    this.stepWeapon(v, 0, input.fire, onTarget, input, dt);
+    this.stepWeapon(v, 1, !!input.alt, onTarget, input, dt);
+  }
+
+  /** Refill ammo, run a burst, and start a new pip when held or triggered. */
+  private stepWeapon(v: Vehicle, slot: Slot, held: boolean, onTarget: boolean, input: PlayerInput, dt: number) {
+    const W = v.wpn[slot], s = v.ws[slot], C = TUNE.commanders;
+    const fast = this.active(v, 'lifeline') ? C.lifeline.reloadMult : this.active(v, 'flak') ? C.flak.reloadMult : 1;
+    if (s.ammo < W.mag) s.ammo = Math.min(W.mag, s.ammo + dt / (W.refillSec * fast));
+    s.gap = Math.max(0, s.gap - dt);
+    if (s.queued > 0) s.queued--;
+    if (s.burst > 0) {
+      s.burstT -= dt;
+      while (s.burst > 0 && s.burstT <= 1e-6) { this.fireRound(v, W, input); s.burst--; s.burstT += W.burstGap; }
+      return;
+    }
+    if (!(held || s.queued > 0) || s.ammo < 1 || s.gap > 0) return;
+    // Mines drop behind the vehicle; everything else waits for the turret to come round.
+    if (!W.mine && !onTarget) return;
+    s.ammo -= 1;
+    s.queued = 0;
+    s.burst = W.burst;
+    s.burstT = 0;
+    s.gap = W.pipGap + W.burst * W.burstGap;
+    while (s.burst > 0 && s.burstT <= 1e-6) { this.fireRound(v, W, input); s.burst--; s.burstT += W.burstGap; }
   }
 
   /** A ground vehicle driving into a car or fence flattens it (and loses a little speed). */
@@ -460,32 +516,82 @@ export class World {
     this.damageVehicle(o, TUNE.commanders.rush.ramDamage, r.id);
   }
 
-  private fire(v: Vehicle, input: PlayerInput) {
-    const st = v.st, C = TUNE.commanders;
-    const fast = this.active(v, 'lifeline') ? C.lifeline.reloadMult : this.active(v, 'flak') ? C.flak.reloadMult : 1;
-    v.reload = st.reloadSec * fast;
-    const dx = Math.cos(v.turret), dy = Math.sin(v.turret);
-    let dist = st.range;
-    if (st.toAimPoint) dist = clamp(Math.hypot(input.ax - v.x, input.ay - v.y), 6, st.range);
-    const x = v.x + dx * st.radius, y = v.y + dy * st.radius;
+  /** One round of a weapon (every pellet of it), or one mine. */
+  private fireRound(v: Vehicle, W: WeaponStats & { key: WeaponKey }, input: PlayerInput) {
+    const C = TUNE.commanders;
+    v.combatAt = this.tick;
+    if (W.mine) { this.dropMine(v); return; }
     const key = commanderKey(v.cmd);
-    const dmg = st.damage * (this.active(v, 'blitz') ? C.blitz.damageMult : 1);
+    const dmg = W.damage * (this.active(v, 'blitz') ? C.blitz.damageMult : 1);
     const bmult = key === 'breaker' ? C.breaker.passiveBuildingMult * (this.active(v, 'breaker') ? C.breaker.buildingMult : 1) : 1;
     const airMult = key === 'flak' ? C.flak.passiveAirDamage : 1;
-    // Flak's lock-on burst: anti-air shots home on the nearest enemy aircraft in front.
-    let homing = 0;
-    if (this.active(v, 'flak') && st.hitsAir) {
-      let bd = C.flak.lockRange;
-      for (const o of this.vehicles.values()) {
-        if (o.side === v.side || o.type !== 'heli' || this.active(o, 'ace')) continue;
-        const d = Math.hypot(o.x - v.x, o.y - v.y);
-        if (d < bd && ((o.x - v.x) * dx + (o.y - v.y) * dy) / Math.max(d, 1e-6) > 0.3) { bd = d; homing = o.id; }
+    const aimDist = clamp(Math.hypot(input.ax - v.x, input.ay - v.y), 6, W.range);
+    for (let i = 0; i < W.pellets; i++) {
+      const a = v.turret + (W.spread ? (this.rng() - 0.5) * 2 * W.spread : 0);
+      const dx = Math.cos(a), dy = Math.sin(a);
+      let dist = W.toAimPoint ? aimDist * (1 + (W.scatter ? (this.rng() - 0.5) * 2 * W.scatter : 0)) : W.range;
+      // Flak's lock-on burst: anti-air rounds home on the nearest enemy aircraft in front.
+      let homing = 0;
+      if (this.active(v, 'flak') && W.vsAir > 0) {
+        let bd = C.flak.lockRange;
+        for (const o of this.vehicles.values()) {
+          if (o.side === v.side || o.type !== 'heli' || this.active(o, 'ace')) continue;
+          const d = Math.hypot(o.x - v.x, o.y - v.y);
+          if (d < bd && ((o.x - v.x) * dx + (o.y - v.y) * dy) / Math.max(d, 1e-6) > 0.3) { bd = d; homing = o.id; }
+        }
+        if (homing) dist = W.range * 1.3;
       }
-      if (homing) dist = st.range * 1.3;
+      const x = v.x + dx * v.st.radius, y = v.y + dy * v.st.radius;
+      const s: Shot = { id: this.id(), side: v.side, weapon: W.key, air: v.type === 'heli', owner: v.id, x, y, dx, dy, left: dist, dmg, bmult, airMult, homing };
+      this.shots.push(s);
+      this.events.push(homing ? { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist, home: homing } : { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist });
     }
-    const s: Shot = { id: this.id(), side: v.side, weapon: v.type, owner: v.id, x, y, dx, dy, left: dist, dmg, bmult, airMult, homing };
-    this.shots.push(s);
-    this.events.push(homing ? { k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist, home: homing } : { k: 'shot', id: s.id, weapon: v.type, side: v.side, x, y, dx, dy, dist });
+  }
+
+  /** An AT mine behind the vehicle. A vehicle keeps at most TUNE.mines.maxPerVehicle; the oldest goes. */
+  private dropMine(v: Vehicle) {
+    const M = TUNE.mines;
+    const back = v.st.radius + 1.2;
+    const m: Mine = {
+      id: this.id(), side: v.side, owner: v.id, x: v.x - Math.cos(v.heading) * back, y: v.y - Math.sin(v.heading) * back,
+      armAt: this.tick + this.sec(M.armSec), until: this.tick + this.sec(M.lifeSec),
+    };
+    this.collideStatic(m, 0.5, false);
+    this.mines.push(m);
+    const own = this.mines.filter((o) => o.owner === v.id);
+    if (own.length > M.maxPerVehicle) this.mines.splice(this.mines.indexOf(own[0]), 1);
+  }
+
+  /** Armed mines go off under enemy ground vehicles. */
+  private stepMines() {
+    if (!this.mines.length) return;
+    const W = weapon('mines'), M = TUNE.mines;
+    this.mines = this.mines.filter((m) => {
+      if (this.tick >= m.until) return false;
+      if (this.tick < m.armAt) return true;
+      for (const v of this.vehicles.values()) {
+        if (v.side === m.side || v.type === 'heli') continue;
+        if (Math.hypot(v.x - m.x, v.y - m.y) > M.triggerRadius + v.st.radius * 0.5) continue;
+        this.damageVehicle(v, W.damage * W.vsGround, m.owner);
+        this.events.push({ k: 'boom', x: m.x, y: m.y, size: W.splash, air: false });
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** Slow regeneration out of combat (Wrench: faster and sooner), and repair at a held point. */
+  private stepRepair(v: Vehicle, dt: number) {
+    if (v.hp >= v.maxHp) return;
+    const R = TUNE.repair, wr = commanderKey(v.cmd) === 'wrench' ? TUNE.commanders.wrench : null;
+    let rate = 0;
+    if (this.tick - v.combatAt >= this.sec(R.delaySec * (wr ? wr.passiveDelayMult : 1))) rate += R.regenPerSec * (wr ? wr.passiveRegenMult : 1);
+    for (let i = 0; i < this.map.points.length; i++) {
+      const pt = this.map.points[i], ps = this.points[i];
+      if (ps.owner !== v.side || ps.contested) continue;
+      if (Math.hypot(pt.x - v.x, pt.y - v.y) < TUNE.capture.radius) { rate += R.pointPerSec; break; }
+    }
+    if (rate > 0) v.hp = Math.min(v.maxHp, v.hp + v.maxHp * rate * dt);
   }
 
   // ------------------------------------------------------------------ commanders
@@ -499,7 +605,6 @@ export class World {
   private stepAbility(p: Player, v: Vehicle, dt: number) {
     v.abilityCd = Math.max(0, v.abilityCd - dt);
     if (v.abilityLeft > 0) { v.abilityLeft = Math.max(0, v.abilityLeft - dt); if (v.abilityLeft === 0) v.rammed.length = 0; }
-    if (commanderKey(v.cmd) === 'wrench') v.hp = Math.min(v.maxHp, v.hp + v.maxHp * TUNE.commanders.wrench.passiveRegenPerSec * dt);
     const want = p.bot ? v.abilityCd <= 0 && this.botWantsAbility(v) : p.wantAbility;
     p.wantAbility = false;
     if (want) this.activateAbility(v);
@@ -514,7 +619,7 @@ export class World {
     const C = TUNE.commanders;
     switch (commanderKey(v.cmd)) {
       case 'wrench': v.hp = Math.min(v.maxHp, v.hp + v.maxHp * C.wrench.repairFrac); break;
-      case 'lifeline': v.reload = 0; break;
+      case 'lifeline': for (const i of [0, 1] as Slot[]) v.ws[i].ammo = v.wpn[i].mag; break;
       case 'ace': for (const s of this.shots) if (s.homing === v.id) s.homing = 0; break;
       default: break;
     }
@@ -532,15 +637,15 @@ export class World {
       if (o.type === 'heli') foeHeli = Math.min(foeHeli, d); else foeGround = Math.min(foeGround, d);
       if (o.type === 'aa') foeAA = Math.min(foeAA, d);
     }
-    const hp = v.hp / v.maxHp, range = v.st.range;
+    const hp = v.hp / v.maxHp, range = v.wpn[0].range;
     switch (commanderKey(v.cmd)) {
       case 'blitz': case 'lifeline': return foe < range;
       case 'wrench': return hp < 0.5;
       case 'ghost': return foe < TUNE.commanders.ghost.pulseRadius * 0.7;
-      case 'flak': return !!v.st.hitsAir && foeHeli < range;
+      case 'flak': return v.wpn[0].vsAir > 0 && foeHeli < range;
       case 'breaker': return foeGround < range;
       case 'rush': return foeGround < 14 || hp < 0.35;
-      case 'ace': return v.type === 'heli' ? foeAA < stats('aa').range || this.shots.some((s) => s.homing === v.id) : hp < 0.4;
+      case 'ace': return v.type === 'heli' ? foeAA < weapon('aagun').range || this.shots.some((s) => s.homing === v.id) : hp < 0.4;
       default: return false;
     }
   }
@@ -550,7 +655,7 @@ export class World {
   private stepShots(dt: number) {
     const keep: Shot[] = [];
     for (const s of this.shots) {
-      const st = stats(s.weapon);
+      const st = weapon(s.weapon);
       if (s.homing) {
         const t = this.vehicles.get(s.homing);
         if (!t || this.active(t, 'ace')) s.homing = 0;
@@ -564,8 +669,8 @@ export class World {
       const x1 = s.x + s.dx * step, y1 = s.y + s.dy * step;
       let best = 1.01;
       let hitV: Vehicle | null = null, hitC: Creep | null = null, hitB: Building | null = null;
-      // Buildings stop ground-layer shots fired from the ground. Heli rockets come down from above.
-      if (st.hitsGround && s.weapon !== 'heli') {
+      // Buildings stop shots fired from the ground. A heli's rounds come down from above.
+      if (!s.air) {
         for (const b of this.buildings) {
           if (b.collapsed || !KIND_RULES[b.kind].shots) continue;
           const t = segRect(s.x, s.y, x1, y1, b);
@@ -575,13 +680,13 @@ export class World {
       for (const v of this.vehicles.values()) {
         if (v.side === s.side) continue;
         const air = v.type === 'heli';
-        if (air ? !st.hitsAir : !st.hitsGround) continue;
+        if (air ? st.vsAir <= 0 : st.vsGround <= 0) continue;
         // Flares (Ace) spoof proximity fuses: only a direct hit counts.
         const r = stats(v.type).radius + (air && st.proximity && !this.active(v, 'ace') ? st.proximity : 0);
         const t = segCircle(s.x, s.y, x1, y1, v.x, v.y, r);
         if (t >= 0 && t < best) { best = t; hitV = v; hitB = null; }
       }
-      if (st.hitsGround && TUNE.counters[s.weapon].creep > 0) {
+      if (st.vsCreep > 0) {
         for (const c of this.creeps.values()) {
           if (c.side === s.side) continue;
           const t = segCircle(s.x, s.y, x1, y1, c.x, c.y, TUNE.creeps.radius + 0.4);
@@ -597,7 +702,7 @@ export class World {
       if (s.left <= 0.01) {
         // End of flight: aimed weapons burst at the aim point (and can hit the roof below).
         if (st.toAimPoint) {
-          const b = s.weapon === 'heli' ? this.buildings.find((q) => !q.collapsed && inRect(q, s.x, s.y)) ?? null : null;
+          const b = s.air ? this.buildings.find((q) => !q.collapsed && inRect(q, s.x, s.y)) ?? null : null;
           this.impact(s, s.x, s.y, null, null, b);
         }
         continue;
@@ -608,22 +713,21 @@ export class World {
   }
 
   private impact(s: Shot, x: number, y: number, v: Vehicle | null, c: Creep | null, b: Building | null) {
-    const st = stats(s.weapon);
-    const cnt = TUNE.counters[s.weapon];
+    const st = weapon(s.weapon);
     const dmg = s.dmg;
-    if (v) this.damageVehicle(v, dmg * (v.type === 'heli' ? cnt.air * s.airMult : cnt.ground), s.owner);
-    if (c) this.damageCreep(c, dmg * cnt.creep, s.owner);
+    if (v) this.damageVehicle(v, dmg * (v.type === 'heli' ? st.vsAir * s.airMult : st.vsGround), s.owner, s.dx, s.dy);
+    if (c) this.damageCreep(c, dmg * st.vsCreep, s.owner);
     if (b) this.damageBuilding(b, dmg * st.buildingMult * s.bmult, s.dx, s.dy);
     if (st.splash > 0) {
       for (const o of [...this.vehicles.values()]) {
         if (o === v || o.side === s.side || o.type === 'heli') continue;
         const d = Math.hypot(o.x - x, o.y - y);
-        if (d < st.splash + stats(o.type).radius) this.damageVehicle(o, dmg * cnt.ground * 0.5, s.owner);
+        if (d < st.splash + stats(o.type).radius) this.damageVehicle(o, dmg * st.vsGround * 0.5, s.owner, (o.x - x) / (d || 1), (o.y - y) / (d || 1));
       }
       for (const o of [...this.creeps.values()]) {
         if (o === c || o.side === s.side) continue;
         const d = Math.hypot(o.x - x, o.y - y);
-        if (d < st.splash) this.damageCreep(o, dmg * cnt.creep * (1 - d / st.splash * 0.5), s.owner);
+        if (d < st.splash) this.damageCreep(o, dmg * st.vsCreep * (1 - d / st.splash * 0.5), s.owner);
       }
       // Blast damage chips nearby props (walls, sandbags, cars), so explosions clear cover.
       for (const pb of this.buildings) {
@@ -635,8 +739,21 @@ export class World {
     this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air });
   }
 
-  damageVehicle(v: Vehicle, dmg: number, by: number) {
+  /** Damage a vehicle. (dx, dy) is the direction the hit travels: ground vehicles take less from
+   *  the front and more from the rear (TUNE.armor). */
+  damageVehicle(v: Vehicle, dmg: number, by: number, dx?: number, dy?: number) {
     if (dmg <= 0 || !this.vehicles.has(v.id) || this.active(v, 'rush')) return;
+    v.combatAt = this.tick;
+    if (dx !== undefined && dy !== undefined && v.type !== 'heli') {
+      const A = TUNE.armor;
+      const c = -(Math.cos(v.heading) * dx + Math.sin(v.heading) * dy);
+      if (c > A.frontCos) dmg *= A.front;
+      else if (c < A.rearCos) {
+        dmg *= A.rear;
+        const kv = this.vehicles.get(by);
+        if (kv && !this.players.get(kv.player)?.bot) this.events.push({ k: 'rear', x: v.x, y: v.y, by: kv.player });
+      } else dmg *= A.side;
+    }
     v.hp -= dmg;
     if (v.hp > 0) return;
     this.vehicles.delete(v.id);
@@ -748,7 +865,7 @@ export class World {
         if (k.reload <= 0) {
           k.reload = c.reloadSec * (0.8 + this.rng() * 0.4);
           this.events.push({ k: 'tracer', side: k.side, x0: k.x, y0: k.y, x1: tx, y1: ty });
-          if ('type' in tgt) this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle), 0);
+          if ('type' in tgt) this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle), 0, (tx - k.x) / best, (ty - k.y) / best);
           else this.damageCreep(tgt, c.damage, 0);
         }
         continue;
@@ -854,6 +971,10 @@ export function frontPoint(w: World, side: Side): number {
     if (side === 1 ? x > bx : x < bx) { bx = x; best = i; }
   }
   return best < 0 ? 2 : best;
+}
+
+function newWeaponState(st: VehicleStats, slot: Slot): WeaponState {
+  return { ammo: weaponOf(st, slot).mag, gap: 0, burst: 0, burstT: 0, queued: 0 };
 }
 
 export const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);

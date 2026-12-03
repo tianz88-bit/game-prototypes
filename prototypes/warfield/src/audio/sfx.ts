@@ -3,7 +3,11 @@
 // time. Sounds are placed relative to the camera focus (volume falls off with distance, stereo pan
 // by side), and a voice cap keeps a 32-vehicle firefight from turning into noise or eating CPU.
 // The context starts on the first tap or key press, as browsers require.
-import { TUNE, type VehicleType } from '../../sim/tune';
+import { TUNE, type VehicleType, type WeaponKey } from '../../sim/tune';
+
+const SOUND_OF: Record<WeaponKey, VehicleType | null> = {
+  cannon: 'tank', hmg: 'apc', autocannon: 'apc', atm: 'heli', gunpod: 'apc', rockets: 'heli', aagun: 'aa', mines: null,
+};
 import type { WorldEvent } from '../../sim/world';
 
 const MAX_VOICES = 26;
@@ -118,8 +122,11 @@ export class Sfx {
 
   // ------------------------------------------------------------------ sounds
 
-  shot(weapon: VehicleType, x: number, y: number, mine: boolean) {
+  shot(key: WeaponKey, x: number, y: number, mine: boolean) {
     const boost = mine ? 1.25 : 1;
+    // Each weapon borrows its family's sound: shells, rapid fire, missiles and rockets, flak.
+    const weapon = SOUND_OF[key];
+    if (!weapon) return;
     if (weapon === 'tank') {
       const o = this.out(x, y, 0.9 * boost, 0.9);
       if (!o) return;
@@ -132,7 +139,7 @@ export class Sfx {
       this.tone(o, 150, 0.07, { type: 'square', vol: 0.35, slide: 0.5 });
       this.hiss(o, 0.09, { vol: 0.5, freq: 1700, q: 0.9 });
     } else if (weapon === 'heli') {
-      const o = this.out(x, y, 0.55 * boost, 0.6);
+      const o = this.out(x, y, 0.55 * boost, 0.6, `rk${mine ? 'm' : ''}`, 60);
       if (!o) return;
       this.hiss(o, 0.45, { vol: 0.5, freq: 500, to: 2600, q: 1.5, attack: 0.04 });
       this.tone(o, 210, 0.12, { type: 'sawtooth', vol: 0.15, slide: 0.6 });

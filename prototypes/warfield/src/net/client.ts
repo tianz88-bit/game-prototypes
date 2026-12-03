@@ -59,7 +59,7 @@ export class NetGame implements GameSource {
       // Track the fastest-arriving packets: the offset only ratchets up quickly, and drifts down slowly.
       this.offset = Number.isNaN(this.offset) || off > this.offset ? off : this.offset + (off - this.offset) * 0.02;
       this.last = s;
-      const snap: Snapshot = { t: serverMs, vehicles: s.vehicles, creeps: s.creeps };
+      const snap: Snapshot = { t: serverMs, vehicles: s.vehicles, creeps: s.creeps, mines: s.mines };
       this.buf.push(snap);
       return;
     }
@@ -93,7 +93,8 @@ export class NetGame implements GameSource {
     if (!this.welcomed || nowMs - this.lastSend < 1000 / TUNE.net.tickHz) return;
     this.lastSend = nowMs;
     const r = (v: number) => Math.round(v * 100) / 100;
-    this.send({ t: 'i', mx: r(input.mx), my: r(input.my), ax: r(input.ax), ay: r(input.ay), f: input.fire ? 1 : 0 });
+    this.send({ t: 'i', mx: r(input.mx), my: r(input.my), ax: r(input.ax), ay: r(input.ay), f: input.fire ? 1 : 0, g: input.alt ? 1 : 0 });
+    if (this.pendingTrigger >= 0) { this.send({ t: 'f', s: this.pendingTrigger }); this.pendingTrigger = -1; }
   }
 
   choose(l: Loadout) {
@@ -104,6 +105,13 @@ export class NetGame implements GameSource {
   ability() {
     this.send({ t: 'a' });
   }
+
+  /** Sends the latest input first, so the trigger fires at the aim the player released on. */
+  trigger(slot: 0 | 1) {
+    this.lastSend = 0;
+    this.pendingTrigger = slot;
+  }
+  private pendingTrigger: 0 | 1 | -1 = -1;
 
   sample(nowMs: number): Snapshot | null {
     if (Number.isNaN(this.offset)) return null;

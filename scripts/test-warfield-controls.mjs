@@ -1,10 +1,11 @@
 // Controls and UI-flow test for Warfield, in a real browser (offline war, so no server needed).
 // Usage: node scripts/test-warfield-controls.mjs <baseUrl> <outDir>
 //   e.g. http://localhost:5299/game-prototypes/prototypes/warfield/
-// Desktop: WASD drives, mouse aims and fires, 1-4 and the HUD row pick the vehicle, Esc / the menu
+// Desktop: WASD drives, mouse aims and fires, right click fires the alternate weapon, 1-4 and the HUD row pick the vehicle, Esc / the menu
 // button open the menu, its rows toggle sound / graphics / help and persist, clicks on an open menu
 // never fire, the debug self-destruct shows the death screen and a redeploy in the chosen vehicle.
-// Phone (touch): both sticks at once drive and fire, taps on the vehicle row and the menu work.
+// Phone (touch): both sticks at once drive and fire on release, a tap fires at the nearest target,
+// the alternate weapon button aims and fires, taps on the vehicle row and the menu work.
 // Fails on any console error. Saves screenshots of the menu, help, death and phone views.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -73,6 +74,15 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(b.myShots > a.myShots, `shots ${a.myShots} -> ${b.myShots}`);
     assert.ok(b.audio, 'audio context running');
     return `${b.myShots - a.myShots} shots`;
+  });
+
+  await check('right click fires the alternate weapon (one pip, a burst)', async () => {
+    const a = await waitFor(page, (x) => x.state.me.vehicle > 0 && x.state.me.ammo[1] >= 1, 'alternate ammo');
+    await page.mouse.down({ button: 'right' }); await page.waitForTimeout(250); await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(400);
+    const b = await state(page);
+    assert.ok(b.state.me.ammo[1] < a.state.me.ammo[1] - 0.5, `alt ammo ${a.state.me.ammo[1].toFixed(2)} -> ${b.state.me.ammo[1].toFixed(2)}`);
+    return `${b.mine.type}: alt ammo ${a.state.me.ammo[1].toFixed(1)} -> ${b.state.me.ammo[1].toFixed(1)}`;
   });
 
   await check('number keys and the HUD vehicle row pick the next vehicle', async () => {
@@ -263,7 +273,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.equal((await state(page)).settings.quality, 'low');
   });
 
-  await check('both thumbs at once: left stick drives, right stick aims and fires', async () => {
+  await check('both thumbs at once: left stick drives, right stick aims and fires on release', async () => {
     const a = await state(page);
     await touch('touchStart', [[90, 700, 1], [300, 700, 2]]);
     for (let i = 1; i <= 10; i++) { await touch('touchMove', [[90 + i * 6, 700, 1], [300, 700 - i * 6, 2]]); await page.waitForTimeout(30); }
@@ -276,6 +286,29 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(b.myShots > a.myShots, `shots ${a.myShots} -> ${b.myShots}`);
     assert.ok(b.audio, 'audio running after touch');
     return `moved ${moved.toFixed(0)} m, ${b.myShots - a.myShots} shots`;
+  });
+
+  await check('a quick tap on the right half fires at the nearest target', async () => {
+    const a = await waitFor(page, (x) => x.state.me.vehicle > 0 && x.state.me.ammo[0] >= 1, 'main ammo');
+    await touch('touchStart', [[300, 650, 30]]); await touch('touchEnd', []);
+    const b = await waitFor(page, (x) => x.myShots > a.myShots, 'a shot from the tap');
+    return `${b.myShots - a.myShots} shots`;
+  });
+
+  await check('drag from the alternate weapon button, release to fire it', async () => {
+    // Small screens: radius 32 at (W - 54, min(H - 62, H / 2 + 84)).
+    const cx = W - 54, cy = Math.min(H - 62, H / 2 + 84);
+    for (let k = 0; k < 3; k++) {
+      const a = await waitFor(page, (x) => x.state.me.vehicle > 0 && x.state.me.ammo[1] >= 1, 'alternate ammo');
+      await touch('touchStart', [[cx, cy, 40 + k]]);
+      for (let i = 1; i <= 8; i++) { await touch('touchMove', [[cx - i * 7, cy - i * 5, 40 + k]]); await page.waitForTimeout(25); }
+      await shot(page, 'warfield-phone-alt-aim.png');
+      await touch('touchEnd', []);
+      await page.waitForTimeout(1200);
+      const b = await state(page);
+      if (b.state.me.vehicle === a.state.me.vehicle && b.state.me.ammo[1] < a.state.me.ammo[1] - 0.5) return `${b.mine.type}: alt ammo ${a.state.me.ammo[1].toFixed(1)} -> ${b.state.me.ammo[1].toFixed(1)}`;
+    }
+    assert.fail('the alternate weapon did not fire');
   });
 
   await check('tap the vehicle row and the menu button', async () => {

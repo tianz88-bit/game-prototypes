@@ -2,7 +2,11 @@ import raw from '../tune.json';
 
 export type Tune = typeof raw;
 export type VehicleType = keyof Tune['vehicles'];
-export type VehicleStats = Tune['vehicles']['tank'] & { altitude?: number; proximity?: number };
+export type VehicleStats = Tune['vehicles']['tank'] & { altitude?: number };
+export type WeaponKey = keyof Tune['weapons'];
+export type WeaponStats = Tune['weapons']['cannon'];
+/** Weapon slots: 0 the main weapon, 1 the alternate. */
+export type Slot = 0 | 1;
 export const VEHICLE_TYPES: VehicleType[] = ['tank', 'apc', 'heli', 'aa'];
 export const VEHICLE_NAMES: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Attack heli', aa: 'Mobile AA' };
 
@@ -14,6 +18,23 @@ export const TUNE: Tune = JSON.parse(JSON.stringify(raw));
 
 export function stats(type: VehicleType): VehicleStats {
   return TUNE.vehicles[type] as VehicleStats;
+}
+
+export function weapon(key: WeaponKey): WeaponStats {
+  return TUNE.weapons[key];
+}
+
+/** A vehicle's weapon in a slot, with the vehicle's multipliers (perk, commander) applied:
+ *  damage, refill time (reloadSec) and range. */
+export function weaponOf(st: VehicleStats, slot: Slot): WeaponStats & { key: WeaponKey } {
+  const key = (slot === 0 ? st.main : st.alt) as WeaponKey;
+  const w = weapon(key);
+  return { ...w, key, damage: w.damage * st.damage, refillSec: w.refillSec * st.reloadSec, range: w.range * st.range };
+}
+
+/** Damage one ammo pip can do against a target class: what bots weigh and the HUD compares. */
+export function pipDamage(w: WeaponStats, vs: 'vsGround' | 'vsAir' | 'vsCreep'): number {
+  return w[vs] * w.damage * w.burst * w.pellets;
 }
 
 /** Perk slot: 0 is none, 1..3 pick a sidegrade from tune.json `perks` (each trades one stat for another). */
