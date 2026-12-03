@@ -4,7 +4,7 @@
 import { PROTOCOL_VERSION, decodeSnapshot, type SnapshotMsg } from '../../sim/protocol';
 import { TUNE, type VehicleType } from '../../sim/tune';
 import type { PlayerInput, WorldEvent } from '../../sim/world';
-import { SnapshotBuffer, type GameSource, type GameState, type MapReset, type Snapshot } from '../view';
+import { SnapshotBuffer, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from '../view';
 import { newCampaign, parseCampaign, type Campaign, type RoundResult } from '../../sim/campaign';
 
 /** The server address: ?server=ws://... for local testing, else the one baked in at build time. */
@@ -31,9 +31,9 @@ export class NetGame implements GameSource {
   private lastSend = 0;
   private timer: ReturnType<typeof setTimeout>;
 
-  constructor(url: string, private choice: VehicleType, private onFail: (reason: string) => void) {
+  constructor(url: string, private choice: Loadout, private onFail: (reason: string) => void) {
     const name = 'Player';
-    this.ws = new WebSocket(`${url.replace(/\/$/, '')}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}`);
+    this.ws = new WebSocket(`${url.replace(/\/$/, '')}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}&c=${choice.type}&p=${choice.perk}&s=${choice.skin}`);
     this.ws.binaryType = 'arraybuffer';
     this.timer = setTimeout(() => { if (!this.welcomed) this.fail('timeout'); }, TUNE.net.connectTimeoutMs);
     this.ws.onmessage = (e) => this.onMessage(e.data);
@@ -72,7 +72,7 @@ export class NetGame implements GameSource {
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
       this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
-      this.send({ t: 'c', v: this.choice });
+      this.send({ t: 'c', v: this.choice.type, p: this.choice.perk, s: this.choice.skin });
     } else if (m.t === 'reset') {
       this.campaign = parseCampaign(m.c);
       this.result = null;
@@ -96,9 +96,9 @@ export class NetGame implements GameSource {
     this.send({ t: 'i', mx: r(input.mx), my: r(input.my), ax: r(input.ax), ay: r(input.ay), f: input.fire ? 1 : 0 });
   }
 
-  choose(type: VehicleType) {
-    this.choice = type;
-    this.send({ t: 'c', v: type });
+  choose(l: Loadout) {
+    this.choice = l;
+    this.send({ t: 'c', v: l.type, p: l.perk, s: l.skin });
   }
 
   sample(nowMs: number): Snapshot | null {

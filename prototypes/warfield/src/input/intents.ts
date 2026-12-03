@@ -6,7 +6,7 @@
 //   primary   fire held
 //   actions   UI actions, drained once per frame: 'choose:0'..'choose:3' (vehicle for the next
 //             spawn: Tank, APC, Heli, AA), 'menu' (the pause intent: opens or closes the menu; the
-//             live war never pauses), 'sound', 'quality', 'help', 'close', 'outside' (a tap off
+//             live war never pauses), 'loadout', 'lo:tab|perk|skin:i', 'sound', 'quality', 'help', 'close', 'outside' (a tap off
 //             an open menu panel)
 // PC: WASD / arrows move, mouse aims, click (or Space) fires, 1-4 choose, Esc or P menu, M sound.
 // Touch: left half is a floating move stick; right half is a floating aim stick that fires while
@@ -61,6 +61,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     if (/^Digit[1-4]$/.test(e.code)) { actionQueue.push(`choose:${Number(e.code.slice(5)) - 1}`); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) actionQueue.push('menu'); e.preventDefault(); return; }
     if (e.code === 'KeyM') { if (!e.repeat) actionQueue.push('sound'); return; }
+    if (e.code === 'KeyL') { if (!e.repeat) actionQueue.push('loadout'); return; }
     if (e.code === 'Space') { keyFire = true; updateFire(); e.preventDefault(); return; }
     keys.add(e.code);
     updateKeyMove();

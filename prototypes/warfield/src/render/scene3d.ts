@@ -13,6 +13,7 @@ import type { PointState, WorldEvent } from '../../sim/world';
 import { makeRng } from '../../sim/rng';
 import type { Snapshot, VVehicle } from '../view';
 import { BuildingsView } from './buildings';
+import { PropsView } from './props';
 import { Fx } from './fx';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { cbox, cyl, mergeParts, outlineMat, toonMat, withSmoothNormals } from './toon';
@@ -28,7 +29,7 @@ const FX = TUNE.fx;
 
 interface VehicleMesh {
   group: THREE.Group; body: THREE.Group; turret: THREE.Group; spin: THREE.Object3D | null; blur: THREE.Mesh | null;
-  type: VehicleType; side: Side; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
+  type: VehicleType; side: Side; skin: number; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
 }
 interface ShotFx { mesh: THREE.Mesh; weapon: VehicleType; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number }
 interface Tracer { age: number; i: number }
@@ -38,6 +39,7 @@ export class WarScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(TUNE.camera.fov, 1, 1, 700);
   buildings: BuildingsView | null = null;
+  props: PropsView | null = null;
   readonly fx = new Fx(SUN_DIR);
   private mapGroup: THREE.Group | null = null;
   /** District pair of the loaded map, e.g. '3-4'. */
@@ -140,6 +142,7 @@ export class WarScene {
         if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.water) mat.dispose();
       });
       this.buildings?.dispose();
+      this.props?.dispose();
     }
     const group = new THREE.Group();
     this.mapGroup = group;
@@ -178,6 +181,10 @@ export class WarScene {
     this.buildings.reset(hp, dir);
     this.buildings.mesh.castShadow = true;
     group.add(this.buildings.mesh);
+    this.props = new PropsView(map.buildings);
+    this.props.onDebris = (x, y, kind) => this.propDebris(x, y, kind);
+    this.props.reset(hp, dir);
+    group.add(this.props.group);
     this.plantTrees(map, group);
     this.makePoints(map, group);
     this.scene.add(group);
@@ -286,7 +293,7 @@ export class WarScene {
   // ------------------------------------------------------------------ units
 
   private makeVehicle(v: VVehicle): VehicleMesh {
-    const model = vehicleModel(v.type, v.side);
+    const model = vehicleModel(v.type, v.side, v.skin);
     const group = new THREE.Group();
     const body = new THREE.Group();
     group.add(body);
@@ -313,7 +320,7 @@ export class WarScene {
       }
     }
     this.scene.add(group);
-    return { group, body, turret, spin, blur, type: v.type, side: v.side, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0 };
+    return { group, body, turret, spin, blur, type: v.type, side: v.side, skin: v.skin, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0 };
   }
 
   private dropVehicle(id: number) {
@@ -324,7 +331,7 @@ export class WarScene {
   }
 
   private spawnWreck(type: VehicleType, side: Side, x: number, y: number) {
-    const model = vehicleModel(type, side);
+    const model = vehicleModel(type, side, this.nearestVehicle(x, y, type, side)?.skin ?? 0);
     const g = new THREE.Group();
     const hull = new THREE.Mesh(model.hull, this.wreckMat);
     hull.castShadow = true;
@@ -359,7 +366,7 @@ export class WarScene {
         this.shots.push({ mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: st.shotSpeed, left: e.dist, total: e.dist, h0, h1, trail: 0 });
         // Muzzle flash and recoil on the vehicle that fired (the nearest of that type and side).
         const v = this.nearestVehicle(e.x, e.y, e.weapon, e.side);
-        const model = vehicleModel(e.weapon, e.side);
+        const model = vehicleModel(e.weapon, e.side, v?.skin ?? 0);
         const mx = e.x + e.dx * model.muzzle[0], my = e.y + e.dy * model.muzzle[0];
         const mh = model.turretY + model.muzzle[1];
         this.fx.flash(mx, mh, my, e.weapon === 'tank' ? 1.6 : e.weapon === 'heli' ? 0.9 : 0.7);
@@ -403,6 +410,12 @@ export class WarScene {
         break;
       }
       case 'bhit': {
+        if (this.props?.has(e.id)) {
+          this.props.hit(e.id, e.hp);
+          const b = this.buildings?.city[e.id];
+          if (b) this.fx.burst((b.x0 + b.x1) / 2, 0.9, (b.y0 + b.y1) / 2, 2, { col: '#cfc6b4', life: 0.6, s0: 0.25, s1: 0.8, speed: 2.5, up: 0.5, drag: 3 });
+          break;
+        }
         this.buildings?.hit(e.id, e.hp);
         const b = this.buildings?.city[e.id];
         if (b) {
@@ -412,6 +425,7 @@ export class WarScene {
         break;
       }
       case 'collapse': {
+        if (this.props?.has(e.id)) { this.props.collapse(e.id); break; }
         if (!this.buildings) break;
         this.buildings.collapse(e.id, e.dir);
         const b = this.buildings.city[e.id];
@@ -434,6 +448,13 @@ export class WarScene {
     return best;
   }
 
+  /** A prop going down: a small debris and dust pop (a crushed car also smokes a little). */
+  private propDebris(x: number, z: number, kind: string) {
+    const col = kind === 'fence' ? '#b9b2a2' : kind === 'sandbag' ? '#c2ae84' : '#bdb4a2';
+    this.fx.burst(x, 0.8, z, kind === 'fence' ? 3 : 6, { col, life: 0.9, s0: 0.3, s1: 1.2, speed: 3.5, up: 0.8, drag: 2.5, rise: 0.3 });
+    if (kind === 'car') this.fx.burst(x, 1.2, z, 3, { col: '#4a4744', life: 2.2, s0: 0.4, s1: 1.6, speed: 0.6, up: 1.2, drag: 1, rise: 1 });
+  }
+
   /** A collapsing building: a ring of dust that billows out and up, then hangs. */
   private collapseDust(x: number, z: number, size: number) {
     const n = Math.min(26, 10 + Math.round(size));
@@ -452,6 +473,7 @@ export class WarScene {
   update(dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null) {
     this.time += dt;
     this.buildings?.update(dt);
+    this.props?.update(dt);
     if (snap) this.drawUnits(snap, myVehicle, dt, focus);
     if (points) this.drawPoints(points);
     this.drawWrecks(dt);
@@ -468,7 +490,7 @@ export class WarScene {
     for (const v of snap.vehicles) {
       seen.add(v.id);
       let m = this.vehicles.get(v.id);
-      if (!m || m.type !== v.type || m.side !== v.side) { this.dropVehicle(v.id); m = this.makeVehicle(v); this.vehicles.set(v.id, m); }
+      if (!m || m.type !== v.type || m.side !== v.side || m.skin !== v.skin) { this.dropVehicle(v.id); m = this.makeVehicle(v); this.vehicles.set(v.id, m); }
       const moved = Math.hypot(v.x - m.lx, v.y - m.ly);
       m.speed += ((dt > 0 ? moved / dt : 0) - m.speed) * Math.min(1, dt * 8);
       m.lx = v.x; m.ly = v.y;

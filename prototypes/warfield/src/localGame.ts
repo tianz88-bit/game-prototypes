@@ -3,7 +3,7 @@
 import type { Side } from '../sim/map';
 import { TUNE, type VehicleType } from '../sim/tune';
 import { World, type PlayerInput, type WorldEvent } from '../sim/world';
-import { SnapshotBuffer, type GameSource, type GameState, type MapReset, type Snapshot } from './view';
+import { SnapshotBuffer, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from './view';
 import type { Campaign } from '../sim/campaign';
 
 export class LocalGame implements GameSource {
@@ -15,14 +15,14 @@ export class LocalGame implements GameSource {
   private events: WorldEvent[] = [];
   private reset: MapReset | null = null;
 
-  constructor(seed: number, choice: VehicleType, campaign: Campaign, onCampaign: (c: Campaign) => void) {
+  constructor(seed: number, choice: Loadout, campaign: Campaign, onCampaign: (c: Campaign) => void) {
     this.world = new World(seed, campaign);
     this.world.onCampaign = onCampaign;
     this.world.fillBots();
     // The war is already happening when the player arrives.
     this.world.warmUp(TUNE.round.warmupSeconds);
     const p = this.world.addPlayer('You', false);
-    p.choice = choice;
+    p.choice = choice.type; p.perk = choice.perk; p.skin = choice.skin;
     this.playerId = p.id;
     this.reset = buildingState(this.world);
     this.buf.push(this.snapshot(0));
@@ -57,14 +57,14 @@ export class LocalGame implements GameSource {
     const w = this.world;
     return {
       t,
-      vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / TUNE.vehicles[v.type].hp })),
+      vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / v.maxHp, perk: v.perk, skin: v.skin })),
       creeps: [...w.creeps.values()].map((c) => ({ id: c.id, side: c.side, x: c.x, y: c.y, heading: c.heading, moving: c.moving })),
     };
   }
 
-  choose(type: VehicleType) {
+  choose(l: Loadout) {
     const p = this.world.players.get(this.playerId);
-    if (p) p.choice = type;
+    if (p) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; }
   }
 
   sample(): Snapshot | null {

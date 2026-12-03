@@ -166,6 +166,21 @@ export class Sfx {
     for (let i = 0; i < 7; i++) this.hiss(o, 0.25, { vol: 0.35, freq: 600 + Math.random() * 1500, q: 2, delay: 0.2 + Math.random() * 1.8 });
   }
 
+  /** A prop going down: metal crunch (car), wood snap (fence), thud (wall, sandbags). */
+  crunch(x: number, y: number, kind: string) {
+    const o = this.out(x, y, 0.45, 0.6, 'prop', 70);
+    if (!o) return;
+    if (kind === 'car') {
+      this.hiss(o, 0.35, { vol: 0.6, freq: 1800, to: 500, q: 1.5 });
+      this.tone(o, 160, 0.25, { type: 'square', vol: 0.25, slide: 0.5 });
+    } else if (kind === 'fence') {
+      for (let i = 0; i < 3; i++) this.hiss(o, 0.05, { vol: 0.45, freq: 2600 + i * 500, q: 3, delay: i * 0.04 });
+    } else {
+      this.tone(o, 85, 0.3, { type: 'sine', vol: 0.6, slide: 0.5 });
+      this.hiss(o, 0.4, { vol: 0.5, freq: 500, to: 150, type: 'lowpass' });
+    }
+  }
+
   /** A point flipped: rising for us, falling for them. */
   point(good: boolean) {
     const o = this.out(null, null, 0.35, 0.7, 'point', 200);
@@ -209,12 +224,12 @@ export class Sfx {
   }
 
   /** Every world event that makes a sound. `resolve` gives a collapsing building's centre and size. */
-  event(e: WorldEvent, me: { player: number; side: number; vehicle: number }, resolve: (id: number) => { x: number; y: number; size: number } | null) {
+  event(e: WorldEvent, me: { player: number; side: number; vehicle: number }, resolve: (id: number) => { x: number; y: number; size: number; kind: string } | null) {
     switch (e.k) {
       case 'shot': this.shot(e.weapon, e.x, e.y, Math.hypot(e.x - this.lx, e.y - this.ly) < 4); break;
       case 'tracer': this.rifle(e.x0, e.y0); break;
       case 'boom': this.boom(e.x, e.y, e.size); break;
-      case 'collapse': { const b = resolve(e.id); if (b) this.collapse(b.x, b.y, b.size); break; }
+      case 'collapse': { const b = resolve(e.id); if (b) { if (b.kind === 'building') this.collapse(b.x, b.y, b.size); else this.crunch(b.x, b.y, b.kind); } break; }
       case 'point': if (e.owner) this.point(e.owner === me.side); break;
       case 'round': this.round(e.winner === me.side); break;
       case 'kill':

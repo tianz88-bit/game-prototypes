@@ -16,12 +16,32 @@ export const HALF = MAP_W / 2;
 export const POINT_COUNT = 5;
 
 export type Side = 1 | 2;
-export const SIDE_NAMES: Record<Side, string> = { 1: 'Blue', 2: 'Red' };
+/** BRIEF.md v5 side names (1 west/blue, 2 east/red), and the short form for tight HUD spots. */
+export const SIDE_NAMES: Record<Side, string> = { 1: 'Cobalt Vanguard', 2: 'Crimson Sentinel' };
+export const SIDE_SHORT: Record<Side, string> = { 1: 'Cobalt', 2: 'Crimson' };
 
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
 
+/**
+ * What a destructible thing is. 'building' collapses into chunks and spills rubble into the street;
+ * the rest are props (the destructible environment): low cover that shots chip away and, for cars
+ * and fences, that ground vehicles crush by driving through. A destroyed prop leaves rubble on its
+ * footprint (slow ground, infantry cover) and never blocks.
+ */
+export type Kind = 'building' | 'wall' | 'sandbag' | 'car' | 'fence';
+export const PROP_KINDS: Exclude<Kind, 'building'>[] = ['wall', 'sandbag', 'car', 'fence'];
+/** Per kind: stops ground shots, crushed by ground vehicles, height (m). */
+export const KIND_RULES: Record<Kind, { shots: boolean; crush: boolean; h: number }> = {
+  building: { shots: true, crush: false, h: 0 },
+  wall: { shots: true, crush: false, h: 2.2 },
+  sandbag: { shots: true, crush: false, h: 1.3 },
+  car: { shots: true, crush: true, h: 1.6 },
+  fence: { shots: false, crush: true, h: 1.5 },
+};
+
 export interface Building extends Rect {
   id: number;
+  kind: Kind;
   h: number;
   maxHp: number;
   hp: number;
@@ -37,7 +57,17 @@ export interface Building extends Rect {
   ruinDir: number;
   /** Thin, tall structure (crane, chimney, tower). */
   tall: boolean;
+  /** Look variant of a prop (see PROP_STYLE). 0 for buildings. */
+  style: number;
 }
+
+/** Prop look variants (render only; the sim rules come from the kind). */
+export const PROP_STYLE = {
+  wall: { concrete: 0, stone: 1, planter: 2, revetment: 3 },
+  car: { sedan: 0, truck: 1, fuel: 2 },
+  fence: { picket: 0, hedge: 1, mesh: 2 },
+  sandbag: { bags: 0 },
+} as const;
 
 export interface PointDef { id: number; name: string; x: number; y: number; start: 0 | Side }
 
@@ -56,6 +86,8 @@ export interface GameMap {
 export const BASES: Record<Side, { x: number; y: number }> = { 1: { x: 14, y: 96 }, 2: { x: MAP_W - 14, y: 96 } };
 export const BORDER_POINT = { x: HALF, y: 96 };
 const POINT_CLEAR = 15;
+/** Props may stand inside a point's clear zone (cover), but not on the point itself. */
+const PROP_POINT_CLEAR = 6;
 const BASE_CLEAR = 30;
 const BORDER_CLEAR = 150;
 
@@ -67,6 +99,9 @@ interface Gen {
   add(x0: number, y0: number, x1: number, y1: number, h: number, o?: { ruin?: boolean; tall?: boolean }): void;
   water(x0: number, y0: number, x1: number, y1: number): void;
   decor(x0: number, y0: number, x1: number, y1: number, color: string): void;
+  /** Add a prop (local coords). Allowed near points (that is where cover matters) but not on the
+   *  point itself, the base zone, water or a standing building. */
+  prop(kind: Exclude<Kind, 'building'>, x0: number, y0: number, x1: number, y1: number, style?: number): void;
 }
 
 interface DistrictDef {
@@ -104,6 +139,71 @@ function lots(b: Rect, nx: number, nz: number, gap: number): Rect[] {
 
 const inset = (r: Rect, d: number): Rect => ({ x0: r.x0 + d, y0: r.y0 + d, x1: r.x1 - d, y1: r.y1 - d });
 
+// ------------------------------------------------------------------ prop layout helpers
+// Level design rules: every capture point gets cover with open approaches on all four sides, so a
+// point can be held and still be stormed; walls always leave gates, so the maps stay connected for
+// vehicles and infantry (the sim test checks it); cars line the streets as crushable clutter.
+
+/** Corner cover around (x, y): four L-shaped pieces leaving the four approaches open. */
+function cornerCover(g: Gen, x: number, y: number, r: number, kind: 'sandbag' | 'wall', style = 0, arm = 3, t = 1) {
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const cx = x + sx * r, cy = y + sy * r;
+    g.prop(kind, cx, cy, cx - sx * arm, cy - sy * t, style);
+    g.prop(kind, cx, cy, cx - sx * t, cy - sy * arm, style);
+  }
+}
+
+/** Parked cars along both kerbs of a vertical street centred on x. */
+function carsAlongX(g: Gen, x: number, street: number, y0: number, y1: number, chance: number, style?: number) {
+  for (const side of [-1, 1]) {
+    const kx = x + side * (street / 2 - 1.6);
+    for (let y = y0; y < y1 - 4.5; y += 6.5) {
+      if (g.rng() > chance) continue;
+      const st = style ?? (g.rng() < 0.2 ? PROP_STYLE.car.truck : PROP_STYLE.car.sedan);
+      const len = st === PROP_STYLE.car.sedan ? 4.2 : 5.4;
+      g.prop('car', kx - 1, y, kx + 1, y + len, st);
+    }
+  }
+}
+
+/** Parked cars along both kerbs of a horizontal street centred on y. */
+function carsAlongY(g: Gen, y: number, street: number, x0: number, x1: number, chance: number, style?: number) {
+  for (const side of [-1, 1]) {
+    const ky = y + side * (street / 2 - 1.6);
+    for (let x = x0; x < x1 - 4.5; x += 6.5) {
+      if (g.rng() > chance) continue;
+      const st = style ?? (g.rng() < 0.2 ? PROP_STYLE.car.truck : PROP_STYLE.car.sedan);
+      const len = st === PROP_STYLE.car.sedan ? 4.2 : 5.4;
+      g.prop('car', x, ky - 1, x + len, ky + 1, st);
+    }
+  }
+}
+
+/** A wall or fence ring just inside `r`, with a gate of width `gate` in the middle of every side.
+ *  Gates stay at least 8 m wide: props block every nav cell they touch (see nav.ts). */
+function ring(g: Gen, kind: 'wall' | 'fence' | 'sandbag', r: Rect, t: number, gate: number, style = 0) {
+  const mx = (r.x0 + r.x1) / 2, my = (r.y0 + r.y1) / 2, hg = gate / 2;
+  for (const [a, b] of [[r.x0, mx - hg], [mx + hg, r.x1]]) {
+    if (b - a < 1) continue;
+    g.prop(kind, a, r.y0, b, r.y0 + t, style);
+    g.prop(kind, a, r.y1 - t, b, r.y1, style);
+  }
+  for (const [a, b] of [[r.y0 + t, my - hg], [my + hg, r.y1 - t]]) {
+    if (b - a < 1) continue;
+    g.prop(kind, r.x0, a, r.x0 + t, b, style);
+    g.prop(kind, r.x1 - t, a, r.x1, b, style);
+  }
+}
+
+/** Cover on the near side of the border point C (each half adds its own, so C is covered both ways). */
+function borderCover(g: Gen, kind: 'sandbag' | 'wall', style = 0) {
+  const y = BORDER_POINT.y;
+  for (const sy of [-1, 1]) {
+    g.prop(kind, HALF - 11, y + sy * 9.5, HALF - 8, y + sy * 10.5, style);
+    g.prop(kind, HALF - 11, y + sy * 7.5, HALF - 10, y + sy * 10.5, style);
+  }
+}
+
 export const DISTRICT_DEFS: DistrictDef[] = [
   // 1 Harbor: docks, containers, cranes, water edge.
   {
@@ -123,6 +223,16 @@ export const DISTRICT_DEFS: DistrictDef[] = [
         if (b.y0 < 100) continue;
         for (const l of lots(b, 1, 2, 6)) g.add(l.x0 + 1, l.y0 + 1, l.x1 - 1, l.y1 - 1, 8 + Math.round(g.rng() * 3)); // warehouses
       }
+      // Props: bollard barriers on the quay, fuel trucks by the cranes, barricades at the points.
+      for (let x = 36; x < 146; x += 12) if (g.rng() < 0.6) g.prop('wall', x, 28.3, x + 4, 29.1, PROP_STYLE.wall.concrete);
+      for (const x of [44, 84, 124]) if (g.rng() < 0.7) g.prop('car', x, 23.5, x + 5.4, 25.5, PROP_STYLE.car.fuel);
+      carsAlongX(g, 90, 10, 100, MAP_H, 0.55);
+      carsAlongY(g, 128, 10, BASE_CLEAR, BORDER_CLEAR, 0.4, PROP_STYLE.car.truck);
+      g.prop('fence', 30, 98, 84, 98.5, PROP_STYLE.fence.mesh);
+      g.prop('fence', 96, 98, 150, 98.5, PROP_STYLE.fence.mesh);
+      cornerCover(g, 60, 140, 9.5, 'sandbag');
+      cornerCover(g, 112, 70, 9.5, 'wall', PROP_STYLE.wall.concrete);
+      borderCover(g, 'sandbag');
     },
   },
   // 2 Industrial: factories, warehouses, wide streets.
@@ -135,6 +245,14 @@ export const DISTRICT_DEFS: DistrictDef[] = [
         for (const l of lots(b, two ? 2 : 1, 1, 6)) g.add(l.x0 + 2, l.y0 + 2, l.x1 - 2, l.y1 - 2, 8 + Math.round(g.rng() * 5));
         if (g.rng() < 0.7) { const cx = b.x1 - 4; g.add(cx - 3.5, b.y0 + 0.5, cx - 0.5, b.y0 + 3.5, 22, { tall: true }); } // chimney
       }
+      // Props: yard walls around every factory block with gates on all sides; trucks in the yards.
+      for (const b of blocks([90], [48, 118], 18)) ring(g, 'wall', inset(b, 0.4), 0.8, 10, PROP_STYLE.wall.concrete);
+      carsAlongX(g, 90, 18, 0, MAP_H, 0.35, PROP_STYLE.car.truck);
+      carsAlongY(g, 48, 18, BASE_CLEAR, BORDER_CLEAR, 0.3, PROP_STYLE.car.truck);
+      carsAlongY(g, 118, 18, BASE_CLEAR, BORDER_CLEAR, 0.3);
+      cornerCover(g, 60, 48, 9.5, 'wall', PROP_STYLE.wall.concrete);
+      cornerCover(g, 118, 150, 9.5, 'sandbag');
+      borderCover(g, 'wall', PROP_STYLE.wall.concrete);
     },
   },
   // 3 Old Town: dense alleys, low buildings, rubble cover.
@@ -150,6 +268,18 @@ export const DISTRICT_DEFS: DistrictDef[] = [
           g.add(l.x0, l.y0, l.x1, l.y1, 5 + Math.round(g.rng() * 5), { ruin: g.rng() < 0.18 });
         }
       }
+      // Props: stone half-walls narrowing the alleys (chicanes), and stone cover at the points.
+      for (const x of [58, 86, 114]) {
+        for (let y = 10, k = 0; y < MAP_H - 10; y += 14, k++) {
+          if (g.rng() < 0.45) continue;
+          const side = k % 2 ? 1 : -1;
+          g.prop('wall', x + side * 4.5, y, x + side * 2.5, y + 1, PROP_STYLE.wall.stone);
+        }
+      }
+      for (const y of ys) carsAlongY(g, y, 9, BASE_CLEAR, BORDER_CLEAR, 0.15);
+      cornerCover(g, 60, 84, 9.5, 'wall', PROP_STYLE.wall.stone);
+      cornerCover(g, 114, 140, 9.5, 'wall', PROP_STYLE.wall.stone);
+      borderCover(g, 'wall', PROP_STYLE.wall.stone);
     },
   },
   // 4 Downtown: tall buildings, the destruction showcase.
@@ -167,6 +297,12 @@ export const DISTRICT_DEFS: DistrictDef[] = [
           g.add(l.x0 + 0.8, l.y0 + 0.8, l.x1 - 0.8, l.y1 - 0.8, Math.round(12 + centre * 10 + g.rng() * 10));
         }
       }
+      // Props: dense parked cars, concrete checkpoints at the points.
+      for (const x of [80, 120]) carsAlongX(g, x, 12, 0, MAP_H, 0.4);
+      for (const y of [36, 76, 116, 156]) carsAlongY(g, y, 12, BASE_CLEAR, BORDER_CLEAR, 0.3);
+      cornerCover(g, 60, 96, 9.5, 'wall', PROP_STYLE.wall.concrete);
+      cornerCover(g, 100, 56, 9.5, 'sandbag');
+      borderCover(g, 'sandbag');
     },
   },
   // 5 Civic Plaza: wide open square, government buildings.
@@ -181,6 +317,14 @@ export const DISTRICT_DEFS: DistrictDef[] = [
         if (g.rng() < 0.45) for (const l of lots(b, 2, 1, 3)) g.add(l.x0 + 1.5, l.y0 + 2.5, l.x1 - 1.5, l.y1 - 2.5, 9 + Math.round(g.rng() * 6));
         else { const r = inset(b, 2.5); g.add(r.x0, r.y0, r.x1, r.y1, 10 + Math.round(g.rng() * 7)); }
       }
+      // Props: planter grid across the square (cover for infantry, lanes for vehicles), cars outside.
+      for (let x = square.x0 + 8; x < square.x1 - 4; x += 12) {
+        for (let y = square.y0 + 8; y < square.y1 - 4; y += 12) g.prop('wall', x, y, x + 3, y + 3, PROP_STYLE.wall.planter);
+      }
+      carsAlongX(g, 80, 12, 0, MAP_H, 0.35);
+      for (const y of [116, 156]) carsAlongY(g, y, 12, BASE_CLEAR, BORDER_CLEAR, 0.45);
+      cornerCover(g, 60, 136, 9.5, 'sandbag');
+      borderCover(g, 'sandbag');
     },
   },
   // 6 Riverside: river and bridges, natural chokepoints.
@@ -202,6 +346,17 @@ export const DISTRICT_DEFS: DistrictDef[] = [
         if (g.rng() < 0.3) continue;
         g.add(rx1 + 7, y, rx1 + 23, y + 18, 6 + Math.round(g.rng() * 6));
       }
+      // Props: sandbagged bridgeheads on both banks (the bridge lane stays open), cars on the west streets.
+      for (const y of [42, 138]) {
+        for (const x of [rx0 - 9, rx1 + 5]) {
+          g.prop('sandbag', x, y - 3, x + 4, y - 2);
+          g.prop('sandbag', x, y + 14, x + 4, y + 15);
+        }
+      }
+      for (const y of [40, 80, 120, 160]) carsAlongY(g, y, 10, BASE_CLEAR, rx0 - 6, 0.35);
+      cornerCover(g, 56, 96, 9.5, 'wall', PROP_STYLE.wall.stone);
+      cornerCover(g, 130, 96, 9.5, 'sandbag');
+      borderCover(g, 'sandbag');
     },
   },
   // 7 Suburbs: low houses, gardens, open streets.
@@ -217,6 +372,15 @@ export const DISTRICT_DEFS: DistrictDef[] = [
           g.add(cx - 4, cy - 3.5, cx + 4, cy + 3.5, 4.5 + Math.round(g.rng() * 2));
         }
       }
+      // Props: picket fences and hedges around the gardens (gaps on every side), cars at the kerb.
+      for (const b of blocks([80, 120], [36, 76, 116, 156], 12)) {
+        ring(g, 'fence', inset(b, 0.3), 0.5, 9, g.rng() < 0.5 ? PROP_STYLE.fence.hedge : PROP_STYLE.fence.picket);
+      }
+      for (const x of [80, 120]) carsAlongX(g, x, 12, 0, MAP_H, 0.2);
+      for (const y of [36, 76, 116, 156]) carsAlongY(g, y, 12, BASE_CLEAR, BORDER_CLEAR, 0.15);
+      cornerCover(g, 60, 56, 9.5, 'sandbag');
+      cornerCover(g, 110, 136, 9.5, 'sandbag');
+      borderCover(g, 'sandbag');
     },
   },
   // 8 Airfield: runways, hangars, wide open, heli-friendly.
@@ -230,6 +394,20 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       for (const x of [36, 74, 112]) g.add(x, 134, x + 28, 158, 9); // hangars
       g.add(126, 30, 133, 37, 20, { tall: true }); // control tower
       for (const x of [40, 64, 88]) g.add(x, 22, x + 16, 32, 5);
+      // Props: earth revetments (open toward the runway), fuel trucks, perimeter mesh fence with
+      // gaps, sandbags at the tower.
+      for (const x of [40, 70, 100, 130]) {
+        if (x + 14 > BORDER_CLEAR) continue;
+        g.prop('wall', x, 60, x + 12, 61.5, PROP_STYLE.wall.revetment);
+        g.prop('wall', x, 61.5, x + 1.5, 72, PROP_STYLE.wall.revetment);
+        g.prop('wall', x + 10.5, 61.5, x + 12, 72, PROP_STYLE.wall.revetment);
+      }
+      for (const x of [48, 86, 124]) g.prop('car', x, 128.5, x + 5.4, 130.5, PROP_STYLE.car.fuel);
+      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 20) g.prop('fence', x, 12, x + 14, 12.5, PROP_STYLE.fence.mesh);
+      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 20) g.prop('fence', x, 176, x + 14, 176.5, PROP_STYLE.fence.mesh);
+      cornerCover(g, 129.5, 33.5, 7, 'sandbag');
+      cornerCover(g, 56, 150, 9.5, 'sandbag');
+      borderCover(g, 'sandbag');
     },
   },
 ];
@@ -248,6 +426,7 @@ export function buildMap(left: number, right: number): GameMap {
     const toWorld = (r: Rect): Rect => (side === 1 ? { ...r } : { x0: MAP_W - r.x1, y0: r.y0, x1: MAP_W - r.x0, y1: r.y1 });
     const [outer, inner] = def.points;
     const localWater: Rect[] = [];
+    const localBuildings: Rect[] = [];
     decor.push({ ...toWorld({ x0: BASE_CLEAR, y0: 0, x1: HALF, y1: MAP_H }), color: def.ground });
     const rng = makeRng(7919 * (district + 1) + 13);
     const g: Gen = {
@@ -257,8 +436,21 @@ export function buildMap(left: number, right: number): GameMap {
         if (x0 < BASE_CLEAR || x1 > BORDER_CLEAR || x1 - x0 < 1.5 || y1 - y0 < 1.5) return;
         if (intersectsCircle(r, outer[0], outer[1], POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], POINT_CLEAR)) return;
         if (localWater.some((w) => overlaps(w, r))) return;
-        const b: Building = { id: buildings.length, ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall };
+        const b: Building = { id: buildings.length, kind: 'building', ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall, style: 0 };
         b.maxHp = b.hp = buildingHp(b);
+        buildings.push(b);
+        localBuildings.push(r);
+      },
+      prop(kind, x0, y0, x1, y1, style = 0) {
+        const r = { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
+        if (r.x0 < BASE_CLEAR - 4 || r.x1 > HALF - 1 || r.y0 < 1 || r.y1 > MAP_H - 1) return;
+        if (intersectsCircle(r, outer[0], outer[1], PROP_POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], PROP_POINT_CLEAR)) return;
+        if (intersectsCircle(r, HALF, BORDER_POINT.y, PROP_POINT_CLEAR)) return;
+        if (localWater.some((w) => overlaps(w, r)) || localBuildings.some((w) => overlaps(w, r))) return;
+        const w = toWorld(r);
+        // Rubble from a prop stays on its own footprint; it never spills.
+        const b: Building = { id: buildings.length, kind, ...w, h: KIND_RULES[kind].h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: false, ruinDir: 0, tall: false, style };
+        b.maxHp = b.hp = TUNE.props[kind].hp;
         buildings.push(b);
       },
       water(x0, y0, x1, y1) { const r = { x0, y0, x1, y1 }; localWater.push(r); water.push(toWorld(r)); },

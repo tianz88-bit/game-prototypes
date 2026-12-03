@@ -2,8 +2,8 @@
 // seat a human does not take. The round in progress lives in memory; the campaign (macro map and
 // tally) is stored in Durable Object storage, so it survives restarts. A fresh object starts the
 // round at the stored front and runs it forward first, so nobody joins at minute zero.
-import { MAX_HUMANS, PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseInput } from '../../sim/protocol';
-import { TUNE, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
+import { MAX_HUMANS, PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseChoice, parseInput } from '../../sim/protocol';
+import { TUNE } from '../../sim/tune';
 import { World } from '../../sim/world';
 import { parseCampaign, type Campaign } from '../../sim/campaign';
 
@@ -59,14 +59,20 @@ export class WarRoom {
     server.accept();
     if (Number(url.searchParams.get('v')) !== PROTOCOL_VERSION) server.close(4002, 'protocol version');
     else if (this.conns.size >= MAX_HUMANS) server.close(4001, 'war full');
-    else this.join(server, url.searchParams.get('name') ?? 'Player');
+    else {
+      // The loadout rides on the connect URL so the first vehicle (spawned on the next tick, before
+      // any message could arrive) already has it.
+      const q = url.searchParams;
+      this.join(server, q.get('name') ?? 'Player', parseChoice({ v: q.get('c'), p: Number(q.get('p')), s: Number(q.get('s')) }));
+    }
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
-  private join(ws: CfSocket, rawName: string) {
+  private join(ws: CfSocket, rawName: string, loadout: ReturnType<typeof parseChoice>) {
     const w = this.war();
     const name = rawName.replace(/[^\w .-]/g, '').slice(0, 16) || 'Player';
     const p = w.addPlayer(name, false);
+    if (loadout) { p.choice = loadout.type; p.perk = loadout.perk; p.skin = loadout.skin; }
     const conn: Conn = { ws, player: p.id };
     this.conns.add(conn);
     ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w) }));
@@ -86,9 +92,12 @@ export class WarRoom {
     let m: Record<string, unknown>;
     try { m = JSON.parse(data); } catch { return; }
     if (m.t === 'i') this.world.setInput(conn.player, parseInput(m));
-    else if (m.t === 'c' && VEHICLE_TYPES.includes(m.v as VehicleType)) {
+    else if (m.t === 'c') {
+      // Unlocks live in the player's browser (no accounts, per BRIEF.md), so the server takes the
+      // loadout as sent. Perks are sidegrades, so a forged unlock buys a trade-off, not an edge.
+      const c = parseChoice(m);
       const p = this.world.players.get(conn.player);
-      if (p) p.choice = m.v as VehicleType;
+      if (c && p) { p.choice = c.type; p.perk = c.perk; p.skin = c.skin; }
     }
   }
 
