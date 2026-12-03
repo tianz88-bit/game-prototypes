@@ -3,14 +3,15 @@
 import * as THREE from 'three';
 import { TUNE, VEHICLE_TYPES, stats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
-import { BASES } from '../sim/map';
+import { BASES, buildMap, type GameMap } from '../sim/map';
+import { roundPair } from '../sim/campaign';
 import { WarScene } from './render/scene3d';
 import { Hud } from './render/hud';
 import { bindDevices, drainChoices, intents } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
 import { mountDebugPanel } from './debug/panel';
-import { loadChoice, saveChoice } from './save';
+import { loadChoice, loadOfflineCampaign, saveChoice, saveOfflineCampaign } from './save';
 import type { GameSource } from './view';
 
 const MAX_PIXEL_RATIO = 2;
@@ -29,10 +30,16 @@ let choice = loadChoice();
 let source: GameSource;
 let focus = { x: BASES[1].x, y: BASES[1].y };
 let lastVehicle = 0;
+let map: GameMap | null = null;
 
 function startOffline(note = '') {
   source?.dispose();
-  source = new LocalGame(Number(params.get('seed')) || Math.floor(Math.random() * 1e9), choice);
+  // ?front=0..6 starts the offline war at that front (playtesting a district pair); it is not saved
+  // until a round there ends.
+  const campaign = loadOfflineCampaign();
+  const front = Number(params.get('front'));
+  if (params.has('front') && Number.isInteger(front) && front >= 0 && front <= 6) campaign.front = front;
+  source = new LocalGame(Number(params.get('seed')) || Math.floor(Math.random() * 1e9), choice, campaign, saveOfflineCampaign);
   hud.status = note;
 }
 
@@ -103,14 +110,18 @@ function frame() {
   aimPoint = me ? { x: input.ax, y: input.ay } : null;
   source.update(now, input);
 
-  const reset = source.takeBuildingReset();
-  if (reset) scene.resetBuildings(reset.hp, reset.dir);
+  const reset = source.takeMapReset();
+  if (reset) {
+    const [left, right] = roundPair(reset.campaign);
+    map = buildMap(left, right);
+    scene.loadMap(map, reset.hp, reset.dir);
+  }
   for (const e of source.takeEvents()) scene.applyEvent(e, focus.x, focus.y);
 
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint);
   renderer.clear();
   renderer.render(scene.scene, scene.camera);
-  hud.draw(st, snap, (x, y, h) => scene.project(x, y, h), intents.touch);
+  hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch);
   renderer.clearDepth();
   renderer.render(hud.scene, hud.camera);
   requestAnimationFrame(frame);
@@ -120,5 +131,5 @@ requestAnimationFrame(frame);
 // Test hook for the Playwright check (read-only state).
 (window as unknown as { __warfield: () => unknown }).__warfield = () => {
   const st = source.state();
-  return { online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, collapsed: scene.buildings.city.length };
+  return { online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0 };
 };

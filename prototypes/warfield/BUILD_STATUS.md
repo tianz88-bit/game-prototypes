@@ -1,105 +1,102 @@
 ## Current milestone
 
-Milestone 1 (BRIEF.md scope order step 1), first playable build, placeholder art. All four build
-steps agreed with Tian on 3 Dec 2026 are in: the local war with bots, destruction, all 4 vehicles,
-and 16v16 netcode on a Cloudflare Worker. Not yet deployed (the branch is pushed, no PR yet) and not
-yet playtested by a person.
+Milestone 2 (BRIEF.md scope order step 2) built on top of milestone 1: the persistent campaign
+(macro map), the round-to-round territory shift, and all 8 districts. Placeholder art. Not yet
+playtested by a person. The milestone 1 Worker deploy was running on main when this was written;
+the itch.io client deploy waits for the itch.io project (Tian: later).
 
 ## What was implemented
 
-- Map: Downtown (west, Blue) + Civic Plaza (east, Red), 320 x 192 m street grid from a fixed seed.
-  Downtown has towers on split lots; Civic Plaza has a wide open square ringed by low government
-  buildings. 5 capture points: A, B (Downtown, Blue), C (border crossroads, neutral), D, E (Civic
-  Plaza, Red). A base at each end.
-- Shared game rules in `sim/` (used by both the server and the offline war):
-  - Vehicles: Tank, APC, Attack heli, Mobile AA. Twin-stick control (move in world space, the turret
-    follows the aim). The heli flies over buildings. The counter triangle is a damage table in
-    tune.json: the tank cannot hit helis, AA cannot hit ground, the heli does extra damage to tanks.
-  - Creeps: waves of 6 from each base. They walk flow fields to the nearest point their side does
-    not hold, shoot the nearest enemy they can see, and capture points.
-  - Capture points (vehicles and creeps count, helis do not), tickets (150 each, bleed from deaths,
-    lost points and holding fewer points), round end, and a new round on the same map after 10 s.
-  - Destruction: buildings have HP. The killing hit's direction sets the collapse side. The
-    footprint becomes rubble (passable, slow, cover for infantry), and a spill pile blocks vehicles
-    in the street on that side. Units in the fall zone are crushed. Flow fields rebuild on every
-    collapse, so bots and creeps reroute through new gaps.
-  - Bots: fill every empty driver seat (16 per side). They pick vehicles to fill a mix and to answer
-    enemy helis with AA, then drive to points and shoot the best target in range.
-  - Respawn: 3 s, at the held point nearest where you died, never at a point under attack. First
-    spawn is the most forward held point.
-- Client (Three.js, `src/`): placeholder primitives. Instanced building chunks fall and tumble into
-  a seeded rubble heap matching the sim's spill zone. Also tracers, shells, rockets, explosions,
-  dust, and camera shake.
-- Canvas HUD (in the WebGL canvas): tickets, point badges with capture progress, health bars,
-  vehicle cards on respawn, a "next spawn" vehicle row, the round-over banner and the version stamp.
-- Input through an intent layer: WASD/arrows + mouse aim + click/Space fire + 1-4 vehicle pick on
-  PC; dual floating touch sticks on phones (the right stick fires past the dead zone).
-- No lobby. On load the client joins the live war. If the server does not answer within 3.5 s, it
-  starts an offline war (already 75 s in) with bots and says so. `?offline=1` forces offline.
-  `?server=ws://...` points at another server.
-- Server (`server/`): Worker + one Durable Object (`WarRoom`, placed in Asia-Pacific like
-  Steroids-Alpha). It ticks at 20 Hz while anyone is connected. Binary snapshots run about 15 KB/s
-  per player, with JSON event batches. A fresh war is run forward 75 s first. 32 human seats max.
-- `?debug=1` Tweakpane panel over tune.json, with Copy JSON and Restart offline round.
-- Save: `warfield:save:v1` keeps the last vehicle picked.
-- CI: `deploy-warfield-worker.yml` (typecheck, rules test, wrangler deploy, health check) and
-  `deploy-warfield-itch.yml` (rules test, version bump, build with the Worker URL, Butler push).
-  The itch workflow skips the upload until the itch.io project exists.
-- Tests: `scripts/test-warfield-sim.mjs` (7 rules tests, including a 12-minute bot war) and
-  `scripts/screenshot-warfield.mjs` (desktop + phone, offline or against a server).
+- Campaign (`sim/campaign.ts`): a linear chain of 8 territories. Blue holds Harbor..Downtown and Red
+  holds Civic Plaza..Airfield at the start, with the front between 4 and 5. Each round's map is the
+  two territories at the front. The winner takes the loser's territory and the front moves one step
+  toward the loser. When one side holds all 8, the campaign is won, added to the tally, and reset
+  to 4-4.
+- Campaign storage: the server keeps it in Durable Object storage (it survives restarts). The
+  offline war keeps its own campaign in `warfield:save:v1`.
+- Round maps (`sim/map.ts`): Blue's district fills the west half and Red's the east half, mirrored so
+  both face the border. A/B are in Blue's district, C is on the border, and D/E are in Red's.
+  Every district has its own generator:
+  1. Harbor: water edge, quay, cranes, container yard (stacked containers collapse into piles), warehouses.
+  2. Industrial: wide streets, big factories, chimneys.
+  3. Old Town: dense blocks of small low buildings with alleys, some already in ruins (rubble cover from the start).
+  4. Downtown: towers (the destruction showcase).
+  5. Civic Plaza: wide open square ringed by government buildings.
+  6. Riverside: a river across the district with two bridges (water blocks vehicles and infantry, not helis or shots).
+  7. Suburbs: small houses on garden blocks, open streets.
+  8. Airfield: runway, taxiway, hangars, control tower, wide open.
+- Each district is seeded by its own index, so it looks the same wherever the front is.
+- HUD:
+  - The district names of the current battle.
+  - A macro strip: 8 territories coloured by owner, the two being fought outlined, plus the
+    campaign number and tally.
+  - The round-over banner says who took which district and what the next battle is, or that the
+    campaign was won and the war resets.
+- `?front=0..6` starts the offline war at that front, to playtest a specific district pair.
+- Protocol v2: welcome and reset carry the campaign; a `campaign` message announces each round result.
+- Tests: 10 rules tests, covering every front's map (reachability from both bases), district
+  features, the campaign rules (including win and reset), and a 12-minute bot war.
+
+Milestone 1 (unchanged; see PR #678):
+- 4 vehicles with the counter triangle, creep waves, capture points, tickets, and full building
+  destruction with collapse, rubble and spill.
+- Bots fill empty seats, so the war is never empty.
+- Worker netcode, with an offline fallback within 3.5 s.
+- Intent layer with WASD/mouse and dual touch sticks.
+- `?debug=1` tune panel and the version stamp.
 
 ## Key technical decisions
 
-- Collapse sync (agreed with Tian): the server sends only "building N collapsed toward direction D".
-  Every client plays the fall locally. The rubble heap is seeded by building id and direction, and
-  the sim uses the same spill rectangle for blocking, so line of sight and lanes match for everyone.
-- Same rules everywhere: the offline war runs the exact sim the server runs, so the offline mode
-  doubles as the playtest and debug path.
-- Everyone, human or bot, drives through the same input struct, so bots exercise every vehicle
-  code path.
-- Online drawing is 110 ms behind the server clock, interpolated. Events are held until the render
-  clock reaches their tick, so shots leave the barrel where the vehicle is drawn.
-- Flow fields (Dijkstra on a 4 m grid, one per point, separate vehicle and infantry layers) instead
-  of per-unit pathfinding. A full tick costs about 0.17 ms with 32 vehicles and up to 96 creeps.
-- Starting tune values are mine and are meant for Tian to tune. With bots only, a round runs about
-  5 minutes. Vehicle HP was raised and the death cost per vehicle set to 0.25 tickets, because 32
-  vehicles at 1 ticket per death ended rounds in under 2 minutes.
-- No shared package yet. Proposal: extract a renderer-agnostic `tune-panel` package. Chimera
-  Reels and Warfield now carry near-identical Tweakpane panels, and dig-kit's version is tied to
-  Phaser.
+- The client builds the round map itself from the campaign (district pair). The server only
+  sends the campaign and each building's hp and fallen direction, so a new map costs a few hundred
+  bytes.
+- One generator per district in local half-map coordinates, with automatic clearing around
+  points, the base zone and the border street. Adding a district or changing one cannot block a
+  point; a test checks every front's map is fully reachable.
+- Water is a static blocker only for ground units and nav. Helis and shots cross it, which makes
+  Riverside's bridges real chokepoints for ground forces while staying open to helis.
+- Old Town's ruins are ordinary buildings that start collapsed, using the same rubble rule as
+  destruction.
+- `TEST_TICKETS` Worker variable (testing only, never set in production) gives short rounds for
+  checking round ends on `wrangler dev`, like Steroids-Alpha's `TEST_SHIP_HP`.
+- `buildings.minHp` lowered from 600 to 120 (my own starting value), so containers, sheds and houses
+  break in one or two shells. Big buildings are unaffected.
 
 ## Open questions
 
-- Bots in empty vehicle seats: agreed in chat on 3 Dec 2026 and built. BRIEF.md only says humans
-  play in vehicles, so BRIEF.md may need updating to cover bot-filled seats.
+- Bots in empty vehicle seats: agreed in chat on 3 Dec 2026. BRIEF.md says only humans play in
+  vehicles, so BRIEF.md may need updating to cover bot-filled seats.
 - Collapse model (server event + client animation + seeded rubble): agreed in chat. BRIEF.md may
   need a line on it.
-- After a round ends, milestone 1 starts a new round on the same map (the territory shift is
-  milestone 2). BRIEF.md is silent on this for milestone 1, so BRIEF.md may need updating.
-- The itch.io project name is assumed to be `daily-daily-games/warfield`. It needs creating (HTML
-  game) before the client can deploy.
-- Ticket bleed values (vehicle death 0.25, creep death 0.1, lost point 3, 0.12/s per point behind)
-  are placeholders. BRIEF.md only fixes the 150 starting tickets.
-- Hub link: not added (the brief does not ask). Add one?
-- Player names: everyone is "Player" (no naming UI, since the brief has no lobby).
+- Side names and orientation: BRIEF.md does not name the two sides. I used Blue (west, starts with
+  Harbor..Downtown) and Red (east, Civic Plaza..Airfield). BRIEF.md may need updating if they
+  should have names.
+- Scope step 3 (more maps, jeep / transport heli, progression) needs a decision before it can be
+  built. Transport is listed under "Out of scope for now" and was cut for v1, and "progression" is
+  not defined. BRIEF.md needs updating before step 3.
+- Art pass: BRIEF.md says the Chimera Reels style goes on once the loop is confirmed. Waiting on a
+  playtest to confirm the loop.
+- The itch.io project name is assumed to be `daily-daily-games/warfield` (Tian creates it later).
+- Ticket bleed values are my starting placeholders. BRIEF.md only fixes the 150 starting tickets.
+- Hub link: not added (not asked for).
 
 ## Known issues
 
 - No client-side prediction for your own vehicle online: input lag is about 110 ms plus the round
-  trip. Offline has 50 ms.
-- Tall buildings between the camera and your vehicle can hide it. The yellow ring under you draws
-  on top as a stopgap.
-- Verified locally only (wrangler dev + Playwright with a software renderer). Not yet run on the
-  deployed Worker or on a real phone.
-- A Durable Object restart loses the war in progress (a new one starts already 75 s in). Fine for
-  milestone 1, since the campaign is milestone 2.
+  trip.
+- Tall buildings can hide your vehicle; the yellow ring under it draws on top as a stopgap.
+- Verified locally only (wrangler dev + Playwright with a software renderer). Not yet checked on the
+  deployed Worker or a real phone.
+- A Durable Object restart loses the round in progress (the campaign is kept). The new round starts
+  already 75 s in.
 - A 33rd player is turned away by the server and falls back to the offline war.
-- Debug panel edits change only the offline war; the server keeps its own copy of the values.
+- Debug panel edits change only the offline war.
 
 ## Next proposed step
 
-- Tian: create the itch.io project, then merge. The Worker deploys with the existing Cloudflare
-  secrets, and the client deploys once the project exists.
-- First playtest on phones and desktop, then tune vehicle stats, creep strength and ticket bleed
-  in tune.json.
-- Then: own-vehicle prediction online, and the Chimera Reels art pass once the loop is confirmed.
+- Playtest on phones and desktop (online once the Worker is live; `?offline=1&front=N` for any
+  district pair). Then tune vehicles, creeps and ticket bleed in tune.json.
+- Once the loop is confirmed: the Chimera Reels art pass (toon materials, outlines) on vehicles,
+  creeps and buildings.
+- Own-vehicle prediction online.
+- Brief update for scope step 3 (transport vehicles vs. the v1 cut, what progression means).

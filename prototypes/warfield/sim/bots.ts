@@ -1,7 +1,7 @@
 // Vehicle bots. They fill every empty driver seat so the war is always full, and they drive
 // through the same PlayerInput a human sends: pick a point to fight for, follow the flow field
 // there (helis fly straight), and shoot the best target their weapon can hurt.
-import { BASES, POINTS, type Side } from './map';
+import { BASES, type Side } from './map';
 import { TUNE, VEHICLE_TYPES, stats, type VehicleType } from './tune';
 import { frontPoint, type Player, type PlayerInput, type Vehicle, type World } from './world';
 
@@ -45,10 +45,11 @@ export function pickVehicle(w: World, side: Side): VehicleType {
 function chooseGoal(w: World, v: Vehicle): number {
   let best = -1, bd = Infinity;
   const layer = 'veh';
-  for (let i = 0; i < POINTS.length; i++) {
+  const points = w.map.points;
+  for (let i = 0; i < points.length; i++) {
     const ps = w.points[i];
     if (ps.owner === v.side && !ps.contested) continue;
-    const d = v.type === 'heli' ? Math.hypot(POINTS[i].x - v.x, POINTS[i].y - v.y) / 4 : w.nav.dist(layer, i, v.x, v.y);
+    const d = v.type === 'heli' ? Math.hypot(points[i].x - v.x, points[i].y - v.y) / 4 : w.nav.dist(layer, i, v.x, v.y);
     // Spread out: bots weigh a little randomness so they do not all pick the same point.
     const score = d * (0.8 + w.rng() * 0.5);
     if (score < bd) { bd = score; best = i; }
@@ -95,7 +96,7 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
   const hasTarget = !Number.isNaN(tx);
 
   // Movement toward the goal point.
-  const pt = POINTS[b.goal] ?? BASES[v.side];
+  const pt = w.map.points[b.goal] ?? BASES[v.side];
   const toPt = Math.hypot(pt.x - v.x, pt.y - v.y);
   let mx = 0, my = 0;
   if (v.type === 'heli') {

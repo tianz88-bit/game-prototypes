@@ -3,7 +3,7 @@
 //   'inf' (creep infantry):  only standing buildings block; infantry climb over spills.
 // Collapsed footprints are passable but cost more (rubble). Rebuilt whenever a building falls,
 // which is how destruction opens and closes lanes for everyone, bots included.
-import { MAP_H, MAP_W, POINTS, inRect, type Building } from './map';
+import { MAP_H, MAP_W, inRect, type Building, type PointDef, type Rect } from './map';
 
 export const CELL = 4;
 export const COLS = MAP_W / CELL;
@@ -19,7 +19,10 @@ export class Nav {
   /** fields[layer][point] = distance to that point per cell (Infinity where unreachable). */
   readonly fields: Record<Layer, Float64Array[]> = { veh: [], inf: [] };
 
-  rebuild(buildings: Building[]) {
+  private points: PointDef[] = [];
+
+  rebuild(buildings: Building[], water: Rect[], points: PointDef[]) {
+    this.points = points;
     for (const layer of ['veh', 'inf'] as Layer[]) {
       const g = this.grid[layer];
       g.fill(0);
@@ -28,6 +31,8 @@ export class Nav {
         for (let c = 0; c < COLS; c++) {
           const x = (c + 0.5) * CELL, y = (r + 0.5) * CELL;
           let v = 0;
+          for (const w of water) if (inRect(w, x, y, pad)) v = 1;
+          if (v) { g[r * COLS + c] = v; continue; }
           for (const b of buildings) {
             if (!b.collapsed) { if (inRect(b, x, y, pad)) { v = 1; break; } }
             else {
@@ -38,7 +43,7 @@ export class Nav {
           g[r * COLS + c] = v;
         }
       }
-      this.fields[layer] = POINTS.map((p) => this.field(g, p.x, p.y));
+      this.fields[layer] = points.map((p) => this.field(g, p.x, p.y));
     }
   }
 
@@ -85,7 +90,7 @@ export class Nav {
       if (f[i] === 0 || f[i] === Infinity) {
         if (f[i] === 0) return null;
         // Stuck in a blocked cell with no better neighbour: head for the point directly.
-        const p = POINTS[point];
+        const p = this.points[point];
         const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
         return { x: dx / d, y: dy / d };
       }

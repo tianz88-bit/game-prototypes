@@ -4,7 +4,7 @@
 // uses for blocking, so what you see is what blocks you. The heap is seeded by building id and
 // direction, so every client draws the same rubble.
 import * as THREE from 'three';
-import { buildCity, spillRect, type Building } from '../../sim/map';
+import { spillRect, type Building } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
 
 interface Chunk {
@@ -18,13 +18,25 @@ interface Chunk {
   base: THREE.Color;
 }
 
-const DOWNTOWN = ['#8f9aa7', '#a7adb8', '#7d8896', '#b9ad9b', '#9ba7b4', '#8a8f99'];
-const CIVIC = ['#dccfae', '#cfc29f', '#e4d9c0', '#d4c6a4'];
+/** Building colours per district (Harbor .. Airfield), placeholder palette. */
+const PALETTES: string[][] = [
+  ['#c4563f', '#3f78a8', '#d8a23a', '#5b8f5a', '#8b5a9c', '#b8b2a6'], // Harbor: containers, warehouses
+  ['#8a7f73', '#9c8f7f', '#7a6f63', '#a39889'], // Industrial
+  ['#c9a27a', '#b88d68', '#d6b48c', '#a87d5c', '#c4987a'], // Old Town
+  ['#8f9aa7', '#a7adb8', '#7d8896', '#b9ad9b', '#9ba7b4', '#8a8f99'], // Downtown
+  ['#dccfae', '#cfc29f', '#e4d9c0', '#d4c6a4'], // Civic Plaza
+  ['#a99c8a', '#b7a78f', '#9b8d7b', '#c0b29c'], // Riverside
+  ['#e0d2b8', '#d9c2a3', '#c9d6dc', '#e6c9b5', '#d2dcc4'], // Suburbs
+  ['#9aa3a8', '#b0b6b8', '#8c959b'], // Airfield
+];
+const TALL = '#5d6670';
 const FALL_SEC = 1.7;
 
 export class BuildingsView {
   readonly mesh: THREE.InstancedMesh;
   readonly city: Building[];
+  private readonly geo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   private chunks: Chunk[] = [];
   /** First chunk index and count per building. */
   private ranges: [number, number][] = [];
@@ -39,15 +51,15 @@ export class BuildingsView {
   private readonly c = new THREE.Color();
   onDust: (x: number, y: number, size: number) => void = () => {};
 
-  constructor() {
-    this.city = buildCity();
+  constructor(city: Building[]) {
+    this.city = city;
     const rng = makeRng(99);
     for (const b of this.city) {
       const w = b.x1 - b.x0, d = b.y1 - b.y0;
       const nx = Math.max(1, Math.round(w / 5.5)), nz = Math.max(1, Math.round(d / 5.5)), ny = Math.max(2, Math.round(b.h / 4.2));
       const cw = w / nx, cd = d / nz, ch = b.h / ny;
-      const pal = b.district === 0 ? DOWNTOWN : CIVIC;
-      const col = new THREE.Color(pal[Math.floor(rng() * pal.length)]);
+      const pal = PALETTES[b.district] ?? PALETTES[3];
+      const col = new THREE.Color(b.tall ? TALL : pal[Math.floor(rng() * pal.length)]);
       const start = this.chunks.length;
       for (let iy = 0; iy < ny; iy++) {
         for (let ix = 0; ix < nx; ix++) {
@@ -68,9 +80,8 @@ export class BuildingsView {
       this.hp.push(1);
       this.fall.push(-1);
     }
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    this.mesh = new THREE.InstancedMesh(geo, mat, this.chunks.length);
+    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, Math.max(1, this.chunks.length));
+    this.mesh.count = this.chunks.length;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -133,6 +144,12 @@ export class BuildingsView {
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  dispose() {
+    this.mesh.dispose();
+    this.geo.dispose();
+    this.mat.dispose();
   }
 
   hit(id: number, hp: number) {

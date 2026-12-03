@@ -1,7 +1,7 @@
 // The 3D battlefield, placeholder-first: coloured primitives only (art comes after the loop is
 // confirmed). Top-down camera, angled so building height reads. Sim (x, y) maps to three (x, 0, y).
 import * as THREE from 'three';
-import { BASES, MAP_H, MAP_W, POINTS, STREETS_X, STREETS_Y, STREET_W, BORDER_X, type Side } from '../../sim/map';
+import { BASES, MAP_H, MAP_W, type GameMap, type Rect, type Side } from '../../sim/map';
 import { TUNE, stats, type VehicleType } from '../../sim/tune';
 import type { PointState, WorldEvent } from '../../sim/world';
 import type { Snapshot, VVehicle } from '../view';
@@ -20,7 +20,10 @@ interface Tracer { age: number; i: number }
 export class WarScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(TUNE.camera.fov, 1, 1, 700);
-  readonly buildings = new BuildingsView();
+  buildings: BuildingsView | null = null;
+  private mapGroup: THREE.Group | null = null;
+  /** District pair of the loaded map, e.g. '3-4'. */
+  mapKey = '';
   private readonly sun = new THREE.DirectionalLight('#fff4e0', 2.2);
   private vehicles = new Map<number, VehicleMesh>();
   private creeps: THREE.InstancedMesh;
@@ -62,10 +65,6 @@ export class WarScene {
     sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110; sc.near = 10; sc.far = 400;
     this.sun.shadow.bias = -0.0006;
     this.scene.add(this.sun, this.sun.target);
-    this.buildGround();
-    this.scene.add(this.buildings.mesh);
-    this.buildings.onDust = (x, y, size) => this.dust(x, y, size);
-
     this.creeps = new THREE.InstancedMesh(this.geo.box, new THREE.MeshLambertMaterial({ color: '#ffffff' }), MAX_CREEPS);
     this.creeps.castShadow = true;
     this.creeps.frustumCulled = false;
@@ -79,7 +78,56 @@ export class WarScene {
     this.tracerLines.frustumCulled = false;
     this.scene.add(this.tracerLines);
 
-    for (const p of POINTS) {
+    // Drawn over everything, so your vehicle stays findable behind tall buildings.
+    this.meRing = new THREE.Mesh(new THREE.RingGeometry(3.6, 4.4, 32), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.9, depthTest: false }));
+    this.meRing.renderOrder = 10;
+    this.meRing.rotation.x = -Math.PI / 2;
+    this.meRing.visible = false;
+    this.scene.add(this.meRing);
+  }
+
+  /** Build (or rebuild, on a new round) the map: ground, water, buildings, points. */
+  loadMap(map: GameMap, hp: number[], dir: number[]) {
+    if (this.mapGroup) {
+      this.scene.remove(this.mapGroup);
+      this.mapGroup.traverse((o) => {
+        if (o instanceof THREE.Mesh) { if (o.geometry !== this.geo.box) o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      });
+      this.buildings?.dispose();
+    }
+    const group = new THREE.Group();
+    this.mapGroup = group;
+    this.mapKey = map.districts.join('-');
+    const flat = (r: Rect, color: string, y: number, opacity = 1) => {
+      const m = new THREE.Mesh(this.geo.box, new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity }));
+      m.scale.set(r.x1 - r.x0, 0.2, r.y1 - r.y0);
+      m.position.set((r.x0 + r.x1) / 2, y, (r.y0 + r.y1) / 2);
+      m.receiveShadow = true;
+      group.add(m);
+      return m;
+    };
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshLambertMaterial({ color: '#2a2e33' }));
+    outside.rotation.x = -Math.PI / 2;
+    outside.position.set(MAP_W / 2, -0.15, MAP_H / 2);
+    group.add(outside);
+    flat({ x0: 0, y0: 0, x1: MAP_W, y1: MAP_H }, '#454a51', -0.1); // streets
+    // District ground first (full half), then yards / plazas / runways on top, slightly higher each.
+    map.decor.forEach((d, i) => flat(d, d.color, i === 0 || i === map.decor.findIndex((x) => x.x0 >= MAP_W / 2) ? -0.02 : 0.0 + Math.min(0.08, i * 0.0005), 1));
+    for (const w of map.water) {
+      const m = flat(w, '#2f6f9e', 0.05, 0.92);
+      (m.material as THREE.MeshLambertMaterial).emissive = new THREE.Color('#0d2a40');
+    }
+    for (const s of [1, 2] as Side[]) {
+      const b = BASES[s];
+      flat({ x0: b.x - 11, y0: b.y - 30, x1: b.x + 11, y1: b.y + 30 }, SIDE_DARK[s], 0.1, 0.65);
+    }
+    flat({ x0: MAP_W / 2 - 0.3, y0: 0, x1: MAP_W / 2 + 0.3, y1: MAP_H }, '#d9c36a', 0.12); // district border
+    this.buildings = new BuildingsView(map.buildings.map((b) => ({ ...b })));
+    this.buildings.onDust = (x, y, size) => this.dust(x, y, size);
+    this.buildings.reset(hp, dir);
+    group.add(this.buildings.mesh);
+    this.pointRings = [];
+    for (const p of map.points) {
       const r = TUNE.capture.radius;
       const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.9, r, 48), new THREE.MeshBasicMaterial({ color: NEUTRAL, transparent: true, opacity: 0.9 }));
       ring.rotation.x = -Math.PI / 2;
@@ -94,50 +142,12 @@ export class WarScene {
       flag.scale.set(3, 1.8, 0.15);
       flag.position.set(p.x + 1.6, 8, p.y);
       flag.castShadow = true;
-      this.scene.add(ring, fill, pole, flag);
+      group.add(ring, fill, pole, flag);
       this.pointRings.push({ ring, fill, flag });
     }
-    // Drawn over everything, so your vehicle stays findable behind tall buildings.
-    this.meRing = new THREE.Mesh(new THREE.RingGeometry(3.6, 4.4, 32), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.9, depthTest: false }));
-    this.meRing.renderOrder = 10;
-    this.meRing.rotation.x = -Math.PI / 2;
-    this.meRing.visible = false;
-    this.scene.add(this.meRing);
-  }
-
-  private buildGround() {
-    const flat = (w: number, d: number, color: string, x: number, z: number, y: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), new THREE.MeshLambertMaterial({ color }));
-      m.position.set(x, y, z);
-      m.receiveShadow = true;
-      this.scene.add(m);
-      return m;
-    };
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshLambertMaterial({ color: '#2a2e33' }));
-    outside.rotation.x = -Math.PI / 2;
-    outside.position.set(MAP_W / 2, -0.15, MAP_H / 2);
-    this.scene.add(outside);
-    flat(MAP_W, MAP_H, '#454a51', MAP_W / 2, MAP_H / 2, -0.1); // asphalt
-    // Sidewalk blocks between streets; the Civic square in pale stone.
-    const xs = [0, ...STREETS_X, MAP_W], ys = [0, ...STREETS_Y, MAP_H];
-    for (let i = 0; i < xs.length - 1; i++) {
-      for (let j = 0; j < ys.length - 1; j++) {
-        const x0 = xs[i] + (i > 0 ? STREET_W / 2 : 0), x1 = xs[i + 1] - (i < xs.length - 2 ? STREET_W / 2 : 0);
-        const y0 = ys[j] + (j > 0 ? STREET_W / 2 : 0), y1 = ys[j + 1] - (j < ys.length - 2 ? STREET_W / 2 : 0);
-        if (i === 0 || i === xs.length - 2) continue; // base zones stay open ground
-        const civic = (x0 + x1) / 2 >= BORDER_X;
-        flat(x1 - x0, y1 - y0, civic ? '#8d877a' : '#70757d', (x0 + x1) / 2, (y0 + y1) / 2, 0);
-      }
-    }
-    flat(68, 68, '#cbc2ab', 200, 76, 0.02); // Civic square
-    for (const s of [1, 2] as Side[]) {
-      const b = BASES[s];
-      const pad = flat(22, 60, SIDE_DARK[s], b.x, b.y, 0.03);
-      (pad.material as THREE.MeshLambertMaterial).transparent = true;
-      (pad.material as THREE.MeshLambertMaterial).opacity = 0.65;
-    }
-    // District border line.
-    flat(0.6, MAP_H, '#d9c36a', BORDER_X, MAP_H / 2, 0.05);
+    this.scene.add(group);
+    // Clear effects that belonged to the old map.
+    for (const id of [...this.vehicles.keys()]) this.dropVehicle(id);
   }
 
   // ------------------------------------------------------------------ units
@@ -254,10 +264,12 @@ export class WarScene {
         if (d < 30) this.shake = Math.max(this.shake, (e.size / 5) * (1 - d / 30) * 0.8);
         break;
       }
-      case 'bhit': this.buildings.hit(e.id, e.hp); break;
+      case 'bhit': this.buildings?.hit(e.id, e.hp); break;
       case 'collapse': {
+        if (!this.buildings) break;
         this.buildings.collapse(e.id, e.dir);
         const b = this.buildings.city[e.id];
+        if (!b) break;
         const d = Math.hypot((b.x0 + b.x1) / 2 - meX, (b.y0 + b.y1) / 2 - meY);
         this.shake = Math.max(this.shake, 1.6 * Math.max(0, 1 - d / 90));
         break;
@@ -290,7 +302,7 @@ export class WarScene {
 
   update(dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null) {
     this.time += dt;
-    this.buildings.update(dt);
+    this.buildings?.update(dt);
     if (snap) this.drawUnits(snap, myVehicle);
     if (points) this.drawPoints(points);
     this.drawFx(dt);
@@ -337,6 +349,7 @@ export class WarScene {
   private drawPoints(points: PointState[]) {
     for (let i = 0; i < points.length; i++) {
       const ps = points[i], r = this.pointRings[i];
+      if (!r) continue;
       const owner = ps.owner ? SIDE_COL[ps.owner] : NEUTRAL;
       (r.ring.material as THREE.MeshBasicMaterial).color.set(ps.contested && Math.sin(this.time * 10) > 0 ? '#ffe14d' : owner);
       (r.flag.material as THREE.MeshLambertMaterial).color.set(owner);
@@ -439,7 +452,4 @@ export class WarScene {
     return { x: this.tmpV.x, y: this.tmpV.y, visible: this.tmpV.z < 1 };
   }
 
-  resetBuildings(hp: number[], dir: number[]) {
-    this.buildings.reset(hp, dir);
-  }
 }

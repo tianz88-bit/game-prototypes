@@ -124,7 +124,7 @@
   },
   "buildings": {
     "hpPerCubicMeter": 0.6,
-    "minHp": 600,
+    "minHp": 120,
     "spillDepth": 8,
     "spillWidthFrac": 0.7,
     "rubbleSpeedMult": 0.6

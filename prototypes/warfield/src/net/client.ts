@@ -4,7 +4,8 @@
 import { PROTOCOL_VERSION, decodeSnapshot, type SnapshotMsg } from '../../sim/protocol';
 import { TUNE, type VehicleType } from '../../sim/tune';
 import type { PlayerInput, WorldEvent } from '../../sim/world';
-import { SnapshotBuffer, type GameSource, type GameState, type Snapshot } from '../view';
+import { SnapshotBuffer, type GameSource, type GameState, type MapReset, type Snapshot } from '../view';
+import { newCampaign, parseCampaign, type Campaign, type RoundResult } from '../../sim/campaign';
 
 /** The server address: ?server=ws://... for local testing, else the one baked in at build time. */
 export function serverUrl(): string {
@@ -20,7 +21,9 @@ export class NetGame implements GameSource {
   /** Events waiting for the render clock to reach their tick, so shots leave the barrel as drawn. */
   private events: { t: number; e: WorldEvent[] }[] = [];
   private renderT = -Infinity;
-  private reset: { hp: number[]; dir: number[] } | null = null;
+  private reset: MapReset | null = null;
+  private campaign: Campaign = newCampaign();
+  private result: RoundResult | null = null;
   private welcomed = false;
   private failed = false;
   /** Server ms minus local ms, smoothed. */
@@ -66,10 +69,17 @@ export class NetGame implements GameSource {
     if (m.t === 'welcome') {
       this.welcomed = true;
       clearTimeout(this.timer);
-      this.reset = m.b as { hp: number[]; dir: number[] };
+      this.campaign = parseCampaign(m.c);
+      this.result = (m.r as RoundResult | null) ?? null;
+      this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
       this.send({ t: 'c', v: this.choice });
     } else if (m.t === 'reset') {
-      this.reset = m.b as { hp: number[]; dir: number[] };
+      this.campaign = parseCampaign(m.c);
+      this.result = null;
+      this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
+    } else if (m.t === 'campaign') {
+      this.campaign = parseCampaign(m.c);
+      this.result = (m.r as RoundResult | null) ?? null;
     } else if (m.t === 'ev') {
       this.events.push({ t: Number(m.k) * (1000 / TUNE.net.tickHz), e: m.e as WorldEvent[] });
     }
@@ -100,7 +110,7 @@ export class NetGame implements GameSource {
   state(): GameState | null {
     const s = this.last;
     if (!s) return null;
-    return { points: s.points, tickets: s.tickets, phase: s.phase, winner: s.winner, round: s.round, overLeft: s.overLeft, me: s.me, humans: s.humans, online: true };
+    return { points: s.points, tickets: s.tickets, phase: s.phase, winner: s.winner, round: s.round, overLeft: s.overLeft, me: s.me, humans: s.humans, online: true, campaign: this.campaign, result: s.phase === 'over' ? this.result : null };
   }
 
   takeEvents(): WorldEvent[] {
@@ -109,7 +119,7 @@ export class NetGame implements GameSource {
     return this.events.splice(0, n).flatMap((x) => x.e);
   }
 
-  takeBuildingReset() {
+  takeMapReset() {
     const r = this.reset;
     this.reset = null;
     return r;

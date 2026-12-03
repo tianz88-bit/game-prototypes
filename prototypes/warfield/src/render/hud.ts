@@ -2,7 +2,8 @@
 // inside the WebGL canvas as a full-screen textured quad (no DOM UI). Owns the button layout and
 // answers hit tests for the pointer device.
 import * as THREE from 'three';
-import { POINTS, SIDE_NAMES, type Side } from '../../sim/map';
+import { SIDE_NAMES, districtName, type GameMap, type Side } from '../../sim/map';
+import { TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import { VERSION_STAMP } from '../version.generated';
 import { STICK_R, sticks } from '../input/intents';
@@ -51,7 +52,7 @@ export class Hud {
     return null;
   }
 
-  draw(st: GameState | null, snap: Snapshot | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean) {
+  draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, W, H);
@@ -66,7 +67,7 @@ export class Hud {
     c.textBaseline = 'top';
     c.fillText(VERSION_STAMP, 4, 3);
 
-    if (!st) {
+    if (!st || !map) {
       this.label(W / 2, H / 2, this.status || 'Joining the war...', 18, '#ffffff', 'center');
       this.flush();
       return;
@@ -85,12 +86,12 @@ export class Hud {
         c.fillRect(s.x - bw / 2, s.y, bw * Math.max(0, Math.min(1, v.hp)), 3);
       }
     }
-    for (let i = 0; i < POINTS.length; i++) {
-      const p = project(POINTS[i].x, POINTS[i].y, 11);
+    for (let i = 0; i < map.points.length; i++) {
+      const p = project(map.points[i].x, map.points[i].y, 11);
       if (!p.visible) continue;
       const s = toPx(p);
       const ps = st.points[i];
-      this.badge(s.x, s.y, POINTS[i].name, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8', 13, ps.contested);
+      this.badge(s.x, s.y, map.points[i].name, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8', 13, ps.contested);
     }
 
     // Top bar: tickets and points.
@@ -107,12 +108,14 @@ export class Hud {
       else c.fillRect(x, top + 16, barW * frac, 8);
       this.label(side === 1 ? x + barW : x, top, `${SIDE_NAMES[side]} ${Math.ceil(t)}`, 13, '#ffffff', side === 1 ? 'right' : 'left');
     }
-    for (let i = 0; i < POINTS.length; i++) {
+    for (let i = 0; i < map.points.length; i++) {
       const ps = st.points[i];
-      this.badge(mid + (i - 2) * 34, top + 14, POINTS[i].name, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
+      this.badge(mid + (i - 2) * 34, top + 14, map.points[i].name, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
     }
     const youSide = `You: ${SIDE_NAMES[st.me.side]}`;
-    this.label(mid, top + 34, `${youSide} · ${st.online ? `online · ${st.humans[1] + st.humans[2]} ${st.humans[1] + st.humans[2] === 1 ? 'player' : 'players'}` : 'offline (bots)'}`, 11, 'rgba(255,255,255,0.75)', 'center');
+    this.macro(st, map, small ? 8 : 12, top + (small ? 86 : 40), small);
+    this.label(mid, top + 34, `${districtName(map.districts[0])} vs ${districtName(map.districts[1])}`, 12, '#ffe9a8', 'center');
+    this.label(mid, small ? H - 14 : top + 50, `${youSide} · ${st.online ? `online · ${st.humans[1] + st.humans[2]} ${st.humans[1] + st.humans[2] === 1 ? 'player' : 'players'}` : 'offline (bots)'}`, 11, 'rgba(255,255,255,0.75)', 'center');
 
     // Bottom-left: my vehicle.
     const meV = snap?.vehicles.find((v) => v.id === st.me.vehicle);
@@ -150,17 +153,25 @@ export class Hud {
     }
 
     if (st.phase === 'over' && st.winner) {
-      c.fillStyle = 'rgba(0,0,0,0.45)';
-      c.fillRect(0, H * 0.36, W, 74);
-      this.label(mid, H * 0.36 + 12, `${SIDE_NAMES[st.winner]} wins round ${st.round}`, 26, SIDE_COL[st.winner], 'center');
-      this.label(mid, H * 0.36 + 46, `Next round in ${Math.ceil(st.overLeft)}s`, 14, '#ffffff', 'center');
+      const r = st.result;
+      c.fillStyle = 'rgba(0,0,0,0.5)';
+      c.fillRect(0, H * 0.34, W, 98);
+      const head = r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
+      this.label(mid, H * 0.34 + 10, head, small ? 22 : 26, SIDE_COL[st.winner], 'center');
+      if (r?.campaignWon) {
+        this.label(mid, H * 0.34 + 44, `${SIDE_NAMES[st.winner]} holds all ${TERRITORIES} districts and wins campaign ${st.campaign.number - 1}! The war resets to 4-4.`, 13, '#ffe14d', 'center');
+      } else {
+        const [l, rr] = [st.campaign.front, st.campaign.front + 1];
+        this.label(mid, H * 0.34 + 44, `The front moves: next battle ${districtName(l)} vs ${districtName(rr)}`, 13, '#ffffff', 'center');
+      }
+      this.label(mid, H * 0.34 + 70, `Next round in ${Math.ceil(st.overLeft)}s`, 12, 'rgba(255,255,255,0.8)', 'center');
     }
 
     if (performance.now() < this.hintUntil && !dead) {
       const hint = touch ? 'Left thumb: drive · Right thumb: aim and fire' : 'WASD drive · mouse aim · click fire · 1-4 pick vehicle';
       this.label(mid, H - 26, hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
-    if (this.status) this.label(mid, top + 50, this.status, 12, '#ffd27a', 'center');
+    if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
 
     // Touch sticks.
     for (const s of [sticks.move, sticks.aim]) {
@@ -172,6 +183,26 @@ export class Hud {
       c.beginPath(); c.arc(s.x, s.y, 20, 0, Math.PI * 2); c.fill();
     }
     this.flush();
+  }
+
+  /** The macro map: the 8-district chain, coloured by owner, with the front marked; and the tally. */
+  private macro(st: GameState, map: GameMap, x: number, y: number, small: boolean) {
+    const c = this.ctx;
+    const w = small ? 15 : 20, h = small ? 9 : 11, gap = 2;
+    for (let i = 0; i < TERRITORIES; i++) {
+      const o = owner(st.campaign, i);
+      const fighting = i === map.districts[0] || i === map.districts[1];
+      c.fillStyle = SIDE_COL[o];
+      c.globalAlpha = fighting ? 1 : 0.6;
+      c.fillRect(x + i * (w + gap), y, w, h);
+      c.globalAlpha = 1;
+      if (fighting) {
+        c.strokeStyle = '#ffe14d'; c.lineWidth = 1.5;
+        c.strokeRect(x + i * (w + gap) - 1, y - 1, w + 2, h + 2);
+      }
+    }
+    const t = st.campaign.tally;
+    this.label(x, y + h + 3, `Campaign ${st.campaign.number} · won B ${t[1]} : R ${t[2]}`, 10, 'rgba(255,255,255,0.7)', 'left');
   }
 
   private flush() {
