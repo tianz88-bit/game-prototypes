@@ -17,8 +17,12 @@ import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { sfx } from './audio/sfx';
 import type { GameSource } from './view';
 
-// Pixel ratio cap per graphics setting (repo DPR rule): sharp on phones without paying for 3x.
+// Pixel ratio caps (repo DPR rule). The 3D scene is capped per graphics setting, so phones do not
+// pay 3x fill rate for it; the HUD (text, bars, buttons) draws at the screen's own ratio up to
+// UI_MAX_PIXEL_RATIO, so text stays sharp on every screen. When the scene's ratio is lower, it renders
+// into an offscreen target that is scaled up behind the HUD.
 const MAX_PIXEL_RATIO = { high: 2, low: 1.5 };
+const UI_MAX_PIXEL_RATIO = 3;
 const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.autoClear = false;
@@ -72,13 +76,35 @@ function start() {
 }
 start();
 
+/** The 3D scene at a lower pixel ratio than the HUD: an offscreen target, drawn with one quad. */
+let sceneTarget: THREE.WebGLRenderTarget | null = null;
+const blitScene = new THREE.Scene();
+const blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const blitMat = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false });
+blitScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blitMat));
+
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[settings.quality]);
-  renderer.setPixelRatio(dpr);
+  const device = window.devicePixelRatio || 1;
+  const ui = Math.min(device, UI_MAX_PIXEL_RATIO);
+  const world = Math.min(device, MAX_PIXEL_RATIO[settings.quality]);
+  renderer.setPixelRatio(ui);
   renderer.setSize(w, h);
   scene.setAspect(w / h);
-  hud.resize(w, h, dpr);
+  hud.resize(w, h, ui);
+  if (world < ui - 0.01) {
+    const tw = Math.max(1, Math.round(w * world)), th = Math.max(1, Math.round(h * world));
+    if (!sceneTarget) {
+      sceneTarget = new THREE.WebGLRenderTarget(tw, th, { samples: 4 });
+      sceneTarget.texture.colorSpace = THREE.SRGBColorSpace;
+      blitMat.map = sceneTarget.texture;
+      blitMat.needsUpdate = true;
+    } else sceneTarget.setSize(tw, th);
+  } else if (sceneTarget) {
+    sceneTarget.dispose();
+    sceneTarget = null;
+    blitMat.map = null;
+  }
 }
 window.addEventListener('resize', resize);
 resize();
@@ -219,9 +245,18 @@ function frame() {
 
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint);
   renderer.info.reset();
-  renderer.clear();
-  renderer.render(scene.scene, scene.camera);
-  hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch);
+  if (sceneTarget) {
+    renderer.setRenderTarget(sceneTarget);
+    renderer.clear();
+    renderer.render(scene.scene, scene.camera);
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(blitScene, blitCamera);
+  } else {
+    renderer.clear();
+    renderer.render(scene.scene, scene.camera);
+  }
+  hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch, intents.touch ? null : intents.aimScreen);
   renderer.clearDepth();
   renderer.render(hud.scene, hud.camera);
   requestAnimationFrame(frame);
