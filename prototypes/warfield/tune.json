@@ -147,5 +147,15 @@
     "snapshotHz": 20,
     "interpDelayMs": 110,
     "connectTimeoutMs": 3500
+  },
+  "fx": {
+    "treadDustSec": 0.18,
+    "smokeBelowHp": 0.45,
+    "wreckSec": 7
+  },
+  "audio": {
+    "volume": 0.7,
+    "engine": 0.35,
+    "hearRange": 70
   }
 }

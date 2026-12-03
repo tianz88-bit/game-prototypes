@@ -4,9 +4,11 @@
 //   aimScreen pointer aim in CSS px (mouse), or null
 //   aimDir    stick aim direction (screen space), or null
 //   primary   fire held
-//   choose    vehicle picked for the next spawn (0 Tank, 1 APC, 2 Heli, 3 AA)
-//   pause     reserved (no pause in a live war)
-// PC: WASD / arrows move, mouse aims, click (or Space) fires, 1-4 choose.
+//   actions   UI actions, drained once per frame: 'choose:0'..'choose:3' (vehicle for the next
+//             spawn: Tank, APC, Heli, AA), 'menu' (the pause intent: opens or closes the menu; the
+//             live war never pauses), 'sound', 'quality', 'help', 'close', 'outside' (a tap off
+//             an open menu panel)
+// PC: WASD / arrows move, mouse aims, click (or Space) fires, 1-4 choose, Esc or P menu, M sound.
 // Touch: left half is a floating move stick; right half is a floating aim stick that fires while
 // pushed past the dead zone. Taps on HUD buttons go to `hitTest` first.
 
@@ -22,10 +24,12 @@ export interface Stick { id: number; ox: number; oy: number; x: number; y: numbe
 
 export const intents: Intents = { move: { x: 0, y: 0 }, aimScreen: null, aimDir: null, primary: false, touch: false };
 export const sticks: { move: Stick | null; aim: Stick | null } = { move: null, aim: null };
-const choiceQueue: number[] = [];
+const actionQueue: string[] = [];
+/** Called on any key or pointer press (audio can only start from a user gesture). */
+let onGesture: () => void = () => {};
 
-export function drainChoices(): number[] {
-  return choiceQueue.splice(0, choiceQueue.length);
+export function drainActions(): string[] {
+  return actionQueue.splice(0, actionQueue.length);
 }
 
 const keys = new Set<string>();
@@ -50,9 +54,13 @@ function updateFire() {
   intents.primary = mouseFire || keyFire || stickFire;
 }
 
-export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => number | null) {
+export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => string | null, gesture: () => void) {
+  onGesture = gesture;
   window.addEventListener('keydown', (e) => {
-    if (/^Digit[1-4]$/.test(e.code)) { choiceQueue.push(Number(e.code.slice(5)) - 1); return; }
+    onGesture();
+    if (/^Digit[1-4]$/.test(e.code)) { actionQueue.push(`choose:${Number(e.code.slice(5)) - 1}`); return; }
+    if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) actionQueue.push('menu'); e.preventDefault(); return; }
+    if (e.code === 'KeyM') { if (!e.repeat) actionQueue.push('sound'); return; }
     if (e.code === 'Space') { keyFire = true; updateFire(); e.preventDefault(); return; }
     keys.add(e.code);
     updateKeyMove();
@@ -74,9 +82,10 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
   };
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('pointerdown', (e) => {
+    onGesture();
     const p = local(e);
     const hit = hitTest(p.x, p.y);
-    if (hit !== null) { choiceQueue.push(hit); e.preventDefault(); return; }
+    if (hit !== null) { actionQueue.push(hit); e.preventDefault(); return; }
     if (e.pointerType === 'mouse') {
       intents.touch = false;
       intents.aimScreen = { x: p.x, y: p.y };
@@ -110,6 +119,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     updateFire();
   });
   const end = (e: PointerEvent) => {
+    onGesture();
     if (e.pointerType === 'mouse') { if (e.button === 0) mouseFire = false; updateFire(); return; }
     if (sticks.move?.id === e.pointerId) { sticks.move = null; intents.move = { x: 0, y: 0 }; updateKeyMove(); }
     if (sticks.aim?.id === e.pointerId) sticks.aim = null;

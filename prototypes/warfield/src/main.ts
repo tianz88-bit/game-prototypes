@@ -7,17 +7,20 @@ import { BASES, buildMap, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
 import { WarScene } from './render/scene3d';
 import { Hud } from './render/hud';
-import { bindDevices, drainChoices, intents } from './input/intents';
+import { bindDevices, drainActions, intents } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
 import { mountDebugPanel } from './debug/panel';
-import { loadChoice, loadOfflineCampaign, saveChoice, saveOfflineCampaign } from './save';
+import { loadChoice, loadOfflineCampaign, loadSettings, saveChoice, saveOfflineCampaign, saveSettings } from './save';
+import { sfx } from './audio/sfx';
 import type { GameSource } from './view';
 
-const MAX_PIXEL_RATIO = 2;
+// Pixel ratio cap per graphics setting (repo DPR rule): sharp on phones without paying for 3x.
+const MAX_PIXEL_RATIO = { high: 2, low: 1.5 };
 const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.autoClear = false;
+renderer.info.autoReset = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -31,6 +34,13 @@ let source: GameSource;
 let focus = { x: BASES[1].x, y: BASES[1].y };
 let lastVehicle = 0;
 let map: GameMap | null = null;
+const settings = loadSettings();
+hud.settings = settings;
+sfx.enabled = settings.sound;
+scene.setQuality(settings.quality === 'high');
+let lastFrameVehicle = 0;
+/** Shots fired by your own vehicle (read by the controls test). */
+let myShots = 0;
 
 function startOffline(note = '') {
   source?.dispose();
@@ -56,7 +66,7 @@ start();
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[settings.quality]);
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h);
   scene.setAspect(w / h);
@@ -65,8 +75,39 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-bindDevices(renderer.domElement, (x, y) => hud.hitTest(x, y));
-mountDebugPanel(() => { if (source instanceof LocalGame) startOffline(); });
+bindDevices(renderer.domElement, (x, y) => hud.hitTest(x, y), () => sfx.unlock());
+
+/** UI actions from the HUD buttons and keys (intent layer). */
+function handleAction(a: string) {
+  if (a.startsWith('choose:')) {
+    const t = VEHICLE_TYPES[Number(a.slice(7))];
+    if (!t) return;
+    choice = t;
+    saveChoice(t);
+    source.choose(t);
+    sfx.click();
+    return;
+  }
+  switch (a) {
+    case 'menu': hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
+    case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; break;
+    case 'help': hud.helpOpen = !hud.helpOpen; break;
+    case 'sound':
+      settings.sound = !settings.sound;
+      sfx.setEnabled(settings.sound);
+      saveSettings(settings);
+      break;
+    case 'quality':
+      settings.quality = settings.quality === 'high' ? 'low' : 'high';
+      scene.setQuality(settings.quality === 'high');
+      saveSettings(settings);
+      resize();
+      break;
+    default: return;
+  }
+  sfx.click();
+}
+mountDebugPanel(() => { if (source instanceof LocalGame) startOffline(); }, () => { if (source instanceof LocalGame) source.selfDestruct(); });
 
 function currentInput(meX: number, meY: number, alive: boolean, range: number): PlayerInput {
   const mv = intents.move;
@@ -90,13 +131,7 @@ function frame() {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
 
-  for (const i of drainChoices()) {
-    const t = VEHICLE_TYPES[i];
-    if (!t) continue;
-    choice = t;
-    saveChoice(t);
-    source.choose(t);
-  }
+  for (const a of drainActions()) handleAction(a);
 
   const st = source.state();
   const snap = source.sample(now);
@@ -106,6 +141,11 @@ function frame() {
     focus = { x: me.x, y: me.y };
   }
   lastVehicle = me?.id ?? 0;
+  if (st && st.me.vehicle && st.me.vehicle !== lastFrameVehicle) sfx.spawn();
+  lastFrameVehicle = st?.me.vehicle ?? 0;
+  sfx.lx = focus.x; sfx.ly = focus.y;
+  const engineSpeed = me ? Math.hypot(intents.move.x, intents.move.y) : 0;
+  sfx.setEngine(me ? me.type : null, engineSpeed);
   const input = currentInput(focus.x, focus.y, !!me, me ? stats(me.type).range : 50);
   aimPoint = me ? { x: input.ax, y: input.ay } : null;
   source.update(now, input);
@@ -115,10 +155,18 @@ function frame() {
     const [left, right] = roundPair(reset.campaign);
     map = buildMap(left, right);
     scene.loadMap(map, reset.hp, reset.dir);
+    hud.setMap(map, reset.dir);
   }
-  for (const e of source.takeEvents()) scene.applyEvent(e, focus.x, focus.y);
+  const meInfo = st ? { player: st.me.player, side: st.me.side, vehicle: st.me.vehicle } : null;
+  for (const e of source.takeEvents()) {
+    scene.applyEvent(e, focus.x, focus.y);
+    if (e.k === 'shot' && st && e.side === st.me.side && st.me.vehicle && Math.hypot(e.x - focus.x, e.y - focus.y) < 6) myShots++;
+    hud.onEvent(e, st, snap);
+    if (meInfo) sfx.event(e, meInfo, buildingAt);
+  }
 
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint);
+  renderer.info.reset();
   renderer.clear();
   renderer.render(scene.scene, scene.camera);
   hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch);
@@ -128,8 +176,17 @@ function frame() {
 }
 requestAnimationFrame(frame);
 
+function buildingAt(id: number) {
+  const b = scene.buildings?.city[id];
+  return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, size: Math.max(b.x1 - b.x0, b.y1 - b.y0) } : null;
+}
+
 // Test hook for the Playwright check (read-only state).
 (window as unknown as { __warfield: () => unknown }).__warfield = () => {
   const st = source.state();
-  return { online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0 };
+  return {
+    online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
+    menuOpen: hud.menuOpen, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice,
+    drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
+  };
 };

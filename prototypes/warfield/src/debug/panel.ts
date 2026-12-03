@@ -25,10 +25,14 @@ function addGroup(parent: Container, obj: Bag, defs: Bag) {
   }
 }
 
-export function mountDebugPanel(onRestart: () => void) {
+export function mountDebugPanel(onRestart: () => void, onSelfDestruct: () => void) {
   if (new URLSearchParams(location.search).get('debug') !== '1') return;
-  const pane = new Pane({ title: 'Warfield tune' });
+  const pane = new Pane({ title: 'Warfield tune', expanded: false });
+  // Left side, under the campaign strip, so it never covers the HUD's vehicle row or menu button.
+  const host = pane.element.parentElement;
+  if (host) Object.assign(host.style, { left: '8px', right: 'auto', top: '74px', width: '280px' });
   pane.addButton({ title: 'Restart offline round' }).on('click', onRestart);
+  pane.addButton({ title: 'Destroy my vehicle (offline)' }).on('click', onSelfDestruct);
   pane.addButton({ title: 'Copy JSON' }).on('click', () => {
     void navigator.clipboard.writeText(JSON.stringify(TUNE, null, 2));
   });

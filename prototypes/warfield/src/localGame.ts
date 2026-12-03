@@ -28,6 +28,13 @@ export class LocalGame implements GameSource {
     this.buf.push(this.snapshot(0));
   }
 
+  /** Debug panel: destroy your own vehicle (to check the death and redeploy flow). */
+  selfDestruct() {
+    const p = this.world.players.get(this.playerId);
+    const v = p ? this.world.vehicles.get(p.vehicle) : undefined;
+    if (v) this.world.damageVehicle(v, v.hp + 1, 0);
+  }
+
   get tickMs(): number { return 1000 / TUNE.net.tickHz; }
 
   update(nowMs: number, input: PlayerInput) {

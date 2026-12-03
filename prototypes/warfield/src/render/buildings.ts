@@ -6,6 +6,38 @@
 import * as THREE from 'three';
 import { spillRect, type Building } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
+import { outlineMat, toonMat, withSmoothNormals } from './toon';
+
+/** Wall texture drawn in code: one window cell (left half) and a plain wall (right half). */
+function wallTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const c = cv.getContext('2d')!;
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, 128, 64);
+  c.fillStyle = '#e6e2da'; c.fillRect(0, 54, 64, 10); c.fillRect(64, 54, 64, 10);
+  c.fillStyle = '#f7f5f0'; c.fillRect(14, 12, 36, 34);
+  c.fillStyle = '#3d4b5e'; c.fillRect(18, 16, 28, 26);
+  c.fillStyle = '#5d7391'; c.beginPath(); c.moveTo(18, 30); c.lineTo(30, 16); c.lineTo(38, 16); c.lineTo(18, 38); c.fill();
+  c.fillStyle = '#f7f5f0'; c.fillRect(31, 16, 2, 26);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Unit box whose side faces show the window cell and whose top and bottom show plain wall. */
+function chunkGeometry(): THREE.BoxGeometry {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  for (let face = 0; face < 6; face++) {
+    for (let k = 0; k < 4; k++) {
+      const i = face * 4 + k;
+      if (face === 2 || face === 3) uv.setXY(i, 0.75, 0.5);
+      else uv.setXY(i, uv.getX(i) * 0.5, uv.getY(i));
+    }
+  }
+  return withSmoothNormals(g);
+}
 
 interface Chunk {
   b: number;
@@ -16,6 +48,7 @@ interface Chunk {
   es: number;
   delay: number;
   base: THREE.Color;
+  plain: boolean;
 }
 
 /** Building colours per district (Harbor .. Airfield), placeholder palette. */
@@ -35,8 +68,14 @@ const FALL_SEC = 1.7;
 export class BuildingsView {
   readonly mesh: THREE.InstancedMesh;
   readonly city: Building[];
-  private readonly geo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  readonly outline: THREE.InstancedMesh;
+  readonly curbs: THREE.InstancedMesh;
+  private readonly geo = chunkGeometry();
+  private readonly tex = wallTexture();
+  private readonly mat = toonMat({ map: this.tex });
+  private readonly outlineMat = outlineMat('#1d2026', 0.13);
+  private readonly curbGeo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly curbMat = toonMat({ color: '#bdb8ae' });
   private chunks: Chunk[] = [];
   /** First chunk index and count per building. */
   private ranges: [number, number][] = [];
@@ -60,6 +99,8 @@ export class BuildingsView {
       const cw = w / nx, cd = d / nz, ch = b.h / ny;
       const pal = PALETTES[b.district] ?? PALETTES[3];
       const col = new THREE.Color(b.tall ? TALL : pal[Math.floor(rng() * pal.length)]);
+      // Low things (sheds, ruins) and Harbor's container stacks have no windows.
+      const plain = b.h < 4.5 || (b.district === 0 && b.h < 8);
       const start = this.chunks.length;
       for (let iy = 0; iy < ny; iy++) {
         for (let ix = 0; ix < nx; ix++) {
@@ -71,7 +112,7 @@ export class BuildingsView {
               b: b.id, sx: cw * 0.99, sy: ch * 0.99, sz: cd * 0.99,
               px: b.x0 + (ix + 0.5) * cw, py: (iy + 0.5) * ch, pz: b.y0 + (iz + 0.5) * cd,
               ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0,
-              base: col.clone().multiplyScalar(band),
+              base: col.clone().multiplyScalar(band), plain,
             });
           }
         }
@@ -80,8 +121,32 @@ export class BuildingsView {
       this.hp.push(1);
       this.fall.push(-1);
     }
+    const plainAttr = new Float32Array(Math.max(1, this.chunks.length));
+    this.chunks.forEach((k, i) => { plainAttr[i] = k.plain ? 1 : 0; });
+    this.geo.setAttribute('aPlain', new THREE.InstancedBufferAttribute(plainAttr, 1));
+    this.mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aPlain;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = mix(vMapUv, vec2(0.75, 0.5), aPlain);');
+    };
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, Math.max(1, this.chunks.length));
     this.mesh.count = this.chunks.length;
+    // The outline shell shares the chunk transforms, so it falls with the rubble for free.
+    this.outline = new THREE.InstancedMesh(this.geo, this.outlineMat, Math.max(1, this.chunks.length));
+    this.outline.instanceMatrix = this.mesh.instanceMatrix;
+    this.outline.count = this.chunks.length;
+    this.outline.frustumCulled = false;
+    this.mesh.add(this.outline);
+    // Sidewalk curbs around city blocks (not around containers and other low things).
+    const curbed = this.city.filter((b) => b.h >= 4.5 && !b.tall && b.district !== 0 && b.district !== 7);
+    this.curbs = new THREE.InstancedMesh(this.curbGeo, this.curbMat, Math.max(1, curbed.length));
+    curbed.forEach((b, i) => {
+      this.m.compose(this.v.set((b.x0 + b.x1) / 2, 0.12, (b.y0 + b.y1) / 2), this.q.identity(), this.s.set(b.x1 - b.x0 + 2.4, 0.24, b.y1 - b.y0 + 2.4));
+      this.curbs.setMatrixAt(i, this.m);
+    });
+    this.curbs.count = curbed.length;
+    this.curbs.receiveShadow = true;
+    this.mesh.add(this.curbs);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -148,8 +213,14 @@ export class BuildingsView {
 
   dispose() {
     this.mesh.dispose();
+    this.outline.dispose();
+    this.curbs.dispose();
     this.geo.dispose();
     this.mat.dispose();
+    this.tex.dispose();
+    this.outlineMat.dispose();
+    this.curbGeo.dispose();
+    this.curbMat.dispose();
   }
 
   hit(id: number, hp: number) {

@@ -30,3 +30,19 @@ export function loadChoice(): VehicleType {
 export function saveChoice(choice: VehicleType) {
   write({ choice });
 }
+
+export interface Settings { sound: boolean; quality: 'high' | 'low' }
+
+/** Sound defaults on; graphics default to low on touch-first devices (phones), high elsewhere. */
+export function loadSettings(): Settings {
+  const r = read();
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  return {
+    sound: r.sound !== false,
+    quality: r.quality === 'high' || r.quality === 'low' ? r.quality : coarse ? 'low' : 'high',
+  };
+}
+
+export function saveSettings(s: Settings) {
+  write({ sound: s.sound, quality: s.quality });
+}
