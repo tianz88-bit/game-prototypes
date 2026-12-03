@@ -60,6 +60,22 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 - Transport is cut entirely: no transport helicopter, no jeep, and the APC has no transport role — in v1 and in later steps. Fast-paced game — players spawn straight into the fight.
 - Vehicles respawn at base / held points.
 
+## Commanders
+
+- Named commanders/pilots, Delta Force operators style: 8 to start, free pick — choose any
+  commander, drive any vehicle, their abilities come with you. Available to both sides.
+- Each commander has one active ability and one passive:
+  1. Blitz (Assault) — active: overdrive, brief speed + damage boost. Passive: +damage.
+  2. Wrench (Engineer) — active: field repair, restore vehicle HP. Passive: slow self-repair.
+  3. Lifeline (Support) — active: resupply, instant reload. Passive: nearby creeps capture faster.
+  4. Ghost (Recon) — active: spotting pulse, reveal enemies briefly. Passive: longer vision range.
+  5. Flak (Anti-air) — active: lock-on burst, fast AA missiles. Passive: +damage vs air.
+  6. Breaker (Demolition) — active: breaching charge, heavy building damage. Passive: +damage to buildings.
+  7. Rush (Vanguard) — active: ram shield, brief invulnerability + ram damage. Passive: +speed.
+  8. Ace (Pilot) — active: flares, break missile locks. Passive: better air handling.
+- Art: 2D portraits (select screen, HUD). Mechanics first with placeholder portraits; the
+  portrait designs are chosen later.
+
 ## Destruction
 
 - Full version: buildings collapse, not just walls and cover. Expensive — try it.
@@ -96,12 +112,13 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 - Top-down 3D, readable at a glance: clear unit silhouettes, tracers, explosions.
 - Charming low-poly style from the Chimera Reels pipeline — not realistic, not flat 2D.
+- Commanders are 2D portrait art (select screen, HUD), not 3D models.
 
 ## Scope order
 
 1. One map (Downtown + Civic Plaza, 5 points), tickets (150/side), creeps (waves of 6), 4 vehicles, destruction, 16v16 netcode (Cloudflare Workers, same pattern as Steroids-Alpha). Playtest.
 2. Macro map + round-to-round territory shift (remaining districts built over time).
-3. More maps (new districts), progression: vehicle perks and alt skins. Transport stays cut.
+3. More maps (new districts), commanders (8, free pick, one active + one passive each, 2D portraits — mechanics first with placeholders, designs later), progression: vehicle perks and alt skins. Transport stays cut.
 
 ## Out of scope for now
 
@@ -115,3 +132,4 @@ A player joins mid-battle, is fighting within 10 seconds of load, and a 5-second
 
 - Creep tuning: strength, capture speed, wave interval (tune.json values — set during milestone 1).
 - Vehicle stats (speed, health, damage) — tune.json values, set during milestone 1.
+- Commander ability tuning (cooldowns, magnitudes) — tune.json values, set when commanders are built.
