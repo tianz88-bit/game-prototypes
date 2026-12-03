@@ -20,6 +20,16 @@ import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef } from '../../sim/tune';
 import { COMMANDERS, abilityTimes, visionRange } from '../../sim/commanders';
 
 interface Rect { x: number; y: number; w: number; h: number }
+
+/**
+ * The HUD canvas is redrawn and re-uploaded to the GPU only when something on it changes: every
+ * frame while an animation runs, otherwise at this rate (countdowns, cooldown bars). Uploading a
+ * full-screen canvas every frame is slow on phones (Safari especially). What moves every frame
+ * lives elsewhere: health bars and point badges in the 3D scene, minimap dots and touch sticks in
+ * a small GPU layer here.
+ */
+const IDLE_HZ = 12;
+const MAX_DOTS = 64;
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 const ROLE: Record<VehicleType, string> = { tank: 'beats ground', apc: 'kills infantry', heli: 'beats tanks', aa: 'beats helis' };
@@ -98,6 +108,23 @@ export class Hud {
   private killMarks: { x: number; y: number; h: number; at: number }[] = [];
   private readyAt = 0;
   private lastCd = 0;
+  // Redraw control (see IDLE_HZ) and the GPU layer.
+  /** Canvas redraws so far (the debug panel shows the rate). */
+  redraws = 0;
+  private busy = true;
+  private dirty = true;
+  private lastDraw = 0;
+  private lastPointer = '';
+  private lastPhase = '';
+  private mm: Rect | null = null;
+  private readonly unit = new THREE.PlaneGeometry(1, 1);
+  private readonly dots: THREE.InstancedMesh;
+  private readonly stickParts: THREE.Mesh[];
+  private readonly mat4 = new THREE.Matrix4();
+  private readonly col = new THREE.Color();
+  private readonly qId = new THREE.Quaternion();
+  private readonly vp = new THREE.Vector3();
+  private readonly vs = new THREE.Vector3();
 
   constructor() {
     this.tex.colorSpace = THREE.SRGBColorSpace;
@@ -105,6 +132,19 @@ export class Hud {
     this.tex.generateMipmaps = false;
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false }));
     this.scene.add(quad);
+    // GPU layer over the canvas: minimap dots, then the touch sticks.
+    const flat = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+    this.dots = new THREE.InstancedMesh(this.unit, flat('#ffffff'), MAX_DOTS);
+    this.dots.count = 0;
+    this.dots.frustumCulled = false;
+    this.dots.renderOrder = 1;
+    const ring = new THREE.RingGeometry(1 - 2 / STICK_R, 1, 48), disc = new THREE.CircleGeometry(1, 24);
+    this.stickParts = [
+      new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ffffff', 0.45)),
+      new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ff785a', 0.55)),
+    ];
+    for (const m of this.stickParts) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
+    this.scene.add(this.dots, ...this.stickParts);
     this.hintUntil = performance.now() + 10000;
   }
 
@@ -115,6 +155,7 @@ export class Hud {
     this.tex.dispose();
     this.tex.image = this.canvas;
     this.tex.needsUpdate = true;
+    this.dirty = true;
   }
 
   /** A new round map: show the battle intro and redraw the minimap. `dir` >= 0 marks fallen buildings. */
@@ -127,6 +168,7 @@ export class Hud {
     this.pointFlash = [];
     this.feed = [];
     this.roundXp = 0;
+    this.dirty = true;
   }
 
   /** XP gained: a small toast, and a big one per level gained with what it unlocked. */
@@ -152,7 +194,7 @@ export class Hud {
   /** World events that the HUD reports: kills, point changes, collapses (for the minimap). */
   onEvent(e: WorldEvent, st: GameState | null, snap: Snapshot | null) {
     const now = performance.now();
-    if (e.k === 'collapse') { this.fallen.add(e.id); this.miniDirty = true; return; }
+    if (e.k === 'collapse') { this.fallen.add(e.id); this.miniDirty = true; this.dirty = true; return; }
     if (!st) return;
     if (e.k === 'point' && this.map) {
       const name = this.map.points[e.id]?.name ?? '?';
@@ -167,6 +209,7 @@ export class Hud {
     const killer = killerV ? `${SIDE_SHORT[ks]} ${SHORT[killerV.type]}` : `${SIDE_SHORT[ks]} infantry`;
     const victim = `${SIDE_SHORT[e.side]} ${SHORT[e.type]}`;
     const mine = e.killer === st.me.player || e.victim === st.me.player;
+    this.dirty = true;
     if (e.killer === st.me.player) this.killMarks.push({ x: e.x, y: e.y, h: e.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 2, at: now });
     this.feed.push({ born: now, y: -1, parts: [{ t: e.killer === st.me.player ? 'You' : killer, c: SIDE_COL[ks] }, { t: ' destroyed ', c: 'rgba(255,255,255,0.75)' }, { t: e.victim === st.me.player ? 'you' : victim, c: SIDE_COL[e.side] }], until: now + 6000, mine });
     if (this.feed.length > 5) this.feed.shift();
@@ -176,6 +219,7 @@ export class Hud {
 
   private toast(text: string, color: string, big = false) {
     const now = performance.now();
+    this.dirty = true;
     this.toasts.push({ text, color, until: now + (big ? 3400 : 2600), born: now, y: -1, big });
     if (this.toasts.length > 3) this.toasts.shift();
   }
@@ -183,6 +227,20 @@ export class Hud {
   draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean, pointer: { x: number; y: number } | null = null) {
     const c = this.ctx, W = this.w, H = this.h;
     const now = performance.now();
+    this.drawGpuLayer(st, snap);
+    // Redraw the canvas only when due (see IDLE_HZ).
+    const kind = this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
+    const phase = st ? `${st.phase}:${st.me.vehicle}:${kind}` : '';
+    const ptr = pointer ? `${Math.round(pointer.x)},${Math.round(pointer.y)}` : '';
+    const hoverMatters = !!kind || (!!st && !st.me.vehicle);
+    if (phase !== this.lastPhase || (hoverMatters && ptr !== this.lastPointer)) this.dirty = true;
+    this.lastPhase = phase;
+    this.lastPointer = ptr;
+    if (!this.busy && !this.dirty && !this.pressed && now - this.lastDraw < 1000 / IDLE_HZ) return;
+    this.lastDraw = now;
+    this.redraws++;
+    this.busy = false;
+    this.dirty = false;
     this.dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
     this.hover = pointer;
@@ -228,6 +286,7 @@ export class Hud {
     this.lastVehicle = st.me.vehicle;
     this.hurt = Math.max(0, this.hurt - this.dt * 1.8);
     if (this.hurt > 0.01) {
+      this.busy = true;
       const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.35, mid, H / 2, Math.max(W, H) * 0.75);
       g.addColorStop(0, 'rgba(255,40,30,0)');
       g.addColorStop(1, `rgba(255,40,30,${0.45 * this.hurt})`);
@@ -235,27 +294,7 @@ export class Hud {
       c.fillRect(0, 0, W, H);
     }
 
-    // World-anchored: health bars over vehicles, point letters over flags.
-    if (snap) {
-      for (const v of snap.vehicles) {
-        const p = project(v.x, v.y, v.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) + 3 : 4.5);
-        if (!p.visible) continue;
-        const s = toPx(p);
-        const bw = 26;
-        c.fillStyle = 'rgba(0,0,0,0.55)';
-        c.fillRect(s.x - bw / 2 - 1, s.y - 1, bw + 2, 5);
-        c.fillStyle = v.id === st.me.vehicle ? '#ffe14d' : SIDE_COL[v.side];
-        c.fillRect(s.x - bw / 2, s.y, bw * Math.max(0, Math.min(1, v.hp)), 3);
-      }
-    }
-    for (let i = 0; i < map.points.length; i++) {
-      const p = project(map.points[i].x, map.points[i].y, 11);
-      if (!p.visible) continue;
-      const s = toPx(p);
-      const ps = st.points[i];
-      this.badge(s.x, s.y, map.points[i].name, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8', 13, ps.contested);
-      this.captureRing(i, s.x, s.y, 13, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
-    }
+    // Health bars and point badges over the world are drawn in 3D (scene3d.ts).
     this.drawKillMarks(project, toPx);
 
     // Top bar: tickets and points.
@@ -298,6 +337,7 @@ export class Hud {
     let fy = fy0;
     this.feed = this.feed.filter((f) => f.until > now);
     for (const f of this.feed.slice(small ? -3 : -5)) {
+      if (now - f.born < 240) this.busy = true; // slide-in only; the glide and fade run at the idle rate
       f.y = f.y < 0 ? fy : f.y + (fy - f.y) * follow(this.dt, 14);
       const ain = easeOut((now - f.born) / 240);
       this.alpha(ain * clamp01((f.until - now) / 450));
@@ -319,6 +359,7 @@ export class Hud {
     const ty0 = H * (small ? 0.24 : 0.2);
     let ty = ty0;
     for (const t of this.toasts) {
+      if (now - t.born < 600 || t.until - now < 350 || Math.abs(t.y - ty) > 0.5) this.busy = true;
       t.y = t.y < 0 ? ty : t.y + (ty - t.y) * follow(this.dt, 14);
       const age = now - t.born, ain = easeOut(age / 220);
       const k = t.big ? 0.6 + 0.4 * easeBack(age / 380) : 1;
@@ -346,6 +387,7 @@ export class Hud {
       this.label(12, y - 18, `${VEHICLE_NAMES[meV.type]} · ${ROLE[meV.type]}`, 13, '#ffffff', 'left');
       // Health eases to its value; a light trail shows the damage just taken, then drains.
       const hp = clamp01(meV.hp);
+      if (Math.abs(hp - this.hpDisp) > 0.002 || this.hpTrail > hp + 0.002) this.busy = true;
       this.hpDisp += (hp - this.hpDisp) * follow(this.dt, 16);
       if (hp >= this.hpTrail) { this.hpTrail = hp; this.hpHold = 0.35; }
       else if ((this.hpHold -= this.dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - this.dt * 0.7);
@@ -359,7 +401,6 @@ export class Hud {
       this.label(12, y + 12, `K ${st.me.kills}  D ${st.me.deaths}`, 11, 'rgba(255,255,255,0.7)', 'left');
       this.abilityWidget(st, meV.cmd, touch, small, y - 18);
     }
-    this.markRevealed(st, snap, project, toPx);
 
     // Vehicle choice: big cards while waiting to deploy, a small row otherwise.
     const dead = !st.me.vehicle && st.phase === 'battle';
@@ -368,6 +409,7 @@ export class Hud {
     if (dead) {
       // The band fades in, the title drops in, and the cards rise in one after another.
       const age = now - this.deadAt, a = easeOut(age / 300);
+      if (age < 700) this.busy = true;
       const cw = Math.min(110, (W - 40) / 4 - 8), ch = small ? 54 : 64;
       const total = cw * 4 + 8 * 3;
       const y = H * 0.62;
@@ -423,6 +465,7 @@ export class Hud {
     if (now < this.introUntil && st.phase === 'battle' && !dead) {
       const age = now - (this.introUntil - 5500);
       const out = Math.min(1, (this.introUntil - now) / 700);
+      if (age < 1000 || out < 1) this.busy = true;
       const open = easeOut((age - 250) / 400);
       const bh = small ? 70 : 76;
       this.alpha(out);
@@ -447,6 +490,7 @@ export class Hud {
       const r = st.result;
       const won = st.winner === st.me.side;
       const age = now - this.overAt, open = easeOut(age / 320);
+      if (age < 900) this.busy = true;
       c.fillStyle = 'rgba(0,0,0,0.55)';
       c.fillRect(0, H * 0.32 + 62 * (1 - open), W, 124 * open);
       c.fillStyle = won ? 'rgba(255,225,77,0.85)' : 'rgba(255,143,128,0.85)';
@@ -482,19 +526,10 @@ export class Hud {
     }
     if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
 
-    // Touch sticks.
-    for (const s of [sticks.move, sticks.aim]) {
-      if (!s) continue;
-      c.strokeStyle = 'rgba(255,255,255,0.35)';
-      c.lineWidth = 2;
-      c.beginPath(); c.arc(s.ox, s.oy, STICK_R, 0, Math.PI * 2); c.stroke();
-      c.fillStyle = s === sticks.aim ? 'rgba(255,120,90,0.55)' : 'rgba(255,255,255,0.45)';
-      c.beginPath(); c.arc(s.x, s.y, 20, 0, Math.PI * 2); c.fill();
-    }
-
     // Deploy: a quick fade from dark hides the camera cut, and a ring marks your new vehicle.
     const dAge = now - this.deployAt;
     if (this.deployAt && dAge < 600) {
+      this.busy = true;
       const u = dAge / 600;
       c.fillStyle = `rgba(8,10,14,${0.6 * (1 - easeOut(u * 1.4))})`;
       c.fillRect(0, 0, W, H);
@@ -513,6 +548,7 @@ export class Hud {
     // New map: fade in from dark (covers the map swap at a round change).
     const mAge = now - this.mapAt;
     if (mAge < 900) {
+      this.busy = true;
       c.fillStyle = `rgba(8,10,14,${0.95 * (1 - easeOut(mAge / 900))})`;
       c.fillRect(0, 0, W, H);
     }
@@ -530,6 +566,7 @@ export class Hud {
     const kind: Overlay = this.commanderOpen ? 'commander' : this.loadoutOpen ? 'loadout' : this.menuOpen ? (this.helpOpen ? 'help' : 'menu') : '';
     if (kind && kind !== this.ov.kind) { this.ov.a = this.ov.kind ? Math.min(this.ov.a, 0.55) : this.ov.a; this.ov.kind = kind; }
     this.ov.a = clamp01(this.ov.a + (kind ? this.dt / 0.2 : -this.dt / 0.14));
+    if (this.ov.a > 0 && this.ov.a < 1) this.busy = true;
     if (this.ov.a <= 0) { this.ov.kind = ''; return; }
     const c = this.ctx, W = this.w, H = this.h;
     const open = !!kind, e = easeOut(this.ov.a);
@@ -558,6 +595,7 @@ export class Hud {
     if (!p) return;
     const u = (now - p.at) / 260;
     if (u >= 1) { this.pressed = null; return; }
+    this.busy = true;
     const c = this.ctx, g = 5 * easeOut(u);
     c.fillStyle = `rgba(255,255,255,${0.28 * (1 - u)})`;
     c.fillRect(p.r.x, p.r.y, p.r.w, p.r.h);
@@ -572,6 +610,7 @@ export class Hud {
     if (!at) return;
     const age = performance.now() - at;
     if (age > 900) return;
+    this.busy = true;
     const c = this.ctx;
     c.strokeStyle = color;
     for (const d of [0, 220]) {
@@ -588,6 +627,7 @@ export class Hud {
   private drawKillMarks(project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
     const now = performance.now(), c = this.ctx;
     this.killMarks = this.killMarks.filter((m) => now - m.at < 900);
+    if (this.killMarks.length) this.busy = true;
     for (const m of this.killMarks) {
       const p = project(m.x, m.y, m.h);
       if (!p.visible) continue;
@@ -666,6 +706,7 @@ export class Hud {
     this.lastLevel = level;
     this.xpDisp = this.xpDisp < 0 ? target : this.xpDisp + (target - this.xpDisp) * follow(this.dt, 5);
     const glow = 1 - clamp01((now - this.levelAt) / 1200);
+    if (glow > 0 || Math.abs(target - this.xpDisp) > 0.002) this.busy = true;
     this.label(x, y, level >= MAX_LEVEL ? `Level ${level} (max)` : `Level ${level} · ${into}/${need} XP`, 10, glow > 0 ? '#ffe14d' : '#9fe8ff', 'left');
     if (glow > 0) {
       c.fillStyle = `rgba(255,225,77,${0.5 * glow})`;
@@ -797,22 +838,6 @@ export class Hud {
     return out;
   }
 
-  /** While a friendly Ghost's pulse runs, enemies inside it get a marker, even behind buildings. */
-  private markRevealed(st: GameState, snap: Snapshot | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
-    if (!snap) return;
-    const ghosts = snap.vehicles.filter((v) => v.side === st.me.side && v.active && v.cmd === 3);
-    if (!ghosts.length) return;
-    const c = this.ctx, R = TUNE.commanders.ghost.pulseRadius;
-    for (const v of snap.vehicles) {
-      if (v.side === st.me.side || !ghosts.some((g) => Math.hypot(g.x - v.x, g.y - v.y) < R)) continue;
-      const p = project(v.x, v.y, v.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 2);
-      if (!p.visible) continue;
-      const s = toPx(p);
-      c.strokeStyle = '#ff6b5a'; c.lineWidth = 2.5;
-      c.beginPath(); c.moveTo(s.x, s.y - 14); c.lineTo(s.x + 11, s.y); c.lineTo(s.x, s.y + 14); c.lineTo(s.x - 11, s.y); c.closePath(); c.stroke();
-    }
-  }
-
   /** Placeholder portrait: the commander's colour and initial (2D portrait art comes later). */
   private portrait(x: number, y: number, size: number, cmd: number, dim = false) {
     const c = this.ctx, d = COMMANDERS[cmd] ?? COMMANDERS[0];
@@ -840,6 +865,7 @@ export class Hud {
     if (this.lastCd > 0 && ready) this.readyAt = now;
     this.lastCd = cd;
     const fu = (now - this.readyAt) / 650;
+    if (fu >= 0 && fu < 1) this.busy = true;
     const breathe = 0.5 + 0.5 * Math.sin((now / 1000) * Math.PI * (on ? 4 : 1.6));
     if (touch) {
       const r = small ? 30 : 34;
@@ -979,15 +1005,42 @@ export class Hud {
       c.fillStyle = '#111';
       c.fillText(p.name, r.x + p.x * k, r.y + p.y * k + 0.5);
     }
-    if (!snap) return;
-    const seen = this.spotted(st, snap);
-    for (const v of snap.vehicles) {
-      if (v.side !== st.me.side && !seen.has(v.id)) continue; // fog: unseen enemies stay off the map
-      const me = v.id === st.me.vehicle;
-      c.fillStyle = me ? '#ffe14d' : SIDE_COL[v.side];
-      const s = me ? 3.2 : 2;
-      c.fillRect(r.x + v.x * k - s, r.y + v.y * k - s, s * 2, s * 2);
+    this.mm = r; // vehicle dots are drawn every frame on the GPU layer (drawGpuLayer)
+  }
+
+  /**
+   * Every frame, without touching the canvas: minimap vehicle dots (fog applies) and the touch
+   * sticks, as flat quads over the HUD in clip space.
+   */
+  private drawGpuLayer(st: GameState | null, snap: Snapshot | null) {
+    const W = this.w, H = this.h;
+    const put = (x: number, y: number, sx: number, sy: number) =>
+      this.mat4.compose(this.vp.set((x / W) * 2 - 1, 1 - (y / H) * 2, 0), this.qId, this.vs.set((sx / W) * 2, (sy / H) * 2, 1));
+    let n = 0;
+    const r = this.mm;
+    // A panel over the minimap (phones) hides the dots while it is open.
+    if (st && snap && r && this.map && !(this.ov.a > 0 && Math.min(W, H) < 500)) {
+      const seen = this.spotted(st, snap), k = r.w / MAP_W;
+      for (const v of snap.vehicles) {
+        if (n >= MAX_DOTS) break;
+        if (v.side !== st.me.side && !seen.has(v.id)) continue; // fog: unseen enemies stay off the map
+        const me = v.id === st.me.vehicle, size = me ? 6.4 : 4;
+        this.dots.setMatrixAt(n, put(r.x + v.x * k, r.y + v.y * k, size, size));
+        this.dots.setColorAt(n, this.col.set(me ? '#ffe14d' : SIDE_COL[v.side]));
+        n++;
+      }
     }
+    this.dots.count = n;
+    this.dots.instanceMatrix.needsUpdate = true;
+    if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true;
+    [sticks.move, sticks.aim].forEach((s, i) => {
+      const ring = this.stickParts[i * 2], knob = this.stickParts[i * 2 + 1];
+      ring.visible = knob.visible = !!s;
+      if (!s) return;
+      ring.matrixAutoUpdate = knob.matrixAutoUpdate = false;
+      ring.matrix.copy(put(s.ox, s.oy, STICK_R, STICK_R)); // unit-radius geometry: scale = radius
+      knob.matrix.copy(put(s.x, s.y, 20, 20));
+    });
   }
 
   /** The macro map: the 8-district chain, coloured by owner, with the front marked; and the tally. */

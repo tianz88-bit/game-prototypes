@@ -25,12 +25,19 @@ function addGroup(parent: Container, obj: Bag, defs: Bag) {
   }
 }
 
-export function mountDebugPanel(onRestart: () => void, onSelfDestruct: () => void) {
+/** Live performance numbers shown read-only at the top of the panel. */
+export interface PerfStats { fps: number; frameMs: number; renderScale: number; hudRedrawsPerSec: number; drawCalls: number; triangles: number }
+
+export function mountDebugPanel(onRestart: () => void, onSelfDestruct: () => void, perf?: PerfStats) {
   if (new URLSearchParams(location.search).get('debug') !== '1') return;
   const pane = new Pane({ title: 'Warfield tune', expanded: false });
   // Left side, under the campaign strip, so it never covers the HUD's vehicle row or menu button.
   const host = pane.element.parentElement;
   if (host) Object.assign(host.style, { left: '8px', right: 'auto', top: '74px', width: '280px' });
+  if (perf) {
+    const f = (pane as unknown as Container).addFolder({ title: 'performance', expanded: true });
+    for (const key of Object.keys(perf)) f.addBinding(perf as unknown as Bag, key, { readonly: true, label: key, format: (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2)) });
+  }
   pane.addButton({ title: 'Restart offline round' }).on('click', onRestart);
   pane.addButton({ title: 'Destroy my vehicle (offline)' }).on('click', onSelfDestruct);
   pane.addButton({ title: 'Copy JSON' }).on('click', () => {

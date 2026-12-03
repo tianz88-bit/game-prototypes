@@ -1,9 +1,10 @@
 ## Current milestone
 
 Scope step 3 (BRIEF.md v5/v6) is built: destructible environment and level design on all 8
-districts, perks and alternate shapes, XP progression, and the 8 commanders. This session added a
-polish pass: a sharp HUD on every screen, plus animated UI, effects and transitions. Not yet
-playtested by a person.
+districts, perks and alternate shapes, XP progression, and the 8 commanders, plus a polish pass.
+This session: a mobile performance pass and the switch to 8v8 (owner request, 3 Dec 2026). A
+genre and market study with a tactical-depth proposal comes next, for the owner to confirm before
+anything new is built. Not yet playtested by a person.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -14,6 +15,25 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- 8v8 (owner request, 3 Dec 2026): `tune.json` `bots.vehiclesPerSide` 16 to 8, and the live server
+  takes at most 16 humans (`MAX_HUMANS`). Bot-war measurement (4 seeds, 40 min each): median
+  round 7.1 min (was 5.5), 69 vehicle kills a minute (was 144), point flips 2.7 a minute (was 1.4).
+  Tickets (150) are unchanged.
+- Mobile performance pass (owner report of lag on phones, 3 Dec 2026):
+  - The HUD canvas (uploaded to the GPU as a texture) now redraws only when something changed or
+    animates, otherwise 12 times a second, instead of every frame. That upload was the largest
+    single cost in the phone profile.
+  - Things that move every frame left the HUD canvas: vehicle health bars, point badges and Ghost
+    reveal markers are drawn in the 3D scene; minimap dots and the touch sticks are a GPU layer.
+  - Adaptive resolution: if frames run slow, the 3D scene renders at a lower resolution (down to
+    60%) and is scaled up behind the sharp HUD; it undoes a step that does not help and steps back
+    up when frames are fast again. Phones cap the HUD at 2x.
+  - Low quality hides the outlines on props and trees (buildings and vehicles keep theirs). Phone
+    3x Low in a fight: about 179k triangles and 60 draw calls, was about 264k and 76.
+  - All vehicle models are built and their shaders compiled while the first map loads, so the
+    first spawn of each type no longer stutters.
+  - `?debug=1` shows a live performance readout (fps, frame time, 3D render scale, HUD redraws a
+    second, draw calls, triangles), so real phone numbers can be reported.
 - Sharp HUD (owner request, 3 Dec 2026): the HUD draws at the screen's own pixel ratio (up to 3x),
   independent of the 3D quality cap. Before, phones on Low drew text at 1.5x and stretched it to
   3x. When the 3D scene's ratio is lower than the HUD's, the scene renders into an offscreen target
@@ -74,9 +94,10 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
-- HUD pixel ratio cap 3 (`UI_MAX_PIXEL_RATIO` in `src/main.ts`); the 3D caps stay High 2, Low 1.5.
-  On a 3x phone the HUD canvas is 1170 px wide instead of 585, which costs a larger texture
-  upload each frame. Not yet measured on a real phone.
+- HUD pixel ratio cap 3 on desktop, 2 on touch screens (`UI_MAX_PIXEL_RATIO` in `src/main.ts`);
+  the 3D caps stay High 2, Low 1.5, times the adaptive scale (0.6 to 1).
+- Adaptive resolution and the HUD idle rate (12 a second) are rendering constants, not game feel,
+  so they are not in `tune.json`.
 - Animation timings (0.14 to 0.9 s) are UI presentation constants in the HUD, not game feel, so
   they are not in `tune.json`. Say if you want them there.
 - Passives are folded into the vehicle's stats at spawn, like perks, so most of them need no
@@ -94,6 +115,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md says 16v16; the owner asked for 8v8 in chat on 3 Dec 2026. BRIEF.md needs updating.
+- With 8v8 and 150 tickets, rounds run about 7 minutes. Keep, or adjust tickets?
 - BRIEF.md may need lines covering decisions made in chat for commanders (3 Dec 2026):
   - Ghost's vision means a light fog on the minimap only (no fog in the 3D view).
   - Flak's lock-on is a burst of homing shots at helis; Ace's flares break those locks.
@@ -118,8 +141,8 @@ Brief history kept from the owner's notes:
   workflow (`warfield-server-switch.yml`) re-enables the address and the next itch build connects
   again. The stored campaign is kept. Each switch run writes a usage report from Cloudflare
   analytics to its run summary (`scripts/warfield-server-usage.mjs`).
-- The HUD texture at full pixel ratio may cost frame time on older phones (see above); if so,
-  lower `UI_MAX_PIXEL_RATIO` to 2.
+- Performance was profiled with a software renderer, not a real phone GPU. The `?debug=1` readout
+  is there to get real numbers.
 - Playwright screenshots on the software renderer are too slow to catch animations at full speed;
   they were checked with a slowed page clock.
 - No client-side prediction for your own vehicle online: input lag is about 110 ms plus the round
@@ -130,13 +153,14 @@ Brief history kept from the owner's notes:
   a real phone's GPU.
 - The point cover can stop a vehicle that drives into a corner; players steer around it.
 - The kill feed names the killer's vehicle only if it is still alive at the time.
-- A Durable Object restart loses the round in progress (the campaign is kept). A 33rd player falls
+- A Durable Object restart loses the round in progress (the campaign is kept). A 17th player falls
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
 
+- Owner reviews the genre and market study and picks which tactical-depth changes to build.
 - Turn the live server back on when online playtests resume.
-- Check frame rate on a real phone with the sharper HUD.
+- Check frame rate on a real phone with `?debug=1`.
 - Playtest on phones and desktop: commander balance and cooldowns, the ability button position,
   whether the minimap fog reads clearly, plus props, perks and XP pace.
 - Swap in the owner's commander portraits once they exist.

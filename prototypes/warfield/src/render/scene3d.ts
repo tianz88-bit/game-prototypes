@@ -5,10 +5,10 @@
 //
 // Draw-call budget: each vehicle is 2-3 merged meshes plus their outlines; creeps, buildings,
 // trees and every effect type are one InstancedMesh each. Low quality drops shadows (and fewer
-// puffs); outlines stay because they are what makes the style read on a small screen.
+// puffs, no outlines on props and trees); units and buildings keep outlines, which make the style read.
 import * as THREE from 'three';
 import { BASES, MAP_H, MAP_W, inRect, type GameMap, type Rect, type Side } from '../../sim/map';
-import { TUNE, stats, type VehicleType } from '../../sim/tune';
+import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, type VehicleType } from '../../sim/tune';
 import type { PointState, WorldEvent } from '../../sim/world';
 import { makeRng } from '../../sim/rng';
 import type { Snapshot, VVehicle } from '../view';
@@ -30,7 +30,16 @@ const FX = TUNE.fx;
 interface VehicleMesh {
   group: THREE.Group; body: THREE.Group; turret: THREE.Group; spin: THREE.Object3D | null; blur: THREE.Mesh | null;
   type: VehicleType; side: Side; skin: number; shield: THREE.Mesh | null; boost: number; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
+  /** Health bar over the vehicle, drawn in 3D (on top of everything) so the HUD canvas need not redraw every frame. */
+  bar: THREE.Group; barFill: THREE.Mesh;
+  /** Ghost's spotting pulse: a red diamond over enemies inside a friendly pulse (seen through buildings). */
+  mark: THREE.Sprite | null;
 }
+
+/** World size of the health bar over a vehicle (about 26 x 3 px at the default camera). */
+const BAR_W = 2.3, BAR_H = 0.3;
+/** World size of a capture point's letter badge over its flag. */
+const BADGE = 3;
 interface ShotFx { mesh: THREE.Mesh; weapon: VehicleType; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
 interface Tracer { age: number; i: number }
@@ -50,13 +59,20 @@ export class WarScene {
   private creeps: THREE.InstancedMesh;
   private creepLines: THREE.InstancedMesh;
   private trees: THREE.InstancedMesh | null = null;
+  private treeLines: THREE.InstancedMesh | null = null;
   private treeList: { x: number; y: number; s: number; r: number; down: number; fx: number; fy: number }[] = [];
   private wrecks: Wreck[] = [];
   private shots: ShotFx[] = [];
   private tracers: Tracer[] = [];
   private tracerGeo: THREE.BufferGeometry;
   private tracerLines: THREE.LineSegments;
-  private pointMarks: { ring: THREE.Mesh; fill: THREE.Mesh; flag: THREE.Mesh; owner: number }[] = [];
+  private pointMarks: { ring: THREE.Mesh; fill: THREE.Mesh; flag: THREE.Mesh; owner: number; badge: THREE.Sprite; tex: THREE.CanvasTexture; cv: HTMLCanvasElement; key: string; name: string }[] = [];
+  private readonly barGeo = new THREE.PlaneGeometry(1, 1);
+  private readonly barBg = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
+  private readonly barMats = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly tmpE = new THREE.Euler();
+  private mySide: Side | 0 = 0;
+  private revealTex: THREE.CanvasTexture | null = null;
   private water: THREE.ShaderMaterial | null = null;
   private meRing: THREE.Mesh;
   private camPos = new THREE.Vector3(160, 60, 126);
@@ -127,9 +143,21 @@ export class WarScene {
     this.scene.add(this.meRing);
   }
 
-  /** High: shadows and the full effect budget. Low: no shadows, fewer puffs. */
+  /** Build every vehicle model and compile every shader now, so nothing is built mid-fight. */
+  prewarm(renderer: THREE.WebGLRenderer) {
+    for (const t of VEHICLE_TYPES) for (const side of [1, 2] as Side[]) for (let k = 0; k < SKINS_PER_VEHICLE; k++) vehicleModel(t, side, k);
+    renderer.compile(this.scene, this.camera);
+  }
+
+  /**
+   * High: shadows and the full effect budget. Low: no shadows, fewer puffs, and no outlines on
+   * props and trees (they double those triangles); buildings and units keep theirs, which carry
+   * the look and keep units readable.
+   */
   setQuality(high: boolean) {
     this.high = high;
+    this.props?.setOutlines(high);
+    if (this.treeLines) this.treeLines.visible = high;
     this.sun.castShadow = high;
     this.fx.budget = high ? 1 : 0.45;
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) { const m = o.material as THREE.Material; m.needsUpdate = true; } });
@@ -188,6 +216,7 @@ export class WarScene {
     this.buildings.mesh.castShadow = true;
     group.add(this.buildings.mesh);
     this.props = new PropsView(map.buildings);
+    this.props.setOutlines(this.high);
     this.props.onDebris = (x, y, kind) => this.propDebris(x, y, kind);
     this.props.reset(hp, dir);
     group.add(this.props.group);
@@ -255,6 +284,8 @@ export class WarScene {
     const lines = new THREE.InstancedMesh(geo, outlineMat('#1c2a1a', 0.1), Math.max(1, this.treeList.length));
     lines.instanceMatrix = this.trees.instanceMatrix;
     lines.frustumCulled = false;
+    lines.visible = this.high;
+    this.treeLines = lines;
     this.trees.add(lines);
     this.treeList.forEach((t, i) => this.placeTree(i, t));
     this.trees.count = lines.count = this.treeList.length;
@@ -270,6 +301,7 @@ export class WarScene {
   }
 
   private makePoints(map: GameMap, group: THREE.Group) {
+    for (const m of this.pointMarks) { m.tex.dispose(); (m.badge.material as THREE.SpriteMaterial).dispose(); }
     this.pointMarks = [];
     const r = TUNE.capture.radius;
     const pole = withSmoothNormals(mergeParts([
@@ -291,8 +323,17 @@ export class WarScene {
       const flag = new THREE.Mesh(cbox(3.2, 1.9, 0.14, 0.05), toonMat({ color: NEUTRAL }));
       flag.position.set(p.x + 1.7, 8, p.y);
       flag.castShadow = true;
-      group.add(ring, fill, base, flag);
-      this.pointMarks.push({ ring, fill, flag, owner: -1 });
+      // Letter badge over the flag: a sprite whose small texture is redrawn only when the owner changes.
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 96;
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true }));
+      badge.position.set(p.x, 11, p.y);
+      badge.scale.setScalar(BADGE);
+      badge.renderOrder = 32;
+      group.add(ring, fill, base, flag, badge);
+      this.pointMarks.push({ ring, fill, flag, owner: -1, badge, tex, cv, key: '', name: p.name });
     }
   }
 
@@ -326,13 +367,64 @@ export class WarScene {
       }
     }
     this.scene.add(group);
-    return { group, body, turret, spin, blur, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0 };
+    const bar = new THREE.Group();
+    const bg = new THREE.Mesh(this.barGeo, this.barBg);
+    bg.scale.set(BAR_W + 0.16, BAR_H + 0.16, 1);
+    bg.renderOrder = 30;
+    const barFill = new THREE.Mesh(this.barGeo, this.barMat(SIDE_COL[v.side]));
+    barFill.scale.set(BAR_W, BAR_H, 1);
+    barFill.renderOrder = 31;
+    bar.add(bg, barFill);
+    this.scene.add(bar);
+    return { group, body, turret, spin, blur, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0, bar, barFill, mark: null };
+  }
+
+  /** Enemies inside an active friendly Ghost pulse get a pulsing diamond, drawn over buildings. */
+  private drawReveals(snap: Snapshot) {
+    const R = TUNE.commanders.ghost.pulseRadius;
+    const ghosts = this.mySide ? snap.vehicles.filter((v) => v.side === this.mySide && v.active && v.cmd === 3) : [];
+    const k = 1 + 0.12 * Math.sin(this.time * 10);
+    for (const v of snap.vehicles) {
+      const m = this.vehicles.get(v.id);
+      if (!m) continue;
+      const on = v.side !== this.mySide && ghosts.some((g) => (g.x - v.x) ** 2 + (g.y - v.y) ** 2 < R * R);
+      if (on && !m.mark) {
+        m.mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.revealTexture(), depthTest: false, depthWrite: false, transparent: true }));
+        m.mark.renderOrder = 33;
+        this.scene.add(m.mark);
+      }
+      if (!m.mark) continue;
+      m.mark.visible = on;
+      if (!on) continue;
+      m.mark.position.set(v.x, m.type === 'heli' ? (stats('heli').altitude ?? 14) : 2, v.y);
+      m.mark.scale.setScalar(2.6 * k);
+    }
+  }
+
+  private revealTexture(): THREE.CanvasTexture {
+    if (this.revealTex) return this.revealTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c = cv.getContext('2d')!;
+    c.strokeStyle = '#ff6b5a'; c.lineWidth = 6; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(32, 5); c.lineTo(56, 32); c.lineTo(32, 59); c.lineTo(8, 32); c.closePath(); c.stroke();
+    this.revealTex = new THREE.CanvasTexture(cv);
+    this.revealTex.colorSpace = THREE.SRGBColorSpace;
+    return this.revealTex;
+  }
+
+  private barMat(color: string): THREE.MeshBasicMaterial {
+    let m = this.barMats.get(color);
+    if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false }); this.barMats.set(color, m); }
+    return m;
   }
 
   private dropVehicle(id: number) {
     const m = this.vehicles.get(id);
     if (!m) return;
     this.scene.remove(m.group);
+    this.scene.remove(m.bar);
+    if (m.mark) { this.scene.remove(m.mark); (m.mark.material as THREE.Material).dispose(); }
     this.vehicles.delete(id);
   }
 
@@ -501,7 +593,8 @@ export class WarScene {
 
   // ------------------------------------------------------------------ frame
 
-  update(dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null) {
+  update(dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null, mySide: Side | 0 = 0) {
+    this.mySide = mySide;
     this.time += dt;
     this.buildings?.update(dt);
     this.props?.update(dt);
@@ -527,6 +620,12 @@ export class WarScene {
       m.speed += ((dt > 0 ? moved / dt : 0) - m.speed) * Math.min(1, dt * 8);
       m.lx = v.x; m.ly = v.y;
       m.group.position.set(v.x, 0, v.y);
+      const hp = Math.max(0, Math.min(1, v.hp));
+      m.bar.position.set(v.x, m.type === 'heli' ? (stats('heli').altitude ?? 14) + 3 : 4.5, v.y);
+      m.bar.quaternion.copy(this.camera.quaternion);
+      m.barFill.scale.x = Math.max(0.001, BAR_W * hp);
+      m.barFill.position.x = -BAR_W * (1 - hp) / 2;
+      m.barFill.material = this.barMat(v.id === myVehicle ? '#ffe14d' : SIDE_COL[v.side]);
       m.group.rotation.y = -v.heading;
       m.turret.rotation.y = -(v.turret - v.heading);
       m.recoil = Math.max(0, m.recoil - dt * 5);
@@ -582,11 +681,12 @@ export class WarScene {
       }
     }
     for (const id of [...this.vehicles.keys()]) if (!seen.has(id)) this.dropVehicle(id);
+    this.drawReveals(snap);
     let n = 0;
     for (const c of snap.creeps) {
       if (n >= MAX_CREEPS) break;
       const step = c.moving ? Math.sin(this.time * 10 + c.id) : 0;
-      this.tmpQ.setFromEuler(new THREE.Euler(0, -c.heading, step * 0.08));
+      this.tmpQ.setFromEuler(this.tmpE.set(0, -c.heading, step * 0.08));
       this.tmpM.compose(this.tmpV.set(c.x, Math.abs(step) * 0.18, c.y), this.tmpQ, this.tmpS.set(1.3, 1.3, 1.3));
       this.creeps.setMatrixAt(n, this.tmpM);
       this.creeps.setColorAt(n, this.tmpC.set(TEAM[c.side].body));
@@ -624,7 +724,23 @@ export class WarScene {
       r.fill.scale.setScalar(Math.max(0.02, Math.abs(ps.progress)));
       r.flag.position.y = 2.2 + Math.abs(ps.progress) * 7;
       r.flag.rotation.y = Math.sin(this.time * 2.3 + i) * 0.25;
+      const key = `${ps.owner}`;
+      if (key !== r.key) { r.key = key; this.paintBadge(r.cv, r.name, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8'); r.tex.needsUpdate = true; }
+      r.badge.scale.setScalar(BADGE * (ps.contested ? 1 + 0.1 * (0.5 + 0.5 * Math.sin(this.time * Math.PI * 3)) : 1));
     }
+  }
+
+  private paintBadge(cv: HTMLCanvasElement, name: string, color: string) {
+    const c = cv.getContext('2d')!, s = cv.width, h = s / 2;
+    c.clearRect(0, 0, s, s);
+    c.fillStyle = 'rgba(0,0,0,0.55)';
+    c.beginPath(); c.arc(h, h, h - 2, 0, Math.PI * 2); c.fill();
+    c.fillStyle = color;
+    c.beginPath(); c.arc(h, h, h - 8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#111';
+    c.font = `700 ${Math.round(s * 0.42)}px system-ui, sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(name, h, h + s * 0.03);
   }
 
   private drawWrecks(dt: number) {
