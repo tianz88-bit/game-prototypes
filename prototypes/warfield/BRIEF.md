@@ -20,6 +20,11 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 4. The macro map shifts: the losing side loses that territory; the next round is fought on the new clashing border.
 5. Leave whenever; the war continues without you.
 
+## Sides
+
+- Cobalt Vanguard (west, blue) — starts with Harbor, Industrial, Old Town, Downtown.
+- Crimson Sentinel (east, red) — starts with Civic Plaza, Riverside, Suburbs, Airfield.
+
 ## Campaign (macro map)
 
 - A linear chain of 8 territories, Hydro-style (TF2 Territorial Control). Even number so the chain splits evenly with no unowned middle territory.
@@ -43,6 +48,7 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 - 16v16 humans, conservative for now.
 - Infantry are bots/creeps, MOBA-style: they advance, fight, and capture points.
 - Humans play in vehicles. No on-foot human play in v1.
+- Bots fill empty vehicle seats so the war is never empty; a joining human takes a bot's seat.
 - Creeps spawn in waves of 6 at base and push toward the capture points.
 - Destroyed vehicle: player respawns in a fresh vehicle at the nearest held point.
 
@@ -51,13 +57,14 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 - Full vehicle combat is the core, not a side feature. Infantry-only play is out.
 - V1 roster (locked): Tank (MBT), APC/IFV (autocannon fire support), Attack helicopter, Mobile AA.
 - Counter triangle: tank beats ground, heli beats tank, AA beats heli. Every piece answers another piece; nothing dominates for free.
-- Transport is cut entirely for v1: no transport helicopter, no jeep, and the APC has no transport role. Fast-paced game — players spawn straight into the fight.
+- Transport is cut entirely: no transport helicopter, no jeep, and the APC has no transport role — in v1 and in later steps. Fast-paced game — players spawn straight into the fight.
 - Vehicles respawn at base / held points.
 
 ## Destruction
 
 - Full version: buildings collapse, not just walls and cover. Expensive — try it.
 - Destruction changes the map: collapsed buildings become rubble (new cover, blocked lanes).
+- Collapse model: a destroyed building sends a server event; the client plays the collapse animation and the rubble is seeded (deterministic), so all clients see the same rubble.
 - Destruction state resets each round; maps are per-round.
 
 ## Map (v1)
@@ -69,6 +76,7 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 ## Tickets and rounds
 
 - Each side starts with 150 tickets (starting value, tune.json). Deaths and lost capture points bleed tickets.
+- Bleed rates are tuning values in tune.json, set after the playtest.
 - Round ends when one side hits zero. Win recorded on the macro map.
 - Next round: a map at the new border.
 
@@ -80,8 +88,9 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 ## Hosting
 
-- Client: itch.io via Butler (same as Steroids-Alpha).
+- Client: itch.io via Butler (same as Steroids-Alpha) — daily-daily-games.itch.io/warfield.
 - Server: Cloudflare Workers (same pattern as Steroids-Alpha).
+- Hub: the repo hub (index.html) links to the itch page.
 
 ## Look and feel
 
@@ -92,11 +101,11 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 1. One map (Downtown + Civic Plaza, 5 points), tickets (150/side), creeps (waves of 6), 4 vehicles, destruction, 16v16 netcode (Cloudflare Workers, same pattern as Steroids-Alpha). Playtest.
 2. Macro map + round-to-round territory shift (remaining districts built over time).
-3. More maps, jeep / transport heli, progression.
+3. More maps (new districts), progression: vehicle perks and alt skins. Transport stays cut.
 
 ## Out of scope for now
 
-Real-money purchases, accounts, backend beyond the game server, ranked matchmaking, voice chat, single-player campaign, console builds, transport vehicles in v1.
+Real-money purchases, accounts, backend beyond the game server, ranked matchmaking, voice chat, single-player campaign, console builds, transport vehicles (cut entirely).
 
 ## Success test
 
