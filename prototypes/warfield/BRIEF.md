@@ -2,6 +2,12 @@
 
 Browser top-down Battlefield-like. 16v16, persistent campaign, full vehicle combat, full destruction. Jump in and out: no lobby, no install, the war is already happening.
 
+## Engine and art direction
+
+- Three.js (3D), TypeScript, Vite. Top-down camera over a 3D world, slightly angled so depth reads.
+- Art direction: the charming 3D pipeline Claude built for Chimera Reels (`prototypes/chimera-reels/`) — low-poly, readable, characterful. Warfield reuses that pipeline and look; it is not a new art style.
+- Placeholder-first: coloured boxes / primitive shapes until the loop is confirmed, then the Chimera Reels style on top.
+
 ## The hook (what a 5-second video shows)
 
 A tank shell collapses a building onto a street while vehicles and creep infantry pour through the gap. Top-down, chaotic, and the cause and effect reads instantly.
@@ -67,8 +73,8 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 
 ## Look and feel
 
-- Top-down, readable at a glance: clear unit silhouettes, tracers, explosions.
-- Placeholder-first: coloured rectangles / primitive shapes until the loop is confirmed.
+- Top-down 3D, readable at a glance: clear unit silhouettes, tracers, explosions.
+- Charming low-poly style from the Chimera Reels pipeline — not realistic, not flat 2D.
 
 ## Scope order
 
