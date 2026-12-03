@@ -33,7 +33,7 @@ export class NetGame implements GameSource {
 
   constructor(url: string, private choice: Loadout, private onFail: (reason: string) => void) {
     const name = 'Player';
-    this.ws = new WebSocket(`${url.replace(/\/$/, '')}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}&c=${choice.type}&p=${choice.perk}&s=${choice.skin}`);
+    this.ws = new WebSocket(`${url.replace(/\/$/, '')}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}&c=${choice.type}&p=${choice.perk}&s=${choice.skin}&k=${choice.commander}`);
     this.ws.binaryType = 'arraybuffer';
     this.timer = setTimeout(() => { if (!this.welcomed) this.fail('timeout'); }, TUNE.net.connectTimeoutMs);
     this.ws.onmessage = (e) => this.onMessage(e.data);
@@ -72,7 +72,7 @@ export class NetGame implements GameSource {
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
       this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
-      this.send({ t: 'c', v: this.choice.type, p: this.choice.perk, s: this.choice.skin });
+      this.send({ t: 'c', v: this.choice.type, p: this.choice.perk, s: this.choice.skin, k: this.choice.commander });
     } else if (m.t === 'reset') {
       this.campaign = parseCampaign(m.c);
       this.result = null;
@@ -98,7 +98,11 @@ export class NetGame implements GameSource {
 
   choose(l: Loadout) {
     this.choice = l;
-    this.send({ t: 'c', v: l.type, p: l.perk, s: l.skin });
+    this.send({ t: 'c', v: l.type, p: l.perk, s: l.skin, k: l.commander });
+  }
+
+  ability() {
+    this.send({ t: 'a' });
   }
 
   sample(nowMs: number): Snapshot | null {

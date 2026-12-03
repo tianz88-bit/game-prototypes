@@ -252,5 +252,59 @@
     "xpLoss": 100,
     "levelBase": 400,
     "levelStep": 150
+  },
+  "commanders": {
+    "visionRange": 55,
+    "pointVision": 25,
+    "blitz": {
+      "cooldownSec": 28,
+      "durationSec": 5,
+      "speedMult": 1.3,
+      "damageMult": 1.35,
+      "passiveDamage": 1.08
+    },
+    "wrench": {
+      "cooldownSec": 30,
+      "repairFrac": 0.45,
+      "passiveRegenPerSec": 0.012
+    },
+    "lifeline": {
+      "cooldownSec": 22,
+      "durationSec": 4,
+      "reloadMult": 0.5,
+      "passiveCaptureRadius": 18,
+      "passiveCaptureMult": 1.6
+    },
+    "ghost": {
+      "cooldownSec": 25,
+      "durationSec": 6,
+      "pulseRadius": 90,
+      "passiveVision": 1.6
+    },
+    "flak": {
+      "cooldownSec": 24,
+      "durationSec": 5,
+      "reloadMult": 0.6,
+      "missileTurn": 3.5,
+      "lockRange": 70,
+      "passiveAirDamage": 1.15
+    },
+    "breaker": {
+      "cooldownSec": 26,
+      "durationSec": 6,
+      "buildingMult": 4,
+      "passiveBuildingMult": 1.4
+    },
+    "rush": {
+      "cooldownSec": 28,
+      "durationSec": 3,
+      "ramDamage": 120,
+      "passiveSpeed": 1.08
+    },
+    "ace": {
+      "cooldownSec": 20,
+      "durationSec": 3,
+      "passiveHandling": 1.15
+    }
   }
 }

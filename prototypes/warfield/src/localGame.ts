@@ -22,7 +22,7 @@ export class LocalGame implements GameSource {
     // The war is already happening when the player arrives.
     this.world.warmUp(TUNE.round.warmupSeconds);
     const p = this.world.addPlayer('You', false);
-    p.choice = choice.type; p.perk = choice.perk; p.skin = choice.skin;
+    p.choice = choice.type; p.perk = choice.perk; p.skin = choice.skin; p.commander = choice.commander;
     this.playerId = p.id;
     this.reset = buildingState(this.world);
     this.buf.push(this.snapshot(0));
@@ -57,14 +57,18 @@ export class LocalGame implements GameSource {
     const w = this.world;
     return {
       t,
-      vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / v.maxHp, perk: v.perk, skin: v.skin })),
+      vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / v.maxHp, perk: v.perk, skin: v.skin, cmd: v.cmd, active: v.abilityLeft > 0 })),
       creeps: [...w.creeps.values()].map((c) => ({ id: c.id, side: c.side, x: c.x, y: c.y, heading: c.heading, moving: c.moving })),
     };
   }
 
+  ability() {
+    this.world.useAbility(this.playerId);
+  }
+
   choose(l: Loadout) {
     const p = this.world.players.get(this.playerId);
-    if (p) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; }
+    if (p) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; p.commander = l.commander; }
   }
 
   sample(): Snapshot | null {
@@ -76,6 +80,7 @@ export class LocalGame implements GameSource {
     const p = w.players.get(this.playerId)!;
     const humans: Record<Side, number> = { 1: 0, 2: 0 };
     for (const q of w.players.values()) if (!q.bot) humans[q.side]++;
+    const mine = p.vehicle ? w.vehicles.get(p.vehicle) : undefined;
     return {
       points: w.points.map((x) => ({ ...x })),
       tickets: { ...w.tickets },
@@ -83,7 +88,7 @@ export class LocalGame implements GameSource {
       winner: w.winner,
       round: w.round,
       overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) : 0,
-      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths },
+      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0 },
       humans,
       online: false,
       campaign: w.campaign,

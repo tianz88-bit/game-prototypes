@@ -94,7 +94,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok((await state(page)).menuOpen, 'menu open');
     await shot(page, 'warfield-menu.png');
     const a = await state(page);
-    await page.mouse.click(W / 2, H / 2 - 100); // on the panel body
+    await page.mouse.click(W / 2, (H - 384) / 2 + 30); // on the panel title, above the rows
     assert.ok((await state(page)).menuOpen, 'a click on the panel keeps it open');
     await page.mouse.move(W / 2, H - 60);
     await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up(); // off-panel press closes, no fire
@@ -110,23 +110,23 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(!(await state(page)).menuOpen, 'P closes it');
   });
 
-  // Menu rows (Resume, Loadout, Sound, Graphics, How to play): panel h = 84 + 5 * 50 = 334,
+  // Menu rows (Resume, Loadout, Commander, Sound, Graphics, How to play): panel h = 84 + 6 * 50 = 384,
   // centred; rows start at y + 72, 50 apart, 40 tall.
-  const py = (H - 334) / 2;
+  const py = (H - 384) / 2;
   const row = (i) => [W / 2, py + 72 + i * 50 + 20];
   await check('menu rows toggle sound and graphics, open help, and persist', async () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
-    await page.mouse.click(...row(2));
+    await page.mouse.click(...row(3));
     await page.waitForTimeout(150);
     let s = await state(page);
     assert.equal(s.settings.sound, false, 'sound off');
-    await page.mouse.click(...row(3));
+    await page.mouse.click(...row(4));
     await page.waitForTimeout(250);
     s = await state(page);
     assert.equal(s.settings.quality, 'low');
     assert.equal(s.shadows, false, 'shadows off on low');
-    await page.mouse.click(...row(4));
+    await page.mouse.click(...row(5));
     await page.waitForTimeout(150);
     assert.ok((await state(page)).helpOpen, 'help open');
     await shot(page, 'warfield-help.png');
@@ -148,7 +148,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   await check('death screen names the killer flow, picks a vehicle, redeploys in it', async () => {
     // Back to high graphics for the death screenshot and a draw-call reading.
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    await page.mouse.click(...row(3)); await page.waitForTimeout(250);
+    await page.mouse.click(...row(4)); await page.waitForTimeout(250);
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
     const hi = await state(page);
     await page.getByText('Warfield tune').click(); // the debug pane starts collapsed
@@ -212,6 +212,38 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.equal(s.mine.skin, 2, 'and the shape');
     return `level ${s.level}, ${s.loadout.type} perk ${s.loadout.perk} shape ${s.loadout.skin}`;
   });
+
+  // Commander screen (C, or the menu's Commander row): panel min(480, W-16) wide, h = 64 + 4 * 66 + 80,
+  // centred; two columns of cards from panel y + 56, 66 apart, 60 tall.
+  const cpw = Math.min(480, W - 16), cph = 64 + 4 * 66 + 80;
+  const cp = { x: (W - cpw) / 2, y: (H - cph) / 2 };
+  const ccw = (cpw - 40) / 2;
+  const cmdCard = (i) => [cp.x + 16 + (i % 2) * (ccw + 8) + ccw / 2, cp.y + 56 + Math.floor(i / 2) * 66 + 30];
+  await check('commander: pick from the screen, kept, carried by the vehicle; E fires the ability', async () => {
+    await page.keyboard.press('KeyC');
+    await page.waitForTimeout(150);
+    let s = await state(page);
+    assert.ok(s.commanderOpen, 'C opens the commander screen');
+    const shots = s.myShots;
+    await page.mouse.click(...cmdCard(3)); // Ghost
+    await page.waitForTimeout(150);
+    s = await state(page);
+    assert.equal(s.commander, 3, 'Ghost picked');
+    assert.equal(s.myShots, shots, 'picking never fires');
+    await shot(page, 'warfield-commander.png');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(120);
+    assert.ok(!(await state(page)).commanderOpen, 'Esc closes it');
+    await page.reload();
+    await waitFor(page, (x) => x.state?.me.vehicle > 0, 'reload spawn 3');
+    s = await waitFor(page, (x) => x.mine && x.state.me.commander === 3, 'commander on the deployed vehicle');
+    assert.equal(s.commander, 3, 'commander kept after reload');
+    assert.equal(s.mine.cmd, 3, 'the deployed vehicle carries the commander');
+    await page.keyboard.press('KeyE');
+    s = await waitFor(page, (x) => x.state.me.abilityCd > 0, 'ability cooldown');
+    assert.ok(s.state.me.abilityLeft > 0, 'the pulse is active');
+    return `Ghost pulse: ${s.state.me.abilityLeft.toFixed(1)} s active, ${s.state.me.abilityCd.toFixed(1)} s cooldown`;
+  });
   await ctx.close();
 }
 
@@ -268,6 +300,19 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     await touch('touchStart', [[60, 780, 6]]); await touch('touchEnd', []);
     await page.waitForTimeout(150);
     assert.ok(!(await state(page)).menuOpen, 'tap outside closes');
+  });
+
+  await check('tap the ability button', async () => {
+    // Small screens: a round button, radius 30, at (W - 52, H / 2).
+    for (let k = 0; k < 3; k++) {
+      await waitFor(page, (x) => x.state.me.vehicle > 0, 'a vehicle for the ability tap');
+      await touch('touchStart', [[W - 52, H / 2, 20 + k]]); await touch('touchEnd', []);
+      await page.waitForTimeout(250);
+      if ((await state(page)).state.me.abilityCd > 0) break;
+    }
+    const s = await state(page);
+    assert.ok(s.state.me.abilityCd > 0, 'ability on cooldown after the tap');
+    await shot(page, 'warfield-phone-ability.png');
   });
 
   await check('landscape phone keeps playing (no rotate wall)', async () => {

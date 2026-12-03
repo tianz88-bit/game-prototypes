@@ -2,7 +2,9 @@
 //
 // Client -> server, JSON text frames:
 //   {t:'i', mx, my, ax, ay, f}   input (move vector, aim point, fire 0/1), sent every client tick
-//   {t:'c', v:'tank'|'apc'|'heli'|'aa', p:0..3, s:0..2}   vehicle for the next spawn, its perk and shape skin
+//   {t:'c', v:'tank'|'apc'|'heli'|'aa', p:0..3, s:0..2, k:0..7}   next spawn: vehicle, perk, shape skin, commander
+//   {t:'a'}                      use the commander ability now
+//   (the connect URL carries the same loadout as c, p, s, k, so the first vehicle has it)
 // Server -> client:
 //   JSON {t:'welcome', proto, player, tickHz, c:Campaign, r:RoundResult|null, b:{hp[],dir[]}}  on join
 //        (the campaign gives the round map: the two territories at the front; b = buildings as they stand)
@@ -11,16 +13,19 @@
 //   JSON {t:'ev', k:tick, e:WorldEvent[]}                     one tick's events (shots, booms, collapses...)
 //   binary SNAPSHOT (little-endian), TUNE.net.snapshotHz:
 //     u8 kind=1, u32 tick, u8 phase (0 battle, 1 over), u8 winner, u16 round, f32 tickets1, f32 tickets2, u16 overLeft*10
-//     me: u16 player, u8 side, u16 vehicle, u8 choice, u16 respawnIn*10, u16 kills, u16 deaths
+//     me: u16 player, u8 side, u16 vehicle, u8 choice, u16 respawnIn*10, u16 kills, u16 deaths,
+//         u8 commander, u16 abilityCooldown*10, u16 abilityActive*10 (of your vehicle)
 //     u8 humans1, u8 humans2
 //     5 x point: u8 owner, i8 progress*127, u8 contested
-//     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255, u8 perk | skin<<2)
+//     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255,
+//                   u8 perk | skin<<2 | commander<<4 | abilityActive<<7)
 //     u16 nCreeps,   n x (u16 id, u8 side | moving<<2, u16 x*100, u16 y*100, u8 heading)
 import { POINT_COUNT, type Side } from './map';
 import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
+import { COMMANDER_COUNT } from './commanders';
 import type { Phase, PlayerInput, PointState, World } from './world';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const SNAPSHOT = 1;
 export const MAX_HUMANS = 32;
 
@@ -31,10 +36,10 @@ export interface SnapshotMsg {
   round: number;
   tickets: Record<Side, number>;
   overLeft: number;
-  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number };
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number };
   humans: Record<Side, number>;
   points: PointState[];
-  vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number }[];
+  vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number; cmd: number; active: boolean }[];
   creeps: { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }[];
 }
 
@@ -45,7 +50,7 @@ const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
 export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const p = w.players.get(playerId);
   const nV = w.vehicles.size, nC = w.creeps.size;
-  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 5 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8;
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -60,6 +65,8 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   u16(p?.id ?? 0); u8(p?.side ?? 1); u16(p?.vehicle ?? 0); u8(VEHICLE_TYPES.indexOf(p?.choice ?? 'tank'));
   u16(p && !p.vehicle ? Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz) * 10 : 0);
   u16(p?.kills ?? 0); u16(p?.deaths ?? 0);
+  const mine = p?.vehicle ? w.vehicles.get(p.vehicle) : undefined;
+  u8(p?.commander ?? 0); u16((mine?.abilityCd ?? 0) * 10); u16((mine?.abilityLeft ?? 0) * 10);
   let h1 = 0, h2 = 0;
   for (const q of w.players.values()) if (!q.bot) { if (q.side === 1) h1++; else h2++; }
   u8(h1); u8(h2);
@@ -69,7 +76,7 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
     u16(v.id); u8(v.side | (VEHICLE_TYPES.indexOf(v.type) << 2)); u16(v.player);
     u16(P(v.x)); u16(P(v.y)); u8(A(v.heading)); u8(A(v.turret));
     u8(Math.round(Math.max(0, Math.min(1, v.hp / v.maxHp)) * 255));
-    u8((v.perk & 3) | ((v.skin & 3) << 2));
+    u8((v.perk & 3) | ((v.skin & 3) << 2) | ((v.cmd & 7) << 4) | (v.abilityLeft > 0 ? 128 : 0));
   }
   u16(nC);
   for (const c of w.creeps.values()) {
@@ -93,13 +100,13 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const round = u16();
   const tickets = { 1: f32(), 2: f32() } as Record<Side, number>;
   const overLeft = u16() / 10;
-  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16() };
+  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16(), commander: u8(), abilityCd: u16() / 10, abilityLeft: u16() / 10 };
   const humans = { 1: u8(), 2: u8() } as Record<Side, number>;
   const points: PointState[] = Array.from({ length: POINT_COUNT }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
   const vehicles: SnapshotMsg['vehicles'] = [];
   for (let n = u16(); n > 0; n--) {
     const id = u16(), st = u8(), player = u16(), x = u16() / 100, y = u16() / 100, heading = unA(u8()), turret = unA(u8()), hp = u8() / 255, ps = u8();
-    vehicles.push({ id, side: (st & 3) as Side, type: VEHICLE_TYPES[st >> 2] ?? 'tank', player, x, y, heading, turret, hp, perk: ps & 3, skin: (ps >> 2) & 3 });
+    vehicles.push({ id, side: (st & 3) as Side, type: VEHICLE_TYPES[st >> 2] ?? 'tank', player, x, y, heading, turret, hp, perk: ps & 3, skin: (ps >> 2) & 3, cmd: (ps >> 4) & 7, active: (ps & 128) !== 0 });
   }
   const creeps: SnapshotMsg['creeps'] = [];
   for (let n = u16(); n > 0; n--) {
@@ -127,9 +134,9 @@ export function compactEvents<T extends object>(events: T[]): T[] {
   });
 }
 
-/** Validate a vehicle choice frame: type, perk and skin, or null if malformed. */
-export function parseChoice(m: Record<string, unknown>): { type: VehicleType; perk: number; skin: number } | null {
+/** Validate a vehicle choice frame: type, perk, skin and commander, or null if malformed. */
+export function parseChoice(m: Record<string, unknown>): { type: VehicleType; perk: number; skin: number; commander: number } | null {
   if (!VEHICLE_TYPES.includes(m.v as VehicleType)) return null;
   const int = (v: unknown, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : 0);
-  return { type: m.v as VehicleType, perk: int(m.p, PERKS_PER_VEHICLE), skin: int(m.s, SKINS_PER_VEHICLE - 1) };
+  return { type: m.v as VehicleType, perk: int(m.p, PERKS_PER_VEHICLE), skin: int(m.s, SKINS_PER_VEHICLE - 1), commander: int(m.k, COMMANDER_COUNT - 1) };
 }

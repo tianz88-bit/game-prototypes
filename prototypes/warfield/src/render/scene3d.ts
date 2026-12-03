@@ -29,9 +29,10 @@ const FX = TUNE.fx;
 
 interface VehicleMesh {
   group: THREE.Group; body: THREE.Group; turret: THREE.Group; spin: THREE.Object3D | null; blur: THREE.Mesh | null;
-  type: VehicleType; side: Side; skin: number; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
+  type: VehicleType; side: Side; skin: number; shield: THREE.Mesh | null; boost: number; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
 }
-interface ShotFx { mesh: THREE.Mesh; weapon: VehicleType; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number }
+interface ShotFx { mesh: THREE.Mesh; weapon: VehicleType; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
+interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
 interface Tracer { age: number; i: number }
 interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
 
@@ -74,6 +75,11 @@ export class WarScene {
   private readonly unitLine = outlineMat('#16181d', 0.13);
   private readonly wreckMat = toonMat({ color: '#3a3430' });
   private readonly blurMat = new THREE.MeshBasicMaterial({ color: '#1d2026', transparent: true, opacity: 0.16, depthWrite: false });
+  // Commander ability effects: Rush's shield bubble and Ghost's spotting pulse ring.
+  private readonly shieldGeo = new THREE.SphereGeometry(1, 16, 10);
+  private readonly shieldMat = new THREE.MeshBasicMaterial({ color: '#ff9ad0', transparent: true, opacity: 0.28, depthWrite: false });
+  private readonly pulseGeo = new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2);
+  private pulses: Pulse[] = [];
   private readonly blurGeo = new THREE.CircleGeometry(5.3, 28).rotateX(-Math.PI / 2);
   private readonly shotGeo = new THREE.CapsuleGeometry(0.22, 1, 2, 6).rotateZ(Math.PI / 2);
   private readonly shotMat: Record<VehicleType, THREE.MeshBasicMaterial> = {
@@ -320,7 +326,7 @@ export class WarScene {
       }
     }
     this.scene.add(group);
-    return { group, body, turret, spin, blur, type: v.type, side: v.side, skin: v.skin, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0 };
+    return { group, body, turret, spin, blur, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0 };
   }
 
   private dropVehicle(id: number) {
@@ -363,7 +369,7 @@ export class WarScene {
         this.scene.add(mesh);
         const h0 = e.weapon === 'heli' ? alt - 1 : e.weapon === 'aa' ? 3.5 : 2;
         const h1 = e.weapon === 'heli' ? 0.5 : e.weapon === 'aa' ? alt : e.weapon === 'tank' ? 1 : 1.5;
-        this.shots.push({ mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: st.shotSpeed, left: e.dist, total: e.dist, h0, h1, trail: 0 });
+        this.shots.push({ mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: st.shotSpeed, left: e.dist, total: e.dist, h0, h1, trail: 0, home: e.home ?? 0 });
         // Muzzle flash and recoil on the vehicle that fired (the nearest of that type and side).
         const v = this.nearestVehicle(e.x, e.y, e.weapon, e.side);
         const model = vehicleModel(e.weapon, e.side, v?.skin ?? 0);
@@ -409,6 +415,7 @@ export class WarScene {
         else this.fx.burst(e.x, 1, e.y, 2, { col: '#c9c0ae', life: 0.6, s0: 0.2, s1: 0.7, speed: 2, up: 0.6, drag: 3 });
         break;
       }
+      case 'ability': this.abilityFx(e.v, e.c, e.x, e.y); break;
       case 'bhit': {
         if (this.props?.has(e.id)) {
           this.props.hit(e.id, e.hp);
@@ -435,6 +442,30 @@ export class WarScene {
         break;
       }
       default: break;
+    }
+  }
+
+  /** A commander ability going off: a burst in the commander's colour, plus its own effect. */
+  private abilityFx(id: number, cmd: number, x: number, y: number) {
+    const m = this.vehicles.get(id);
+    const h = m?.type === 'heli' ? (stats('heli').altitude ?? 14) : 2;
+    const col = ['#ff9a3c', '#7be07a', '#ffe14d', '#a9adff', '#6fe0f0', '#ff6b5a', '#ff9ad0', '#fff1c4'][cmd] ?? '#ffffff';
+    this.fx.burst(x, h, y, 8, { col, life: 0.8, s0: 0.4, s1: 1.4, speed: 5, up: 1, drag: 2.5, rise: 0.4, heat: 0.6 });
+    this.fx.flash(x, h + 0.5, y, 1.4, col);
+    if (cmd === 3) {
+      // Ghost: a spotting ring sweeps out to the pulse radius.
+      const ring = new THREE.Mesh(this.pulseGeo, new THREE.MeshBasicMaterial({ color: '#a9adff', transparent: true, opacity: 0.8, depthWrite: false }));
+      ring.position.set(x, 0.5, y);
+      this.scene.add(ring);
+      this.pulses.push({ mesh: ring, age: 0, x, y });
+    }
+    if (cmd === 7) {
+      // Ace: flares fan out and fall; missiles chasing this vehicle lose it.
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        this.fx.puff(x, h, y, Math.cos(a) * 6, -2, Math.sin(a) * 6, { col: '#fff1c4', life: 1.2, s0: 0.5, s1: 0.2, drag: 1.5, rise: -1, heat: 1 });
+      }
+      for (const s of this.shots) if (s.home === id) s.home = 0;
     }
   }
 
@@ -478,6 +509,7 @@ export class WarScene {
     if (points) this.drawPoints(points);
     this.drawWrecks(dt);
     this.drawShots(dt);
+    this.drawPulses(dt);
     this.fx.update(dt);
     if (this.water) this.water.uniforms.uTime.value = this.time;
     this.moveCamera(dt, focus, aim);
@@ -526,6 +558,22 @@ export class WarScene {
           this.fx.puff(v.x, h, v.y, 0, 2.5, 0, { col: v.hp < 0.2 ? '#2e2a28' : '#57524d', life: 1.4, s0: 0.4, s1: 1.6, drag: 1, rise: 1.5, heat: v.hp < 0.2 ? 0.8 : 0 });
         }
         if (!air) this.flattenTrees(v.x, v.y, v.heading);
+      }
+      // Rush's ram shield: a bubble while it runs. Blitz's overdrive: hot exhaust.
+      const shielded = v.active && v.cmd === 6;
+      if (shielded && !m.shield) {
+        m.shield = new THREE.Mesh(this.shieldGeo, this.shieldMat);
+        const r = stats(v.type).radius * 1.5;
+        m.shield.scale.set(r * 1.2, r * 0.8, r);
+        m.shield.position.y = air ? (stats('heli').altitude ?? 14) : 1.4;
+        m.body.add(m.shield);
+      }
+      if (m.shield) { m.shield.visible = shielded; if (shielded) m.shield.rotation.y = this.time * 2; }
+      m.boost -= dt;
+      if (v.active && v.cmd === 0 && m.boost <= 0 && near(v.x, v.y)) {
+        m.boost = 0.05;
+        const back = stats(v.type).radius;
+        this.fx.puff(v.x - Math.cos(v.heading) * back, air ? (stats('heli').altitude ?? 14) : 1.2, v.y - Math.sin(v.heading) * back, 0, 0.5, 0, { col: '#ff9a3c', life: 0.4, s0: 0.5, s1: 1, drag: 1, heat: 1 });
       }
       if (v.id === myVehicle) {
         this.meRing.visible = true;
@@ -599,9 +647,34 @@ export class WarScene {
     this.wrecks = keep;
   }
 
+  private drawPulses(dt: number) {
+    const R = TUNE.commanders.ghost.pulseRadius;
+    this.pulses = this.pulses.filter((p) => {
+      p.age += dt;
+      const u = p.age / 1.1;
+      if (u >= 1) { this.scene.remove(p.mesh); (p.mesh.material as THREE.Material).dispose(); return false; }
+      p.mesh.scale.setScalar(2 + (R - 2) * (1 - (1 - u) * (1 - u)));
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - u);
+      return true;
+    });
+  }
+
   private drawShots(dt: number) {
     const keep: ShotFx[] = [];
     for (const s of this.shots) {
+      if (s.home) {
+        const t = this.vehicles.get(s.home);
+        if (!t) s.home = 0;
+        else {
+          const want = Math.atan2(t.ly - s.y, t.lx - s.x);
+          let a = Math.atan2(s.dy, s.dx);
+          const d = Math.atan2(Math.sin(want - a), Math.cos(want - a));
+          const turn = TUNE.commanders.flak.missileTurn * dt;
+          a += Math.max(-turn, Math.min(turn, d));
+          s.dx = Math.cos(a); s.dy = Math.sin(a);
+          s.mesh.rotation.y = -a;
+        }
+      }
       const step = Math.min(s.left, s.speed * dt);
       s.x += s.dx * step; s.y += s.dy * step; s.left -= step;
       const u = 1 - s.left / Math.max(1, s.total);
@@ -609,7 +682,7 @@ export class WarScene {
       s.mesh.position.set(s.x, h, s.y);
       // Shells and rockets leave smoke trails.
       s.trail -= dt;
-      if ((s.weapon === 'tank' || s.weapon === 'heli') && s.trail <= 0) {
+      if ((s.weapon === 'tank' || s.weapon === 'heli' || s.home) && s.trail <= 0) {
         s.trail = 0.025;
         this.fx.puff(s.x, h, s.y, 0, 0.3, 0, { col: s.weapon === 'heli' ? '#e9e4da' : '#cfc8bb', life: s.weapon === 'heli' ? 0.6 : 0.35, s0: 0.25, s1: 0.7, drag: 1 });
       }

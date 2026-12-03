@@ -11,7 +11,8 @@ import { bindDevices, drainActions, intents } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
 import { mountDebugPanel } from './debug/panel';
-import { loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings } from './save';
+import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings } from './save';
+import { COMMANDER_COUNT } from '../sim/commanders';
 import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { sfx } from './audio/sfx';
 import type { GameSource } from './view';
@@ -33,7 +34,8 @@ const params = new URLSearchParams(location.search);
 let choice = loadChoice();
 const progress = loadProgress();
 hud.progress = progress;
-const loadout = () => loadoutFor(progress, choice);
+let commander = loadCommander();
+const loadout = () => loadoutFor(progress, choice, commander);
 let source: GameSource;
 let focus = { x: BASES[1].x, y: BASES[1].y };
 let lastVehicle = 0;
@@ -46,7 +48,7 @@ let lastFrameVehicle = 0;
 /** Shots fired by your own vehicle (read by the controls test). */
 let myShots = 0;
 /** Your vehicle as the game reports it (read by the tests). */
-let mine: { type: string; perk: number; skin: number; hp: number; heading: number } | null = null;
+let mine: { type: string; perk: number; skin: number; cmd: number; hp: number; heading: number } | null = null;
 
 function startOffline(note = '') {
   source?.dispose();
@@ -95,15 +97,29 @@ function handleAction(a: string) {
     return;
   }
   if (a.startsWith('lo:')) { loadoutAction(a); return; }
+  if (a.startsWith('cmd:')) {
+    const k = Number(a.slice(4));
+    if (!Number.isInteger(k) || k < 0 || k >= COMMANDER_COUNT) return;
+    commander = k;
+    saveCommander(k);
+    source.choose(loadout());
+    sfx.click();
+    return;
+  }
+  if (a === 'ability') { source.ability(); return; }
   switch (a) {
     case 'menu':
-      if (hud.loadoutOpen) { hud.loadoutOpen = false; break; }
+      if (hud.loadoutOpen || hud.commanderOpen) { hud.loadoutOpen = false; hud.commanderOpen = false; break; }
       hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
-    case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false; break;
+    case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false; hud.commanderOpen = false; break;
     case 'loadout':
       hud.loadoutOpen = !hud.loadoutOpen;
-      hud.menuOpen = false; hud.helpOpen = false;
+      hud.menuOpen = false; hud.helpOpen = false; hud.commanderOpen = false;
       if (hud.loadoutOpen) hud.loadoutTab = choice;
+      break;
+    case 'commander':
+      hud.commanderOpen = !hud.commanderOpen;
+      hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false;
       break;
     case 'help': hud.helpOpen = !hud.helpOpen; break;
     case 'sound':
@@ -175,7 +191,7 @@ function frame() {
     focus = { x: me.x, y: me.y };
   }
   lastVehicle = me?.id ?? 0;
-  mine = me ? { type: me.type, perk: me.perk, skin: me.skin, hp: me.hp, heading: me.heading } : null;
+  mine = me ? { type: me.type, perk: me.perk, skin: me.skin, cmd: me.cmd, hp: me.hp, heading: me.heading } : null;
   if (st && st.me.vehicle && st.me.vehicle !== lastFrameVehicle) sfx.spawn();
   lastFrameVehicle = st?.me.vehicle ?? 0;
   sfx.lx = focus.x; sfx.ly = focus.y;
@@ -231,7 +247,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
-    menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
+    menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
 };
