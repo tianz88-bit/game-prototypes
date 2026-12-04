@@ -12,6 +12,7 @@ import { intents } from '../input/intents';
 import { loadSave } from '../save';
 import { css, metal, metalPanel, panel, UI } from '../render/ui';
 import { fitCamera, text, versionStamp } from './common';
+import { play } from '../audio/sfx';
 
 interface LobbyView { you: number; host: number; bots: boolean; size: number; pilots: { id: number; name: string; side: number }[]; left: number; starting: boolean; notice: string }
 interface Button { id: string; x: number; y: number; w: number; h: number }
@@ -70,7 +71,12 @@ export class ArenaLobbyScene extends Phaser.Scene {
       if (this.ws !== ws || typeof e.data !== 'string') return;
       let msg: { type?: string } & Record<string, unknown>;
       try { msg = JSON.parse(e.data); } catch { return; }
-      if (msg.type === 'lobby') this.view = msg as unknown as LobbyView;
+      if (msg.type === 'lobby') {
+        const v = msg as unknown as LobbyView;
+        // A tick each second of the last five before the match starts.
+        if (v.left >= 1 && v.left <= 5 && v.left !== this.view?.left) play('beep');
+        this.view = v;
+      }
       if (msg.type === 'match') {
         const seat = { match: String(msg.match), ticket: String(msg.ticket), side: Number(msg.side) === 2 ? 2 : 1 };
         this.ws = null;
@@ -170,6 +176,7 @@ export class ArenaLobbyScene extends Phaser.Scene {
     for (const t of intents.drainTaps()) {
       const b = this.buttons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       if (!b) continue;
+      play('tap');
       if (b.id === 'leave') return this.leave();
       if (b.id === 'retry') { this.state = 'connecting'; this.connect(); return; }
       if (b.id === 'side1' || b.id === 'side2') this.send({ type: 'side', side: b.id === 'side1' ? 1 : 2 });

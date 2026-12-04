@@ -20,6 +20,7 @@ import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
 import { StellarMap, warLabel } from '../render/stellarMap';
+import { isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
 
 export interface MenuButton {
@@ -65,6 +66,7 @@ export class MenuScene extends Phaser.Scene {
   controlButtons: { id: 'marker' | 'craft'; x: number; y: number; w: number; h: number }[] = [];
   /** KEY HINTS on/off (PC only). */
   hintButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
+  soundButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
   private nameText!: Phaser.GameObjects.Text;
   private nameFrame!: Phaser.GameObjects.Rectangle;
   warpButton: { x: number; y: number; w: number; h: number } | null = null;
@@ -77,8 +79,8 @@ export class MenuScene extends Phaser.Scene {
   utilityButtons:{id:string;x:number;y:number;w:number;h:number}[]=[];
   panelClose:{x:number;y:number;w:number;h:number}|null=null;
   restoreButton:{x:number;y:number;w:number;h:number}|null=null;
-  settingsTabs:{id:'clan'|'controls';x:number;y:number;w:number;h:number}[]=[];
-  settingsTab:'clan'|'controls'='clan';
+  settingsTabs:{id:'clan'|'controls'|'sound';x:number;y:number;w:number;h:number}[]=[];
+  settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
   private warpPulse!: Phaser.GameObjects.Graphics;
   shareBox:{x:number;y:number;size:number}|null=null;
@@ -164,7 +166,7 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.destroy();this.stellarMap=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
-    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
+    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share')nameField().style.display='none';
     this.add.rectangle(w/2,h/2,w,h,metal.backdrop).setDepth(-1);
@@ -207,8 +209,12 @@ export class MenuScene extends Phaser.Scene {
     const button=(x:number,y:number,w:number,s:string,on=false)=>{metalPanel(g,x-w/2,y-22,w,44,on?'selected':'standard');label(x,y,s,11);return{x,y,w,h:44};};
     label(left+18,top+23,this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18).setOrigin(0,.5);
     if(this.utility==='settings'){
-      this.settingsTabs=(['clan','controls'] as const).map((id,i)=>({id,...button(b.x+(i?1:-1)*b.w*.22,top+65,b.w*.4,id==='clan'?'CLAN':'CONTROLS',this.settingsTab===id)}));
-      if(this.settingsTab==='clan'){
+      this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+65,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
+      if(this.settingsTab==='sound'){
+        // Placeholder sound (owner, 4 December 2026): on by default; M also toggles it in flight.
+        label(b.x,top+103,'Sound effects (M toggles them in flight)',11,'#9fb5c7');
+        this.soundButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+143,b.w*.4,on?'ON':'OFF',!isMuted()===on)}));
+      }else if(this.settingsTab==='clan'){
         label(b.x,top+103,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+143,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
       }else if(intents.touch)label(b.x,top+120,'Drag to steer. Use FIRE and DASH.',11,'#9fb5c7');
@@ -347,6 +353,7 @@ export class MenuScene extends Phaser.Scene {
         const clan=this.clanButtons.find(hit);if(clan){writeSave({clan:clan.id});this.layout();return;}
         const controls=this.controlButtons.find(hit);if(controls){intents.setScheme(controls.id);this.layout();return;}
         const hints=this.hintButtons.find(hit);if(hints){writeSave({keyHints:hints.on});this.layout();return;}
+        const sound=this.soundButtons.find(hit);if(sound){setMuted(!sound.on);play('tap');this.layout();return;}
         if(hit(this.restoreButton)){if(this.codeMode)void this.submitCode();else{writeSave({name});this.codeMode=true;this.accountNote='';input.value='';this.layout();}return;}
         continue;
       }

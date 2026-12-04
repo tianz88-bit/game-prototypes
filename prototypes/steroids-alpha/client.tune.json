@@ -26,6 +26,35 @@
   "mouse": {
     "deadZone": 40
   },
+  "audio": {
+    "master": 0.6,
+    "others": 0.55,
+    "maxVoices": 4,
+    "minGapSeconds": 0.03,
+    "pitchJitter": 0.05,
+    "sounds": {
+      "shot": 0.5,
+      "landed": 0.8,
+      "hurt": 1,
+      "shieldBreak": 0.9,
+      "explosion": 1,
+      "rock": 0.6,
+      "blast": 0.8,
+      "ram": 0.9,
+      "pickup": 0.6,
+      "levelUp": 0.9,
+      "dash": 0.7,
+      "missile": 0.7,
+      "mine": 0.6,
+      "beep": 0.8,
+      "beepHigh": 0.9,
+      "fight": 1,
+      "victory": 1,
+      "defeat": 1,
+      "draw": 1,
+      "tap": 0.5
+    }
+  },
   "render": {
     "gridSpacing": 200,
     "sectorSpacing": 1000,

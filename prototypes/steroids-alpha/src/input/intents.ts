@@ -49,7 +49,7 @@ export interface Stick {
   dy: number;
 }
 
-type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board';
+type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board' | 'mute';
 
 export class Intents {
   get helpHeld():boolean{return this.held.has('h');}
@@ -191,6 +191,7 @@ export class Intents {
       if (k === 'r') this.presses.add('warp');
       if (k === 'b') this.presses.add('shop');
       if (k === 'tab') this.presses.add('board');
+      if (k === 'm') this.presses.add('mute');
     }
     if (down) this.held.add(k);
     else this.held.delete(k);
