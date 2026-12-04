@@ -17,12 +17,37 @@ export const RAMP = (() => {
   return t;
 })();
 
-export function toonMat(o: { color?: THREE.ColorRepresentation; vertexColors?: boolean; map?: THREE.Texture; transparent?: boolean; opacity?: number } = {}) {
+/** Flatter ramp for the world (ground, buildings, props, trees): less light-to-shadow contrast,
+ *  so the units, lit with the full RAMP, are the punchiest things on screen. */
+export const ENV_RAMP = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([150, 150, 150, 255, 200, 200, 200, 255, 238, 238, 238, 255]), 3, 1, THREE.RGBAFormat);
+  t.minFilter = THREE.NearestFilter;
+  t.magFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+})();
+
+export function toonMat(o: { color?: THREE.ColorRepresentation; vertexColors?: boolean; map?: THREE.Texture; transparent?: boolean; opacity?: number; env?: boolean } = {}) {
   return new THREE.MeshToonMaterial({
-    color: o.color ?? '#ffffff', vertexColors: o.vertexColors ?? false, map: o.map ?? null, gradientMap: RAMP,
+    color: o.color ?? '#ffffff', vertexColors: o.vertexColors ?? false, map: o.map ?? null, gradientMap: o.env ? ENV_RAMP : RAMP,
     transparent: o.transparent ?? false, opacity: o.opacity ?? 1,
   });
 }
+
+// Muted-diorama palette: the world sits in a narrow, low-saturation, mid-to-light range, and only
+// units, capture points and effects use full colour. Every environment colour goes through mute().
+const ENV_SAT = 0.2, ENV_LO = 0.26, ENV_HI = 0.84;
+const muteTmp = new THREE.Color();
+const muteHsl = { h: 0, s: 0, l: 0 };
+/** An environment colour pulled into the world's range: saturation capped, lightness compressed. */
+export function mute(c: THREE.ColorRepresentation, sat = ENV_SAT): string {
+  muteTmp.set(c).getHSL(muteHsl, THREE.SRGBColorSpace);
+  muteTmp.setHSL(muteHsl.h, Math.min(muteHsl.s, sat), ENV_LO + muteHsl.l * (ENV_HI - ENV_LO), THREE.SRGBColorSpace);
+  return `#${muteTmp.getHexString()}`;
+}
+/** Outline colour for the environment: a warm dark grey, lighter than the units' near-black. */
+export const ENV_LINE = '#4e4a44';
 
 const OUTLINE_VS = `
 attribute vec3 smoothNormal;
