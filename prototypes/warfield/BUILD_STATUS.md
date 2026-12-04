@@ -13,6 +13,9 @@ Codex delivered (building kit, street props, mobile HUD mockup), still generated
 Latest (4 Dec 2026, owner: "the map just looks like a mess"): a tidier city (streets, sidewalks,
 road paint), rubble heaps baked from a rendered texture, street furniture, a round library in
 Civic Plaza and team-shape badges. All render-only; the sim and collision are unchanged.
+Latest after that (4 Dec 2026, owner: "are the levels designed with deliberate chokes, routes
+and combat spaces? Do it"): a level design pilot on Downtown and Civic Plaza (owner picks: pilot
+one pair first, points may move). The other 6 districts keep their generated grids for now.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -23,6 +26,26 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Level design pilot (4 Dec 2026), Downtown and Civic Plaza, hand-placed in `sim/map.ts`:
+  - Three-lane plan (`LANES`): a north flank, a centre lane to C and a south flank. Each lane
+    crosses the border in a fixed band (north y 22..40, centre y 78..114 round C, south y 152..164),
+    so lanes carry on into whatever district is across the border.
+  - Each half puts its two points in different lanes, so every lane has an objective.
+  - Downtown: the Avenue (18 m boulevard, planter median, long sightlines) through Exchange Square
+    (B); the Core, a narrow street that kinks through the Midtown crossing so the base cannot see
+    C; Market Street through the Transit Plaza (A). Lanes meet only at four narrow connectors
+    (the chokes); 2.5 m slots between buildings are infantry-only short cuts.
+  - Civic Plaza: Parade Road through the Ministry Court (outer point), joined to the square by one
+    narrow gate; the Ceremonial Axis into the Great Square and on to C (the open long-range lane,
+    split by an obelisk); Arcade Lane along the square's south side, by the inner point. The
+    library is now a marked landmark on the square's north side.
+  - Designed districts may build up to the border (closing the old open border street) except
+    round C. `Gen.block` and `Gen.street` record the render layout for hand-placed districts.
+  - Each point has its own cover set-up (jersey barriers at Exchange Square's mouths, buses at
+    the Transit Plaza, planters across the Great Square, sandbag nests in Midtown).
+  - Measured in a bot war (4 seeds, up to 8 min each, before vs after): ground vehicles' time in
+    the flank lanes 0% to 7% each; point captures 5.3 to 8.2 a minute; kills away from points
+    (fights on the way) 12% to 24%. Point C is the hottest spot (37% of kills near it).
 - Layout and destruction pass (4 Dec 2026), owner picks: baked rubble heap, visual-only layout,
   street furniture, round library, team-shape badges:
   - Streets: districts on a street grid now draw their open ground as asphalt and each city block
@@ -187,6 +210,9 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Level layouts are hand-placed rectangles, not ASCII maps or an editor: small, reviewable, and
+  the sim test checks every point stays reachable from both bases for vehicles and infantry.
+- The library is chosen by a landmark flag on the building (`style` 1) instead of a size guess.
 - The palette is enforced by one function (`mute()`) instead of hand-picking every colour, so new
   props or districts stay in range automatically. Its limits (`ENV_SAT`, `ENV_LO`, `ENV_HI`) and
   `UNIT_SCALE` are art constants, not game feel, so they are not in `tune.json`.
@@ -211,6 +237,10 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Level design pilot: does the three-lane plan feel right in play? If yes, the same rules go to
+  the other 6 districts (Harbor, Industrial, Old Town, Riverside, Suburbs, Airfield).
+- The pilot moved points (owner OK, 4 Dec 2026). BRIEF.md does not describe lanes or point
+  placement rules; the three-lane plan may need recording there.
 - The round library collides as the rectangle under its podium (agreed in chat, 4 Dec 2026).
   True round collision would need a new shape in the sim; say if wanted.
 - The "calmer height rhythm" from the layout request was not done: building heights are sim data
@@ -253,6 +283,11 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- `scripts/test-warfield-controls.mjs` sometimes fails one shot-counting check (the tap or the
+  two-thumb release): seen in 1 of 3 runs on the old map too, so it is a timing flake in the
+  test, not the layout. Reruns pass.
+- Bots do not pick lanes on purpose; they follow the shortest path to their goal point, so flank
+  use comes only from the points placed there.
 - Street furniture and kerbs exist only where a district lays out a street grid; open ground
   (yards, the airfield, the bases) has none, by design.
 - Furniture knocked over stays down until the next round map, like trees, and is not synced
@@ -285,6 +320,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner playtests Downtown vs Civic Plaza (the starting front): lanes, chokes, point arenas.
+  Then roll the plan out to the other districts, a pair at a time.
 - Owner reviews the layout pass in play: street look, rubble heaps, furniture density, the
   library, the badge shapes. Then decide on round collision and the height rhythm.
 - Owner looks at the muted pass in play (itch build) and says what to push further: more or less
