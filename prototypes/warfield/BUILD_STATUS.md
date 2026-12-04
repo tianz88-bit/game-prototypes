@@ -6,6 +6,8 @@ Earlier this session: a mobile performance pass and the switch to 8v8 (PR #688).
 genre and market study, the owner picked tactical depth (3 Dec 2026): Brawl Stars style controls,
 a main and an alternate weapon per vehicle with ammo pips, armour facing, out-of-combat
 regeneration, repair at held points and longer vehicle lives. Built; not yet playtested by a person.
+Latest (4 Dec 2026): the owner picked the "muted diorama" art direction so the background stays
+quiet and the vehicles stand out. A code-only placeholder pass is built (no owner art yet).
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -16,6 +18,21 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Muted diorama art pass (owner pick, 4 Dec 2026), placeholders only:
+  - Every environment colour (ground, district decor, buildings, props, trees, kerbs) goes
+    through `mute()` in `src/render/toon.ts`: saturation capped at 0.2 and lightness squeezed
+    into a narrow mid-to-light range. Team colours, capture points, the team base pads and
+    effects keep full colour.
+  - The world uses a flatter light ramp (`ENV_RAMP`); units keep the full-contrast ramp, so they
+    are the punchiest things on screen.
+  - Parked cars recoloured to greys, sand and sage (they used team red and blue and a yellow
+    close to your highlight ring). The river is grey-green instead of team blue. Window grids on
+    facades are softer. The district border line is pale instead of yellow.
+  - Environment outlines are a warm dark grey and thinner; unit outlines are near-black and
+    slightly thicker.
+  - Vehicles and wrecks are drawn 20% larger (`UNIT_SCALE` in `scene3d.ts`, looks only: hit
+    radii, muzzle flashes and the heli's altitude match the sim) and get a soft contact shadow,
+    which is also their only shadow on Low graphics. Your highlight ring grows with them.
 - Weapons (owner's design, 3 Dec 2026; `tune.json` `weapons`, each vehicle names `main` and `alt`):
   - Tank: Cannon (aimed, splash) and Heavy MG (anti-infantry, light damage to helis).
   - APC: Autocannon and AT missile (heavy damage to ground vehicles, flies over infantry).
@@ -130,6 +147,9 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- The palette is enforced by one function (`mute()`) instead of hand-picking every colour, so new
+  props or districts stay in range automatically. Its limits (`ENV_SAT`, `ENV_LO`, `ENV_HI`) and
+  `UNIT_SCALE` are art constants, not game feel, so they are not in `tune.json`.
 - HUD pixel ratio cap 3 on desktop, 2 on touch screens (`UI_MAX_PIXEL_RATIO` in `src/main.ts`);
   the 3D caps stay High 2, Low 1.5, times the adaptive scale (0.6 to 1).
 - Adaptive resolution and the HUD idle rate (12 a second) are rendering constants, not game feel,
@@ -151,6 +171,12 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md has no art direction section; the "muted diorama" choice (4 Dec 2026, in chat) may
+  need recording there.
+- Codex was briefed for a reference board (muted world, saturated units, toy-city palettes,
+  small-size vehicles, phone readability); waiting on a Codex session to pick it up.
+- The ground is now a fairly even mid grey; a warmer tint per district could help, once the
+  owner has seen it in play.
 - BRIEF.md needs updating for the weapons and controls decided in chat (3 Dec 2026): the main
   and alternate weapon per vehicle, ammo pips, drag-aim and release-to-fire, tap to auto-fire
   (infantry first), the alternate weapon on its own button (a second stick), armour facing,
@@ -207,6 +233,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner looks at the muted pass in play (itch build) and says what to push further: more or less
+  colour in the world, vehicle size, outline weight. Then final art can follow the same rules.
 - Playtest the new weapons on a phone: whether drag-aim and tap feel right, the alt button
   position, ammo and refill times, armour and repair values, and vehicle life.
 - Next tactical layer from the study, if wanted: points with roles, or squad orders to bots.

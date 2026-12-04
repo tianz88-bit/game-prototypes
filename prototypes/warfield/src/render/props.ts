@@ -6,12 +6,14 @@
 import * as THREE from 'three';
 import { KIND_RULES, PROP_STYLE, type Building, type Kind } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
-import { ball, cbox, cyl, mergeParts, outlineMat, toonMat, type Part } from './toon';
+import { ball, cbox, cyl, ENV_LINE, mergeParts, mute, outlineMat, toonMat, type Part } from './toon';
 
 type PropKind = Exclude<Kind, 'building'>;
 const FLAT: Record<PropKind, number> = { wall: 0.32, sandbag: 0.45, car: 0.38, fence: 0.12 };
 const SQUASH_SEC = 0.35;
-const CAR_COLOURS = ['#b8413a', '#3f6fa8', '#d8d2c4', '#4a4f57', '#c99a3a', '#5e8a5a', '#8a5a7a', '#e2e0da'];
+// Parked cars stay in the world's palette: no team blue or red, and nothing near the yellow of your
+// own highlight ring, so a car never reads as a unit.
+const CAR_COLOURS = ['#d8d2c4', '#a9a49a', '#7d7a74', '#b7ab92', '#8f9a8c', '#9d8f84', '#c9c4b8', '#6f6c68'];
 
 /** Unit-footprint model (x and z in -0.5..0.5) of a given height. */
 function model(kind: PropKind, style: number): { parts: Part[]; outline: boolean } {
@@ -112,13 +114,13 @@ export class PropsView {
       groups.get(key)!.push(b);
     }
     const rng = makeRng(4242);
-    const mat = toonMat({ vertexColors: true });
-    const line = outlineMat('#1d2026', 0.05);
+    const mat = toonMat({ vertexColors: true, env: true });
+    const line = outlineMat(ENV_LINE, 0.04);
     this.mats.push(mat, line);
     for (const [key, list] of groups) {
       const [kind, style] = key.split(':') as [PropKind, string];
       const mdl = model(kind, Number(style));
-      const geo = mergeParts(mdl.parts);
+      const geo = mergeParts(mdl.parts.map((pt) => (pt.c === '#ffffff' ? pt : { ...pt, c: mute(pt.c) })));
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.castShadow = kind !== 'fence';
       mesh.receiveShadow = true;

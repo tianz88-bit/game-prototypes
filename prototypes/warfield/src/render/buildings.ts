@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { spillRect, type Building } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
-import { outlineMat, toonMat, withSmoothNormals } from './toon';
+import { ENV_LINE, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
 
 /** Wall texture drawn in code: one window cell (left half) and a plain wall (right half). */
 function wallTexture(): THREE.CanvasTexture {
@@ -14,10 +14,10 @@ function wallTexture(): THREE.CanvasTexture {
   cv.width = 128; cv.height = 64;
   const c = cv.getContext('2d')!;
   c.fillStyle = '#ffffff'; c.fillRect(0, 0, 128, 64);
-  c.fillStyle = '#e6e2da'; c.fillRect(0, 54, 64, 10); c.fillRect(64, 54, 64, 10);
+  c.fillStyle = '#eeebe5'; c.fillRect(0, 54, 64, 10); c.fillRect(64, 54, 64, 10);
   c.fillStyle = '#f7f5f0'; c.fillRect(14, 12, 36, 34);
-  c.fillStyle = '#3d4b5e'; c.fillRect(18, 16, 28, 26);
-  c.fillStyle = '#5d7391'; c.beginPath(); c.moveTo(18, 30); c.lineTo(30, 16); c.lineTo(38, 16); c.lineTo(18, 38); c.fill();
+  c.fillStyle = '#8d939a'; c.fillRect(18, 16, 28, 26);
+  c.fillStyle = '#a3aab1'; c.beginPath(); c.moveTo(18, 30); c.lineTo(30, 16); c.lineTo(38, 16); c.lineTo(18, 38); c.fill();
   c.fillStyle = '#f7f5f0'; c.fillRect(31, 16, 2, 26);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -52,7 +52,7 @@ interface Chunk {
 }
 
 /** Building colours per district (Harbor .. Airfield), placeholder palette. */
-const PALETTES: string[][] = [
+const PALETTES: string[][] = ([
   ['#c4563f', '#3f78a8', '#d8a23a', '#5b8f5a', '#8b5a9c', '#b8b2a6'], // Harbor: containers, warehouses
   ['#8a7f73', '#9c8f7f', '#7a6f63', '#a39889'], // Industrial
   ['#c9a27a', '#b88d68', '#d6b48c', '#a87d5c', '#c4987a'], // Old Town
@@ -61,8 +61,8 @@ const PALETTES: string[][] = [
   ['#a99c8a', '#b7a78f', '#9b8d7b', '#c0b29c'], // Riverside
   ['#e0d2b8', '#d9c2a3', '#c9d6dc', '#e6c9b5', '#d2dcc4'], // Suburbs
   ['#9aa3a8', '#b0b6b8', '#8c959b'], // Airfield
-];
-const TALL = '#5d6670';
+] as string[][]).map((pal) => pal.map((c) => mute(c)));
+const TALL = mute('#5d6670');
 const FALL_SEC = 1.7;
 
 export class BuildingsView {
@@ -72,10 +72,10 @@ export class BuildingsView {
   readonly curbs: THREE.InstancedMesh;
   private readonly geo = chunkGeometry();
   private readonly tex = wallTexture();
-  private readonly mat = toonMat({ map: this.tex });
-  private readonly outlineMat = outlineMat('#1d2026', 0.13);
+  private readonly mat = toonMat({ map: this.tex, env: true });
+  private readonly outlineMat = outlineMat(ENV_LINE, 0.09);
   private readonly curbGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly curbMat = toonMat({ color: '#bdb8ae' });
+  private readonly curbMat = toonMat({ color: mute('#bdb8ae'), env: true });
   private chunks: Chunk[] = [];
   /** First chunk index and count per building. */
   private ranges: [number, number][] = [];
@@ -134,7 +134,7 @@ export class BuildingsView {
             b: b.id, sx, sy, sz,
             px: b.x0 + 1.5 + sx / 2 + rng() * Math.max(0, w - 3 - sx), py: b.h + sy / 2, pz: b.y0 + 1.5 + sz / 2 + rng() * Math.max(0, d - 3 - sz),
             ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0,
-            base: new THREE.Color(tank ? '#8a6f55' : '#b4b8bc'), plain: true,
+            base: new THREE.Color(mute(tank ? '#8a6f55' : '#b4b8bc')), plain: true,
           });
         }
       }

@@ -16,7 +16,7 @@ import { BuildingsView } from './buildings';
 import { PropsView } from './props';
 import { Fx } from './fx';
 import { TEAM, creepModel, vehicleModel } from './models';
-import { cbox, cyl, mergeParts, outlineMat, toonMat, withSmoothNormals } from './toon';
+import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
 
 export const SIDE_COL: Record<Side, string> = { 1: '#3d7fe0', 2: '#e0483d' };
 const NEUTRAL = '#ececec';
@@ -24,11 +24,16 @@ const MAX_CREEPS = 160;
 const MAX_TREES = 600;
 const MAX_WRECKS = 24;
 const SKY = '#26313a';
+/** Units are drawn larger than the sim body so they stand out from cars and props (looks only:
+ *  hit radii, muzzles and the heli's flight height are unchanged in the world). */
+const UNIT_SCALE = 1.2;
 const SUN_DIR = new THREE.Vector3(-60, 120, -40).normalize();
 const FX = TUNE.fx;
 
 interface VehicleMesh {
   group: THREE.Group; body: THREE.Group; turret: THREE.Group; spin: THREE.Object3D | null; blur: THREE.Mesh | null;
+  /** Group height that keeps a scaled heli at its real altitude. */
+  yOff: number;
   type: VehicleType; side: Side; skin: number; shield: THREE.Mesh | null; boost: number; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
   /** Health bar over the vehicle, drawn in 3D (on top of everything) so the HUD canvas need not redraw every frame. */
   bar: THREE.Group; barFill: THREE.Mesh;
@@ -60,6 +65,20 @@ interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
 interface Tracer { age: number; i: number }
 interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
+
+/** Radial falloff used for the vehicles' contact shadows. */
+function blobTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c = cv.getContext('2d')!;
+  const g = c.createRadialGradient(32, 32, 4, 32, 32, 32);
+  g.addColorStop(0, 'rgba(20,18,16,1)');
+  g.addColorStop(0.55, 'rgba(20,18,16,0.6)');
+  g.addColorStop(1, 'rgba(20,18,16,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
 
 export class WarScene {
   readonly scene = new THREE.Scene();
@@ -104,7 +123,10 @@ export class WarScene {
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly unitMat = toonMat({ vertexColors: true });
-  private readonly unitLine = outlineMat('#16181d', 0.13);
+  private readonly unitLine = outlineMat('#121418', 0.15);
+  /** Soft contact shadow under every vehicle (also the only shadow on Low graphics). */
+  private readonly blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.55 });
   private readonly wreckMat = toonMat({ color: '#3a3430' });
   private readonly blurMat = new THREE.MeshBasicMaterial({ color: '#1d2026', transparent: true, opacity: 0.16, depthWrite: false });
   // Commander ability effects: Rush's shield bubble and Ghost's spotting pulse ring.
@@ -220,8 +242,8 @@ export class WarScene {
     this.mapGroup = group;
     this.mapKey = map.districts.join('-');
     const unit = new THREE.BoxGeometry(1, 1, 1);
-    const flat = (r: Rect, color: string, y: number, h = 0.2) => {
-      const m = new THREE.Mesh(unit.clone(), toonMat({ color }));
+    const flat = (r: Rect, color: string, y: number, h = 0.2, keep = false) => {
+      const m = new THREE.Mesh(unit.clone(), toonMat({ color: keep ? color : mute(color), env: true }));
       m.scale.set(r.x1 - r.x0, h, r.y1 - r.y0);
       m.position.set((r.x0 + r.x1) / 2, y, (r.y0 + r.y1) / 2);
       m.receiveShadow = true;
@@ -229,7 +251,7 @@ export class WarScene {
       return m;
     };
     // Grass beyond the map edge, a kerb line around it, then the streets.
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), toonMat({ color: '#56664a' }));
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), toonMat({ color: mute('#56664a'), env: true }));
     outside.rotation.x = -Math.PI / 2;
     outside.position.set(MAP_W / 2, -0.3, MAP_H / 2);
     outside.receiveShadow = true;
@@ -242,11 +264,12 @@ export class WarScene {
     for (const w of map.water) group.add(this.waterMesh(w));
     for (const s of [1, 2] as Side[]) {
       const b = BASES[s];
-      flat({ x0: b.x - 11, y0: b.y - 30, x1: b.x + 11, y1: b.y + 30 }, TEAM[s].accent, 0.1, 0.24);
-      flat({ x0: b.x - 9, y0: b.y - 28, x1: b.x + 9, y1: b.y + 28 }, TEAM[s].body, 0.14, 0.24);
+      const team = (r: Rect, color: string, y: number) => flat(r, color, y, 0.24, true);
+      team({ x0: b.x - 11, y0: b.y - 30, x1: b.x + 11, y1: b.y + 30 }, TEAM[s].accent, 0.1);
+      team({ x0: b.x - 9, y0: b.y - 28, x1: b.x + 9, y1: b.y + 28 }, TEAM[s].body, 0.14);
     }
     // District border: a dashed yellow line.
-    for (let y = 2; y < MAP_H; y += 8) flat({ x0: MAP_W / 2 - 0.35, y0: y, x1: MAP_W / 2 + 0.35, y1: y + 4.5 }, '#e0c95e', 0.12);
+    for (let y = 2; y < MAP_H; y += 8) flat({ x0: MAP_W / 2 - 0.35, y0: y, x1: MAP_W / 2 + 0.35, y1: y + 4.5 }, '#d9d2bd', 0.12);
 
     this.buildings = new BuildingsView(map.buildings.map((b) => ({ ...b })));
     this.buildings.onDust = (x, y, size) => this.collapseDust(x, y, size);
@@ -273,7 +296,7 @@ export class WarScene {
   private waterMesh(r: Rect): THREE.Mesh {
     if (!this.water) {
       this.water = new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: 0 }, uDeep: { value: new THREE.Color('#2a6a96') }, uShallow: { value: new THREE.Color('#4c9cc4') }, uFoam: { value: new THREE.Color('#d6eef7') } },
+        uniforms: { uTime: { value: 0 }, uDeep: { value: new THREE.Color('#5d7472') }, uShallow: { value: new THREE.Color('#71877f') }, uFoam: { value: new THREE.Color('#b9c4bb') } },
         vertexShader: 'varying vec2 vXZ; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
         fragmentShader: `
           uniform float uTime; uniform vec3 uDeep, uShallow, uFoam; varying vec2 vXZ;
@@ -312,14 +335,14 @@ export class WarScene {
     for (let y = -2; y < MAP_H + 2; y += 5 + rng() * 4) for (const x of [-5 - rng() * 3, MAP_W + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0 });
     this.treeList = list.slice(0, MAX_TREES);
     const geo = mergeParts([
-      { g: cyl(0.22, 0.3, 1.6, 6), c: '#6b4a32', p: [0, 0.8, 0] },
-      { g: new THREE.IcosahedronGeometry(1.5, 0), c: '#4f8a46', p: [0, 2.6, 0], s: [1, 0.9, 1] },
-      { g: new THREE.IcosahedronGeometry(1.05, 0), c: '#63a352', p: [0.35, 3.5, 0.2] },
+      { g: cyl(0.22, 0.3, 1.6, 6), c: mute('#6b4a32'), p: [0, 0.8, 0] },
+      { g: new THREE.IcosahedronGeometry(1.5, 0), c: mute('#4f8a46', 0.26), p: [0, 2.6, 0], s: [1, 0.9, 1] },
+      { g: new THREE.IcosahedronGeometry(1.05, 0), c: mute('#63a352', 0.26), p: [0.35, 3.5, 0.2] },
     ]);
-    this.trees = new THREE.InstancedMesh(geo, this.unitMat, Math.max(1, this.treeList.length));
+    this.trees = new THREE.InstancedMesh(geo, toonMat({ vertexColors: true, env: true }), Math.max(1, this.treeList.length));
     this.trees.castShadow = true;
     this.trees.frustumCulled = false;
-    const lines = new THREE.InstancedMesh(geo, outlineMat('#1c2a1a', 0.1), Math.max(1, this.treeList.length));
+    const lines = new THREE.InstancedMesh(geo, outlineMat(ENV_LINE, 0.07), Math.max(1, this.treeList.length));
     lines.instanceMatrix = this.trees.instanceMatrix;
     lines.frustumCulled = false;
     lines.visible = this.high;
@@ -382,6 +405,14 @@ export class WarScene {
     const group = new THREE.Group();
     const body = new THREE.Group();
     group.add(body);
+    group.scale.setScalar(UNIT_SCALE);
+    const yOff = -model.lift * (UNIT_SCALE - 1);
+    const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
+    const r = stats(v.type).radius;
+    blob.scale.set(r * 2.6, 1, r * 1.9);
+    blob.position.y = (0.08 - yOff) / UNIT_SCALE;
+    blob.renderOrder = 1;
+    group.add(blob);
     const add = (geo: THREE.BufferGeometry, parent: THREE.Object3D) => {
       const m = new THREE.Mesh(geo, this.unitMat);
       m.castShadow = true;
@@ -414,7 +445,7 @@ export class WarScene {
     barFill.renderOrder = 31;
     bar.add(bg, barFill);
     this.scene.add(bar);
-    return { group, body, turret, spin, blur, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0, bar, barFill, mark: null };
+    return { group, body, turret, spin, blur, yOff, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0, bar, barFill, mark: null };
   }
 
   /** Enemies inside an active friendly Ghost pulse get a pulsing diamond, drawn over buildings. */
@@ -527,6 +558,7 @@ export class WarScene {
   private spawnWreck(type: VehicleType, side: Side, x: number, y: number) {
     const model = vehicleModel(type, side, this.nearestVehicle(x, y, type, side)?.skin ?? 0);
     const g = new THREE.Group();
+    g.scale.setScalar(UNIT_SCALE);
     const hull = new THREE.Mesh(model.hull, this.wreckMat);
     hull.castShadow = true;
     hull.add(new THREE.Mesh(model.hull, this.unitLine));
@@ -540,7 +572,7 @@ export class WarScene {
     this.scene.add(g);
     if (this.wrecks.length >= MAX_WRECKS) this.scene.remove(this.wrecks.shift()!.group);
     // A heli wreck falls from flight height to the ground.
-    this.wrecks.push({ group: g, age: 0, x, y, smoke: 0, drop: air ? model.lift - 1.2 : 0, air });
+    this.wrecks.push({ group: g, age: 0, x, y, smoke: 0, drop: air ? model.lift * UNIT_SCALE - 1.2 : 0, air });
   }
 
   // ------------------------------------------------------------------ events
@@ -560,8 +592,8 @@ export class WarScene {
         // Muzzle flash and recoil on the vehicle that fired (the nearest of that type and side).
         const v = this.nearestVehicle(e.x, e.y, f.from, e.side);
         const model = vehicleModel(f.from, e.side, v?.skin ?? 0);
-        const mx = e.x + e.dx * model.muzzle[0], my = e.y + e.dy * model.muzzle[0];
-        const mh = model.turretY + model.muzzle[1];
+        const mx = e.x + e.dx * model.muzzle[0] * UNIT_SCALE, my = e.y + e.dy * model.muzzle[0] * UNIT_SCALE;
+        const mh = (model.turretY + model.muzzle[1]) * UNIT_SCALE - model.lift * (UNIT_SCALE - 1);
         this.fx.flash(mx, mh, my, f.flash);
         if (v) v.recoil = Math.max(v.recoil, e.weapon === 'cannon' ? 1 : f.scale > 1 ? 0.5 : 0.2);
         if (e.weapon === 'cannon' || e.weapon === 'atm') {
@@ -720,7 +752,7 @@ export class WarScene {
       const moved = Math.hypot(v.x - m.lx, v.y - m.ly);
       m.speed += ((dt > 0 ? moved / dt : 0) - m.speed) * Math.min(1, dt * 8);
       m.lx = v.x; m.ly = v.y;
-      m.group.position.set(v.x, 0, v.y);
+      m.group.position.set(v.x, m.yOff, v.y);
       const hp = Math.max(0, Math.min(1, v.hp));
       m.bar.position.set(v.x, m.type === 'heli' ? (stats('heli').altitude ?? 14) + 3 : 4.5, v.y);
       m.bar.quaternion.copy(this.camera.quaternion);
@@ -779,7 +811,7 @@ export class WarScene {
       if (v.id === myVehicle) {
         this.meRing.visible = true;
         this.meRing.position.set(v.x, 0.3, v.y);
-        this.meRing.scale.setScalar(1 + Math.sin(this.time * 5) * 0.05);
+        this.meRing.scale.setScalar(UNIT_SCALE * (1 + Math.sin(this.time * 5) * 0.05));
       }
     }
     for (const id of [...this.vehicles.keys()]) if (!seen.has(id)) this.dropVehicle(id);
