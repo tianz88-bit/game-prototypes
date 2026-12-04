@@ -109,13 +109,8 @@ export class BuildingsView {
   constructor(city: Building[]) {
     this.city = city;
     const rng = makeRng(99);
-    // Civic Plaza's landmark: its squarest big block is drawn as a round library on a podium.
-    let library = -1, best = 0;
-    for (const b of this.city) {
-      const w = b.x1 - b.x0, d = b.y1 - b.y0, m = Math.min(w, d);
-      if (b.kind !== 'building' || b.district !== 4 || b.tall || b.ruin || b.h < 8 || m < 16 || Math.max(w, d) > m * 1.9) continue;
-      if (m > best) { best = m; library = b.id; }
-    }
+    // Civic Plaza's landmark building (marked in the map) is drawn as a round library on a podium.
+    const library = this.city.find((b) => b.kind === 'building' && b.district === 4 && b.style === 1)?.id ?? -1;
     for (const b of this.city) {
       if (b.kind !== 'building') {
         // Props are drawn by PropsView; keep the id slots so ranges stay indexed by building id.

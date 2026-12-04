@@ -95,7 +95,7 @@ test('counter triangle: tank cannot hit helis, AA cannot hit ground, heli shreds
 test('a destroyed building collapses, spills rubble and changes the flow field', () => {
   const w = new World(3);
   // A Downtown building with a street on its east side.
-  const b = w.buildings.find((x) => x.district === 3 && x.x1 > 70 && x.x1 < 76);
+  const b = w.buildings.find((x) => x.district === 3 && x.x1 > 66 && x.x1 < 72);
   assert.ok(b, 'found a building');
   const before = w.nav.grid.veh.slice();
   w.damageBuilding(b, b.maxHp + 1, 1, 0);
