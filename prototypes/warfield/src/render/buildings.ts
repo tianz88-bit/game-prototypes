@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { spillRect, type Building } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
+import { RubbleView } from './rubble';
 import { ENV_LINE, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
 
 /** Wall texture drawn in code: one window cell (left half) and a plain wall (right half). */
@@ -51,6 +52,8 @@ interface Chunk {
   delay: number;
   /** Standing tilt (sawtooth glazing, awnings); rubble tumbles on from it. */
   tx: number; tz: number;
+  /** Standing yaw (the library's curved wall and dome tiers). */
+  ty: number;
   base: THREE.Color;
   plain: boolean;
 }
@@ -81,14 +84,15 @@ export class BuildingsView {
   readonly mesh: THREE.InstancedMesh;
   readonly city: Building[];
   readonly outline: THREE.InstancedMesh;
-  readonly curbs: THREE.InstancedMesh;
   private readonly geo = chunkGeometry();
   private readonly tex = wallTexture();
   private readonly mat = toonMat({ map: this.tex, env: true });
   private readonly outlineMat = outlineMat(ENV_LINE, 0.09);
-  private readonly curbGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly curbMat = toonMat({ color: mute('#bdb8ae'), env: true });
   private chunks: Chunk[] = [];
+  /** Rubble heaps that replace the chunks once a collapse settles. */
+  readonly rubble = new RubbleView();
+  /** Wall colour per building id (tints its heap). */
+  private wallCol: THREE.Color[] = [];
   /** First chunk index and count per building. */
   private ranges: [number, number][] = [];
   private hp: number[] = [];
@@ -105,10 +109,18 @@ export class BuildingsView {
   constructor(city: Building[]) {
     this.city = city;
     const rng = makeRng(99);
+    // Civic Plaza's landmark: its squarest big block is drawn as a round library on a podium.
+    let library = -1, best = 0;
+    for (const b of this.city) {
+      const w = b.x1 - b.x0, d = b.y1 - b.y0, m = Math.min(w, d);
+      if (b.kind !== 'building' || b.district !== 4 || b.tall || b.ruin || b.h < 8 || m < 16 || Math.max(w, d) > m * 1.9) continue;
+      if (m > best) { best = m; library = b.id; }
+    }
     for (const b of this.city) {
       if (b.kind !== 'building') {
         // Props are drawn by PropsView; keep the id slots so ranges stay indexed by building id.
         this.ranges.push([this.chunks.length, 0]);
+        this.wallCol.push(new THREE.Color('#c8c3b8'));
         this.hp.push(1);
         this.fall.push(-1);
         continue;
@@ -120,13 +132,21 @@ export class BuildingsView {
       const wall = new THREE.Color(b.tall ? TALL : pal[Math.floor(rng() * pal.length)]);
       const roof = new THREE.Color(b.tall ? TALL : ROOFS[Math.floor(rng() * ROOFS.length)]);
       const lip = wall.clone().lerp(new THREE.Color('#f4f1ea'), 0.35);
+      this.wallCol.push(wall.clone().lerp(new THREE.Color('#bdb7ac'), 0.45));
       // Low things (sheds, ruins) and Harbor's container stacks have no windows, roof or trim.
       const plain = b.h < 4.5 || (b.district === 0 && b.h < 8);
       const dressed = !plain && !b.tall && !b.ruin;
       const start = this.chunks.length;
       const add = (k: Partial<Chunk> & Pick<Chunk, 'sx' | 'sy' | 'sz' | 'px' | 'py' | 'pz' | 'base' | 'plain'>) => this.chunks.push({
-        b: b.id, ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, tx: 0, tz: 0, ...k,
+        b: b.id, ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, tx: 0, ty: 0, tz: 0, ...k,
       });
+      if (b.id === library) {
+        this.library(b, wall, add);
+        this.ranges.push([start, this.chunks.length - start]);
+        this.hp.push(1);
+        this.fall.push(-1);
+        continue;
+      }
       // Stepped skyline: bigger blocks drop the top storey over one corner (a roof terrace).
       const setback = dressed && nx >= 2 && nz >= 2 && ny >= 3 && rng() < 0.6;
       const qx = rng() < 0.5, qz = rng() < 0.5;
@@ -219,16 +239,7 @@ export class BuildingsView {
     this.outline.count = this.chunks.length;
     this.outline.frustumCulled = false;
     this.mesh.add(this.outline);
-    // Sidewalk curbs around city blocks (not around containers and other low things).
-    const curbed = this.city.filter((b) => b.h >= 4.5 && !b.tall && b.district !== 0 && b.district !== 7);
-    this.curbs = new THREE.InstancedMesh(this.curbGeo, this.curbMat, Math.max(1, curbed.length));
-    curbed.forEach((b, i) => {
-      this.m.compose(this.v.set((b.x0 + b.x1) / 2, 0.12, (b.y0 + b.y1) / 2), this.q.identity(), this.s.set(b.x1 - b.x0 + 2.4, 0.24, b.y1 - b.y0 + 2.4));
-      this.curbs.setMatrixAt(i, this.m);
-    });
-    this.curbs.count = curbed.length;
-    this.curbs.receiveShadow = true;
-    this.mesh.add(this.curbs);
+    this.mesh.add(this.rubble.mesh);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -240,9 +251,58 @@ export class BuildingsView {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
+  /**
+   * The round library: a two-step podium filling the footprint (the sim still treats it as the
+   * rectangle), a colonnaded rotunda of yawed wall chunks, and a stepped copper dome with a lantern
+   * over the oculus. All chunks, so it falls and leaves a heap like any other block.
+   */
+  private library(b: Building, wall: THREE.Color, add: (k: Partial<Chunk> & Pick<Chunk, 'sx' | 'sy' | 'sz' | 'px' | 'py' | 'pz' | 'base' | 'plain'>) => void) {
+    const w = b.x1 - b.x0, d = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2;
+    const stone = new THREE.Color('#e2dccf'), step2 = new THREE.Color('#d6cfc1'), lip = new THREE.Color('#efebe2');
+    const copper = new THREE.Color(mute('#7fa595', 0.3)), dark = new THREE.Color('#5f6668');
+    // Podium: two steps, each a grid of plain slabs so the collapse breaks it up.
+    for (const [ins, y0, col] of [[0, 0, stone], [1.6, 0.9, step2]] as [number, number, THREE.Color][]) {
+      const pw = w - ins * 2, pd = d - ins * 2, nx = Math.max(1, Math.round(pw / 6)), nz = Math.max(1, Math.round(pd / 6));
+      for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
+        add({ sx: (pw / nx) * 0.995, sy: 0.9, sz: (pd / nz) * 0.995, px: b.x0 + ins + (ix + 0.5) * (pw / nx), py: y0 + 0.45, pz: b.y0 + ins + (iz + 0.5) * (pd / nz), base: col.clone(), plain: true });
+      }
+    }
+    const base = 1.8;
+    const R = Math.min(w, d) / 2 - 3.6;
+    const H = Math.min(10, Math.max(6, b.h * 0.6));
+    const ring = (n: number, r: number, y: number, sy: number, depth: number, col: THREE.Color, plain: boolean, fill = 1.04) => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        add({ sx: ((2 * Math.PI * r) / n) * fill, sy, sz: depth, px: cx + Math.cos(a) * r, py: y + sy / 2, pz: cz + Math.sin(a) * r, ty: -a - Math.PI / 2, base: col.clone(), plain });
+      }
+    };
+    // Drum: two storeys of windowed wall, a cornice, then a colonnade round it.
+    const drum = wall.clone().lerp(new THREE.Color('#ece6d8'), 0.5);
+    ring(18, R, base, H / 2, 0.9, drum, false);
+    ring(18, R, base + H / 2, H / 2, 0.9, drum.clone().multiplyScalar(0.96), false);
+    ring(18, R + 0.3, base + H, 0.6, 1.8, lip, true);
+    const cr = R + 2.0;
+    for (let i = 0; i < 20; i++) {
+      const a = ((i + 0.5) / 20) * Math.PI * 2;
+      add({ sx: 0.6, sy: H * 0.82, sz: 0.6, px: cx + Math.cos(a) * cr, py: base + (H * 0.82) / 2, pz: cz + Math.sin(a) * cr, base: lip.clone(), plain: true });
+    }
+    ring(20, cr, base + H * 0.82, 0.5, 1.4, lip, true, 1.08);
+    // Inner floor and the stepped dome; the lantern and a dark oculus ring crown it.
+    for (let j = 0; j < 8; j++) add({ sx: R * 1.9, sy: 0.3, sz: R * 0.39, px: cx, py: base + H - 0.15, pz: cz, ty: (j / 8) * Math.PI, base: copper.clone().multiplyScalar(0.9), plain: true });
+    const tiers = [1.0, 0.86, 0.7, 0.52, 0.34];
+    tiers.forEach((k, i) => {
+      const s = R * 2 * k * 0.92, y = base + H + 0.6 + i * 0.75;
+      // Eight bars through the centre, an eighth of a turn apart: together a sixteen-sided disc.
+      for (let j = 0; j < 8; j++) add({ sx: s, sy: 0.75, sz: s * 0.205, px: cx, py: y + 0.375, pz: cz, ty: (j / 8) * Math.PI, base: copper.clone().multiplyScalar(1 + i * 0.04), plain: true });
+    });
+    const top = base + H + 0.6 + tiers.length * 0.75;
+    add({ sx: R * 0.38, sy: 0.12, sz: R * 0.38, px: cx, py: top + 0.06, pz: cz, base: dark.clone(), plain: true });
+    add({ sx: R * 0.22, sy: 1.0, sz: R * 0.22, px: cx, py: top + 0.5, pz: cz, ty: Math.PI / 4, base: lip.clone(), plain: true });
+  }
+
   private placeStanding(i: number) {
     const k = this.chunks[i];
-    this.e.set(k.tx, 0, k.tz);
+    this.e.set(k.tx, k.ty, k.tz);
     this.m.compose(this.v.set(k.px, k.py, k.pz), this.q.setFromEuler(this.e), this.s.set(k.sx, k.sy, k.sz));
     this.mesh.setMatrixAt(i, this.m);
   }
@@ -277,12 +337,14 @@ export class BuildingsView {
 
   /** Round start or join: set every building to the server's state. */
   reset(hp: number[], dir: number[]) {
+    this.rubble.clear();
     for (let id = 0; id < this.city.length; id++) {
       const [start, n] = this.ranges[id];
       this.hp[id] = hp[id] ?? 1;
       if ((dir[id] ?? -1) >= 0) {
         this.planFall(id, dir[id]);
         this.fall[id] = Infinity;
+        if (n > 0) this.rubble.add(id, this.city[id], spillRect(this.city[id], dir[id]), this.wallCol[id], -Infinity);
         for (let i = start; i < start + n; i++) this.placeFalling(i, 99);
       } else {
         this.fall[id] = -1;
@@ -297,13 +359,11 @@ export class BuildingsView {
   dispose() {
     this.mesh.dispose();
     this.outline.dispose();
-    this.curbs.dispose();
     this.geo.dispose();
     this.mat.dispose();
     this.tex.dispose();
     this.outlineMat.dispose();
-    this.curbGeo.dispose();
-    this.curbMat.dispose();
+    this.rubble.dispose();
   }
 
   hit(id: number, hp: number) {
@@ -318,6 +378,7 @@ export class BuildingsView {
     this.hp[id] = 0;
     this.planFall(id, dir);
     this.fall[id] = 0;
+    this.rubble.add(id, this.city[id], spillRect(this.city[id], dir), this.wallCol[id], this.rubble.time);
     this.tint(id);
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     const b = this.city[id];
@@ -340,15 +401,18 @@ export class BuildingsView {
     const g = u * u;
     const h = 1 - (1 - u) * (1 - u);
     this.v.set(k.px + (k.ex - k.px) * h, k.py + (k.ey - k.py) * g, k.pz + (k.ez - k.pz) * h);
-    this.e.set(k.tx + k.rx * h, k.ry * h, k.tz + k.rz * h);
+    this.e.set(k.tx + k.rx * h, k.ty + k.ry * h, k.tz + k.rz * h);
     this.q.setFromEuler(this.e);
-    const sc = 1 + (k.es - 1) * u;
+    // Chunks sink away into the rubble heap as it rises (rubble.ts).
+    const fade = 1 - Math.max(0, Math.min(1, (t - FALL_SEC * 0.7) / 0.9));
+    const sc = (1 + (k.es - 1) * u) * fade;
     this.s.set(k.sx * sc, k.sy * sc, k.sz * sc);
     this.m.compose(this.v, this.q, this.s);
     this.mesh.setMatrixAt(i, this.m);
   }
 
   update(dt: number) {
+    this.rubble.update(dt);
     let dirty = false;
     for (let id = 0; id < this.city.length; id++) {
       const f = this.fall[id];

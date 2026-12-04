@@ -18,6 +18,7 @@ import { SIDE_COL } from './scene3d';
 import { MAX_LEVEL, SKIN_NAMES, UNLOCKS, levelOf, perkSummary, unlockLevel, unlockName, type ProgressState } from '../progress';
 import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, weaponOf, type WeaponStats } from '../../sim/tune';
 import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
+import { shapePath } from './shapes';
 
 interface Rect { x: number; y: number; w: number; h: number }
 
@@ -326,7 +327,7 @@ export class Hud {
     }
     for (let i = 0; i < map.points.length; i++) {
       const ps = st.points[i];
-      this.badge(mid + (i - 2) * 34, top + 14, map.points[i].name, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
+      this.badge(mid + (i - 2) * 34, top + 14, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
       this.captureRing(i, mid + (i - 2) * 34, top + 14, 12, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
     }
     const youSide = `You: ${SIDE_NAMES[st.me.side]}`;
@@ -1085,8 +1086,10 @@ export class Hud {
     c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
     for (let i = 0; i < map.points.length; i++) {
       const p = map.points[i], ps = st.points[i];
+      c.fillStyle = 'rgba(0,0,0,0.5)';
+      shapePath(c, ps.owner, r.x + p.x * k, r.y + p.y * k, 5.5); c.fill();
       c.fillStyle = ps.owner ? SIDE_COL[ps.owner] : '#e8e8e8';
-      c.beginPath(); c.arc(r.x + p.x * k, r.y + p.y * k, 4.5, 0, Math.PI * 2); c.fill();
+      shapePath(c, ps.owner, r.x + p.x * k, r.y + p.y * k, 4.5); c.fill();
       c.font = '700 7px system-ui, sans-serif';
       c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillStyle = '#111';
@@ -1169,12 +1172,12 @@ export class Hud {
     c.fillText(text, x, y);
   }
 
-  private badge(x: number, y: number, text: string, color: string, r: number, blink: boolean, progress?: number) {
+  private badge(x: number, y: number, text: string, owner: Side | 0, color: string, r: number, blink: boolean, progress?: number) {
     const c = this.ctx;
     c.fillStyle = 'rgba(0,0,0,0.55)';
-    c.beginPath(); c.arc(x, y, r + 2, 0, Math.PI * 2); c.fill();
+    shapePath(c, owner, x, y, r + 2); c.fill();
     c.fillStyle = color;
-    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    shapePath(c, owner, x, y, r); c.fill();
     if (progress !== undefined && Math.abs(progress) < 1) {
       c.strokeStyle = progress < 0 ? SIDE_COL[1] : SIDE_COL[2];
       c.lineWidth = 3;
