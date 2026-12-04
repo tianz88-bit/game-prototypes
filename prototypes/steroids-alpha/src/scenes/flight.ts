@@ -28,6 +28,7 @@ import { PLANETS } from '../../sim/planets';
 import type { PlanetId } from '../../sim/planets';
 import { TUTORIAL } from '../../sim/planets';
 import { CLOSE } from '../../sim/protocol';
+import { isMuted, play, setMuted, spatial } from '../audio/sfx';
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
 import { localTransport } from '../tutorial/localServer';
@@ -242,6 +243,7 @@ export class FlightScene extends Phaser.Scene {
     if(this.rocks instanceof Rocks3D)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
     this.siegeTexts=[];
+    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;
     this.orbitalUi.clear();
     this.ships.clear();
     this.tags.clear();
@@ -328,11 +330,14 @@ export class FlightScene extends Phaser.Scene {
     if (!over) {
       intents.consume('primary');
       // No menu exit mid-run: leave by warping out (lockdown, then Warp). The tutorial lets Esc leave.
-      if (intents.consume('pause') && this.planet === TUTORIAL) {
+      const paused = intents.consume('pause');
+      if (paused && this.planet === TUTORIAL) {
         this.net.close();
         this.scene.start('menu');
         return;
       }
+      // Arena (owner, 4 December 2026): Esc leaves the match, with a second press to confirm.
+      if (paused && isArenaPlanet(this.planet) && this.requestArenaLeave()) return;
     }
     if (intents.consume('scheme')) intents.toggleScheme();
     intents.consume('shop');
@@ -405,7 +410,9 @@ export class FlightScene extends Phaser.Scene {
       }
     }
 
+    this.playSounds(fx);
     for (const f of fx) {
+      if (f.kind === 'landed' || f.kind === 'collected') continue; // sound only
       if(f.kind==='crystal'){
         if(this.toScreen(f.x,f.y).visible)this.crystalChips.emit(f,this.time.now,TUNE.asteroid.radius[f.size]);
         continue;
@@ -525,6 +532,10 @@ export class FlightScene extends Phaser.Scene {
       }
     } else {
       for (const tap of intents.drainTaps()) {
+        if (this.arenaLeave && Math.abs(tap.x - this.arenaLeave.x) <= this.arenaLeave.w / 2 && Math.abs(tap.y - this.arenaLeave.y) <= this.arenaLeave.h / 2) {
+          if (this.requestArenaLeave()) return;
+          continue;
+        }
         const button = this.mobileButtons.find(b => Math.abs(tap.x-b.x)<=b.w/2 && Math.abs(tap.y-b.y)<=22);
         if (button) this.mobilePanel = this.mobilePanel === button.action ? null : button.action;
       }
@@ -612,6 +623,60 @@ export class FlightScene extends Phaser.Scene {
     if(sg.phase==='over')this.siegeTexts.forEach(t=>t.setVisible(false));
   }
 
+  /**
+   * Placeholder sound (owner, 4 December 2026, src/audio/sfx.ts): one call per frame with this
+   * frame's effects, plus edges in our own ship's state (dash, launches), level-ups and Arena moments.
+   * Other ships' sounds are quieter and panned by where they are on screen. M toggles mute.
+   */
+  private soundPrev = { dash: 0, missiles: -1, mines: -1, cards: 0, arenaPhase: '', arenaLeft: -1 };
+  private playSounds(fx: NetFx[]): void {
+    if (intents.consume('mute')) setMuted(!isMuted());
+    const { w, h } = logicalSize(), me = this.net.myId;
+    const at = (x: number, y: number) => { const s = this.toScreen(x, y); return spatial(s.x, s.y, w, h, s.visible); };
+    for (const f of fx) {
+      if (f.kind === 'shot') { if (f.id === me) play('shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
+      else if (f.kind === 'landed') play('landed');
+      else if (f.kind === 'hull') { if (f.id === me) play('hurt'); }
+      else if (f.kind === 'shield') { if (f.id === me) play('hurt', { volume: 0.45 }); }
+      else if (f.kind === 'shieldBreak') play('shieldBreak', f.id === me ? {} : at(f.x, f.y));
+      else if (f.kind === 'explosion') play('explosion', f.id === me ? {} : at(f.x, f.y));
+      else if (f.kind === 'burst') play('rock', at(f.x, f.y));
+      else if (f.kind === 'blast') { if (!f.shot) play('blast', at(f.x, f.y)); }
+      else if (f.kind === 'ram') play('ram', at(f.x, f.y));
+      else if (f.kind === 'collected') play('pickup');
+    }
+    const s = this.net.predicted, prev = this.soundPrev;
+    if (s && s.hp > 0) {
+      if (s.dashTime > 0 && prev.dash <= 0) play('dash');
+      if (prev.missiles >= 0 && s.missileShots > prev.missiles) play('missile');
+      if (prev.mines >= 0 && s.mineShots > prev.mines) play('mine');
+      prev.dash = s.dashTime; prev.missiles = s.missileShots; prev.mines = s.mineShots;
+    } else { prev.dash = 0; prev.missiles = -1; prev.mines = -1; }
+    const cards = this.net.cards.length;
+    if (cards > 0 && prev.cards === 0) play('levelUp');
+    prev.cards = cards;
+    const av = this.net.arena;
+    if (av) {
+      if (av.phase === 'countdown' && av.left !== prev.arenaLeft && av.left > 0 && av.left <= 3) play('beep');
+      if (prev.arenaPhase === 'countdown' && av.phase === 'live') { play('beepHigh'); play('fight'); }
+      if (prev.arenaPhase === 'live' && av.phase === 'over') play(!av.winner ? 'draw' : av.winner === this.net.clan ? 'victory' : 'defeat');
+      prev.arenaPhase = av.phase; prev.arenaLeft = av.left;
+    }
+  }
+
+  /** Arena Leave button (owner, 4 December 2026): the first press arms it, a second within 3 s leaves. */
+  private arenaLeave: { x: number; y: number; w: number; h: number } | null = null;
+  private arenaLeaveArmedAt = -1e9;
+  private requestArenaLeave(): boolean {
+    const now = performance.now();
+    if (now - this.arenaLeaveArmedAt > 3000) { this.arenaLeaveArmedAt = now; play('tap'); return false; }
+    this.net.close();
+    this.scene.start('arena-lobby');
+    return true;
+  }
+
+  private arenaLeaveText: Phaser.GameObjects.Text | null = null;
+  private killFeedTexts: Phaser.GameObjects.Text[] = [];
   private arenaStartAt = -1e9;
   private lastArenaPhase = '';
   /**
@@ -627,6 +692,8 @@ export class FlightScene extends Phaser.Scene {
     }
     const big=this.warBig!,sub=this.warSub!;
     this.siegeTexts.forEach(t=>t.setVisible(false));big.setVisible(false).setScale(1).setAlpha(1);sub.setVisible(false).setAlpha(1);
+    if(!this.arenaLeaveText){this.arenaLeaveText=text(this,0,0,'',10,'#dfe8ff').setOrigin(.5).setDepth(956);this.killFeedTexts=[0,1,2].map(()=>text(this,0,0,'',11,'#dfe8ff').setOrigin(0,0).setDepth(955).setStroke('#081426',3));}
+    this.arenaLeaveText.setVisible(false);this.killFeedTexts.forEach(t=>t.setVisible(false));this.arenaLeave=null;
     const av=this.net.arena;if(!av||this.net.status!=='open')return;
     const [t1,t2,t3]=this.siegeTexts,box=objectiveBox(w,intents.touch,this.mobilePanel),g=this.overlay,now=performance.now();
     const k=av.kills,mine=this.net.clan,live=av.phase==='live',ph=box.compact?38:48;
@@ -643,6 +710,22 @@ export class FlightScene extends Phaser.Scene {
       line(t2,box.y+(box.compact?21:28),`${box.w<260?'C':'CRIMSON'} ${k[0]}  –  ${k[1]} ${box.w<260?'A':'AZURE'}${av.mvp===this.net.myId?' · ♛ YOU':''}`,box.compact?10:12);
     }
     if(this.net.warDown){const secs=Math.max(0,Math.ceil((this.net.warDown.until-now)/1000));line(t3,h*.42,secs?`RESPAWNING IN ${secs}`:'RESPAWNING…',16);}
+    // Leave (a two-press confirm) just under the status box, and the kill feed below it.
+    this.arenaLeave=null;
+    const armed=now-this.arenaLeaveArmedAt<3000,lw=armed?150:84,lh=intents.touch?30:26;
+    if(av.phase!=='over'){
+      const lx=box.x+box.w/2-lw/2,ly=box.y+ph+6+lh/2;
+      panel(g,lx-lw/2,ly-lh/2,lw,lh,armed?UI.uiDanger:UI.uiBorder,armed);
+      this.arenaLeaveText.setVisible(true).setPosition(lx,ly).setText(armed?'TAP AGAIN TO LEAVE':intents.touch?'LEAVE':'LEAVE (Esc)').setFontSize(intents.touch?11:10).setColor(armed?'#ffd0c8':'#dfe8ff');
+      this.arenaLeave={x:lx,y:ly,w:lw,h:lh};
+      intents.uiZones.push({x:lx,y:ly,hw:lw/2,hh:lh/2});
+    }
+    const feed=this.net.killFeed.filter(k=>now-k.at<5000).slice(-3),fy=box.y+ph+12+lh;
+    this.killFeedTexts.forEach((t,i)=>{
+      const k=feed[i];if(!k){t.setVisible(false);return;}
+      const side=(c:number)=>c===1?'#ff9aa0':c===2?'#9fd2ff':'#dfe8ff';
+      t.setVisible(true).setPosition(box.x-box.w/2+6,fy+i*16).setText(k.killer?`${k.killer}  ✕  ${k.victim}`:`${k.victim} crashed`).setColor(k.killer?side(k.killerSide):side(k.victimSide)).setAlpha(Math.min(1,(5000-(now-k.at))/600));
+    });
     // Big, centred moments; small screens put the detail line above a smaller title.
     const small=w<700||h<500,cx=w/2,below=box.y+ph,cy=Math.max(h*(small?.24:.3),below+(small?34:44));
     const show=(title:string,colour:string,size:number,detail='',detailColour='#dfe8ff')=>{

@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-04 claude placeholder audio, Arena Leave and kill feed
+DID: Owner 4 Dec (playtest party polish). Synthesized placeholder sound effects (Web Audio, no files, no new dependency): own shots, hits landed, hits taken, shield break, explosions, rock breaks, missile/mine blasts, rams, pickups, level-up, dash, missile and mine launches, lobby and Arena countdown beeps, FIGHT!, victory/defeat/draw, UI taps. Others' sounds are quieter and panned by screen position; per-sound voice caps. Audio starts on the first tap; sound is on by default, Settings > SOUND or M toggles it (saved). Arena: a LEAVE chip under the status box (Esc on desktop), two presses within 3 s back to the lobby; a kill feed under the status box (last 3, 5 s). Fixed: the big centre text (Warzone/Arena) is recreated after a screen rebuild.
+FILES: src/audio/sfx.ts (new), client.tune.json audio.*, src/scenes/flight.ts (playSounds, Leave, kill feed), src/net/client.ts (landed/collected fx, killFeed), src/scenes/menu.ts (SOUND tab), src/scenes/arenaLobby.ts, src/input/intents.ts (M = mute), src/save.ts (muted), src/main.ts, sim/liveConfig.ts (audio ranges).
+SEAM: NetFx gains landed and collected (sound only; flight skips them for visuals). New clientTune.audio group.
+CROSS: none beyond flight.ts (shared). Gates pass; browser: sounds fire (voice count), Settings SOUND tab, Arena Leave two-tap to lobby, kill feed, no new console errors.
+FOR codex: audio recipes live in src/audio/sfx.ts by name; real sound files can replace a recipe later (R2 loose/audio) without touching callers.
+
 ## 2026-12-01 claude handling epoch 8: mine range, slower turning
 DID: Owner 1 Dec. Mines track from further away (mine.seekRange 260 to 400; seek speed unchanged). Fighters turn slower: Sparrow/Falcon ship.turnRate 3.2 to 2.7, Bat 5.44 to 4.2. Evolutions turn much slower: Battlecruiser 1.76 to 1.1, Missile Cruiser 1.4 to 0.9 (its missiles' homing turn 4.2 unchanged). Balance epoch 8 (shop.balanceVersion 8) applies these to published live configs on deploy.
 FILES: tune.json, sim/liveConfig.ts (epoch 8 take-list), scripts/test-steroids-progression-balance.mjs (Bat faster than Falcon but under 1.7x; capitals at most 0.45x fighter turn).
@@ -112,10 +119,3 @@ FILES: Missile Cruiser rig module, calibration and hash-verified asset manifest.
 SEAM: Art only. The widened sprite keeps the existing muzzle position. Sparrow cadence, heat, drift and missile controls are unchanged.
 CROSS: None.
 FOR claude: Bow-gun candidate remains pending release. Revised source pack stored in game-assets. No gameplay changes in this pass.
-
-## 2026-11-19 codex Missile Cruiser bow gun candidate
-DID: One Sparrow-style cannon on the right bow. Gun uses normal Fire, missiles use their own button and retain hold-to-repeat. Evolution lab draws the production rig.
-FILES: Cruiser asset manifest, mount and calibration, shared ship/world/protocol, controls/HUD, evolution lab and tests.
-SEAM: Protocol34 appends missileFireCd to keep gun cooldown independent of missile spacing and ammo reload. Paired client/Worker release required.
-CROSS: Ship input, sim/world, wire, and lab. Sparrow source PNG reused via the existing hash-verified asset staging. No new upload.
-FOR claude: Pending release. Gun has Sparrow cadence, heat and drift. Missile payload, refill, and cruiser ram damage preserve their own tuning.

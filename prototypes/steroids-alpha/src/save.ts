@@ -10,6 +10,8 @@ export interface Save {
   tipsSeen?: string[];
   steer?: 'marker' | 'craft';
   mobileSteer?: 'marker' | 'craft';
+  /** Sound effects off (owner, 4 December 2026: sound is on by default; Settings or M toggles it). */
+  muted?: boolean;
   /** PC key hints in the bottom-left corner during flight (default on). */
   keyHints?: boolean;
   name?: string;
