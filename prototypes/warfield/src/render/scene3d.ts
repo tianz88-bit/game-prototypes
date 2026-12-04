@@ -7,13 +7,16 @@
 // trees and every effect type are one InstancedMesh each. Low quality drops shadows (and fewer
 // puffs, no outlines on props and trees); units and buildings keep outlines, which make the style read.
 import * as THREE from 'three';
-import { BASES, MAP_H, MAP_W, inRect, type GameMap, type Rect, type Side } from '../../sim/map';
+import { BASES, HALF, MAP_H, MAP_W, ROAD_COLOR, inRect, type GameMap, type Rect, type Side } from '../../sim/map';
 import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, weapon, type VehicleType, type WeaponKey } from '../../sim/tune';
 import type { PointState, WorldEvent } from '../../sim/world';
 import { makeRng } from '../../sim/rng';
 import type { Snapshot, VVehicle } from '../view';
 import { BuildingsView } from './buildings';
 import { PropsView } from './props';
+import { streetMeshes } from './streets';
+import { FurnitureView } from './furniture';
+import { shapePath } from './shapes';
 import { Fx } from './fx';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
@@ -95,6 +98,7 @@ export class WarScene {
   private creepLines: THREE.InstancedMesh;
   private trees: THREE.InstancedMesh | null = null;
   private treeLines: THREE.InstancedMesh | null = null;
+  private furniture: FurnitureView | null = null;
   private treeList: { x: number; y: number; s: number; r: number; down: number; fx: number; fy: number }[] = [];
   private wrecks: Wreck[] = [];
   private shots: ShotFx[] = [];
@@ -218,6 +222,7 @@ export class WarScene {
     this.high = high;
     this.props?.setOutlines(high);
     if (this.treeLines) this.treeLines.visible = high;
+    this.furniture?.setOutlines(high);
     this.sun.castShadow = high;
     this.fx.budget = high ? 1 : 0.45;
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) { const m = o.material as THREE.Material; m.needsUpdate = true; } });
@@ -237,6 +242,7 @@ export class WarScene {
       });
       this.buildings?.dispose();
       this.props?.dispose();
+      this.furniture?.dispose();
     }
     const group = new THREE.Group();
     this.mapGroup = group;
@@ -259,7 +265,14 @@ export class WarScene {
     flat({ x0: -2, y0: -2, x1: MAP_W + 2, y1: MAP_H + 2 }, '#9d988c', -0.22);
     flat({ x0: 0, y0: 0, x1: MAP_W, y1: MAP_H }, '#878a88', -0.1, 0.2, true); // road: overcast civic grey
     // District ground first (each full half), then yards / plazas / runways on top, a hair higher each.
-    map.decor.forEach((d, i) => flat(d, d.color, Math.min(0.09, i * 0.0006)));
+    // Ground decor covering a whole half is the district floor; on a street grid it is asphalt and
+    // the blocks sit on it as raised sidewalks. Yards, plazas and runways go on top of those.
+    const isFloor = (d: Rect) => d.y1 - d.y0 >= MAP_H - 0.01 && d.x1 - d.x0 >= HALF - 31;
+    map.decor.forEach((d, i) => {
+      if (isFloor(d)) flat(d, d.color, 0, 0.2, d.color === ROAD_COLOR);
+      else flat(d, d.color, 0.05 + Math.min(0.09, i * 0.0006));
+    });
+    for (const m of streetMeshes(map.layout)) group.add(m);
     this.water = null;
     for (const w of map.water) group.add(this.waterMesh(w));
     for (const s of [1, 2] as Side[]) {
@@ -282,6 +295,10 @@ export class WarScene {
     this.props.reset(hp, dir);
     group.add(this.props.group);
     this.plantTrees(map, group);
+    this.furniture = new FurnitureView(map, (x, y) =>
+      map.water.some((w) => inRect(w, x, y, 1)) || map.points.some((p) => Math.hypot(p.x - x, p.y - y) < TUNE.capture.radius + 1));
+    this.furniture.setOutlines(this.high);
+    group.add(this.furniture.group);
     this.makePoints(map, group);
     this.scene.add(group);
     // Clear units and effects that belonged to the old map.
@@ -790,7 +807,10 @@ export class WarScene {
           const h = air ? (stats('heli').altitude ?? 14) : 2.2;
           this.fx.puff(v.x, h, v.y, 0, 2.5, 0, { col: v.hp < 0.2 ? '#2e2a28' : '#57524d', life: 1.4, s0: 0.4, s1: 1.6, drag: 1, rise: 1.5, heat: v.hp < 0.2 ? 0.8 : 0 });
         }
-        if (!air) this.flattenTrees(v.x, v.y, v.heading);
+        if (!air) {
+          this.flattenTrees(v.x, v.y, v.heading);
+          this.furniture?.knock(v.x, v.y, v.heading, (fx, fy) => this.fx.burst(fx, 0.6, fy, 2, { col: '#8e9493', life: 0.5, s0: 0.15, s1: 0.4, speed: 2.5, up: 0.6, drag: 3, rise: -1 }));
+        }
       }
       // Rush's ram shield: a bubble while it runs. Blitz's overdrive: hot exhaust.
       const shielded = v.active && v.cmd === 6;
@@ -859,18 +879,20 @@ export class WarScene {
       r.flag.position.y = 2.2 + Math.abs(ps.progress) * 7;
       r.flag.rotation.y = Math.sin(this.time * 2.3 + i) * 0.25;
       const key = `${ps.owner}`;
-      if (key !== r.key) { r.key = key; this.paintBadge(r.cv, r.name, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8'); r.tex.needsUpdate = true; }
+      if (key !== r.key) { r.key = key; this.paintBadge(r.cv, r.name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8'); r.tex.needsUpdate = true; }
       r.badge.scale.setScalar(BADGE * (ps.contested ? 1 + 0.1 * (0.5 + 0.5 * Math.sin(this.time * Math.PI * 3)) : 1));
     }
   }
 
-  private paintBadge(cv: HTMLCanvasElement, name: string, color: string) {
+  private paintBadge(cv: HTMLCanvasElement, name: string, owner: Side | 0, color: string) {
     const c = cv.getContext('2d')!, s = cv.width, h = s / 2;
+    // The diamond reaches 1.2 r, so size every shape to fit it inside the canvas.
+    const r = (h - 3) / 1.2;
     c.clearRect(0, 0, s, s);
     c.fillStyle = 'rgba(0,0,0,0.55)';
-    c.beginPath(); c.arc(h, h, h - 2, 0, Math.PI * 2); c.fill();
+    shapePath(c, owner, h, h, r); c.fill();
     c.fillStyle = color;
-    c.beginPath(); c.arc(h, h, h - 8, 0, Math.PI * 2); c.fill();
+    shapePath(c, owner, h, h, r - 5); c.fill();
     c.fillStyle = '#111';
     c.font = `700 ${Math.round(s * 0.42)}px system-ui, sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'middle';

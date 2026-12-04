@@ -81,7 +81,13 @@ export interface GameMap {
   water: Rect[];
   points: PointDef[];
   decor: Decor[];
+  /** Render-only street layout (the sim never reads it): city blocks drawn as raised sidewalks,
+   *  and the streets between them, for lane markings and crossings. */
+  layout: { blocks: Decor[]; streets: (Rect & { vertical: boolean })[] };
 }
+
+/** Asphalt for districts laid out on a street grid (their ground colour becomes the sidewalks). */
+export const ROAD_COLOR = '#7f8280';
 
 export const BASES: Record<Side, { x: number; y: number }> = { 1: { x: 14, y: 96 }, 2: { x: MAP_W - 14, y: 96 } };
 export const BORDER_POINT = { x: HALF, y: 96 };
@@ -112,6 +118,9 @@ interface DistrictDef {
   build(g: Gen): void;
 }
 
+/** Receives each street grid a district lays out (render-only layout, see GameMap.layout). */
+let gridSink: ((xs: number[], ys: number[], street: number, out: Rect[]) => void) | null = null;
+
 /** Blocks between street centre lines (local coords), clipped to the buildable band. */
 function blocks(xs: number[], ys: number[], street: number): Rect[] {
   const out: Rect[] = [];
@@ -123,6 +132,7 @@ function blocks(xs: number[], ys: number[], street: number): Rect[] {
       if (r.x1 - r.x0 > 4 && r.y1 - r.y0 > 4) out.push(r);
     }
   }
+  gridSink?.(xs, ys, street, out);
   return out;
 }
 
@@ -421,13 +431,24 @@ const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1
 /** Build the round map for the district pair [Blue's (west), Red's (east)]. */
 export function buildMap(left: number, right: number): GameMap {
   const buildings: Building[] = [], water: Rect[] = [], decor: Decor[] = [];
+  const layout: GameMap['layout'] = { blocks: [], streets: [] };
   const half = (district: number, side: Side) => {
     const def = DISTRICT_DEFS[district];
     const toWorld = (r: Rect): Rect => (side === 1 ? { ...r } : { x0: MAP_W - r.x1, y0: r.y0, x1: MAP_W - r.x0, y1: r.y1 });
     const [outer, inner] = def.points;
     const localWater: Rect[] = [];
     const localBuildings: Rect[] = [];
-    decor.push({ ...toWorld({ x0: BASE_CLEAR, y0: 0, x1: HALF, y1: MAP_H }), color: def.ground });
+    const ground: Decor = { ...toWorld({ x0: BASE_CLEAR, y0: 0, x1: HALF, y1: MAP_H }), color: def.ground };
+    decor.push(ground);
+    const grids = new Set<string>();
+    gridSink = (xs, ys, street, out) => {
+      const key = `${xs.join(',')}|${ys.join(',')}|${street}`;
+      if (grids.has(key)) return;
+      grids.add(key);
+      for (const r of out) layout.blocks.push({ ...toWorld(r), color: def.ground });
+      for (const x of xs) layout.streets.push({ ...toWorld({ x0: x - street / 2, y0: 0, x1: x + street / 2, y1: MAP_H }), vertical: true });
+      for (const y of ys) layout.streets.push({ ...toWorld({ x0: BASE_CLEAR, y0: y - street / 2, x1: HALF, y1: y + street / 2 }), vertical: false });
+    };
     const rng = makeRng(7919 * (district + 1) + 13);
     const g: Gen = {
       rng,
@@ -457,6 +478,9 @@ export function buildMap(left: number, right: number): GameMap {
       decor(x0, y0, x1, y1, color) { decor.push({ ...toWorld({ x0, y0, x1, y1 }), color }); },
     };
     def.build(g);
+    gridSink = null;
+    // On a street grid the district colour is the sidewalks; the open ground between is road.
+    if (grids.size) ground.color = ROAD_COLOR;
     const pt = (l: number[]) => ({ x: side === 1 ? l[0] : MAP_W - l[0], y: l[1] });
     return { outer: pt(outer), inner: pt(inner) };
   };
@@ -469,7 +493,7 @@ export function buildMap(left: number, right: number): GameMap {
     { id: 3, name: 'D', ...b.inner, start: 2 },
     { id: 4, name: 'E', ...b.outer, start: 2 },
   ];
-  return { districts: [left, right], buildings, water, points, decor };
+  return { districts: [left, right], buildings, water, points, decor, layout };
 }
 
 export function districtName(i: number): string {

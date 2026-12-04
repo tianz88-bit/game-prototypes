@@ -1,6 +1,7 @@
 // Warfield client. No lobby: on load it joins the live war on the server, or, if the server does
 // not answer in time (or with ?offline=1), starts an offline war already in progress with bots.
 import * as THREE from 'three';
+import { bakeRubble } from './render/rubble';
 import { TUNE, VEHICLE_TYPES, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
 import { BASES, buildMap, type GameMap } from '../sim/map';
@@ -40,6 +41,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 app.appendChild(renderer.domElement);
+// Render the rubble texture once; collapsed buildings project it onto their heaps.
+bakeRubble(renderer);
 
 const scene = new WarScene();
 const hud = new Hud();

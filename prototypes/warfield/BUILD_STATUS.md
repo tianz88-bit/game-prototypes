@@ -10,6 +10,9 @@ Latest (4 Dec 2026): the owner picked the "muted diorama" art direction so the b
 quiet and the vehicles stand out. A code-only placeholder pass is built (no owner art yet).
 Then (4 Dec 2026, owner: "time to update the 3D assets") the 3D models follow the concept board
 Codex delivered (building kit, street props, mobile HUD mockup), still generated in code.
+Latest (4 Dec 2026, owner: "the map just looks like a mess"): a tidier city (streets, sidewalks,
+road paint), rubble heaps baked from a rendered texture, street furniture, a round library in
+Civic Plaza and team-shape badges. All render-only; the sim and collision are unchanged.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -20,6 +23,29 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Layout and destruction pass (4 Dec 2026), owner picks: baked rubble heap, visual-only layout,
+  street furniture, round library, team-shape badges:
+  - Streets: districts on a street grid now draw their open ground as asphalt and each city block
+    as a raised sidewalk ring with a kerb around a slightly darker lot (`src/render/streets.ts`).
+    Streets 10 m and wider get centre dashes and zebra crossings either side of each junction;
+    Old Town's narrow lanes get none. The per-building kerb slabs are gone. The block and street
+    layout is recorded by `buildMap` in `GameMap.layout` (render only; nothing in the sim reads it).
+    Parked cars already sat at the kerb, so they now read as kerbside parking.
+  - Yards, plazas and runways are drawn a little higher, so they sit on top of the sidewalks.
+  - Rubble (`src/render/rubble.ts`): a detailed rubble pile is rendered once at load, from above,
+    into a tileable texture. When a building falls, its chunks tumble briefly and shrink away while
+    one low lumpy mound rises over its footprint and spill zone (exactly the area the sim blocks),
+    with that texture projected straight down and tinted by the building's wall colour. Every heap
+    is one merged mesh, so the whole city's rubble is a single draw call. Ruins that start the
+    round collapsed are heaps from the start.
+  - Street furniture (`src/render/furniture.ts`): lamp posts along every block edge, benches
+    between them, bollards at block corners and the odd bus shelter. Ground vehicles knock them
+    over (lamps fall, low things flatten) with a small puff, like trees. Render only.
+  - Round library: Civic Plaza's squarest big block is drawn as a rotunda: a two-step podium
+    filling the rectangular footprint, a windowed drum, a colonnade, and a stepped copper dome with
+    a lantern. It is built from the same chunks, so it collapses into a heap like any building.
+  - Team shapes: Cobalt points are squares, Crimson circles and neutral diamonds, on the A to E
+    badges in the top bar, the badges over the points and the minimap (`src/render/shapes.ts`).
 - 3D asset pass after the concept board (4 Dec 2026), all render-only, no sim or protocol change:
   - Buildings: cream, limestone and overcast-grey walls per district; facades are one window
     band per storey with mullions, a sill and a plinth course (no more window grid); a grey-sage
@@ -185,10 +211,12 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
-- Not built from the concept board (needs a decision): the round library (the sim only knows
-  rectangular buildings, so it needs new collision shapes), street furniture such as lamps,
-  benches, bollards and bus shelters (needs knock-over logic like trees), and team shapes on the
-  A to E badges and minimap from the HUD mockup (2D UI, not part of this 3D pass).
+- The round library collides as the rectangle under its podium (agreed in chat, 4 Dec 2026).
+  True round collision would need a new shape in the sim; say if wanted.
+- The "calmer height rhythm" from the layout request was not done: building heights are sim data
+  (they set HP and how far rubble spills), so changing them is a gameplay change. Say if wanted.
+- BRIEF.md does not cover the visual city layout (streets, sidewalks, furniture), the library or
+  team-shape badges; these were decided in chat on 4 Dec 2026 and may need recording there.
 - BRIEF.md has no art direction section; the "muted diorama" choice (4 Dec 2026, in chat) may
   need recording there.
 - Codex was briefed for a reference board (muted world, saturated units, toy-city palettes,
@@ -225,6 +253,10 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Street furniture and kerbs exist only where a district lays out a street grid; open ground
+  (yards, the airfield, the bases) has none, by design.
+- Furniture knocked over stays down until the next round map, like trees, and is not synced
+  between players online (render only).
 - The building pass adds roof slabs, parapets and trim as extra chunks: same draw calls, more
   triangles. Not yet measured on a real phone (`?debug=1` shows the count).
 - The live server is switched off (owner request, 3 Dec 2026): `.github/warfield-server` says
@@ -253,8 +285,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Owner reviews the 3D pass in play; then decide on the round library, street furniture and the
-  HUD badge shapes.
+- Owner reviews the layout pass in play: street look, rubble heaps, furniture density, the
+  library, the badge shapes. Then decide on round collision and the height rhythm.
 - Owner looks at the muted pass in play (itch build) and says what to push further: more or less
   colour in the world, vehicle size, outline weight. Then final art can follow the same rules.
 - Playtest the new weapons on a phone: whether drag-aim and tap feel right, the alt button
