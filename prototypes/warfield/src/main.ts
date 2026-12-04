@@ -241,8 +241,9 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
 const fireQueue: string[] = [];
 /** After a trigger, the turret keeps aiming at the released point until the shot can leave. */
 let aimLock: { x: number; y: number; until: number } | null = null;
-/** The world point the dragged aim stick points at (what a release fires at). */
-let stickAim: { x: number; y: number } | null = null;
+/** The world point the dragged aim stick points at (what a release fires at); `locked` when aim
+ *  assist snapped it onto a target. */
+let stickAim: { x: number; y: number; locked: boolean } | null = null;
 let myStats: { key: string; st: VehicleStats } | null = null;
 
 /** Your vehicle's weapons, with its perk and commander applied. */
@@ -252,9 +253,29 @@ function myWeapons(me: VVehicle): [WeaponStats & { key: WeaponKey }, WeaponStats
   return [weaponOf(myStats.st, 0), weaponOf(myStats.st, 1)];
 }
 
-/** How far an aim stick throws: aimed weapons land where the stick says, others fly their range. */
+/** How far an aim stick throws: aimed weapons land where the stick says (from the dead zone's edge
+ *  to the rim), others fly their full range. */
 function stickReach(W: WeaponStats, mag: number): number {
-  return W.toAimPoint ? Math.max(6, W.range * Math.min(1, Math.max(0.1, (mag - 0.3) / 0.7))) : W.range * 0.75;
+  const dz = TUNE.aim.deadZone;
+  return W.toAimPoint ? Math.max(6, W.range * Math.min(1, Math.max(0.1, (mag - dz) / (1 - dz)))) : W.range;
+}
+
+/** Light aim assist: the enemy the weapon can hurt nearest the stick's line (within
+ *  TUNE.aim.assistRad, in range; aimed weapons only when it is within TUNE.aim.assistReach of the
+ *  stick's throw). Infantry count as a little further off the line than vehicles. */
+function assistTarget(me: VVehicle, W: WeaponStats, ang: number, reach: number, st: GameState | null, snap: Snapshot | null): { x: number; y: number } | null {
+  if (!st || !snap || W.mine) return null;
+  let best: { x: number; y: number } | null = null, bc = TUNE.aim.assistRad;
+  const consider = (x: number, y: number, penalty: number) => {
+    const d = Math.hypot(x - me.x, y - me.y);
+    if (d > W.range || d < 3) return;
+    if (W.toAimPoint && Math.abs(d - reach) > TUNE.aim.assistReach) return;
+    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(y - me.y, x - me.x) - ang), Math.cos(Math.atan2(y - me.y, x - me.x) - ang))) * penalty;
+    if (off < bc) { bc = off; best = { x, y }; }
+  };
+  for (const v of snap.vehicles) if (v.side !== st.me.side && (v.type === 'heli' ? W.vsAir : W.vsGround) > 0) consider(v.x, v.y, 1);
+  if (W.vsCreep > 0) for (const c of snap.creeps) if (c.side !== st.me.side) consider(c.x, c.y, 1.5);
+  return best;
 }
 
 /** A tap: the nearest enemy infantry the weapon can hurt in range, else the nearest enemy vehicle it can hurt. */
@@ -288,16 +309,19 @@ function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, s
   source.trigger(slot);
 }
 
-function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: number): PlayerInput {
+function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: number, st: GameState | null, snap: Snapshot | null): PlayerInput {
   const mv = intents.move;
   let ax = meX + 20, ay = meY;
   stickAim = null;
   if (intents.touch) {
     const d = intents.aimDir;
     if (d && me) {
-      const reach = stickReach(myWeapons(me)[intents.aimSlot], intents.aimMag);
+      const W = myWeapons(me)[intents.aimSlot];
+      const reach = stickReach(W, intents.aimMag);
       ax = meX + d.x * reach; ay = meY + d.y * reach;
-      stickAim = { x: ax, y: ay };
+      const lock = assistTarget(me, W, Math.atan2(d.y, d.x), reach, st, snap);
+      if (lock) { ax = lock.x; ay = lock.y; }
+      stickAim = { x: ax, y: ay, locked: !!lock };
     } else if (aimLock && now < aimLock.until) { ax = aimLock.x; ay = aimLock.y; }
     else if (Math.hypot(mv.x, mv.y) > 0.1) { ax = meX + mv.x * 20; ay = meY + mv.y * 20; }
   } else if (intents.aimScreen) {
@@ -336,7 +360,7 @@ function frame() {
   const engineSpeed = me ? Math.hypot(intents.move.x, intents.move.y) : 0;
   sfx.setEngine(me ? me.type : null, engineSpeed);
   for (const a of fireQueue.splice(0)) handleFire(a, me, st, snap, now);
-  const input = currentInput(me, focus.x, focus.y, now);
+  const input = currentInput(me, focus.x, focus.y, now, st, snap);
   aimPoint = me ? { x: input.ax, y: input.ay } : null;
   source.update(now, input);
 
@@ -357,7 +381,7 @@ function frame() {
     if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
-  const aiming = me && stickAim ? { x0: me.x, y0: me.y, x1: stickAim.x, y1: stickAim.y, slot: intents.aimSlot, splash: myWeapons(me)[intents.aimSlot].toAimPoint ? Math.max(2, myWeapons(me)[intents.aimSlot].splash) : 0 } : null;
+  const aiming = me && stickAim ? { x0: me.x, y0: me.y, x1: stickAim.x, y1: stickAim.y, slot: intents.aimSlot, splash: myWeapons(me)[intents.aimSlot].toAimPoint ? Math.max(2, myWeapons(me)[intents.aimSlot].splash) : 0, turret: me.turret, locked: stickAim.locked } : null;
   const ammo = me && st ? { mag: myWeapons(me)[0].mag, ammo: st.me.ammo[0] } : null;
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo);
   renderer.info.reset();
