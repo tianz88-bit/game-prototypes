@@ -257,7 +257,7 @@ export class WarScene {
     outside.receiveShadow = true;
     group.add(outside);
     flat({ x0: -2, y0: -2, x1: MAP_W + 2, y1: MAP_H + 2 }, '#9d988c', -0.22);
-    flat({ x0: 0, y0: 0, x1: MAP_W, y1: MAP_H }, '#4d5158', -0.1);
+    flat({ x0: 0, y0: 0, x1: MAP_W, y1: MAP_H }, '#878a88', -0.1, 0.2, true); // road: overcast civic grey
     // District ground first (each full half), then yards / plazas / runways on top, a hair higher each.
     map.decor.forEach((d, i) => flat(d, d.color, Math.min(0.09, i * 0.0006)));
     this.water = null;

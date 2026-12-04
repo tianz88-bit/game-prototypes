@@ -8,6 +8,8 @@ a main and an alternate weapon per vehicle with ammo pips, armour facing, out-of
 regeneration, repair at held points and longer vehicle lives. Built; not yet playtested by a person.
 Latest (4 Dec 2026): the owner picked the "muted diorama" art direction so the background stays
 quiet and the vehicles stand out. A code-only placeholder pass is built (no owner art yet).
+Then (4 Dec 2026, owner: "time to update the 3D assets") the 3D models follow the concept board
+Codex delivered (building kit, street props, mobile HUD mockup), still generated in code.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -18,6 +20,18 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- 3D asset pass after the concept board (4 Dec 2026), all render-only, no sim or protocol change:
+  - Buildings: cream, limestone and overcast-grey walls per district; facades are one window
+    band per storey with mullions, a sill and a plinth course (no more window grid); a grey-sage
+    roof slab with a pale parapet lip on every block; bigger blocks step down over one corner (a
+    roof terrace); shop awnings on street fronts in Old Town, Downtown, Riverside and Suburbs;
+    Industrial halls get sawtooth roofs with glazed slopes. Rooftop units sit on the higher roof.
+    All of it is extra chunks in the same instanced mesh, so it still collapses into rubble.
+  - Props: parked sedans are now hatchbacks and trucks are box vans, in road-adjacent greys;
+    concrete walls are jersey barriers; planters have clustered shrubs.
+  - Vehicles: the light hatches and details on all 12 models take the team's light tint instead
+    of sand, so each vehicle's top reads as one team colour.
+  - Road: a lighter overcast grey.
 - Muted diorama art pass (owner pick, 4 Dec 2026), placeholders only:
   - Every environment colour (ground, district decor, buildings, props, trees, kerbs) goes
     through `mute()` in `src/render/toon.ts`: saturation capped at 0.2 and lightness squeezed
@@ -171,6 +185,10 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Not built from the concept board (needs a decision): the round library (the sim only knows
+  rectangular buildings, so it needs new collision shapes), street furniture such as lamps,
+  benches, bollards and bus shelters (needs knock-over logic like trees), and team shapes on the
+  A to E badges and minimap from the HUD mockup (2D UI, not part of this 3D pass).
 - BRIEF.md has no art direction section; the "muted diorama" choice (4 Dec 2026, in chat) may
   need recording there.
 - Codex was briefed for a reference board (muted world, saturated units, toy-city palettes,
@@ -207,6 +225,8 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- The building pass adds roof slabs, parapets and trim as extra chunks: same draw calls, more
+  triangles. Not yet measured on a real phone (`?debug=1` shows the count).
 - The live server is switched off (owner request, 3 Dec 2026): `.github/warfield-server` says
   `off`, so the itch.io build plays the offline war with bots, the Worker's workers.dev address is
   off, and Worker deploys are skipped. Write `on` in that file to bring it back; the switch
@@ -233,6 +253,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner reviews the 3D pass in play; then decide on the round library, street furniture and the
+  HUD badge shapes.
 - Owner looks at the muted pass in play (itch build) and says what to push further: more or less
   colour in the world, vehicle size, outline weight. Then final art can follow the same rules.
 - Playtest the new weapons on a phone: whether drag-aim and tap feel right, the alt button

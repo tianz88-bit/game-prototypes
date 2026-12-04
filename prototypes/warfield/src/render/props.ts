@@ -13,7 +13,8 @@ const FLAT: Record<PropKind, number> = { wall: 0.32, sandbag: 0.45, car: 0.38, f
 const SQUASH_SEC = 0.35;
 // Parked cars stay in the world's palette: no team blue or red, and nothing near the yellow of your
 // own highlight ring, so a car never reads as a unit.
-const CAR_COLOURS = ['#d8d2c4', '#a9a49a', '#7d7a74', '#b7ab92', '#8f9a8c', '#9d8f84', '#c9c4b8', '#6f6c68'];
+// Road-adjacent greys first (Codex's "overcast civic" board), a few soft tints for variety.
+const CAR_COLOURS = ['#9fa29f', '#b7b9b5', '#8e918f', '#c8c8c1', '#a9a49a', '#7d7f7d', '#b3aa98', '#9aa39c'];
 
 /** Unit-footprint model (x and z in -0.5..0.5) of a given height. */
 function model(kind: PropKind, style: number): { parts: Part[]; outline: boolean } {
@@ -21,15 +22,24 @@ function model(kind: PropKind, style: number): { parts: Part[]; outline: boolean
   if (kind === 'wall') {
     if (style === PROP_STYLE.wall.planter) {
       return { outline: true, parts: [
-        { g: cbox(1, 0.9, 1, 0.06), c: '#9a9283', p: [0, 0.45, 0] },
+        { g: cbox(1, 0.9, 1, 0.06), c: '#c4bfb4', p: [0, 0.45, 0] },
         { g: cbox(0.86, 0.1, 0.86, 0.02), c: '#5a4632', p: [0, 0.9, 0] },
-        { g: ball(0.34, 8, 6), c: '#4f8a46', p: [0, 1.25, 0], s: [1, 0.9, 1] },
+        ...[[-0.18, -0.15], [0.2, -0.1], [-0.05, 0.2], [0.22, 0.22]].map(([x, z], i): Part => ({ g: ball(0.26 + (i % 2) * 0.06, 7, 5), c: i % 2 ? '#6f8a54' : '#7f9a60', p: [x, 1.12 + (i % 2) * 0.08, z], s: [1, 0.85, 1] })),
       ] };
     }
     if (style === PROP_STYLE.wall.revetment) {
       return { outline: true, parts: [
         { g: cbox(1, h * 0.7, 1, 0.2), c: '#7d6c4e', p: [0, h * 0.35, 0] },
         { g: cbox(0.92, 0.12, 0.8, 0.05), c: '#6f8a4e', p: [0, h * 0.7, 0] },
+      ] };
+    }
+    if (style === PROP_STYLE.wall.concrete) {
+      // Jersey barrier: a wide foot, a sloped waist and a narrow top, with a dark slot near the foot.
+      return { outline: true, parts: [
+        { g: cbox(1, h * 0.28, 1, 0.03), c: '#c9c6bd', p: [0, h * 0.14, 0] },
+        { g: cbox(1, h * 0.42, 0.7, 0.03), c: '#c3c0b7', p: [0, h * 0.49, 0] },
+        { g: cbox(1, h * 0.3, 0.42, 0.04), c: '#d3d0c8', p: [0, h * 0.85, 0] },
+        ...[-0.3, 0.3].map((x): Part => ({ g: cbox(0.14, h * 0.1, 1.02, 0), c: '#6f6c66', p: [x, h * 0.08, 0] })),
       ] };
     }
     const stone = style === PROP_STYLE.wall.stone;
@@ -53,12 +63,27 @@ function model(kind: PropKind, style: number): { parts: Part[]; outline: boolean
   }
   if (kind === 'car') {
     // Footprint: length along x, width along z. Body colour comes from the instance colour (white here).
+    const wheels = (xs: number[], sx: number): Part[] => xs.flatMap((x) => [-0.48, 0.48].map((z): Part => ({ g: cyl(0.34, 0.34, 0.12, 8).rotateX(Math.PI / 2), c: '#2a2b2e', p: [x, 0.34, z], s: [sx, 1, 1] })));
     if (style === PROP_STYLE.car.sedan) {
+      // Hatchback: a rounded body, a tall cabin set back with a near-vertical tail.
       return { outline: true, parts: [
-        { g: cbox(1, 0.42, 0.96, 0.08), c: '#ffffff', p: [0, 0.5, 0] },
-        { g: cbox(0.5, 0.36, 0.84, 0.08), c: '#ffffff', p: [-0.04, 0.88, 0] },
-        { g: cbox(0.46, 0.28, 0.86, 0.04), c: '#2c3440', p: [-0.04, 0.88, 0] },
-        ...[-0.3, 0.3].flatMap((x) => [-0.48, 0.48].map((z): Part => ({ g: cyl(0.34, 0.34, 0.12, 8).rotateX(Math.PI / 2), c: '#1e1f22', p: [x, 0.34, z], s: [0.24, 1, 1] }))),
+        { g: cbox(1, 0.4, 0.96, 0.16), c: '#ffffff', p: [0, 0.5, 0] },
+        { g: cbox(0.22, 0.12, 0.9, 0.05), c: '#ffffff', p: [0.38, 0.74, 0], r: [0, 0, -0.25] },
+        { g: cbox(0.62, 0.42, 0.86, 0.14), c: '#ffffff', p: [-0.12, 0.9, 0] },
+        { g: cbox(0.6, 0.24, 0.88, 0.05), c: '#58616a', p: [-0.1, 0.92, 0] },
+        { g: cbox(0.5, 0.05, 0.7, 0.02), c: '#ffffff', p: [-0.14, 1.12, 0] },
+        ...wheels([-0.3, 0.3], 0.24),
+      ] };
+    }
+    if (style === PROP_STYLE.car.truck) {
+      // Box van: one tall body with a short sloped nose and a wide windscreen.
+      return { outline: true, parts: [
+        { g: cbox(0.78, 1.05, 0.96, 0.1), c: '#ffffff', p: [-0.1, 1.0, 0] },
+        { g: cbox(0.26, 0.62, 0.94, 0.1), c: '#ffffff', p: [0.38, 0.74, 0] },
+        { g: cbox(0.08, 0.42, 0.86, 0.03), c: '#58616a', p: [0.3, 1.2, 0], r: [0, 0, -0.35] },
+        { g: cbox(0.02, 0.25, 0.97, 0), c: '#58616a', p: [0.12, 1.22, 0] },
+        { g: cbox(0.74, 0.04, 0.92, 0.01), c: '#e4e2dc', p: [-0.1, 1.53, 0] },
+        ...wheels([-0.3, 0.3], 0.2),
       ] };
     }
     const fuel = style === PROP_STYLE.car.fuel;

@@ -13,7 +13,6 @@ export const TEAM: Record<Side, { body: string; accent: string; light: string }>
 const METAL = '#3b4048';
 const TRACK = '#2a2d33';
 const WHEEL = '#4a4f57';
-const SAND = '#d9cfb6';
 const GLASS = '#a8dcff';
 
 export interface VehicleModel {
@@ -65,7 +64,7 @@ function buildAlt1(type: VehicleType, t: Colours): VehicleModel {
         { g: cbox(1.2, 0.8, 2.3, 0.12), c: t.accent, p: [-2.1, 0.45, 0] },
         { g: tubeX(0.24, 2.4), c: METAL, p: [2.3, 0.5, 0] },
         { g: cbox(0.5, 0.5, 0.7, 0.08), c: METAL, p: [3.6, 0.5, 0] },
-        { g: cbox(0.6, 0.35, 0.6, 0.1), c: SAND, p: [-0.6, 1.15, 0.6] },
+        { g: cbox(0.6, 0.35, 0.6, 0.1), c: t.light, p: [-0.6, 1.15, 0.6] },
       ]),
       turretY: 1.7, muzzle: [3.85, 0.5], spin: null, spinAt: [0, 0, 0], lift: 0,
     };
@@ -81,7 +80,7 @@ function buildAlt1(type: VehicleType, t: Colours): VehicleModel {
       ]),
       turret: mergeParts([
         { g: cbox(1.9, 0.7, 1.7, 0.12), c: t.accent, p: [0, 0.35, 0], r: [0, 0, -0.05] },
-        { g: cbox(1.1, 0.5, 0.45, 0.08), c: SAND, p: [-0.1, 0.65, 1.05] },
+        { g: cbox(1.1, 0.5, 0.45, 0.08), c: t.light, p: [-0.1, 0.65, 1.05] },
         { g: tubeX(0.11, 2.4), c: METAL, p: [2.1, 0.35, 0] },
       ]),
       turretY: 1.98, muzzle: [3.3, 0.35], spin: null, spinAt: [0, 0, 0], lift: 0,
@@ -104,7 +103,7 @@ function buildAlt1(type: VehicleType, t: Colours): VehicleModel {
         ...barrels,
       ]),
       turretY: 1.55, muzzle: [2.3, 1.9],
-      spin: mergeParts([{ g: cyl(0.55, 0.2, 0.15, 10), c: SAND, p: [0, 0, 0], r: [0, 0, 0.9] }]),
+      spin: mergeParts([{ g: cyl(0.55, 0.2, 0.15, 10), c: t.light, p: [0, 0, 0], r: [0, 0, 0.9] }]),
       spinAt: [-1.8, 2.3, 0], lift: 0,
     };
   }
@@ -150,7 +149,7 @@ function buildAlt2(type: VehicleType, t: Colours): VehicleModel {
         { g: cbox(1.0, 0.45, 1.7, 0.15), c: t.accent, p: [1.3, 0.25, 0], r: [0, 0, -0.35] },
         { g: tubeX(0.13, 4.6), c: METAL, p: [3.7, 0.32, 0] },
         { g: tubeX(0.2, 0.4), c: METAL, p: [6.0, 0.32, 0] },
-        { g: cbox(0.5, 0.3, 0.5, 0.08), c: SAND, p: [-0.5, 0.75, 0.5] },
+        { g: cbox(0.5, 0.3, 0.5, 0.08), c: t.light, p: [-0.5, 0.75, 0.5] },
       ]),
       turretY: 1.5, muzzle: [6.2, 0.32], spin: null, spinAt: [0, 0, 0], lift: 0,
     };
@@ -189,7 +188,7 @@ function buildAlt2(type: VehicleType, t: Colours): VehicleModel {
         { g: cyl(0.12, 0.12, 1.4, 6), c: METAL, p: [-0.6, 1.4, 0] },
       ]),
       turretY: 1.75, muzzle: [1.6, 1.6],
-      spin: mergeParts([{ g: cyl(0.9, 0.3, 0.2, 12), c: SAND, p: [0, 0, 0], r: [0, 0, 1.1] }]),
+      spin: mergeParts([{ g: cyl(0.9, 0.3, 0.2, 12), c: t.light, p: [0, 0, 0], r: [0, 0, 1.1] }]),
       spinAt: [-0.6, 2.4, 0], lift: 0,
     };
   }
@@ -250,7 +249,7 @@ function build(type: VehicleType, t: Colours): VehicleModel {
         { g: cbox(0.7, 0.62, 1.0, 0.15), c: t.accent, p: [1.3, 0.4, 0] },
         { g: tubeX(0.16, 3.4), c: METAL, p: [3.2, 0.42, 0] },
         { g: tubeX(0.25, 0.55), c: METAL, p: [4.75, 0.42, 0] },
-        { g: cyl(0.42, 0.42, 0.18, 10), c: SAND, p: [-0.5, 0.94, -0.45] },
+        { g: cyl(0.42, 0.42, 0.18, 10), c: t.light, p: [-0.5, 0.94, -0.45] },
         { g: tubeX(0.06, 0.9), c: METAL, p: [-0.1, 1.08, -0.45] },
         { g: cbox(0.8, 0.5, 1.9, 0.12), c: t.accent, p: [-1.65, 0.38, 0] },
       ]),
@@ -266,8 +265,8 @@ function build(type: VehicleType, t: Colours): VehicleModel {
         { g: cbox(5.6, 1.25, 2.4, 0.3), c: t.body, p: [-0.15, 1.45, 0] },
         { g: cbox(1.3, 0.85, 2.3, 0.22), c: t.body, p: [2.45, 1.25, 0], r: [0, 0, -0.5] },
         { g: cbox(1.0, 0.12, 2.0, 0.04), c: t.accent, p: [-1.6, 2.12, 0] },
-        { g: cbox(0.5, 0.35, 0.5, 0.08), c: SAND, p: [-2.4, 2.2, -0.75] },
-        { g: cbox(0.5, 0.35, 0.5, 0.08), c: SAND, p: [-2.4, 2.2, 0.75] },
+        { g: cbox(0.5, 0.35, 0.5, 0.08), c: t.light, p: [-2.4, 2.2, -0.75] },
+        { g: cbox(0.5, 0.35, 0.5, 0.08), c: t.light, p: [-2.4, 2.2, 0.75] },
       ]),
       turret: mergeParts([
         { g: cbox(1.6, 0.6, 1.4, 0.22), c: t.accent, p: [0.1, 0.3, 0] },
@@ -295,7 +294,7 @@ function build(type: VehicleType, t: Colours): VehicleModel {
         ...barrels,
       ]),
       turretY: 1.65, muzzle: [2.7, 2.1],
-      spin: mergeParts([{ g: cbox(0.18, 0.9, 1.6, 0.06), c: SAND, p: [0, 0, 0], r: [0, 0, -0.25] }]),
+      spin: mergeParts([{ g: cbox(0.18, 0.9, 1.6, 0.06), c: t.light, p: [0, 0, 0], r: [0, 0, -0.25] }]),
       spinAt: [-0.75, 2.05, 0], lift: 0,
     };
   }

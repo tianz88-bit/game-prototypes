@@ -13,12 +13,14 @@ function wallTexture(): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 64;
   const c = cv.getContext('2d')!;
+  // One storey: a continuous window band with mullions, a sill line and a plinth course, so a
+  // facade reads as a few calm horizontal bands from the camera instead of a busy grid.
   c.fillStyle = '#ffffff'; c.fillRect(0, 0, 128, 64);
-  c.fillStyle = '#eeebe5'; c.fillRect(0, 54, 64, 10); c.fillRect(64, 54, 64, 10);
-  c.fillStyle = '#f7f5f0'; c.fillRect(14, 12, 36, 34);
-  c.fillStyle = '#8d939a'; c.fillRect(18, 16, 28, 26);
-  c.fillStyle = '#a3aab1'; c.beginPath(); c.moveTo(18, 30); c.lineTo(30, 16); c.lineTo(38, 16); c.lineTo(18, 38); c.fill();
-  c.fillStyle = '#f7f5f0'; c.fillRect(31, 16, 2, 26);
+  c.fillStyle = '#e4e0d8'; c.fillRect(0, 56, 128, 8);
+  c.fillStyle = '#70797a'; c.fillRect(0, 20, 64, 20);
+  c.fillStyle = '#8a9394'; c.fillRect(0, 20, 64, 5);
+  c.fillStyle = '#f2efe8'; for (const x of [0, 21, 42, 62]) c.fillRect(x, 20, 2, 20);
+  c.fillStyle = '#f6f3ec'; c.fillRect(0, 40, 64, 3);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -47,22 +49,32 @@ interface Chunk {
   rx: number; ry: number; rz: number;
   es: number;
   delay: number;
+  /** Standing tilt (sawtooth glazing, awnings); rubble tumbles on from it. */
+  tx: number; tz: number;
   base: THREE.Color;
   plain: boolean;
 }
 
-/** Building colours per district (Harbor .. Airfield), placeholder palette. */
-const PALETTES: string[][] = ([
-  ['#c4563f', '#3f78a8', '#d8a23a', '#5b8f5a', '#8b5a9c', '#b8b2a6'], // Harbor: containers, warehouses
-  ['#8a7f73', '#9c8f7f', '#7a6f63', '#a39889'], // Industrial
-  ['#c9a27a', '#b88d68', '#d6b48c', '#a87d5c', '#c4987a'], // Old Town
-  ['#8f9aa7', '#a7adb8', '#7d8896', '#b9ad9b', '#9ba7b4', '#8a8f99'], // Downtown
-  ['#dccfae', '#cfc29f', '#e4d9c0', '#d4c6a4'], // Civic Plaza
-  ['#a99c8a', '#b7a78f', '#9b8d7b', '#c0b29c'], // Riverside
-  ['#e0d2b8', '#d9c2a3', '#c9d6dc', '#e6c9b5', '#d2dcc4'], // Suburbs
-  ['#9aa3a8', '#b0b6b8', '#8c959b'], // Airfield
-] as string[][]).map((pal) => pal.map((c) => mute(c)));
-const TALL = mute('#5d6670');
+/** Wall colours per district (Harbor .. Airfield), after the owner's concept kit (4 Dec 2026):
+ *  cream, limestone and overcast greys, kept close together so blocks read as one city. Harbor's
+ *  containers keep a few muted hues. */
+const PALETTES: string[][] = [
+  ['#a9918a', '#8d9aa3', '#b5a684', '#90a08d', '#a3949e', '#b9b4aa'], // Harbor: containers, warehouses
+  ['#b9b6ad', '#a9a79f', '#c4bfb3', '#a3a49e'], // Industrial
+  ['#d0c7ba', '#c9bba6', '#d8cdbb', '#c2b49f'], // Old Town (limestone)
+  ['#c8c8c1', '#bfc1bc', '#b4b7b3', '#d0cec6', '#aeb2b0'], // Downtown (overcast civic)
+  ['#d8d0bf', '#d0c7ba', '#e0d8c8'], // Civic Plaza
+  ['#c4ceca', '#b9c3bf', '#cfd3cc', '#c6c0b4'], // Riverside (coastal mist)
+  ['#ddd4c3', '#d3cbbd', '#cfd6cc', '#e0d3c4', '#d6d0c0'], // Suburbs
+  ['#b7b9b5', '#c3c4bf', '#a9aca9'], // Airfield
+];
+/** Roofs: grey-sage, a step darker than the walls, so the top of a block reads as one shape. */
+const ROOFS = ['#9ea49c', '#a4ac9d', '#959a97', '#aba79d'];
+const GLASS = '#7f8f90';
+const AWNINGS = ['#e6dfcf', '#a4ac9d', '#b9a48e', '#d2cbbb'];
+const TALL = '#8e918f';
+/** Districts whose street fronts get shop awnings. */
+const SHOPS = new Set([2, 3, 5, 6]);
 const FALL_SEC = 1.7;
 
 export class BuildingsView {
@@ -105,36 +117,85 @@ export class BuildingsView {
       const nx = Math.max(1, Math.round(w / 5.5)), nz = Math.max(1, Math.round(d / 5.5)), ny = Math.max(2, Math.round(b.h / 4.2));
       const cw = w / nx, cd = d / nz, ch = b.h / ny;
       const pal = PALETTES[b.district] ?? PALETTES[3];
-      const col = new THREE.Color(b.tall ? TALL : pal[Math.floor(rng() * pal.length)]);
-      // Low things (sheds, ruins) and Harbor's container stacks have no windows.
+      const wall = new THREE.Color(b.tall ? TALL : pal[Math.floor(rng() * pal.length)]);
+      const roof = new THREE.Color(b.tall ? TALL : ROOFS[Math.floor(rng() * ROOFS.length)]);
+      const lip = wall.clone().lerp(new THREE.Color('#f4f1ea'), 0.35);
+      // Low things (sheds, ruins) and Harbor's container stacks have no windows, roof or trim.
       const plain = b.h < 4.5 || (b.district === 0 && b.h < 8);
+      const dressed = !plain && !b.tall && !b.ruin;
       const start = this.chunks.length;
-      for (let iy = 0; iy < ny; iy++) {
-        for (let ix = 0; ix < nx; ix++) {
-          for (let iz = 0; iz < nz; iz++) {
-            // Only the shell: inner chunks are never seen while standing, and the shell makes enough rubble.
-            if (ix > 0 && ix < nx - 1 && iz > 0 && iz < nz - 1 && iy < ny - 1) continue;
-            const band = iy === ny - 1 ? 0.78 : iy % 2 ? 0.86 : 1;
-            this.chunks.push({
-              b: b.id, sx: cw * 0.99, sy: ch * 0.99, sz: cd * 0.99,
+      const add = (k: Partial<Chunk> & Pick<Chunk, 'sx' | 'sy' | 'sz' | 'px' | 'py' | 'pz' | 'base' | 'plain'>) => this.chunks.push({
+        b: b.id, ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, tx: 0, tz: 0, ...k,
+      });
+      // Stepped skyline: bigger blocks drop the top storey over one corner (a roof terrace).
+      const setback = dressed && nx >= 2 && nz >= 2 && ny >= 3 && rng() < 0.6;
+      const qx = rng() < 0.5, qz = rng() < 0.5;
+      const cut = (ix: number, iz: number) => setback
+        && (qx ? ix >= Math.ceil(nx / 2) : ix < Math.floor(nx / 2))
+        && (qz ? iz >= Math.ceil(nz / 2) : iz < Math.floor(nz / 2));
+      const top = (ix: number, iz: number) => (ix < 0 || iz < 0 || ix >= nx || iz >= nz ? -1 : cut(ix, iz) ? ny - 2 : ny - 1);
+      for (let ix = 0; ix < nx; ix++) {
+        for (let iz = 0; iz < nz; iz++) {
+          const t = top(ix, iz);
+          const shell = ix === 0 || ix === nx - 1 || iz === 0 || iz === nz - 1;
+          for (let iy = 0; iy <= t; iy++) {
+            // Only the shell and each column's top: inner chunks are never seen while standing.
+            if (!shell && iy < t) continue;
+            add({
+              sx: cw * 0.99, sy: ch * 0.99, sz: cd * 0.99,
               px: b.x0 + (ix + 0.5) * cw, py: (iy + 0.5) * ch, pz: b.y0 + (iz + 0.5) * cd,
-              ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0,
-              base: col.clone().multiplyScalar(band), plain,
+              base: wall.clone().multiplyScalar(iy % 2 ? 0.96 : 1), plain,
+            });
+          }
+          if (!dressed) continue;
+          const y = (t + 1) * ch, cx = b.x0 + (ix + 0.5) * cw, cz = b.y0 + (iz + 0.5) * cd;
+          if (b.district === 1 && !setback) {
+            // Industrial sawtooth: a sloped roof plate rising to a glazed north light per bay.
+            // The glass sits on the slope (it is what the camera sees); a pale frame edges each bay.
+            const a = 0.55, rise = cw * Math.tan(a);
+            add({ sx: cw / Math.cos(a), sy: 0.22, sz: cd * 0.84, px: cx, py: y + rise / 2, pz: cz, base: new THREE.Color(GLASS), plain: true, tz: a });
+            for (const e of [-1, 1]) add({ sx: cw / Math.cos(a), sy: 0.3, sz: cd * 0.08, px: cx, py: y + rise / 2 + 0.02, pz: cz + e * cd * 0.45, base: lip.clone(), plain: true, tz: a });
+            add({ sx: 0.3, sy: rise, sz: cd * 0.98, px: b.x0 + (ix + 1) * cw - 0.15, py: y + rise / 2, pz: cz, base: roof.clone(), plain: true });
+            continue;
+          }
+          // Flat roof slab, and a parapet lip wherever this column's top is an outside edge.
+          add({ sx: cw * 0.99, sy: 0.3, sz: cd * 0.99, px: cx, py: y + 0.15, pz: cz, base: roof.clone(), plain: true });
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            if (top(ix + dx, iz + dz) >= t) continue;
+            const along = dx === 0;
+            add({
+              sx: along ? cw * 0.99 : 0.4, sy: 0.6, sz: along ? 0.4 : cd * 0.99,
+              px: cx + dx * (cw / 2 - 0.2), py: y + 0.3, pz: cz + dz * (cd / 2 - 0.2), base: lip.clone(), plain: true,
             });
           }
         }
       }
-      // Rooftop clutter (AC units, water tanks): extra chunks, so they fall with the rubble.
-      if (b.h >= 8 && !b.tall && w > 6 && d > 6 && b.district !== 0) {
+      // Shopfront awning along the longer street face, on the ground storey.
+      if (dressed && SHOPS.has(b.district) && rng() < 0.55) {
+        const alongX = w >= d, side = rng() < 0.5 ? -1 : 1, len = (alongX ? w : d) * (0.45 + rng() * 0.35);
+        const ay = Math.min(ch * 0.85, 3.6);
+        const col = new THREE.Color(AWNINGS[Math.floor(rng() * AWNINGS.length)]);
+        add({
+          sx: alongX ? len : 1.0, sy: 0.18, sz: alongX ? 1.0 : len,
+          px: alongX ? (b.x0 + b.x1) / 2 : side < 0 ? b.x0 - 0.35 : b.x1 + 0.35, py: ay,
+          pz: alongX ? (side < 0 ? b.y0 - 0.35 : b.y1 + 0.35) : (b.y0 + b.y1) / 2,
+          base: col, plain: true, tx: alongX ? side * 0.3 : 0, tz: alongX ? 0 : -side * 0.3, // sloping down and out
+        });
+      }
+      // Rooftop clutter (AC units, water tanks) on the higher roof: extra chunks, so they fall with the rubble.
+      if (b.h >= 8 && dressed && b.district !== 1 && w > 6 && d > 6) {
         const n = 1 + Math.floor(rng() * 3);
         for (let i = 0; i < n; i++) {
           const tank = rng() < 0.25;
           const sx = tank ? 1.8 : 1.4 + rng() * 1.2, sz = tank ? 1.8 : 1.2 + rng() * 1.0, sy = tank ? 2.2 : 0.9 + rng() * 0.5;
-          this.chunks.push({
-            b: b.id, sx, sy, sz,
-            px: b.x0 + 1.5 + sx / 2 + rng() * Math.max(0, w - 3 - sx), py: b.h + sy / 2, pz: b.y0 + 1.5 + sz / 2 + rng() * Math.max(0, d - 3 - sz),
-            ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0,
-            base: new THREE.Color(mute(tank ? '#8a6f55' : '#b4b8bc')), plain: true,
+          let ix = 0, iz = 0;
+          for (let k = 0; k < 8; k++) { ix = Math.floor(rng() * nx); iz = Math.floor(rng() * nz); if (!cut(ix, iz)) break; }
+          if (cut(ix, iz)) continue;
+          const x0 = b.x0 + ix * cw, z0 = b.y0 + iz * cd;
+          add({
+            sx, sy, sz,
+            px: x0 + 0.8 + sx / 2 + rng() * Math.max(0, cw - 1.6 - sx), py: b.h + 0.3 + sy / 2, pz: z0 + 0.8 + sz / 2 + rng() * Math.max(0, cd - 1.6 - sz),
+            base: new THREE.Color(tank ? '#a79a88' : '#c9cbc8'), plain: true,
           });
         }
       }
@@ -181,7 +242,8 @@ export class BuildingsView {
 
   private placeStanding(i: number) {
     const k = this.chunks[i];
-    this.m.compose(this.v.set(k.px, k.py, k.pz), this.q.identity(), this.s.set(k.sx, k.sy, k.sz));
+    this.e.set(k.tx, 0, k.tz);
+    this.m.compose(this.v.set(k.px, k.py, k.pz), this.q.setFromEuler(this.e), this.s.set(k.sx, k.sy, k.sz));
     this.mesh.setMatrixAt(i, this.m);
   }
 
@@ -278,7 +340,7 @@ export class BuildingsView {
     const g = u * u;
     const h = 1 - (1 - u) * (1 - u);
     this.v.set(k.px + (k.ex - k.px) * h, k.py + (k.ey - k.py) * g, k.pz + (k.ez - k.pz) * h);
-    this.e.set(k.rx * h, k.ry * h, k.rz * h);
+    this.e.set(k.tx + k.rx * h, k.ry * h, k.tz + k.rz * h);
     this.q.setFromEuler(this.e);
     const sc = 1 + (k.es - 1) * u;
     this.s.set(k.sx * sc, k.sy * sc, k.sz * sc);
