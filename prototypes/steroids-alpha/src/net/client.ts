@@ -126,7 +126,10 @@ export type NetFx =
   | { kind: 'mineral'; x: number; y: number }
   | { kind: 'shield'; id: number; x: number; y: number }
   | { kind: 'shieldBreak'; id: number; x: number; y: number }
-  | { kind: 'hull'; id: number; x: number; y: number };
+  | { kind: 'hull'; id: number; x: number; y: number }
+  /** Sound only: one of our shots hit another ship / we picked something up. */
+  | { kind: 'landed' }
+  | { kind: 'collected' };
 
 interface Timed {
   t: number;
@@ -194,6 +197,8 @@ export class NetClient {
   siege: SiegeView | null = null;
   /** Arena match state (null elsewhere), and the result line when the match closed. */
   arena: ArenaView | null = null;
+  /** Recent kills for the kill feed (killer '' when a rock or crash did it). */
+  killFeed: { killer: string; killerSide: number; victim: string; victimSide: number; at: number }[] = [];
   arenaResult: string | null = null;
   /** Warzone: destroyed at war; back at our side's spawn at this time (performance.now ms). */
   warDown: { until: number } | null = null;
@@ -418,6 +423,9 @@ export class NetClient {
       this.bounty = msg.id ? { id: msg.id, x: Number(msg.x) || 0, y: Number(msg.y) || 0 } : null;
     } else if (msg.type === 'deaths' && Array.isArray(msg.deaths)) {
       for (const d of msg.deaths) {
+        // Kill feed (owner, 4 December 2026): who destroyed whom, newest last, a few seconds each.
+        const victim = this.roster.get(d.id), killer = d.killer ? this.roster.get(d.killer) : undefined;
+        if (victim) this.killFeed = [...this.killFeed, { killer: killer?.name ?? '', killerSide: killer?.clan ?? 0, victim: victim.name, victimSide: victim.clan ?? 0, at: performance.now() }].slice(-5);
         const buf=this.remotes.get(d.id)?.buf;
         const state=d.id===this.myId?this.predicted:buf?.[buf.length-1]?.s;
         this.fx.push({ kind: 'explosion',id:d.id,ship:state?copyShip(state):undefined, x: d.x, y: d.y, killer: d.killer });
@@ -429,7 +437,7 @@ export class NetClient {
       }
     } else if (msg.type === 'hits' && Array.isArray(msg.hits)) {
       for (const h of msg.hits) {
-        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) this.engaged.set(h.id, performance.now());
+        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed' }); }
         if (h.shielded) this.fx.push({ kind: 'shield', id: h.id, x: h.x, y: h.y });
         if (h.broke) this.fx.push({ kind: 'shieldBreak', id: h.id, x: h.x, y: h.y });
         if (h.hull===true || (h.hull===undefined && !h.shielded)) this.fx.push({ kind: 'hull', id: h.id, x: h.x, y: h.y });
@@ -444,6 +452,7 @@ export class NetClient {
       for (const g of msg.remove ?? []) {
         const k = this.pickups.get(g.id);
         this.pickups.delete(g.id);
+        if (k && g.by === this.myId) this.fx.push({ kind: 'collected' });
         if (k && g.by) this.fx.push({ kind: k.kind === 'mineral' ? 'mineral' : k.kind === 'salvage' ? 'gold' : k.kind==='fuel'?'fuel':'heal', x: k.x, y: k.y });
       }
     }

@@ -1,5 +1,7 @@
 ## Current milestone
 
+Playtest party polish (owner, 4 December 2026): placeholder synthesized sound effects with a saved mute (Settings SOUND, M), an Arena Leave button and an Arena kill feed. See HANDOFF 2026-12-04.
+
 Handling epoch 8 (owner, 1 December 2026): mines track from 400 (was 260); fighters turn slower (Sparrow/Falcon 2.7, Bat 4.2); evolutions turn much slower (Battlecruiser 1.1, Missile Cruiser 0.9). See HANDOFF 2026-12-01.
 
 Mobile startup recovery for the itch client. A visible loading screen remains until the first game frame. A graphics startup error or stall retries once with Canvas. A failed retry exposes a Reload game button.
@@ -72,9 +74,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Sounds are synthesized placeholders; real sounds are still to be chosen. Headless checks confirm sounds start, but nobody has listened to them on real speakers yet.
+
 - scripts/test-steroids-speed-grip.mjs (lab) fails on main: "fast flight has substantially more drift than cruise". Pre-existing, not from epoch 8.
 
-- Arena has no in-match Leave button (like the Warzone): pilots leave by closing the tab or waiting for the round end. Disconnecting keeps the 60 s rejoin window.
 - Bots respawn fresh (level 0); humans keep their level and cards.
 
 - 3D rocks were checked in headless Chromium with software WebGL only. Real-phone frame rate with the shared WebGL2 context is not measured yet; the live switch render.rocks3d can turn them off without a deploy.
@@ -85,6 +88,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Verify the published combat effects on desktop and phones.
-
-Playtest the Arena with real pilots on phones (spawn distance, round length, bot pressure). Then decide on room codes and an in-match Leave button.
+Dry run on 2 or 3 real phones before the playtest party (frame rate with 3D rocks, sound levels, Leave and kill feed). Then pick real sounds to replace the placeholders.

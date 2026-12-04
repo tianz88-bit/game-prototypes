@@ -8,6 +8,7 @@ import { FlightScene } from './scenes/flight';
 import { HangarScene } from './scenes/hangar';
 import { RigReviewScene } from './scenes/rigReview';
 import { ArenaLobbyScene } from './scenes/arenaLobby';
+import { installAudioUnlock } from './audio/sfx';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { shipArtStatus } from './render/shipArt';
 import { rockCoverage } from './render/rockPainted';
@@ -38,6 +39,7 @@ const game = new Phaser.Game({
   scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene],
 });
 
+installAudioUnlock();
 game.events.once(Phaser.Core.Events.READY, () => {
   intents.attach(game.canvas);
 });
@@ -112,6 +114,8 @@ if (DEBUG) {
       scheme: () => intents.scheme,
       light: () => flight()?.lighting() ?? null,
       arena: () => flight()?.net.arena ?? null,
+      /** Debug only: add a kill feed line on this client, to review its look. */
+      fakeKillFeed: (killer: string, victim: string, killerSide: number, victimSide: number) => { const n = flight()?.net; if (n) n.killFeed = [...n.killFeed, { killer, killerSide, victim, victimSide, at: performance.now() }].slice(-5); },
       /** Debug only: pin a staged Arena state on this client, to review the summary without a full round. */
       stageArena: (v: unknown) => { const n = flight()?.net; if (n) Object.defineProperty(n, 'arena', { get: () => v, set: () => {}, configurable: true }); },
       rocks: () => flight()?.rockMode() ?? null,

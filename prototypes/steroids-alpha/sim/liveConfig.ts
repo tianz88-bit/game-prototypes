@@ -208,6 +208,7 @@ export function validateConfig(input: unknown): ConfigData {
   if (!(r.shadowScale>=.2 && r.shadowScale<=1.5)) fail('Shadow scale must be 0.2-1.5');
   if (r.hoverLightX>100 || r.hoverLightY>200 || r.hoverLightWidth<=0 || r.hoverLightWidth>512 || r.hoverLightHeight<=0 || r.hoverLightHeight>256 || r.hoverLightOpacity>1) fail('Hover light settings out of range');
   if (![0,1].includes(r.rocks3d)) fail('3D rocks switch must be 0 or 1');
+  { const au = value.clientTune.audio; if (!(au.master >= 0 && au.master <= 1) || !(au.others >= 0 && au.others <= 1) || !Number.isInteger(au.maxVoices) || au.maxVoices < 1 || au.maxVoices > 16 || !(au.minGapSeconds >= 0 && au.minGapSeconds <= 1) || !(au.pitchJitter >= 0 && au.pitchJitter <= 0.5) || Object.values(au.sounds).some((v) => !(v >= 0 && v <= 2))) fail('Audio settings out of range'); }
   if (![0,1].includes(r.ffdEnabled) || r.ffdAccelPitch>30 || r.ffdBrakePitch>30 || r.ffdYawBank>30 || r.ffdResponse<=0 || r.ffdResponse>30 || r.ffdAccelThreshold>200 || r.ffdYawFullDegPerSec<=0 || r.ffdYawFullDegPerSec>720 || r.ffdMinScale>1 || r.ffdSlowFrameMs<16 || r.ffdSlowFrameMs>250 || r.ffdSlowSeconds<=0 || r.ffdSlowSeconds>10 || r.ffdRecoverySeconds<=0 || r.ffdRecoverySeconds>30) fail('Ship deformation settings out of range');
   return value;
 }
