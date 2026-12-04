@@ -62,7 +62,9 @@ const WFX: Record<WeaponKey, { from: VehicleType; color: string; scale: number; 
 };
 const MAX_MINES = 96, MAX_PIPS = 6;
 /** The aim guide while an aim stick is dragged: from your vehicle to where the shot goes. */
-export interface Aiming { x0: number; y0: number; x1: number; y1: number; slot: 0 | 1; splash: number }
+/** A dragged aim stick: from (x0, y0) to the aim point; `turret` the angle the gun points now (a
+ *  fainter line shows it catching up); `locked` when aim assist snapped onto a target. */
+export interface Aiming { x0: number; y0: number; x1: number; y1: number; slot: 0 | 1; splash: number; turret: number; locked: boolean }
 
 interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
@@ -147,6 +149,7 @@ export class WarScene {
   private readonly mineMesh: THREE.InstancedMesh;
   /** Aim guide: a line on the ground and a ring where aimed rounds land. */
   private readonly aimLine: THREE.Mesh;
+  private readonly gunLine: THREE.Mesh;
   private readonly aimRing: THREE.Mesh;
   /** Your main weapon's ammo pips, under your health bar. */
   private readonly ammoBar = new THREE.Group();
@@ -193,7 +196,9 @@ export class WarScene {
     const guide = (color: string) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false });
     this.aimLine = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), guide('#ffffff'));
     this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), guide('#ffffff'));
-    for (const m of [this.aimLine, this.aimRing]) { m.renderOrder = 9; m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+    this.gunLine = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), guide('#ffffff'));
+    (this.gunLine.material as THREE.MeshBasicMaterial).opacity *= 0.45;
+    for (const m of [this.aimLine, this.aimRing, this.gunLine]) { m.renderOrder = 9; m.visible = false; m.frustumCulled = false; this.scene.add(m); }
     for (let i = 0; i < MAX_PIPS; i++) {
       const bg = new THREE.Mesh(this.barGeo, this.barBg), fill = new THREE.Mesh(this.barGeo, this.barMat('#ffffff'));
       bg.renderOrder = 30; fill.renderOrder = 31;
@@ -500,10 +505,16 @@ export class WarScene {
   }
 
   private drawAiming(a: Aiming | null) {
-    this.aimLine.visible = this.aimRing.visible = !!a;
+    this.aimLine.visible = this.aimRing.visible = this.gunLine.visible = !!a;
     if (!a) return;
-    const col = a.slot ? '#ff9a5a' : '#ffffff';
+    const col = a.locked ? '#ffe14d' : a.slot ? '#ff9a5a' : '#ffffff';
     const dx = a.x1 - a.x0, dy = a.y1 - a.y0, len = Math.hypot(dx, dy);
+    // Where the gun points right now, until it is on the aim line.
+    const off = Math.abs(Math.atan2(Math.sin(a.turret - Math.atan2(dy, dx)), Math.cos(a.turret - Math.atan2(dy, dx))));
+    this.gunLine.visible = off > 0.03;
+    this.gunLine.position.set(a.x0 + (Math.cos(a.turret) * len) / 2, 0.14, a.y0 + (Math.sin(a.turret) * len) / 2);
+    this.gunLine.rotation.y = -a.turret;
+    this.gunLine.scale.set(Math.max(0.1, len), 1, 0.3);
     this.aimLine.position.set((a.x0 + a.x1) / 2, 0.15, (a.y0 + a.y1) / 2);
     this.aimLine.rotation.y = -Math.atan2(dy, dx);
     this.aimLine.scale.set(Math.max(0.1, len - (a.splash || 0)), 1, 0.5);

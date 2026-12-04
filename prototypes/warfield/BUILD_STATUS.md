@@ -16,6 +16,10 @@ Civic Plaza and team-shape badges. All render-only; the sim and collision are un
 Latest after that (4 Dec 2026, owner: "are the levels designed with deliberate chokes, routes
 and combat spaces? Do it"): a level design pilot on Downtown and Civic Plaza (owner picks: pilot
 one pair first, points may move). The other 6 districts keep their generated grids for now.
+Latest (4 Dec 2026, owner: choppy frame rate and movement; the attack stick is floaty, hard to
+aim, needs a release dead zone; bullets fly everywhere but miss): a stutter fix and an aiming
+pass. Owner picks: centre release cancels but a quick tap still auto-fires, turret speeds
+roughly doubled, light aim snap.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -26,6 +30,38 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Stutter and aiming pass (4 Dec 2026):
+  - Stutter: each time a prop or building fell, the sim recomputed all 10 flow fields in one tick
+    (about 11 ms on a desktop CPU, every few seconds in a bot war; several times that on a
+    phone). Now the grids repaint at once and one field is recomputed per tick (the old field
+    stays in use until then), and the search itself is about 3 times faster (typed-array heap,
+    no tuple destructuring). Worst tick went from 21 ms to 3 ms; 99% of ticks are under 1 ms.
+    The offline war runs the sim on the page's main thread, so this was a visible hitch.
+  - Hits are on the straight line: a round hits the first vehicle, soldier or building its path
+    crosses. Aimed weapons (cannon, heli gun and rockets) burst at the aim circle if nothing is
+    in the way. That was already so; what was wrong is below.
+  - The gun used to fire once the turret was within about 11 degrees of the aim, so rounds left
+    up to 8 m off at 40 m. Now it waits until it is within `aim.fireCone` (0.06 rad, about 3.4
+    degrees) and the round then leaves along the aim line itself (`sim/world.ts`).
+  - Turret speeds doubled at the owner's OK: tank 2.4 to 4.8, APC 4 to 8, AA 5 to 10; the
+    heli aims with its body, so its `turnRate` went 3 to 6 (and the unused `turretRate` 6 to 12).
+  - Aim stick: its base stays where the thumb landed (it used to slide after a thumb pushed past
+    the rim, so the aim drifted); pushing past the rim holds full throw. Aimed weapons' throw now
+    runs from the dead zone's edge to the rim.
+  - Dead zone (`aim.deadZone`, 30% of the stick radius) is drawn as a small ring and turns red
+    while letting go would cancel. Any release inside it does not fire, except a quick tap
+    (under `aim.tapMs`, 220 ms, never leaving the centre), which still fires at the nearest
+    target. Tap timing uses the events' own times, so a slow frame cannot turn a tap into a hold.
+  - Aim snap: while dragging, an enemy the weapon can hurt within `aim.assistRad` (0.12 rad) of
+    the stick's line snaps the aim onto it (infantry count as 1.5 times further off than
+    vehicles; aimed weapons only if it is within `aim.assistReach`, 10 m, of the stick's throw).
+    The aim line turns yellow when locked.
+  - Aim line: straight-fire weapons (MG, autocannon, AA gun) show their full range (it showed
+    75%), and a faint second line shows where the gun points until it is on the aim line.
+  - Bug fix: on a phone the alternate weapon button only appeared after the first touch, so a
+    first press on it fired the main gun. Touch screens now start in touch mode.
+  - Tests: the tap check sends realistic event times; a new check proves that letting go in the
+    centre (a hold, or a drag out and back) does not fire.
 - Level design pilot (4 Dec 2026), Downtown and Civic Plaza, hand-placed in `sim/map.ts`:
   - Three-lane plan (`LANES`): a north flank, a centre lane to C and a south flank. Each lane
     crosses the border in a fixed band (north y 22..40, centre y 78..114 round C, south y 152..164),
@@ -210,6 +246,11 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Flow fields are recomputed one per tick after a collapse instead of all at once. Bots follow a
+  slightly stale field for up to half a second; physical collision is unaffected.
+- The new aim values live in a new `aim` section of `tune.json` (on the `?debug=1` panel).
+- Aim snap runs on the client (it only moves the aim point the client sends), so it needs no
+  protocol change and the server stays the judge of hits.
 - Level layouts are hand-placed rectangles, not ASCII maps or an editor: small, reviewable, and
   the sim test checks every point stays reachable from both bases for vehicles and infantry.
 - The library is chosen by a landmark flag on the building (`style` 1) instead of a size guess.
@@ -237,6 +278,11 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md does not cover aim assist, the release dead zone or the fire cone (decided in chat,
+  4 Dec 2026); they may need recording there.
+- The new `aim` values and the doubled turret speeds are my starting values for the owner to tune.
+- Lead on moving targets is not done: rounds go where you aim, so a fast target needs leading by
+  hand. A lead hint or lead in the snap could come next if misses on movers remain.
 - Level design pilot: does the three-lane plan feel right in play? If yes, the same rules go to
   the other 6 districts (Harbor, Industrial, Old Town, Riverside, Suburbs, Airfield).
 - The pilot moved points (owner OK, 4 Dec 2026). BRIEF.md does not describe lanes or point
@@ -283,9 +329,10 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
-- `scripts/test-warfield-controls.mjs` sometimes fails one shot-counting check (the tap or the
-  two-thumb release): seen in 1 of 3 runs on the old map too, so it is a timing flake in the
-  test, not the layout. Reruns pass.
+- The old controls-test flake is explained and fixed: the alternate weapon button did not exist
+  before the first touch, and the headless browser (2 to 4 fps) made quick taps look like holds.
+- Frame rate on a real phone is not measured: rendering cost could still cause choppiness that
+  the sim fix does not touch. `?debug=1` shows fps and frame time.
 - Bots do not pick lanes on purpose; they follow the shortest path to their goal point, so flank
   use comes only from the points placed there.
 - Street furniture and kerbs exist only where a district lays out a street grid; open ground
@@ -320,6 +367,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner plays on a phone: does the stutter go, does aiming feel tight, is the snap too strong or
+  too weak (`aim.assistRad`)? If it is still choppy, read fps from `?debug=1`.
 - Owner playtests Downtown vs Civic Plaza (the starting front): lanes, chokes, point arenas.
   Then roll the plan out to the other districts, a pair at a time.
 - Owner reviews the layout pass in play: street look, rubble heaps, furniture density, the

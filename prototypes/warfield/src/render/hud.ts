@@ -125,6 +125,7 @@ export class Hud {
   private readonly unit = new THREE.PlaneGeometry(1, 1);
   private readonly dots: THREE.InstancedMesh;
   private readonly stickParts: THREE.Mesh[];
+  private readonly deadParts: THREE.Mesh[];
   private readonly mat4 = new THREE.Matrix4();
   private readonly col = new THREE.Color();
   private readonly qId = new THREE.Quaternion();
@@ -149,8 +150,11 @@ export class Hud {
       new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ffffff', 0.6)),
       new THREE.Mesh(ring, flat('#ff9a5a', 0.45)), new THREE.Mesh(disc, flat('#ff9a5a', 0.7)),
     ];
-    for (const m of this.stickParts) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
-    this.scene.add(this.dots, ...this.stickParts);
+    // The aim sticks' centre dead zone: letting go inside it does not fire (red while it cancels).
+    const deadRing = new THREE.RingGeometry(1 - 2.5 / (STICK_R * 0.3), 1, 40);
+    this.deadParts = [new THREE.Mesh(deadRing, flat('#ffffff', 0.3)), new THREE.Mesh(deadRing, flat('#ffffff', 0.3))];
+    for (const m of [...this.stickParts, ...this.deadParts]) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
+    this.scene.add(this.dots, ...this.stickParts, ...this.deadParts);
     this.hintUntil = performance.now() + 10000;
   }
 
@@ -1129,8 +1133,19 @@ export class Hud {
       if (!s) return;
       ring.matrixAutoUpdate = knob.matrixAutoUpdate = false;
       ring.matrix.copy(put(s.ox, s.oy, STICK_R, STICK_R)); // unit-radius geometry: scale = radius
-      knob.matrix.copy(put(s.x, s.y, 20, 20));
+      // Aim sticks stay put, so their knob stops at the rim while the thumb goes further.
+      let kx = s.x, ky = s.y;
+      const d = Math.hypot(kx - s.ox, ky - s.oy);
+      if (i > 0 && d > STICK_R) { kx = s.ox + ((kx - s.ox) / d) * STICK_R; ky = s.oy + ((ky - s.oy) / d) * STICK_R; }
+      knob.matrix.copy(put(kx, ky, 20, 20));
+      if (i === 0) return;
+      const dz = this.deadParts[i - 1], r = STICK_R * TUNE.aim.deadZone;
+      dz.matrixAutoUpdate = false;
+      dz.matrix.copy(put(s.ox, s.oy, r, r));
+      (dz.material as THREE.MeshBasicMaterial).color.set(s.far && d <= r ? '#ff5a5a' : '#ffffff');
+      (dz.material as THREE.MeshBasicMaterial).opacity = s.far && d <= r ? 0.8 : 0.3;
     });
+    this.deadParts.forEach((m, j) => { m.visible = !![sticks.aim, sticks.alt][j]; });
   }
 
   /** The macro map: the 8-district chain, coloured by owner, with the front marked; and the tally. */

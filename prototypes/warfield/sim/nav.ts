@@ -13,6 +13,7 @@ export type Layer = 'veh' | 'inf';
 const PROP_PAD = CELL / 2 - 0.1;
 
 const SQ2 = Math.SQRT2;
+const NB_DC = [1, -1, 0, 0, 1, 1, -1, -1], NB_DR = [0, 0, 1, -1, 1, -1, 1, -1], NB_W = [1, 1, 1, 1, SQ2, SQ2, SQ2, SQ2];
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, SQ2], [1, -1, SQ2], [-1, 1, SQ2], [-1, -1, SQ2]] as const;
 
 export class Nav {
@@ -22,8 +23,14 @@ export class Nav {
   readonly fields: Record<Layer, Float64Array[]> = { veh: [], inf: [] };
 
   private points: PointDef[] = [];
+  private readonly heap = new MinHeap();
+  /** Fields still to recompute after the last repaint, done a few per tick by `work` so a building
+   *  or prop falling never stalls one frame. Until each is redone the old field stays in use. */
+  private pending: [Layer, number][] = [];
 
-  rebuild(buildings: Building[], water: Rect[], points: PointDef[]) {
+  /** Repaint the grids now; recompute every field now (`sync`, on a new round) or over the next
+   *  ticks (see `work`). */
+  rebuild(buildings: Building[], water: Rect[], points: PointDef[], sync = true) {
     this.points = points;
     for (const layer of ['veh', 'inf'] as Layer[]) {
       const g = this.grid[layer];
@@ -55,7 +62,17 @@ export class Nav {
           if (b.spill) paint(b.spill, layer === 'veh' ? 1 : 2, layer === 'veh' ? pad : 0);
         }
       }
-      this.fields[layer] = points.map((p) => this.field(g, p.x, p.y));
+      if (sync || this.fields[layer].length !== points.length) this.fields[layer] = points.map((p) => this.field(g, p.x, p.y));
+    }
+    this.pending = sync ? [] : (['veh', 'inf'] as Layer[]).flatMap((l) => points.map((_, i) => [l, i] as [Layer, number]));
+  }
+
+  /** Recompute up to `n` pending fields. */
+  work(n: number) {
+    while (n-- > 0 && this.pending.length) {
+      const [layer, i] = this.pending.shift()!;
+      const p = this.points[i];
+      this.fields[layer][i] = this.field(this.grid[layer], p.x, p.y);
     }
   }
 
@@ -63,19 +80,22 @@ export class Nav {
     const dist = new Float64Array(COLS * ROWS).fill(Infinity);
     const start = cellOf(tx, ty);
     dist[start] = 0;
-    const heap = new MinHeap();
+    const heap = this.heap;
+    heap.clear();
     heap.push(0, start);
     while (heap.size) {
       const d = heap.topCost(), i = heap.pop();
       if (d > dist[i]) continue;
       const c = i % COLS, r = (i / COLS) | 0;
-      for (const [dc, dr, w] of NB) {
+      for (let k = 0; k < 8; k++) {
+        const dc = NB_DC[k], dr = NB_DR[k];
         const nc = c + dc, nr = r + dr;
         if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS) continue;
         const ni = nr * COLS + nc;
-        if (g[ni] === 1) continue;
-        if (dc && dr && (g[r * COLS + nc] === 1 || g[nr * COLS + c] === 1)) continue;
-        const nd = d + w * (g[ni] === 2 ? 2 : 1);
+        const gv = g[ni];
+        if (gv === 1) continue;
+        if (k >= 4 && (g[r * COLS + nc] === 1 || g[nr * COLS + c] === 1)) continue;
+        const nd = d + NB_W[k] * (gv === 2 ? 2 : 1);
         if (nd < dist[ni]) { dist[ni] = nd; heap.push(nd, ni); }
       }
     }
@@ -124,16 +144,21 @@ export function cellOf(x: number, y: number): number {
   return r * COLS + c;
 }
 
-/** Binary min-heap of (cost, cell) pairs. */
+/** Binary min-heap of (cost, cell) pairs, in typed arrays that grow as needed and are reused. */
 class MinHeap {
-  private cost: number[] = [];
-  private item: number[] = [];
-  get size(): number { return this.cost.length; }
+  private cost = new Float64Array(4096);
+  private item = new Int32Array(4096);
+  size = 0;
+  clear() { this.size = 0; }
   topCost(): number { return this.cost[0]; }
   push(c: number, v: number) {
+    if (this.size === this.cost.length) {
+      const nc = new Float64Array(this.size * 2), ni = new Int32Array(this.size * 2);
+      nc.set(this.cost); ni.set(this.item);
+      this.cost = nc; this.item = ni;
+    }
     const cost = this.cost, item = this.item;
-    let k = cost.length;
-    cost.push(c); item.push(v);
+    let k = this.size++;
     while (k > 0) {
       const p = (k - 1) >> 1;
       if (cost[p] <= c) break;
@@ -145,9 +170,9 @@ class MinHeap {
   pop(): number {
     const cost = this.cost, item = this.item;
     const top = item[0];
-    const lc = cost.pop()!, lv = item.pop()!;
-    const n = cost.length;
+    const n = --this.size;
     if (n) {
+      const lc = cost[n], lv = item[n];
       let k = 0;
       for (;;) {
         const a = k * 2 + 1, b = a + 1;

@@ -324,7 +324,8 @@ export class World {
     this.stepMines();
     this.stepPoints(dt);
     this.stepTickets(dt);
-    if (this.navDirty && this.tick - this.navAt >= this.sec(TUNE.props.navRebuildSec)) this.rebuildNav();
+    if (this.navDirty && this.tick - this.navAt >= this.sec(TUNE.props.navRebuildSec)) this.rebuildNav(false);
+    this.nav.work(1);
   }
 
   private spawnPlayers() {
@@ -437,7 +438,8 @@ export class World {
       v.vy = (v.y - oy) / dt;
       v.turret = turnToward(v.turret, aimA, st.turretRate * dt);
     }
-    const onTarget = Math.abs(wrapAngle(aimA - v.turret)) < 0.2;
+    // The gun only fires once it points at the aim (within TUNE.aim.fireCone); see fireRound.
+    const onTarget = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone;
     this.stepWeapon(v, 0, input.fire, onTarget, input, dt);
     this.stepWeapon(v, 1, !!input.alt, onTarget, input, dt);
   }
@@ -526,8 +528,12 @@ export class World {
     const bmult = key === 'breaker' ? C.breaker.passiveBuildingMult * (this.active(v, 'breaker') ? C.breaker.buildingMult : 1) : 1;
     const airMult = key === 'flak' ? C.flak.passiveAirDamage : 1;
     const aimDist = clamp(Math.hypot(input.ax - v.x, input.ay - v.y), 6, W.range);
+    // A round leaves along the aim line itself when the turret is within the fire cone of it, so a
+    // shot goes where the player aimed rather than up to a few degrees off.
+    const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
+    const base = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone ? aimA : v.turret;
     for (let i = 0; i < W.pellets; i++) {
-      const a = v.turret + (W.spread ? (this.rng() - 0.5) * 2 * W.spread : 0);
+      const a = base + (W.spread ? (this.rng() - 0.5) * 2 * W.spread : 0);
       const dx = Math.cos(a), dy = Math.sin(a);
       let dist = W.toAimPoint ? aimDist * (1 + (W.scatter ? (this.rng() - 0.5) * 2 * W.scatter : 0)) : W.range;
       // Flak's lock-on burst: anti-air rounds home on the nearest enemy aircraft in front.
@@ -803,7 +809,7 @@ export class World {
       if (v.type !== 'heli' && inRect(b.spill, v.x, v.y, 1)) this.damageVehicle(v, v.maxHp * 0.5, 0);
     }
     for (const c of [...this.creeps.values()]) if (inRect(b.spill, c.x, c.y) || inRect(b, c.x, c.y)) this.damageCreep(c, 999, 0);
-    this.rebuildNav();
+    this.rebuildNav(false);
     // Vehicles caught inside the new spill are pushed out.
     for (const v of this.vehicles.values()) if (v.type !== 'heli') this.collideStatic(v, stats(v.type).radius, true);
   }
@@ -827,9 +833,10 @@ export class World {
     return true;
   }
 
-  /** Rebuild the flow fields now (a building fell) or soon (props fell: batched, see step). */
-  private rebuildNav() {
-    this.nav.rebuild(this.buildings, this.map.water, this.map.points);
+  /** Rebuild the flow fields: all at once on a new round, else spread over the next ticks (a
+   *  building fell now, or props fell since the last batch, see step). */
+  private rebuildNav(sync = true) {
+    this.nav.rebuild(this.buildings, this.map.water, this.map.points, sync);
     this.navDirty = false;
     this.navAt = this.tick;
   }

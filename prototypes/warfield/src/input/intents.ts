@@ -17,9 +17,11 @@
 // the alternate, E / Shift ability, 1-4 choose, Esc or P menu, M sound, L loadout, C commander.
 // Touch (drag to aim, release to fire): left half is a floating move stick; right half is a floating
 // aim stick for the main weapon; the alt button (HUD hit 'altstick') starts an aim stick for the
-// alternate weapon. Releasing without dragging (a tap) fires at the nearest target instead;
-// dragging back to the centre before letting go cancels. Taps on HUD buttons
-// go to `hitTest` first.
+// alternate weapon. A quick tap (under TUNE.aim.tapMs, never leaving the centre) fires at the
+// nearest target instead; any other release inside the centre dead zone cancels. The aim stick's
+// base stays where the thumb landed (pushing past the rim only holds full throw), so the aim does
+// not drift. Taps on HUD buttons go to `hitTest` first.
+import { TUNE } from '../../sim/tune';
 
 export interface Intents {
   move: { x: number; y: number };
@@ -32,14 +34,16 @@ export interface Intents {
   touch: boolean;
 }
 
-/** A touch stick; `far`: it has left the dead zone (an aim, not a tap). */
-export interface Stick { id: number; ox: number; oy: number; x: number; y: number; far: boolean }
+/** A touch stick; `far`: it has left the dead zone (an aim, not a tap); `at`: when it was pressed (event time, so a slow frame between press and release does not turn a tap into a hold). */
+export interface Stick { id: number; ox: number; oy: number; x: number; y: number; far: boolean; at: number }
 
-export const intents: Intents = { move: { x: 0, y: 0 }, aimScreen: null, aimDir: null, aimMag: 0, aimSlot: 0, primary: false, altHeld: false, touch: false };
+export const intents: Intents = { move: { x: 0, y: 0 }, aimScreen: null, aimDir: null, aimMag: 0, aimSlot: 0, primary: false, altHeld: false,
+  // Touch screens start in touch mode, so the phone controls (the alternate weapon button) are there
+  // before the first touch rather than appearing after it.
+  touch: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches };
 export const sticks: { move: Stick | null; aim: Stick | null; alt: Stick | null } = { move: null, aim: null, alt: null };
-/** Inside this share of the stick radius a release counts as a tap (auto-fire), not an aim; a stick
- *  dragged out and brought back inside it cancels. */
-const DEAD = 0.3;
+/** Inside this share of the stick radius (TUNE.aim.deadZone) a release never fires an aim. */
+const dead = () => TUNE.aim.deadZone;
 const actionQueue: string[] = [];
 /** Called on any key or pointer press (audio can only start from a user gesture). */
 let onGesture: () => void = () => {};
@@ -109,7 +113,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     onGesture();
     const p = local(e);
     const hit = hitTest(p.x, p.y);
-    const s: Stick = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y, far: false };
+    const s: Stick = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y, far: false, at: e.timeStamp };
     if (hit === 'altstick' && e.pointerType !== 'mouse') {
       intents.touch = true;
       if (!sticks.alt) sticks.alt = s;
@@ -141,13 +145,14 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       s.x = p.x; s.y = p.y;
       let dx = s.x - s.ox, dy = s.y - s.oy;
       const d = Math.hypot(dx, dy);
-      // The stick base follows a finger dragged past the rim.
-      if (d > STICK_R) { s.ox = s.x - (dx / d) * STICK_R; s.oy = s.y - (dy / d) * STICK_R; dx = s.x - s.ox; dy = s.y - s.oy; }
+      // The move stick's base follows a finger dragged past the rim; aim sticks stay put.
+      if (which === 'move' && d > STICK_R) { s.ox = s.x - (dx / d) * STICK_R; s.oy = s.y - (dy / d) * STICK_R; dx = s.x - s.ox; dy = s.y - s.oy; }
       const m = Math.min(1, d / STICK_R);
       const len = Math.hypot(dx, dy) || 1;
       if (which === 'move') { intents.move = m < 0.15 ? { x: 0, y: 0 } : { x: (dx / len) * m, y: (dy / len) * m }; continue; }
-      if (m > DEAD) s.far = true;
-      if (s.far) { intents.aimDir = { x: dx / len, y: dy / len }; intents.aimMag = m; intents.aimSlot = which === 'alt' ? 1 : 0; }
+      if (m > dead()) s.far = true;
+      if (m <= dead()) { if (s.far) intents.aimDir = null; continue; }
+      { intents.aimDir = { x: dx / len, y: dy / len }; intents.aimMag = m; intents.aimSlot = which === 'alt' ? 1 : 0; }
     }
     updateFire();
   });
@@ -159,12 +164,12 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       const st = sticks[which];
       if (st?.id !== e.pointerId) continue;
       sticks[which] = null;
-      // Released after aiming: fire there. Released without aiming (a tap): fire at the nearest
-      // target. Dragged out and back to the centre, or a cancelled gesture: no shot.
+      // Released outside the dead zone: fire where it aims. A quick tap that never left the centre:
+      // fire at the nearest target. Any other release in the centre, or a cancelled gesture: no shot.
       if (e.type === 'pointerup') {
-        const back = Math.hypot(st.x - st.ox, st.y - st.oy) < STICK_R * DEAD;
-        if (!st.far) actionQueue.push(`tap:${slot}`);
-        else if (!back) actionQueue.push(`fire:${slot}`);
+        const inside = Math.hypot(st.x - st.ox, st.y - st.oy) <= STICK_R * dead();
+        if (!inside) actionQueue.push(`fire:${slot}`);
+        else if (!st.far && e.timeStamp - st.at < TUNE.aim.tapMs) actionQueue.push(`tap:${slot}`);
       }
       if (!sticks.aim && !sticks.alt) intents.aimDir = null;
     }
