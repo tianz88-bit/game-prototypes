@@ -1,7 +1,7 @@
 // Warfield game rules. One World runs a round on the Downtown + Civic Plaza map: vehicles (human
 // or bot driven, through the same input), creep infantry waves, shots, capture points, tickets and
 // building destruction. It is authoritative on the server and runs as-is in the browser for the
-// offline match. Fixed tick (TUNE.net.tickHz); everything that clients draw is also emitted as an
+// offline match. Fixed tick (World.hz); everything that clients draw is also emitted as an
 // event (shots, booms, collapses), so the network layer only forwards them.
 import {
   BASES, KIND_RULES, MAP_H, MAP_W, buildMap, cardinal, inRect, isTower, pushOut, segRect, spillRect,
@@ -181,15 +181,20 @@ export class World {
   private nextPlayer = 1;
   readonly rng: () => number;
 
-  constructor(seed = 1, campaign: Campaign = newCampaign()) {
+  /** Ticks a second: TUNE.net.tickHz on the server, TUNE.net.offlineTickHz in the offline war
+   *  (faster, so your own vehicle answers the controls sooner). Fixed for the World's life. */
+  readonly hz: number;
+
+  constructor(seed = 1, campaign: Campaign = newCampaign(), hz = TUNE.net.tickHz) {
+    this.hz = hz;
     this.rng = makeRng(seed);
     this.campaign = campaign;
     this.resetRound();
   }
 
 
-  get dt(): number { return 1 / TUNE.net.tickHz; }
-  private sec(s: number): number { return Math.round(s * TUNE.net.tickHz); }
+  get dt(): number { return 1 / this.hz; }
+  sec(s: number): number { return Math.round(s * this.hz); }
 
   private id(): number {
     const id = this.nextId;
@@ -417,7 +422,7 @@ export class World {
       // Towers taller than the flight height are walls to a heli: it slides along them.
       const px = v.x, py = v.y;
       for (const b of this.buildings) if (isTower(b) && inRect(b, v.x, v.y, st.radius)) pushOut(v, st.radius, b);
-      if (px !== v.x || py !== v.y) { v.vx *= 0.5; v.vy *= 0.5; }
+      if (px !== v.x || py !== v.y) { const k = Math.pow(0.5, dt * 20); v.vx *= k; v.vy *= k; }
       v.heading = turnToward(v.heading, aimA, st.turnRate * dt);
       v.turret = v.heading;
     } else {
@@ -436,7 +441,8 @@ export class World {
       const ox = v.x, oy = v.y;
       v.x += Math.cos(v.heading) * v.speed * dt;
       v.y += Math.sin(v.heading) * v.speed * dt;
-      if (this.collideStatic(v, st.radius, true)) v.speed *= 0.85;
+      // Scraping a wall bleeds speed: 0.85 per 1/20 s, the same at any tick rate.
+      if (this.collideStatic(v, st.radius, true)) v.speed *= Math.pow(0.85, dt * 20);
       this.crushProps(v);
       v.vx = (v.x - ox) / dt;
       v.vy = (v.y - oy) / dt;

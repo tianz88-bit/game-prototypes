@@ -538,5 +538,22 @@ test('buildings: HP is capped so the biggest falls to focused fire', () => {
   }
 });
 
+test('tick rate: the 60 Hz offline world moves, reloads and times like the 20 Hz server', () => {
+  const run = (hz) => {
+    const w = new World(21, undefined, hz);
+    const p = w.addPlayer('P', false, 1);
+    for (let i = 0; i < 5 && !p.vehicle; i++) w.step();
+    const v = w.vehicles.get(p.vehicle);
+    v.x = 100; v.y = 96; v.heading = 0; v.speed = 0;
+    v.ws[0].ammo = 0;
+    for (let i = 0; i < w.sec(2); i++) w.driveVehicle(v, { mx: 1, my: 0, ax: v.x + 30, ay: v.y, fire: false, alt: false }, w.dt);
+    return { x: v.x - 100, ammo: v.ws[0].ammo, respawn: w.sec(TUNE.round.respawnSeconds) / hz };
+  };
+  const a = run(TUNE.net.tickHz), b = run(TUNE.net.offlineTickHz);
+  assert.ok(a.x > 5 && Math.abs(a.x - b.x) / a.x < 0.06, `distance ${a.x.toFixed(2)} vs ${b.x.toFixed(2)}`);
+  assert.ok(Math.abs(a.ammo - b.ammo) < 0.05, `ammo ${a.ammo} vs ${b.ammo}`);
+  assert.equal(a.respawn, b.respawn);
+});
+
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }
 console.log('Warfield sim: all tests passed');

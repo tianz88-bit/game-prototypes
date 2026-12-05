@@ -74,7 +74,7 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
   const main = v.wpn[0], range = main.range;
   if (b.role < 0) b.role = [0, 1, 0, 1, 2][p.id % 5];
   if (--b.think <= 0 || b.goal < 0) {
-    b.think = Math.round(TUNE.net.tickHz * (1.5 + w.rng()));
+    b.think = Math.round(w.hz * (1.5 + w.rng()));
     b.goal = chooseGoal(w, v, b.role);
     if (w.rng() < 0.25) b.orbit = -b.orbit;
   }
@@ -110,7 +110,7 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
       // Round towers taller than the flight height (the air flow field), else straight there.
       const d = w.nav.dir('air', b.goal, v.x, v.y);
       if (d) { mx = d.x; my = d.y; } else { mx = (pt.x - v.x) / toPt; my = (pt.y - v.y) / toPt; }
-    } else { mx = Math.cos(w.tick * 0.02 + p.id) * 0.4; my = Math.sin(w.tick * 0.02 + p.id) * 0.4; }
+    } else { const a = (w.tick / w.hz) * 0.4 + p.id; mx = Math.cos(a) * 0.4; my = Math.sin(a) * 0.4; }
   } else {
     const hold = toPt < TUNE.capture.radius * 0.6;
     if (!hold) {
