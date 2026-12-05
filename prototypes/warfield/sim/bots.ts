@@ -67,12 +67,21 @@ function chooseGoal(w: World, v: Vehicle, role: number): number {
   return goal >= 0 ? goal : frontPoint(w, v.side);
 }
 
+/** Bot roles by seat (0 front, 1 raider, 2 defender). */
+const ROLE_ORDER = [0, 1, 0, 2, 1, 0, 1, 2];
+
 const vsOf = (target: Vehicle | 'creep') => (target === 'creep' ? 'vsCreep' : target.type === 'heli' ? 'vsAir' : 'vsGround');
 
 export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput {
   const dt = w.dt;
   const main = v.wpn[0], range = main.range;
-  if (b.role < 0) b.role = [0, 1, 0, 1, 2][p.id % 5];
+  if (b.role < 0) {
+    // Roles by seat on the bot's own side, so even a small side has all three: front, raider,
+    // front, defender, then raider, front, raider, defender.
+    let k = 0;
+    for (const o of w.players.values()) if (o.bot && o.side === p.side && o.id < p.id) k++;
+    b.role = ROLE_ORDER[k % ROLE_ORDER.length];
+  }
   if (--b.think <= 0 || b.goal < 0) {
     b.think = Math.round(w.hz * (1.5 + w.rng()));
     b.goal = chooseGoal(w, v, b.role);

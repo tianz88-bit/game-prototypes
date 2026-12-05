@@ -25,6 +25,7 @@ buildings; aim for 60 fps): towers block helis, building HP capped with a damage
 fill-rate cut on phones. Owner picks: towers block helis, cap HP plus a damage bar, cut cost now.
 Latest (5 Dec 2026, owner: offline controls feel choppy and laggy): the offline war now runs at
 60 ticks a second and the camera follows twice as fast (owner pick).
+Latest (5 Dec 2026, owner: "let's tweak to 4v4 instead"): 4 vehicles a side.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -35,6 +36,14 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- 4v4 (5 Dec 2026): `bots.vehiclesPerSide` 8 to 4 (owner request). The server's human cap now
+  follows it (`MAX_HUMANS`: one per seat, so 8). Bot roles are now handed out by seat on each
+  side (front, raider, front, defender, ...) so a side of 4 still has all three roles; before,
+  they came from the player id and a small side could miss one. The hub entry says 4v4.
+  Measured in bot wars (6 rounds, 3 fronts, 8v8 vs 4v4): rounds still last 5 to 7 minutes (the
+  ticket bleed from held points decides them), vehicle kills fall from about 20 to about 8 a
+  minute, point changes from about 6 to about 3 a minute. Sides stay even: 10 wins each over 20
+  rounds.
 - Offline responsiveness (5 Dec 2026):
   - Cause: the offline war ran the sim at the server's 20 ticks a second and drew one tick behind,
     so your vehicle answered a stick move 50 to 100 ms late and moved in 20 Hz steps, and the
@@ -202,7 +211,7 @@ Brief history kept from the owner's notes:
   message for a released stick or tap.
 - Tests: 5 new sim tests (weapons and triggers, mines, armour, repair, bots' alternates and
   vehicle life); controls test checks right-click alt fire, the phone tap, and the alt button drag.
-- 8v8 (owner request, 3 Dec 2026): `tune.json` `bots.vehiclesPerSide` 16 to 8, and the live server
+- 8v8 (owner request, 3 Dec 2026; since replaced by 4v4): `tune.json` `bots.vehiclesPerSide` 16 to 8, and the live server
   takes at most 16 humans (`MAX_HUMANS`). Bot-war measurement (4 seeds, 40 min each): median
   round 7.1 min (was 5.5), 69 vehicle kills a minute (was 144), point flips 2.7 a minute (was 1.4).
   Tickets (150) are unchanged.
@@ -320,6 +329,10 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md says 16v16 (lines 3, 48 and 119); the owner asked for 8v8 on 3 Dec and 4v4 on 5 Dec
+  2026 in chat. BRIEF.md needs updating.
+- With 4v4 the map (320 x 192 m, 5 points) feels emptier: about 8 vehicle kills a minute against
+  20 at 8v8. Keep, or shrink the map or the point count for 4v4? Tickets were left at 150.
 - BRIEF.md does not say how helis relate to buildings or how tough buildings are; towers
   blocking helis and the HP cap were decided in chat (5 Dec 2026) and may need recording there.
 - The HP cap (1500) and the damage bar timing are my starting values for the owner to tune.
@@ -357,8 +370,6 @@ Brief history kept from the owner's notes:
   out-of-combat regeneration only?
 - Bots now split into roles (front, raider, defender) to stop a stalemate on the middle point.
   This was not asked for; it was needed for the longer lives to work.
-- BRIEF.md says 16v16; the owner asked for 8v8 in chat on 3 Dec 2026. BRIEF.md needs updating.
-- With 8v8 and 150 tickets, rounds run about 7 minutes. Keep, or adjust tickets?
 - BRIEF.md may need lines covering decisions made in chat for commanders (3 Dec 2026):
   - Ghost's vision means a light fog on the minimap only (no fog in the 3D view).
   - Flak's lock-on is a burst of homing shots at helis; Ace's flares break those locks.
