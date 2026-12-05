@@ -30,6 +30,8 @@ interface Rect { x: number; y: number; w: number; h: number }
  * a small GPU layer here.
  */
 const IDLE_HZ = 12;
+/** Redraw rate while something on the HUD animates (each redraw re-uploads the HUD canvas). */
+const BUSY_HZ = 30;
 const MAX_DOTS = 64;
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -253,7 +255,10 @@ export class Hud {
     if (phase !== this.lastPhase || (hoverMatters && ptr !== this.lastPointer)) this.dirty = true;
     this.lastPhase = phase;
     this.lastPointer = ptr;
-    if (!this.busy && !this.dirty && !this.pressed && now - this.lastDraw < 1000 / IDLE_HZ) return;
+    // State changes redraw at once; animations at BUSY_HZ, so a busy fight does not re-upload the
+    // whole HUD canvas every frame; otherwise at IDLE_HZ.
+    const wait = this.dirty ? 0 : this.busy || this.pressed ? 1000 / BUSY_HZ : 1000 / IDLE_HZ;
+    if (now - this.lastDraw < wait - 1) return;
     this.lastDraw = now;
     this.redraws++;
     this.busy = false;
