@@ -94,14 +94,20 @@ function inside(r: Rect, x: number, z: number): number {
   return Math.min(x - r.x0, r.x1 - x, z - r.y0, r.y1 - z);
 }
 
-interface Heap { pos: number[]; col: number[]; uv: number[]; start: number[]; idx: number[] }
+interface Heap { pos: number[]; col: number[]; uv: number[]; start: number[]; idx: number[]; nrm?: Float32Array }
 
 export class RubbleView {
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.MeshToonMaterial;
   private readonly uTime = { value: 0 };
   private heaps = new Map<number, Heap>();
+  /** Everything must be rewritten (new round, a heap replaced, or the buffers grew). */
   private dirty = false;
+  /** Heaps added since the last update, appended to the end of the buffers (a collapse mid-round
+   *  uploads only its own heap, not every heap so far). */
+  private pending: Heap[] = [];
+  private verts = 0;
+  private tris = 0;
   private readonly tex: THREE.Texture;
 
   constructor() {
@@ -158,33 +164,78 @@ export class RubbleView {
       if (!(solid[a] || solid[b2] || solid[c] || solid[d])) continue;
       heap.idx.push(a, c, b2, b2, c, d);
     }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(heap.pos, 3));
+    g.setIndex(heap.idx);
+    g.computeVertexNormals();
+    heap.nrm = g.getAttribute('normal').array as Float32Array;
+    g.dispose();
+    if (this.heaps.has(id)) this.dirty = true;
+    else this.pending.push(heap);
     this.heaps.set(id, heap);
-    this.dirty = true;
   }
 
-  clear() { this.heaps.clear(); this.dirty = true; }
+  clear() { this.heaps.clear(); this.pending = []; this.dirty = true; }
 
   update(dt: number) {
     this.uTime.value += dt;
-    if (!this.dirty) return;
+    if (!this.dirty && !this.pending.length) return;
+    const g = this.mesh.geometry;
+    const cap = g.getAttribute('position') ? g.getAttribute('position').count : 0;
+    const icap = g.index ? g.index.count : 0;
+    const needV = this.verts + this.pending.reduce((n, h) => n + h.pos.length / 3, 0);
+    const needI = this.tris * 3 + this.pending.reduce((n, h) => n + h.idx.length, 0);
+    if (this.dirty || needV > cap || needI > icap) { this.rebuild(); return; }
+    for (const h of this.pending) this.write(h, this.verts, this.tris * 3, true);
+    this.pending = [];
+    g.setDrawRange(0, this.tris * 3);
+    this.mesh.visible = this.tris > 0;
+  }
+
+  /** All heaps into fresh buffers with room to spare, so later collapses only append. */
+  private rebuild() {
     this.dirty = false;
-    const pos: number[] = [], col: number[] = [], uv: number[] = [], start: number[] = [], idx: number[] = [];
-    for (const h of this.heaps.values()) {
-      const base = pos.length / 3;
-      pos.push(...h.pos); col.push(...h.col); uv.push(...h.uv);
-      start.push(...h.start.map((s) => (s === -Infinity ? -100 : s)));
-      for (const i of h.idx) idx.push(base + i);
-    }
+    this.pending = [];
+    let nv = 0, ni = 0;
+    for (const h of this.heaps.values()) { nv += h.pos.length / 3; ni += h.idx.length; }
+    const cv = Math.max(16384, nv * 2), ci = Math.max(98304, ni * 2);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('aStart', new THREE.Float32BufferAttribute(start, 1));
-    g.setIndex(idx);
-    g.computeVertexNormals();
+    const attr = (n: number, size: number) => new THREE.BufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', attr(cv, 3));
+    g.setAttribute('normal', attr(cv, 3));
+    g.setAttribute('color', attr(cv, 3));
+    g.setAttribute('uv', attr(cv, 2));
+    g.setAttribute('aStart', attr(cv, 1));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(ci), 1).setUsage(THREE.DynamicDrawUsage));
     this.mesh.geometry.dispose();
     this.mesh.geometry = g;
-    this.mesh.visible = idx.length > 0;
+    this.verts = 0; this.tris = 0;
+    for (const h of this.heaps.values()) this.write(h, this.verts, this.tris * 3, false);
+    for (const k of ['position', 'normal', 'color', 'uv', 'aStart']) g.getAttribute(k).needsUpdate = true;
+    g.index!.needsUpdate = true;
+    g.setDrawRange(0, this.tris * 3);
+    this.mesh.visible = this.tris > 0;
+  }
+
+  /** Copy one heap in at vertex `v0` and index `i0`; with `upload`, send just that range to the GPU. */
+  private write(h: Heap, v0: number, i0: number, upload: boolean) {
+    const g = this.mesh.geometry;
+    const n = h.pos.length / 3;
+    const put = (k: string, src: ArrayLike<number>, size: number) => {
+      const a = g.getAttribute(k) as THREE.BufferAttribute;
+      (a.array as Float32Array).set(src as ArrayLike<number>, v0 * size);
+      if (upload) { a.addUpdateRange(v0 * size, n * size); a.needsUpdate = true; }
+    };
+    put('position', h.pos, 3);
+    put('normal', h.nrm!, 3);
+    put('color', h.col, 3);
+    put('uv', h.uv, 2);
+    put('aStart', h.start.map((s) => (s === -Infinity ? -100 : s)), 1);
+    const ix = g.index!.array as Uint32Array;
+    for (let k = 0; k < h.idx.length; k++) ix[i0 + k] = v0 + h.idx[k];
+    if (upload) { g.index!.addUpdateRange(i0, h.idx.length); g.index!.needsUpdate = true; }
+    this.verts += n;
+    this.tris += h.idx.length / 3;
   }
 
   /** Clock the heaps rise against (seconds since this view was made). */

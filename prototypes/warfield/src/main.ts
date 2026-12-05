@@ -101,11 +101,20 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   const device = window.devicePixelRatio || 1;
   const ui = Math.min(device, UI_MAX_PIXEL_RATIO);
-  const world = Math.min(device, MAX_PIXEL_RATIO[settings.quality]) * worldScale;
   renderer.setPixelRatio(ui);
   renderer.setSize(w, h);
   scene.setAspect(w / h);
   hud.resize(w, h, ui);
+  resizeScene();
+}
+
+/** Size the offscreen scene target for the current render scale. Adaptive resolution calls only
+ *  this, so a step leaves the canvas and the HUD alone (reallocating those caused a hitch). */
+function resizeScene() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const device = window.devicePixelRatio || 1;
+  const ui = Math.min(device, UI_MAX_PIXEL_RATIO);
+  const world = Math.min(device, MAX_PIXEL_RATIO[settings.quality]) * worldScale;
   if (world < ui - 0.01) {
     const tw = Math.max(1, Math.round(w * world)), th = Math.max(1, Math.round(h * world));
     const samples = MSAA_SAMPLES[settings.quality];
@@ -200,16 +209,21 @@ function loadoutAction(a: string) {
   if (t === choice) source.choose(loadout());
   sfx.click();
 }
-const perf: PerfStats = { fps: 0, frameMs: 0, renderScale: 1, hudRedrawsPerSec: 0, drawCalls: 0, triangles: 0 };
+const perf: PerfStats = { fps: 0, frameMs: 0, worstMs: 0, hitchesPerSec: 0, renderScale: 1, hudRedrawsPerSec: 0, drawCalls: 0, triangles: 0 };
 mountDebugPanel(() => { if (source instanceof LocalGame) startOffline(); }, () => { if (source instanceof LocalGame) source.selfDestruct(); }, perf);
 
-let perfAt = performance.now(), perfFrames = 0, perfRedraws = 0;
-function perfTick(now: number) {
+let perfAt = performance.now(), perfFrames = 0, perfRedraws = 0, perfWorst = 0, perfHitches = 0;
+function perfTick(now: number, frameMs: number) {
   perfFrames++;
+  perfWorst = Math.max(perfWorst, frameMs);
+  if (frameMs > 25) perfHitches++;
   if (now - perfAt < 500) return;
   const sec = (now - perfAt) / 1000;
   perf.fps = Math.round(perfFrames / sec);
   perf.frameMs = Math.round(adapt.ema * 10) / 10;
+  perf.worstMs = Math.round(perfWorst);
+  perf.hitchesPerSec = Math.round((perfHitches / sec) * 10) / 10;
+  perfWorst = 0; perfHitches = 0;
   perf.renderScale = worldScale;
   perf.hudRedrawsPerSec = Math.round((hud.redraws - perfRedraws) / sec);
   perf.drawCalls = renderer.info.render.calls;
@@ -229,7 +243,7 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
   const slow = adapt.ema > 17.8, fast = adapt.ema < 17.0;
   if (adapt.drop) {
     // The last drop did not help: undo it and leave the resolution alone for a while.
-    if (adapt.ema > adapt.drop.ema * 0.95) { worldScale = adapt.drop.scale; adapt.holdUntil = now + 30000; resize(); }
+    if (adapt.ema > adapt.drop.ema * 0.95) { worldScale = adapt.drop.scale; adapt.holdUntil = now + 30000; resizeScene(); }
     adapt.drop = null;
     return;
   }
@@ -237,9 +251,9 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
     adapt.drop = { ema: adapt.ema, scale: worldScale };
     worldScale = Math.max(MIN_WORLD_SCALE, worldScale - 0.1);
     adapt.good = 0;
-    resize();
+    resizeScene();
   } else if (fast && worldScale < 1) {
-    if (++adapt.good >= 4) { worldScale = Math.min(1, worldScale + 0.1); adapt.good = 0; resize(); }
+    if (++adapt.good >= 4) { worldScale = Math.min(1, worldScale + 0.1); adapt.good = 0; resizeScene(); }
   } else adapt.good = 0;
 }
 
@@ -342,9 +356,11 @@ function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: n
 let last = performance.now();
 let prewarmed = false;
 let aimPoint: { x: number; y: number } | null = null;
-function frame() {
-  const now = performance.now();
-  const frameMs = now - last;
+/** `t`: the frame's vsync time from requestAnimationFrame. Using it (not the moment this code
+ *  happens to run) keeps motion steps even from frame to frame. */
+function frame(t?: number) {
+  const now = t ?? performance.now();
+  const frameMs = Math.max(0, now - last);
   const dt = Math.min(0.1, frameMs / 1000);
   last = now;
   adaptResolution(frameMs, dt, now);
@@ -405,7 +421,7 @@ function frame() {
   hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch, intents.touch ? null : intents.aimScreen);
   renderer.clearDepth();
   renderer.render(hud.scene, hud.camera);
-  perfTick(now);
+  perfTick(now, frameMs);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -26,7 +26,8 @@ function addGroup(parent: Container, obj: Bag, defs: Bag) {
 }
 
 /** Live performance numbers shown read-only at the top of the panel. */
-export interface PerfStats { fps: number; frameMs: number; renderScale: number; hudRedrawsPerSec: number; drawCalls: number; triangles: number }
+/** `worstMs`: the slowest frame in the last half second; `hitchesPerSec`: frames over 25 ms. */
+export interface PerfStats { fps: number; frameMs: number; worstMs: number; hitchesPerSec: number; renderScale: number; hudRedrawsPerSec: number; drawCalls: number; triangles: number }
 
 export function mountDebugPanel(onRestart: () => void, onSelfDestruct: () => void, perf?: PerfStats) {
   if (new URLSearchParams(location.search).get('debug') !== '1') return;

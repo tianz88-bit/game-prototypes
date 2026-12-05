@@ -26,6 +26,8 @@ fill-rate cut on phones. Owner picks: towers block helis, cap HP plus a damage b
 Latest (5 Dec 2026, owner: offline controls feel choppy and laggy): the offline war now runs at
 60 ticks a second and the camera follows twice as fast (owner pick).
 Latest (5 Dec 2026, owner: "let's tweak to 4v4 instead"): 4 vehicles a side.
+Latest after that (5 Dec 2026, owner: the game feels like it runs at a variable frame rate): a
+frame pacing pass. (A switch to arcade driving was started on a misread and undone, uncommitted.)
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -36,6 +38,21 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Frame pacing (5 Dec 2026):
+  - Rubble: every collapse rebuilt and re-uploaded the rubble of every building fallen so far
+    that round, so each collapse cost more than the last (about 13 a minute now). Heaps are now
+    appended to preallocated buffers and only the new heap's range is uploaded; the buffers are
+    rebuilt only on a new round or when they fill up (they start with room to spare).
+  - Frame timing uses the vsync time requestAnimationFrame passes in, not the moment the frame
+    code runs, so motion steps are even from frame to frame.
+  - The HUD canvas (re-uploaded to the GPU whenever it redraws) redrew on most frames in a busy
+    fight; its animations now redraw at most 30 times a second (state changes still at once).
+  - Adaptive resolution steps resize only the offscreen scene target; before, each step also
+    reallocated the canvas and the HUD, a hitch of its own.
+  - `?debug=1` shows `worstMs` (slowest frame in the last half second) and `hitchesPerSec`
+    (frames over 25 ms), to measure unevenness on a real phone.
+  - Profiled with per-phase frame timing in the headless browser: no game event handler took
+    over 8 ms; the one big spike (about 170 ms) was the map load behind the opening fade.
 - 4v4 (5 Dec 2026): `bots.vehiclesPerSide` 8 to 4 (owner request). The server's human cap now
   follows it (`MAX_HUMANS`: one per seat, so 8). Bot roles are now handed out by seat on each
   side (front, raider, front, defender, ...) so a side of 4 still has all three roles; before,
@@ -388,6 +405,9 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Frame pacing on a real phone is not measured: the software renderer cannot show GPU cost or
+  phone GC pauses. Per-frame allocations remain (interpolated snapshots build new objects every
+  frame); next to trim if `hitchesPerSec` stays high.
 - Online play (when the server is back on) still has the old input delay: there is no prediction
   for your own vehicle. The live server is off, so every current build plays offline.
 - The old controls-test flake is explained and fixed: the alternate weapon button did not exist
@@ -429,6 +449,7 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner plays with `?debug=1` and reports `fps`, `worstMs` and `hitchesPerSec` during a fight.
 - Owner plays on a phone with `?debug=1`: check fps and render scale, try bringing down a
   tower, and fly a heli round the Downtown core.
 - Owner plays on a phone: does the stutter go, does aiming feel tight, is the snap too strong or
