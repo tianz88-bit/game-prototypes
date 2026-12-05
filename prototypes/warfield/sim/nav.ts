@@ -1,14 +1,16 @@
 // Navigation: flow fields over a 4 m grid, one per capture point and per layer.
 //   'veh' (ground vehicles): standing buildings (inflated) and rubble spills block.
 //   'inf' (creep infantry):  only standing buildings block; infantry climb over spills.
+//   'air' (helis):           only standing towers taller than the heli's flight height block.
 // Collapsed footprints are passable but cost more (rubble). Rebuilt whenever a building falls,
 // which is how destruction opens and closes lanes for everyone, bots included.
-import { KIND_RULES, MAP_H, MAP_W, type Building, type PointDef, type Rect } from './map';
+import { KIND_RULES, MAP_H, MAP_W, isTower, type Building, type PointDef, type Rect } from './map';
 
 export const CELL = 4;
 export const COLS = MAP_W / CELL;
 export const ROWS = MAP_H / CELL;
-export type Layer = 'veh' | 'inf';
+export type Layer = 'veh' | 'inf' | 'air';
+const LAYERS: Layer[] = ['veh', 'inf', 'air'];
 /** Padding that makes a prop mark every grid cell it overlaps (rasterizing tests cell centres). */
 const PROP_PAD = CELL / 2 - 0.1;
 
@@ -18,9 +20,9 @@ const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, SQ2], [1, -1, S
 
 export class Nav {
   /** Per layer: 0 free, 1 blocked, 2 rubble (slow). */
-  readonly grid: Record<Layer, Uint8Array> = { veh: new Uint8Array(COLS * ROWS), inf: new Uint8Array(COLS * ROWS) };
+  readonly grid: Record<Layer, Uint8Array> = { veh: new Uint8Array(COLS * ROWS), inf: new Uint8Array(COLS * ROWS), air: new Uint8Array(COLS * ROWS) };
   /** fields[layer][point] = distance to that point per cell (Infinity where unreachable). */
-  readonly fields: Record<Layer, Float64Array[]> = { veh: [], inf: [] };
+  readonly fields: Record<Layer, Float64Array[]> = { veh: [], inf: [], air: [] };
 
   private points: PointDef[] = [];
   private readonly heap = new MinHeap();
@@ -32,10 +34,10 @@ export class Nav {
    *  ticks (see `work`). */
   rebuild(buildings: Building[], water: Rect[], points: PointDef[], sync = true) {
     this.points = points;
-    for (const layer of ['veh', 'inf'] as Layer[]) {
+    for (const layer of LAYERS) {
       const g = this.grid[layer];
       g.fill(0);
-      const pad = layer === 'veh' ? 1.6 : 0.2;
+      const pad = layer === 'veh' ? 1.6 : layer === 'air' ? 2.4 : 0.2;
       // Rasterize each rect over the cells whose centres it covers (with the layer's padding).
       // Blocked (1) always wins over rubble (2), so the paint order does not matter.
       const paint = (r: Rect, v: 1 | 2, p: number) => {
@@ -48,8 +50,11 @@ export class Nav {
           }
         }
       };
-      for (const w of water) paint(w, 1, pad);
+      if (layer === 'air') {
+        for (const b of buildings) if (isTower(b)) paint(b, 1, pad);
+      } else for (const w of water) paint(w, 1, pad);
       for (const b of buildings) {
+        if (layer === 'air') break;
         if (!b.collapsed) {
           // Vehicles drive through crushable props (slowly: they flatten them); infantry go around.
           // Props are thinner than a cell, so they mark every cell they touch (PROP_PAD), or the
@@ -64,7 +69,7 @@ export class Nav {
       }
       if (sync || this.fields[layer].length !== points.length) this.fields[layer] = points.map((p) => this.field(g, p.x, p.y));
     }
-    this.pending = sync ? [] : (['veh', 'inf'] as Layer[]).flatMap((l) => points.map((_, i) => [l, i] as [Layer, number]));
+    this.pending = sync ? [] : LAYERS.flatMap((l) => points.map((_, i) => [l, i] as [Layer, number]));
   }
 
   /** Recompute up to `n` pending fields. */

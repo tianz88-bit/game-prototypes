@@ -20,6 +20,9 @@ Latest (4 Dec 2026, owner: choppy frame rate and movement; the attack stick is f
 aim, needs a release dead zone; bullets fly everywhere but miss): a stutter fix and an aiming
 pass. Owner picks: centre release cancels but a quick tap still auto-fires, turret speeds
 roughly doubled, light aim snap.
+Latest after that (5 Dec 2026, owner: helis phase through tall buildings; how do I destroy
+buildings; aim for 60 fps): towers block helis, building HP capped with a damage bar, and a
+fill-rate cut on phones. Owner picks: towers block helis, cap HP plus a damage bar, cut cost now.
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -30,6 +33,23 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Towers, building HP and frame rate (5 Dec 2026):
+  - Towers: a standing building taller than the heli's flight height (14 m, less 1.5 m so the
+    rotor never clips a roof) is a wall to helis: they slide along it, and their rounds stop on
+    it (they still fly over and fire over anything lower). The starting front has 40 such towers.
+    A third flow field layer (`air`) routes bot helis round towers; it is rebuilt with the others.
+  - Building HP is capped at `buildings.maxHp` (1500, new in `tune.json`): the biggest building
+    falls to about 18 s of one tank's sustained cannon fire, against up to 107 s before. Smaller
+    buildings are unchanged (HP still comes from size). A bot war now sees about 130 collapses a
+    round.
+  - Damage bar: a building being shot shows an orange health bar over its roof for 3 s after
+    each hit (red under 35%). A pool of 6 bars, so the busiest buildings show.
+  - Frame rate: measured on the software renderer, the scene's cost is mostly pixels (halving the
+    pixel ratio cut render time about 60%; removing all buildings only 25%, building outlines 4%,
+    furniture 8%). So on low graphics (the phone default) the scene now renders at most 1.25x the
+    CSS size (was 1.5x, about 30% fewer pixels) with 2x multisampling (was 4x). The HUD stays at
+    full sharpness. Adaptive resolution now aims at 60 fps: it lowers the scene's resolution
+    whenever frames average over 17.8 ms (was 21 ms) and climbs back at the refresh rate.
 - Stutter and aiming pass (4 Dec 2026):
   - Stutter: each time a prop or building fell, the sim recomputed all 10 flow fields in one tick
     (about 11 ms on a desktop CPU, every few seconds in a bot war; several times that on a
@@ -246,6 +266,11 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Tower collision is a sim rule (server and offline alike), not a render trick, so a tower is real
+  cover from air attack.
+- The frame-rate cut is a resolution change, not a content cut, because measurements showed
+  pixels cost far more than geometry. Draw calls (about 50 to 90) and triangles (about 230,000)
+  were left alone.
 - Flow fields are recomputed one per tick after a collapse instead of all at once. Bots follow a
   slightly stale field for up to half a second; physical collision is unaffected.
 - The new aim values live in a new `aim` section of `tune.json` (on the `?debug=1` panel).
@@ -278,6 +303,12 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md does not say how helis relate to buildings or how tough buildings are; towers
+  blocking helis and the HP cap were decided in chat (5 Dec 2026) and may need recording there.
+- The HP cap (1500) and the damage bar timing are my starting values for the owner to tune.
+- Battlefield comparison asked by the owner: Battlefield's destruction is authored states
+  (EA describes part-based destruction and a state-transition system). Warfield works the same
+  way (standing or a fixed rubble footprint), so the nav update cost stays small.
 - BRIEF.md does not cover aim assist, the release dead zone or the fire cone (decided in chat,
   4 Dec 2026); they may need recording there.
 - The new `aim` values and the doubled turret speeds are my starting values for the owner to tune.
@@ -331,8 +362,9 @@ Brief history kept from the owner's notes:
 
 - The old controls-test flake is explained and fixed: the alternate weapon button did not exist
   before the first touch, and the headless browser (2 to 4 fps) made quick taps look like holds.
-- Frame rate on a real phone is not measured: rendering cost could still cause choppiness that
-  the sim fix does not touch. `?debug=1` shows fps and frame time.
+- 60 fps is not confirmed on a real phone: the software renderer cannot measure a phone GPU.
+  `?debug=1` shows fps, frame time and the current render scale.
+- A heli that spawns or is pushed against a tower slides along it; there is no crash damage.
 - Bots do not pick lanes on purpose; they follow the shortest path to their goal point, so flank
   use comes only from the points placed there.
 - Street furniture and kerbs exist only where a district lays out a street grid; open ground
@@ -367,6 +399,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner plays on a phone with `?debug=1`: check fps and render scale, try bringing down a
+  tower, and fly a heli round the Downtown core.
 - Owner plays on a phone: does the stutter go, does aiming feel tight, is the snap too strong or
   too weak (`aim.assistRad`)? If it is still choppy, read fps from `?debug=1`.
 - Owner playtests Downtown vs Civic Plaza (the starting front): lanes, chokes, point arenas.

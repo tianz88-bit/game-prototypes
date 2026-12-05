@@ -22,13 +22,15 @@ import type { GameSource, GameState, Snapshot, VVehicle } from './view';
 // pay 3x fill rate for it; the HUD (text, bars, buttons) draws at the screen's own ratio up to
 // UI_MAX_PIXEL_RATIO, so text stays sharp on every screen. When the scene's ratio is lower, it renders
 // into an offscreen target that is scaled up behind the HUD.
-const MAX_PIXEL_RATIO = { high: 2, low: 1.5 };
+const MAX_PIXEL_RATIO = { high: 2, low: 1.25 };
+/** Multisampling of the offscreen scene target per graphics setting (low: half the samples). */
+const MSAA_SAMPLES = { high: 4, low: 2 };
 /** Touch screens cap the HUD at 2x: its canvas is uploaded to the GPU when it changes, and a 3x
  *  phone-sized canvas costs 2.25 times as much to upload for a barely visible gain. */
 const UI_MAX_PIXEL_RATIO = window.matchMedia('(pointer: coarse)').matches ? 2 : 3;
 /**
- * Adaptive resolution: while frames run slow, the 3D scene renders at a lower resolution (down to
- * MIN_WORLD_SCALE of its cap) and climbs back when there is headroom. If a drop does not help (the
+ * Adaptive resolution, aiming at 60 fps: while frames run slower than that, the 3D scene renders at
+ * a lower resolution (down to MIN_WORLD_SCALE of its cap) and climbs back when there is headroom. If a drop does not help (the
  * frame is not limited by pixels, or the screen runs at 30 Hz), it is undone and not retried for a while.
  */
 const MIN_WORLD_SCALE = 0.6;
@@ -106,8 +108,10 @@ function resize() {
   hud.resize(w, h, ui);
   if (world < ui - 0.01) {
     const tw = Math.max(1, Math.round(w * world)), th = Math.max(1, Math.round(h * world));
+    const samples = MSAA_SAMPLES[settings.quality];
+    if (sceneTarget && sceneTarget.samples !== samples) { sceneTarget.dispose(); sceneTarget = null; }
     if (!sceneTarget) {
-      sceneTarget = new THREE.WebGLRenderTarget(tw, th, { samples: 4 });
+      sceneTarget = new THREE.WebGLRenderTarget(tw, th, { samples });
       sceneTarget.texture.colorSpace = THREE.SRGBColorSpace;
       blitMat.map = sceneTarget.texture;
       blitMat.needsUpdate = true;
@@ -220,7 +224,9 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
   adapt.t += dt;
   if (adapt.t < 1 || now - adapt.start < 4000) return;
   adapt.t = 0;
-  const slow = adapt.ema > 21, fast = adapt.ema < 17.5;
+  // 60 Hz frames are 16.7 ms: slower than about 58 fps lowers the resolution; frames at the refresh rate
+  // (or faster, on 90/120 Hz screens) let it climb back.
+  const slow = adapt.ema > 17.8, fast = adapt.ema < 17.0;
   if (adapt.drop) {
     // The last drop did not help: undo it and leave the resolution alone for a while.
     if (adapt.ema > adapt.drop.ema * 0.95) { worldScale = adapt.drop.scale; adapt.holdUntil = now + 30000; resize(); }

@@ -352,7 +352,7 @@ test('commanders: Wrench repairs, Rush shrugs off hits and rams, Lifeline reload
 
   const br = add(1, 'tank', 'breaker', 200, 40).v;
   w.activateAbility(br);
-  const b = w.buildings.find((q) => q.kind === 'building' && !q.collapsed && q.maxHp > 2000);
+  const b = w.buildings.find((q) => q.kind === 'building' && !q.collapsed && q.maxHp >= TUNE.buildings.maxHp);
   const hp = b.hp;
   w['impact']({ weapon: 'cannon', dmg: 10, bmult: C.breaker.passiveBuildingMult * C.breaker.buildingMult, airMult: 1, owner: br.id, side: 1, dx: 1, dy: 0 }, b.x0, b.y0, null, null, b);
   assert.ok(hp - b.hp >= 10 * weapon('cannon').buildingMult * C.breaker.buildingMult - 1e-6, 'breaching damage');
@@ -505,6 +505,37 @@ test('weapons: bots fire their alternate weapons in a bot war, and vehicles live
   const med = lives[Math.floor(lives.length / 2)];
   console.log(`    median vehicle life ${med.toFixed(1)} s over ${lives.length} deaths`);
   assert.ok(med > 20, 'vehicles live longer than 20 s');
+});
+
+test('towers: taller than the flight height they block helis and their rounds; low blocks do not', () => {
+  const { w, add } = arena();
+  const alt = stats('heli').altitude;
+  const tower = w.buildings.find((b) => b.kind === 'building' && !b.collapsed && b.h > alt + 2 && b.x1 - b.x0 > 8 && b.x0 > 30 && b.x1 < 290);
+  const low = w.buildings.find((b) => b.kind === 'building' && !b.collapsed && b.h < alt - 4 && b.x1 - b.x0 > 8 && b.x0 > 30 && b.x1 < 290);
+  assert.ok(tower && low, 'map has a tower and a low block');
+  const cy = (tower.y0 + tower.y1) / 2;
+  const { v } = add(1, 'heli', 'ghost', tower.x0 - 8, cy);
+  for (let i = 0; i < w.sec(3); i++) {
+    w.driveVehicle(v, { mx: 1, my: 0, ax: v.x + 20, ay: cy, fire: false, alt: false }, 1 / TUNE.net.tickHz);
+    assert.ok(!(v.x > tower.x0 && v.x < tower.x1 && v.y > tower.y0 && v.y < tower.y1), 'heli inside a tower');
+  }
+  const ly = (low.y0 + low.y1) / 2;
+  v.x = low.x0 - 8; v.y = ly;
+  for (let i = 0; i < w.sec(3); i++) w.driveVehicle(v, { mx: 1, my: 0, ax: v.x + 20, ay: ly, fire: false, alt: false }, 1 / TUNE.net.tickHz);
+  assert.ok(v.x > low.x1, 'heli flies over a low block');
+  const hp = tower.hp;
+  w.shots.push({ id: 9e6, side: 1, weapon: 'gunpod', air: true, owner: v.id, x: tower.x0 - 6, y: cy, dx: 1, dy: 0, left: 40, dmg: 45, bmult: 1, airMult: 1, homing: 0 });
+  for (let i = 0; i < 10; i++) w.step();
+  assert.ok(tower.hp < hp, 'a heli round hits the tower');
+  for (let i = 0; i < w.map.points.length; i++) assert.ok(Number.isFinite(w.nav.dist('air', i, BASES[1].x, BASES[1].y)), `helis can reach point ${i}`);
+});
+
+test('buildings: HP is capped so the biggest falls to focused fire', () => {
+  for (const front of [2, 3]) {
+    const w = new World(5, { front, tally: { 1: 0, 2: 0 }, number: 1 });
+    const max = Math.max(...w.buildings.filter((b) => b.kind === 'building').map((b) => b.maxHp));
+    assert.equal(max, TUNE.buildings.maxHp, `front ${front}`);
+  }
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

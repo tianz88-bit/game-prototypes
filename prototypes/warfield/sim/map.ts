@@ -585,8 +585,13 @@ export function districtName(i: number): string {
   return DISTRICTS[i] ?? '?';
 }
 
+/** A standing building tall enough to block helis (they fly over everything lower). */
+export function isTower(b: Building): boolean {
+  return b.kind === 'building' && !b.collapsed && b.h > (TUNE.vehicles.heli as { altitude?: number }).altitude! - 1.5;
+}
+
 export function buildingHp(b: Rect & { h: number }): number {
-  return Math.max(TUNE.buildings.minHp, Math.round((b.x1 - b.x0) * (b.y1 - b.y0) * b.h * TUNE.buildings.hpPerCubicMeter));
+  return Math.min(TUNE.buildings.maxHp, Math.max(TUNE.buildings.minHp, Math.round((b.x1 - b.x0) * (b.y1 - b.y0) * b.h * TUNE.buildings.hpPerCubicMeter)));
 }
 
 /** Where the rubble spills when a building collapses toward `dir`. Same rule on server and client. */

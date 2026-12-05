@@ -282,6 +282,7 @@
   "buildings": {
     "hpPerCubicMeter": 0.6,
     "minHp": 120,
+    "maxHp": 1500,
     "spillDepth": 8,
     "spillWidthFrac": 0.7,
     "rubbleSpeedMult": 0.6

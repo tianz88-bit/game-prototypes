@@ -4,7 +4,7 @@
 // offline match. Fixed tick (TUNE.net.tickHz); everything that clients draw is also emitted as an
 // event (shots, booms, collapses), so the network layer only forwards them.
 import {
-  BASES, KIND_RULES, MAP_H, MAP_W, buildMap, cardinal, inRect, pushOut, segRect, spillRect,
+  BASES, KIND_RULES, MAP_H, MAP_W, buildMap, cardinal, inRect, isTower, pushOut, segRect, spillRect,
   type Building, type GameMap, type Side,
 } from './map';
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
@@ -414,6 +414,10 @@ export class World {
       v.vy += (tvy - v.vy) * k;
       v.x = clamp(v.x + v.vx * dt, 4, MAP_W - 4);
       v.y = clamp(v.y + v.vy * dt, 4, MAP_H - 4);
+      // Towers taller than the flight height are walls to a heli: it slides along them.
+      const px = v.x, py = v.y;
+      for (const b of this.buildings) if (isTower(b) && inRect(b, v.x, v.y, st.radius)) pushOut(v, st.radius, b);
+      if (px !== v.x || py !== v.y) { v.vx *= 0.5; v.vy *= 0.5; }
       v.heading = turnToward(v.heading, aimA, st.turnRate * dt);
       v.turret = v.heading;
     } else {
@@ -675,10 +679,11 @@ export class World {
       const x1 = s.x + s.dx * step, y1 = s.y + s.dy * step;
       let best = 1.01;
       let hitV: Vehicle | null = null, hitC: Creep | null = null, hitB: Building | null = null;
-      // Buildings stop shots fired from the ground. A heli's rounds come down from above.
-      if (!s.air) {
+      // Buildings stop shots fired from the ground. A heli's rounds come down from above, so only
+      // towers taller than its flight height stop them.
+      {
         for (const b of this.buildings) {
-          if (b.collapsed || !KIND_RULES[b.kind].shots) continue;
+          if (b.collapsed || !KIND_RULES[b.kind].shots || (s.air && !isTower(b))) continue;
           const t = segRect(s.x, s.y, x1, y1, b);
           if (t >= 0 && t < best) { best = t; hitB = b; }
         }

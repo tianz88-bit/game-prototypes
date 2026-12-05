@@ -49,7 +49,7 @@ export function pickVehicle(w: World, side: Side): VehicleType {
  *  a held point under attack. Each weighs a little randomness so they spread out. */
 function chooseGoal(w: World, v: Vehicle, role: number): number {
   const points = w.map.points;
-  const dist = (i: number) => (v.type === 'heli' ? Math.hypot(points[i].x - v.x, points[i].y - v.y) / 4 : w.nav.dist('veh', i, v.x, v.y));
+  const dist = (i: number) => w.nav.dist(v.type === 'heli' ? 'air' : 'veh', i, v.x, v.y);
   const pick = (ok: (i: number) => boolean): number => {
     let best = -1, bd = Infinity;
     for (let i = 0; i < points.length; i++) {
@@ -107,7 +107,9 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
       mx = -ay * b.orbit + ax * pull;
       my = ax * b.orbit + ay * pull;
     } else if (toPt > 8) {
-      mx = (pt.x - v.x) / toPt; my = (pt.y - v.y) / toPt;
+      // Round towers taller than the flight height (the air flow field), else straight there.
+      const d = w.nav.dir('air', b.goal, v.x, v.y);
+      if (d) { mx = d.x; my = d.y; } else { mx = (pt.x - v.x) / toPt; my = (pt.y - v.y) / toPt; }
     } else { mx = Math.cos(w.tick * 0.02 + p.id) * 0.4; my = Math.sin(w.tick * 0.02 + p.id) * 0.4; }
   } else {
     const hold = toPt < TUNE.capture.radius * 0.6;
