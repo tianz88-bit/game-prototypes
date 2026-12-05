@@ -29,7 +29,8 @@ import type { Phase, PlayerInput, PointState, World } from './world';
 
 export const PROTOCOL_VERSION = 5;
 export const SNAPSHOT = 1;
-export const MAX_HUMANS = 16;
+/** One human per seat: both sides full. */
+export const MAX_HUMANS = TUNE.bots.vehiclesPerSide * 2;
 
 export interface SnapshotMsg {
   tick: number;
