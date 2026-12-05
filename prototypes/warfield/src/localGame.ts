@@ -16,7 +16,7 @@ export class LocalGame implements GameSource {
   private reset: MapReset | null = null;
 
   constructor(seed: number, choice: Loadout, campaign: Campaign, onCampaign: (c: Campaign) => void) {
-    this.world = new World(seed, campaign);
+    this.world = new World(seed, campaign, TUNE.net.offlineTickHz);
     this.world.onCampaign = onCampaign;
     this.world.fillBots();
     // The war is already happening when the player arrives.
@@ -35,7 +35,7 @@ export class LocalGame implements GameSource {
     if (v) this.world.damageVehicle(v, v.hp + 1, 0);
   }
 
-  get tickMs(): number { return 1000 / TUNE.net.tickHz; }
+  get tickMs(): number { return 1000 / this.world.hz; }
 
   update(nowMs: number, input: PlayerInput) {
     if (this.lastNow < 0) this.lastNow = nowMs;
@@ -92,8 +92,8 @@ export class LocalGame implements GameSource {
       phase: w.phase,
       winner: w.winner,
       round: w.round,
-      overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) : 0,
-      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0, ammo: [mine?.ws[0].ammo ?? 0, mine?.ws[1].ammo ?? 0] },
+      overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / w.hz) : 0,
+      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / w.hz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0, ammo: [mine?.ws[0].ammo ?? 0, mine?.ws[1].ammo ?? 0] },
       humans,
       online: false,
       campaign: w.campaign,

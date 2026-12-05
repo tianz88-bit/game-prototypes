@@ -23,6 +23,8 @@ roughly doubled, light aim snap.
 Latest after that (5 Dec 2026, owner: helis phase through tall buildings; how do I destroy
 buildings; aim for 60 fps): towers block helis, building HP capped with a damage bar, and a
 fill-rate cut on phones. Owner picks: towers block helis, cap HP plus a damage bar, cut cost now.
+Latest (5 Dec 2026, owner: offline controls feel choppy and laggy): the offline war now runs at
+60 ticks a second and the camera follows twice as fast (owner pick).
 
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
@@ -33,6 +35,19 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Offline responsiveness (5 Dec 2026):
+  - Cause: the offline war ran the sim at the server's 20 ticks a second and drew one tick behind,
+    so your vehicle answered a stick move 50 to 100 ms late and moved in 20 Hz steps, and the
+    camera trailed it (follow 6: about 170 ms to close most of the gap).
+  - The tick rate is now per World (`World.hz`). The server keeps `net.tickHz` (20); the offline
+    war uses the new `net.offlineTickHz` (60), so input lands within 17 ms and is drawn 17 ms
+    behind. `camera.follow` 6 to 12 (owner OK). Sim cost at 60 Hz: about 0.24 ms a tick on a
+    desktop CPU (warm-up unchanged at about 0.2 s).
+  - Bug fix found on the way: scraping a wall cut a ground vehicle's speed by 15% per tick, and a
+    heli's by half per tick against a tower, so they depended on the tick rate. Both are now per
+    1/20 s. A bot war at 60 Hz plays like 20 Hz (kills 18.6 vs 20.7 a minute, point changes 6.3 vs
+    6.8, collapses 13.1 vs 13.3, 3 seeds, within run-to-run noise).
+  - New sim test: a 60 Hz world moves, reloads and times respawns like a 20 Hz one.
 - Towers, building HP and frame rate (5 Dec 2026):
   - Towers: a standing building taller than the heli's flight height (14 m, less 1.5 m so the
     rotor never clips a roof) is a wall to helis: they slide along it, and their rounds stop on
@@ -266,6 +281,8 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Offline only goes to 60 Hz: the server stays at 20 Hz (bandwidth and Worker CPU), and the
+  sim is written in seconds, so both rates play the same.
 - Tower collision is a sim rule (server and offline alike), not a render trick, so a tower is real
   cover from air attack.
 - The frame-rate cut is a resolution change, not a content cut, because measurements showed
@@ -360,6 +377,8 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Online play (when the server is back on) still has the old input delay: there is no prediction
+  for your own vehicle. The live server is off, so every current build plays offline.
 - The old controls-test flake is explained and fixed: the alternate weapon button did not exist
   before the first touch, and the headless browser (2 to 4 fps) made quick taps look like holds.
 - 60 fps is not confirmed on a real phone: the software renderer cannot measure a phone GPU.

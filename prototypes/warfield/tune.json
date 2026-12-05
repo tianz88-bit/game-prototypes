@@ -304,11 +304,12 @@
     "height": 96,
     "back": 30,
     "lookAhead": 10,
-    "follow": 6,
+    "follow": 12,
     "fov": 34
   },
   "net": {
     "tickHz": 20,
+    "offlineTickHz": 60,
     "snapshotHz": 20,
     "interpDelayMs": 110,
     "connectTimeoutMs": 3500
