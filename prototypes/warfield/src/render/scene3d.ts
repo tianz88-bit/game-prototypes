@@ -46,6 +46,8 @@ interface VehicleMesh {
 
 /** World size of the health bar over a vehicle (about 26 x 3 px at the default camera). */
 const BAR_W = 2.3, BAR_H = 0.3;
+/** Width of the bar over a building being shot. */
+const BUILDING_BAR_W = 5;
 /** World size of a capture point's letter badge over its flag. */
 const BADGE = 3;
 /** How each weapon's rounds look: the vehicle that fires it, colour, size, muzzle flash, smoke trail,
@@ -111,6 +113,8 @@ export class WarScene {
   private readonly barGeo = new THREE.PlaneGeometry(1, 1);
   private readonly barBg = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
   private readonly barMats = new Map<string, THREE.MeshBasicMaterial>();
+  /** Health bars over buildings being shot (a small pool; each shows for a few seconds after a hit). */
+  private readonly bBars: { id: number; until: number; hp: number; bar: THREE.Group; fill: THREE.Mesh }[] = [];
   private readonly tmpE = new THREE.Euler();
   private mySide: Side | 0 = 0;
   private readonly tmpM = new THREE.Matrix4();
@@ -237,6 +241,7 @@ export class WarScene {
 
   /** Build (or rebuild, on a new round) the map: ground, water, buildings, trees, points. */
   loadMap(map: GameMap, hp: number[], dir: number[]) {
+    for (const bb of this.bBars) bb.until = 0;
     if (this.mapGroup) {
       this.scene.remove(this.mapGroup);
       this.mapGroup.traverse((o) => {
@@ -526,6 +531,42 @@ export class WarScene {
   }
 
   /** Main weapon pips under your health bar: full ones bright, the refilling one partly drawn. */
+  /** Show (or refresh) the health bar over a building that was just hit. */
+  private showBuildingBar(id: number, hp: number) {
+    let bb = this.bBars.find((q) => q.id === id) ?? this.bBars.find((q) => q.until < this.time);
+    if (!bb) {
+      if (this.bBars.length >= 6) bb = this.bBars.reduce((a, q) => (q.until < a.until ? q : a));
+      else {
+        const bar = new THREE.Group();
+        const bg = new THREE.Mesh(this.barGeo, this.barBg);
+        bg.scale.set(BUILDING_BAR_W + 0.2, BAR_H * 1.6 + 0.2, 1);
+        bg.renderOrder = 30;
+        const fill = new THREE.Mesh(this.barGeo, this.barMat('#ffb25a'));
+        fill.renderOrder = 31;
+        bar.add(bg, fill);
+        bar.visible = false;
+        this.scene.add(bar);
+        bb = { id, until: 0, hp: 1, bar, fill };
+        this.bBars.push(bb);
+      }
+    }
+    bb.id = id; bb.hp = hp; bb.until = this.time + 3;
+  }
+
+  private drawBuildingBars() {
+    for (const bb of this.bBars) {
+      const b = this.buildings?.city[bb.id];
+      bb.bar.visible = !!b && bb.until > this.time;
+      if (!b || !bb.bar.visible) continue;
+      bb.bar.position.set((b.x0 + b.x1) / 2, b.h + 2.5, (b.y0 + b.y1) / 2);
+      bb.bar.quaternion.copy(this.camera.quaternion);
+      const f = Math.max(0, Math.min(1, bb.hp));
+      bb.fill.scale.set(BUILDING_BAR_W * f, BAR_H * 1.6, 1);
+      bb.fill.position.set(-(BUILDING_BAR_W * (1 - f)) / 2, 0, 0.01);
+      bb.fill.material = this.barMat(f > 0.35 ? '#ffb25a' : '#ff5a4a');
+    }
+  }
+
   private drawAmmo(snap: Snapshot | null, myVehicle: number, ammo: { mag: number; ammo: number } | null) {
     const m = myVehicle ? this.vehicles.get(myVehicle) : undefined;
     const mag = Math.min(MAX_PIPS, ammo?.mag ?? 0);
@@ -671,6 +712,7 @@ export class WarScene {
           break;
         }
         this.buildings?.hit(e.id, e.hp);
+        this.showBuildingBar(e.id, e.hp);
         const b = this.buildings?.city[e.id];
         if (b) {
           const x = b.x0 + Math.random() * (b.x1 - b.x0), y = b.y0 + Math.random() * (b.y1 - b.y0);
@@ -682,6 +724,7 @@ export class WarScene {
         if (this.props?.has(e.id)) { this.props.collapse(e.id); break; }
         if (!this.buildings) break;
         this.buildings.collapse(e.id, e.dir);
+        for (const bb of this.bBars) if (bb.id === e.id) bb.until = 0;
         const b = this.buildings.city[e.id];
         if (!b) break;
         const d = Math.hypot((b.x0 + b.x1) / 2 - meX, (b.y0 + b.y1) / 2 - meY);
@@ -755,6 +798,7 @@ export class WarScene {
     this.mySide = mySide;
     this.drawAiming(aiming);
     this.drawAmmo(snap, myVehicle, ammo);
+    this.drawBuildingBars();
     if (snap) this.drawMines(snap, focus);
     this.time += dt;
     this.buildings?.update(dt);
