@@ -32,7 +32,7 @@ import { isMuted, play, setMuted, spatial } from '../audio/sfx';
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
 import { localTransport } from '../tutorial/localServer';
-import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus } from '../../sim/ship';
+import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick } from '../../sim/ship';
 import { TURRET_MOUNTS, turretCount } from '../../sim/turrets';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, TURRET_MOUNTS_BY_CHASSIS, chassisStats, upgradeTotal,GUNS } from '../../sim/chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier } from '../../sim/shop';
@@ -226,6 +226,7 @@ export class FlightScene extends Phaser.Scene {
       intents.fireButton = null;
       intents.missileButton = null;
       intents.mineButton = null;intents.clearThrottle();this.maxLabel?.setVisible(false);
+      intents.fireLatched = false;intents.autoFireReady = false;
       intents.warpButton = null;
       intents.shopZones = [];
       intents.uiZones = [];
@@ -243,7 +244,7 @@ export class FlightScene extends Phaser.Scene {
     if(this.rocks instanceof Rocks3D)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
     this.siegeTexts=[];
-    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;
+    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;this.fireModeText=null;
     this.orbitalUi.clear();
     this.ships.clear();
     this.tags.clear();
@@ -372,8 +373,16 @@ export class FlightScene extends Phaser.Scene {
     const cameraShip=leaving?this.lastOwn:own;
     // After our ship is destroyed the view stays on the wreck.
     const bearing=(extracted?this.lastOwn:cameraShip)?.heading??0;
-    const cx = ((extracted?this.lastOwn:cameraShip)?.x ?? this.net.death?.x ?? W / 2)+Math.cos(bearing)*this.orbit.travel;
-    const cy = ((extracted?this.lastOwn:cameraShip)?.y ?? this.net.death?.y ?? H / 2)+Math.sin(bearing)*this.orbit.travel;
+    // Look-ahead (owner, 6 December 2026): the view leans toward where the ship is flying, eased.
+    const nowMs = performance.now(), lookDt = Math.min(0.1, (nowMs - (this.look.at || nowMs)) / 1000), la = clientTune.camera;
+    this.look.at = nowMs;
+    const lookShip = !extracted && !dead && this.orbit.phase === 'flight' ? own : null;
+    const lookSpeed = lookShip ? Math.max(0, Math.min(1.3, lookShip.speed / Math.max(1, TUNE.ship.cruiseSpeed))) : 0;
+    const lookDir = lookShip?.travelHeading ?? lookShip?.heading ?? 0, ease = Math.min(1, lookDt * la.lookAheadResponse);
+    this.look.x += (Math.cos(lookDir) * la.lookAhead * lookSpeed - this.look.x) * ease;
+    this.look.y += (Math.sin(lookDir) * la.lookAhead * lookSpeed - this.look.y) * ease;
+    const cx = ((extracted?this.lastOwn:cameraShip)?.x ?? this.net.death?.x ?? W / 2)+Math.cos(bearing)*this.orbit.travel+this.look.x;
+    const cy = ((extracted?this.lastOwn:cameraShip)?.y ?? this.net.death?.y ?? H / 2)+Math.sin(bearing)*this.orbit.travel+this.look.y;
     // One frame for everything drawn this tick: where the view is on the ball and how the sun falls.
     // The planet's turn comes from the server's clock, so players in the same place see the same light.
     // Travel is measured from the middle of the map, so the drop zone starts in daylight.
@@ -411,6 +420,7 @@ export class FlightScene extends Phaser.Scene {
     }
 
     this.playSounds(fx);
+    this.noteCombat(fx);
     for (const f of fx) {
       if (f.kind === 'landed' || f.kind === 'collected') continue; // sound only
       if(f.kind==='crystal'){
@@ -621,6 +631,104 @@ export class FlightScene extends Phaser.Scene {
     this.drawWarMoments(sg,w,h,box.y+ph);
     // The outcome summary replaces the status box.
     if(sg.phase==='over')this.siegeTexts.forEach(t=>t.setVisible(false));
+  }
+
+  // --- Dogfight aids (owner, 6 December 2026): readability only, no rule changes ---
+  private hitMarks: { x: number; y: number; at: number; kill: boolean }[] = [];
+  private hitFrom: { angle: number; at: number }[] = [];
+  private killConfirm: { name: string; at: number } | null = null;
+  private killText: Phaser.GameObjects.Text | null = null;
+  private fireModeText: Phaser.GameObjects.Text | null = null;
+  private look = { x: 0, y: 0, at: 0 };
+
+  /** This frame's effects: where our shots landed, our kills, and which side hits on us came from. */
+  private noteCombat(fx: NetFx[]): void {
+    const now = performance.now(), me = this.net.myId, own = this.net.predicted;
+    for (const f of fx) {
+      if (f.kind === 'landed') this.hitMarks.push({ x: f.x, y: f.y, at: now, kill: false });
+      else if (f.kind === 'explosion' && f.killer === me && f.id !== me) {
+        this.hitMarks.push({ x: f.x, y: f.y, at: now, kill: true });
+        this.killConfirm = { name: this.net.roster.get(f.id)?.name ?? '', at: now };
+      } else if ((f.kind === 'hull' || f.kind === 'shield') && f.id === me && own) this.hitFrom.push({ angle: Math.atan2(wrapDelta(f.y, own.y, H), wrapDelta(f.x, own.x, W)), at: now });
+    }
+    this.hitMarks = this.hitMarks.filter((m) => now - m.at < (m.kill ? 600 : 320)).slice(-24);
+    this.hitFrom = this.hitFrom.filter((x) => now - x.at < clientTune.dogfight.hitFromMs).slice(-6);
+  }
+
+  /**
+   * Lead marker on the enemy you are pointing at, hit and kill markers, red arrows to enemies just
+   * off screen, red arcs toward hits on you, a kill confirmation, and a flickering ring on ships still
+   * protected by their drop-in. Also tells the input layer whether phone auto-fire has a target.
+   */
+  private drawDogfightAids(w: number, h: number): void {
+    const g = this.overlay, now = performance.now(), d = clientTune.dogfight, me = this.net.myId;
+    if (!this.killText) this.killText = text(this, 0, 0, '', 13, '#ffd98a').setOrigin(0.5).setDepth(957).setStroke('#081426', 4);
+    this.killText.setVisible(false);
+    const own = this.net.predicted, alive = !!own && own.hp > 0 && !this.net.death && !this.net.extracted && this.net.status === 'open' && !this.net.warDown;
+    const enemies = this.net.remoteRender().filter((r) => r.s.hp > 0 && this.warSide(r.id) !== 'ally');
+    const sizeOf = (s: ShipState) => chassisStats(s.chassis ?? 0, TUNE).radius / TUNE.ship.radius;
+    const ringR = (s: ShipState, scale: number) => Math.max(clientTune.render.shipRingRadius * clientTune.render.shipScale, 28) * sizeOf(s) * scale;
+    // Drop-in protection: a protected ship can neither shoot nor be hurt.
+    for (const r of [...enemies, ...this.net.remoteRender().filter((x) => this.warSide(x.id) === 'ally'), ...(own ? [{ id: me, s: own }] : [])]) {
+      if (!((r.s.arrival ?? 0) > 0)) continue;
+      const at = this.toScreen(r.s.x, r.s.y);
+      if (at.visible) g.lineStyle(2, 0x7fe9ff, 0.3 + 0.4 * Math.abs(Math.sin(now / 90))).strokeCircle(at.x, at.y, ringR(r.s, at.scale) * 1.35);
+    }
+    for (const m of this.hitMarks) {
+      const at = this.toScreen(m.x, m.y);
+      if (!at.visible) continue;
+      const age = (now - m.at) / (m.kill ? 600 : 320), s = m.kill ? 12 + 6 * age : 6, a = 1 - age;
+      g.lineStyle(m.kill ? 3 : 2, m.kill ? 0xff5a5a : 0xffffff, a);
+      for (const q of [1, -1]) { g.lineBetween(at.x - s, at.y - s * q, at.x - s * 0.4, at.y - s * 0.4 * q); g.lineBetween(at.x + s, at.y + s * q, at.x + s * 0.4, at.y + s * 0.4 * q); }
+    }
+    intents.autoFireReady = false;
+    if (!alive || !own) return;
+    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * TUNE.weapon.bulletLifeSteps) / TUNE.net.tickHz;
+    // Phone auto-fire: whatever the aim help would lock onto (ships first, then rocks).
+    intents.autoFireReady = !!assistPick(own.x, own.y, own.heading, [...enemies.map((r) => ({ x: r.s.x, y: r.s.y, ship: true })), ...this.net.asteroidRender().map((r) => ({ x: r.x, y: r.y, ship: false }))], TUNE);
+    // Lead marker: where to aim at the nearest enemy ahead, inside gun range.
+    if (d.leadPip) {
+      let best: { s: ShipState; dist: number } | null = null;
+      for (const r of enemies) {
+        if ((r.s.arrival ?? 0) > 0) continue;
+        const dx = wrapDelta(r.s.x, own.x, W), dy = wrapDelta(r.s.y, own.y, H), dist = Math.hypot(dx, dy);
+        if (dist > range || Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - own.heading)) > (d.leadConeDeg * Math.PI) / 180) continue;
+        if (!best || dist < best.dist) best = { s: r.s, dist };
+      }
+      if (best) {
+        const v = shipVelocity(best.s);
+        let px = best.s.x, py = best.s.y;
+        for (let i = 0; i < 2; i++) { const t = Math.hypot(wrapDelta(px, own.x, W), wrapDelta(py, own.y, H)) / TUNE.weapon.bulletSpeed; px = best.s.x + v.vx * t; py = best.s.y + v.vy * t; }
+        const pip = this.toScreen(px, py), at = this.toScreen(best.s.x, best.s.y);
+        if (pip.visible && at.visible) {
+          g.lineStyle(1, 0xffd27a, 0.35).lineBetween(at.x, at.y, pip.x, pip.y);
+          g.lineStyle(2, 0xffd27a, 0.9).strokeCircle(pip.x, pip.y, 7);
+          g.fillStyle(0xffd27a, 0.9).fillCircle(pip.x, pip.y, 1.8);
+        }
+      }
+    }
+    // Enemies just off screen: red arrows on the edge, brighter when closer.
+    const m = 34, list = enemies.map((r) => { const dx = wrapDelta(r.s.x, own.x, W), dy = wrapDelta(r.s.y, own.y, H); return { r, dx, dy, dist: Math.hypot(dx, dy), at: this.toScreen(r.s.x, r.s.y) }; })
+      .filter((e) => e.dist <= d.offscreenRange && (!e.at.visible || e.at.x < m || e.at.x > w - m || e.at.y < m || e.at.y > h - m)).sort((a, b) => a.dist - b.dist).slice(0, d.offscreenMax);
+    for (const e of list) {
+      const a = Math.atan2(e.dy, e.dx), ca = Math.cos(a), sa = Math.sin(a);
+      const t = Math.min(Math.abs((w / 2 - m) / (ca || 1e-6)), Math.abs((h / 2 - m) / (sa || 1e-6)));
+      const x = w / 2 + ca * t, y = h / 2 + sa * t, s = 9, alpha = 0.45 + 0.5 * (1 - e.dist / Math.max(1, d.offscreenRange));
+      g.fillStyle(0xff6b6b, alpha).fillTriangle(x + ca * s, y + sa * s, x - ca * s * 0.6 - sa * s * 0.7, y - sa * s * 0.6 + ca * s * 0.7, x - ca * s * 0.6 + sa * s * 0.7, y - sa * s * 0.6 - ca * s * 0.7);
+    }
+    // Hits on us: a red arc on the side they came from.
+    const rr = ringR(own, me2.scale) * 1.55;
+    for (const x of this.hitFrom) {
+      const a = 1 - (now - x.at) / d.hitFromMs;
+      g.lineStyle(4, 0xff5a5a, 0.85 * a).beginPath();
+      g.arc(me2.x, me2.y, rr, x.angle - 0.45, x.angle + 0.45, false);
+      g.strokePath();
+    }
+    const kc = this.killConfirm;
+    if (kc && now - kc.at < d.killConfirmMs) {
+      const a = Math.min(1, (d.killConfirmMs - (now - kc.at)) / 400);
+      this.killText.setVisible(true).setText(`+1 KILL${kc.name ? ` · ${kc.name}` : ''}`).setPosition(me2.x, me2.y - rr - 18 - 10 * ((now - kc.at) / d.killConfirmMs)).setAlpha(a);
+    }
   }
 
   /**
@@ -1518,6 +1626,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawBaseMarkers(p, w, h);
     this.drawSiege(w, h);
     this.drawArena(w, h);
+    this.drawDogfightAids(w, h);
     const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution);
     this.tipActive=!!tip;
     if (this.planet === TUTORIAL && (this.net.death || this.net.extracted)) guide.hide();
@@ -1552,6 +1661,9 @@ export class FlightScene extends Phaser.Scene {
     intents.dashButton={x:b.x,y:b.y,hw:b.hw,hh:b.hh};
     intents.fireButton={x:fb.x,y:fb.y,hw:fb.hw,hh:fb.hh};
     flightControlFace(g,fb.x,fb.y,fr,intents.fire);
+    // Phone fire mode (owner, 6 December 2026): the button says when it is toggled on or on auto.
+    if(!this.fireModeText)this.fireModeText=text(this,0,0,'',10,'#c9d6e2').setOrigin(.5).setDepth(953);
+    const fm=intents.fireMode;this.fireModeText.setVisible(fm!=='hold').setPosition(fb.x,fb.y+fr+10).setText(fm==='toggle'?(intents.fireLatched?'FIRING · TAP TO STOP':'TAP TO FIRE'):(intents.autoFireReady?'AUTO · ON TARGET':'AUTO')).setColor(fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady?'#ffb4a8':'#c9d6e2');
     g.lineStyle(2,intents.fire?UI.uiDanger:0xeaf0f4,.9);g.strokeCircle(fb.x,fb.y,fr*.22);
     for(let i=0;i<4;i++){const a=i*Math.PI/2;g.lineBetween(fb.x+Math.cos(a)*fr*.32,fb.y+Math.sin(a)*fr*.32,fb.x+Math.cos(a)*fr*.48,fb.y+Math.sin(a)*fr*.48);}
     // No steering toggle on phones (owner, 14 November 2026): the stick is always the direction marker.

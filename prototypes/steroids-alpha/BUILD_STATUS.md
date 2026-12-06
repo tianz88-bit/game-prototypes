@@ -1,5 +1,7 @@
 ## Current milestone
 
+Dogfight QoL (owner, 6 December 2026): shorter bullet and missile range, missile counterplay (drones, mines), lead marker, hit/kill markers, off-screen enemy arrows, hit-direction arcs, kill confirmation, protection ring, camera look-ahead and phone FIRE modes (hold/toggle/auto). See HANDOFF 2026-12-06.
+
 Playtest party polish (owner, 4 December 2026): placeholder synthesized sound effects with a saved mute (Settings SOUND, M), an Arena Leave button and an Arena kill feed. See HANDOFF 2026-12-04.
 
 Handling epoch 8 (owner, 1 December 2026): mines track from 400 (was 260); fighters turn slower (Sparrow/Falcon 2.7, Bat 4.2); evolutions turn much slower (Battlecruiser 1.1, Missile Cruiser 0.9). See HANDOFF 2026-12-01.
@@ -73,6 +75,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- Dogfight aids checked in headless browsers: lead marker, edge arrows, look-ahead, AUTO label and Settings were seen; hit ticks, kill X, hit-direction arcs and the kill confirmation follow the same code paths but were not caught in a screenshot frame.
 
 - Sounds are synthesized placeholders; real sounds are still to be chosen. Headless checks confirm sounds start, but nobody has listened to them on real speakers yet.
 

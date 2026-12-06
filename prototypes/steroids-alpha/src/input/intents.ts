@@ -141,8 +141,20 @@ export class Intents {
   }
 
   /** Fire is held (keyboard Space or J, or a finger on the fire button). */
+  /** Phone FIRE button mode (owner, 6 December 2026): hold, toggle on/off, or auto-fire on a target. */
+  fireMode: 'hold' | 'toggle' | 'auto' = loadSave().fireMode ?? 'hold';
+  /** Toggle mode: firing until FIRE is tapped again. */
+  fireLatched = false;
+  /** Auto mode: the flight scene says whether aim help has something to shoot. */
+  autoFireReady = false;
+  setFireMode(mode: 'hold' | 'toggle' | 'auto'): void {
+    this.fireMode = mode;
+    this.fireLatched = false;
+    writeSave({ fireMode: mode });
+  }
   get fire(): boolean {
-    return this.firePointer !== null || this.mouseFire !== null || this.held.has(' ') || this.held.has('j');
+    const phone = this.touch && ((this.fireMode === 'toggle' && this.fireLatched) || (this.fireMode === 'auto' && this.autoFireReady));
+    return phone || this.firePointer !== null || this.mouseFire !== null || this.held.has(' ') || this.held.has('j');
   }
 
   attach(canvas: HTMLElement): void {
@@ -289,7 +301,8 @@ export class Intents {
       return;
     }
     if (hit(this.fireButton)) {
-      this.firePointer = e.pointerId;
+      if (this.fireMode === 'toggle') this.fireLatched = !this.fireLatched;
+      else this.firePointer = e.pointerId;
       return;
     }
     if (hit(this.schemeButton)) {
