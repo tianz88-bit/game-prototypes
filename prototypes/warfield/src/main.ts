@@ -4,7 +4,7 @@
 // cannot be reached, play falls back to the offline war.
 import * as THREE from 'three';
 import { bakeRubble } from './render/rubble';
-import { TUNE, VEHICLE_TYPES, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
+import { TUNE, VEHICLE_TYPES, unaimed, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
 import { BASES, buildMap, segRect, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
@@ -273,7 +273,7 @@ function loadoutAction(a: string) {
     sfx.click();
     return;
   }
-  if (what !== 'perk' && what !== 'skin') return;
+  if (what !== 'perk' && what !== 'skin' && what !== 'alt') return;
   const t = hud.loadoutTab;
   const need = unlockLevel(t, what, i);
   if (!Number.isFinite(need)) return;
@@ -334,7 +334,11 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
 /** Stick releases and taps waiting for this frame's snapshot (they need your vehicle and targets). */
 const fireQueue: string[] = [];
 /** After a trigger, the turret keeps aiming at the released point until the shot can leave. */
-let aimLock: { x: number; y: number; until: number } | null = null;
+/** A tap's aim, held a moment so the turret can come round. `id` follows a vehicle (a lock-on
+ *  missile has to keep its target in front while the lock builds). */
+let aimLock: { x: number; y: number; until: number; id?: number } | null = null;
+/** Your alternate weapon pick (0 standard, 1 the sidegrade), from the game state. */
+let myAlt = 0;
 /** The world point the dragged aim stick points at (what a release fires at). `locked` is always
  *  false now that aim snapping is gone (owner, 6 Dec 2026); the scene still accepts it. */
 let stickAim: { x: number; y: number; locked: boolean } | null = null;
@@ -344,7 +348,7 @@ let myStats: { key: string; st: VehicleStats } | null = null;
 function myWeapons(me: VVehicle): [WeaponStats & { key: WeaponKey }, WeaponStats & { key: WeaponKey }] {
   const key = `${me.type}:${me.perk}:${me.cmd}`;
   if (myStats?.key !== key) myStats = { key, st: loadoutStats(me.type, me.perk, me.cmd) };
-  return [weaponOf(myStats.st, 0), weaponOf(myStats.st, 1)];
+  return [weaponOf(myStats.st, 0), weaponOf(myStats.st, 1, myAlt)];
 }
 
 /** How far an aim stick throws: aimed weapons land where the stick says (from the dead zone's edge
@@ -403,6 +407,8 @@ function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot,
   };
   for (const v of snap.vehicles) {
     if (v.side === st.me.side) continue;
+    // Enemy smoke hides what is inside it from tap targeting (aim by hand to shoot into it).
+    if (v.type !== 'heli' && snap.smokes.some((m) => m.side === v.side && Math.hypot(m.x - v.x, m.y - v.y) < TUNE.smoke.radius)) continue;
     const recent = (threats.get(v.id) ?? -1e9) > now - 4000;
     consider(v.x, v.y, v.type === 'heli' ? W.vsAir : W.vsGround, v.hp, recent, v.id === tapTarget, v.type === 'heli', v.id);
   }
@@ -426,8 +432,9 @@ function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, s
   if (st.me.ammo[slot] < 1) { sfx.dry(); return; }
   let at: { x: number; y: number } | null = null;
   if (a.startsWith('fire:')) at = stickAim;
-  else if (!W.mine) at = autoTarget(me, W, st, snap, now) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
-  if (at) aimLock = { x: at.x, y: at.y, until: now + 2000 };
+  else if (!unaimed(W)) at = autoTarget(me, W, st, snap, now) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
+  // A lock-on missile keeps the aim on the tapped aircraft until it locks and fires.
+  if (at) aimLock = W.lockSec > 0 && tapTarget ? { x: at.x, y: at.y, until: now + (W.lockSec + 1) * 1000, id: tapTarget } : { x: at.x, y: at.y, until: now + 2000 };
   source.trigger(slot);
 }
 
@@ -444,7 +451,11 @@ function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: n
       const reach = stickReach(W, intents.aimMag);
       ax = meX + d.x * reach; ay = meY + d.y * reach;
       stickAim = { x: ax, y: ay, locked: false };
-    } else if (aimLock && now < aimLock.until) { ax = aimLock.x; ay = aimLock.y; }
+    } else if (aimLock && now < aimLock.until) {
+      const t = aimLock.id ? snap?.vehicles.find((v) => v.id === aimLock!.id) : undefined;
+      if (t) { aimLock.x = t.x; aimLock.y = t.y; }
+      ax = aimLock.x; ay = aimLock.y;
+    }
     else if (Math.hypot(mv.x, mv.y) > 0.1) { ax = meX + mv.x * 20; ay = meY + mv.y * 20; }
   } else if (intents.aimScreen) {
     const r = renderer.domElement.getBoundingClientRect();
@@ -470,6 +481,7 @@ function frame(t?: number) {
   for (const a of drainActions()) handleAction(a);
 
   const st = source.state();
+  myAlt = st?.me.alt ?? 0;
   const snap = source.sample(now);
   const me = st && snap ? snap.vehicles.find((v) => v.id === st.me.vehicle) : undefined;
   if (me) {

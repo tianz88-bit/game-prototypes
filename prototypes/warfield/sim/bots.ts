@@ -2,7 +2,7 @@
 // through the same PlayerInput a human sends: pick a point to fight for, follow the flow field
 // there (helis fly straight), and shoot the best target their weapon can hurt.
 import { BASES, type Side } from './map';
-import { TUNE, VEHICLE_TYPES, pipDamage, type Slot, type VehicleType, type WeaponStats } from './tune';
+import { TUNE, VEHICLE_TYPES, pipDamage, unaimed, type Slot, type VehicleType, type WeaponStats } from './tune';
 import { frontPoint, type Player, type PlayerInput, type Vehicle, type World } from './world';
 
 export interface Brain {
@@ -89,7 +89,8 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
   }
   // Target and weapon: the enemy one of its loaded weapons hurts most per pip, weighed by distance.
   // Mines are not aimed: they are dropped below.
-  const slots: Slot[] = v.ws[1].ammo >= 1 && !v.wpn[1].mine ? [0, 1] : [0];
+  // Mines, smoke and squad drops are not aimed: they are used below.
+  const slots: Slot[] = v.ws[1].ammo >= 1 && !unaimed(v.wpn[1]) ? [0, 1] : [0];
   let tx = NaN, ty = NaN, tvx = 0, tvy = 0, bestScore = 0, tDist = Infinity, slot = 0 as Slot;
   const consider = (o: Vehicle | 'creep', x: number, y: number, vx: number, vy: number) => {
     const d = Math.hypot(x - v.x, y - v.y);
@@ -156,10 +157,14 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
     ax = v.x + Math.cos(h) * 20; ay = v.y + Math.sin(h) * 20;
   }
   // Mine layers drop mines when an enemy ground vehicle comes close, or now and then on a point they hold.
-  if (v.wpn[1].mine && v.ws[1].ammo >= 1) {
+  const W1 = v.wpn[1];
+  if (unaimed(W1) && v.ws[1].ammo >= 1) {
     let near = false;
     for (const o of w.vehicles.values()) if (o.side !== v.side && o.type !== 'heli' && Math.hypot(o.x - v.x, o.y - v.y) < 30) { near = true; break; }
-    if (near || (toPt < TUNE.capture.radius && w.rng() < 0.01)) alt = true;
+    // Smoke when hurt with an enemy close; a squad when near a point; mines as before.
+    if (W1.smoke) alt = (near || hasTarget) && v.hp < v.maxHp * 0.6;
+    else if (W1.squad) alt = toPt < TUNE.capture.radius * 2.5;
+    else if (near || (toPt < TUNE.capture.radius && w.rng() < 0.01)) alt = true;
   }
   return { mx, my, ax, ay, fire, alt };
 }

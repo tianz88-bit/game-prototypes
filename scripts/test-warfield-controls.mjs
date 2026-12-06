@@ -176,12 +176,14 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     return `redeployed; draw calls on high ${hi.drawCalls}, ${hi.triangles} tris, ${hi.puffs} puffs`;
   });
 
-  // Loadout screen (L, or the menu's Loadout row): panel 420 x 394, centred. Perk rows start at
-  // panel y + 110, 38 apart, 34 tall; the three shape buttons sit at panel y + 286, 38 tall.
-  const lp = { x: (W - 420) / 2, y: (H - 394) / 2 };
+  // Loadout screen (L, or the menu's Loadout row): panel 420 x 464, centred. Perk rows start at
+  // panel y + 110, 38 apart, 34 tall; the two alternate weapon cards sit at panel y + 286, 42 tall;
+  // the three shape buttons at panel y + 356, 38 tall.
+  const lp = { x: (W - 420) / 2, y: (H - 464) / 2 };
   const perkRow = (i) => [W / 2, lp.y + 110 + i * 38 + 17];
-  const sw = (420 - 32 - 12) / 3;
-  const skinBtn = (i) => [lp.x + 16 + i * (sw + 6) + sw / 2, lp.y + 286 + 19];
+  const sw = (420 - 32 - 12) / 3, aw = (420 - 32 - 6) / 2;
+  const skinBtn = (i) => [lp.x + 16 + i * (sw + 6) + sw / 2, lp.y + 356 + 19];
+  const altBtn = (i) => [lp.x + 16 + i * (aw + 6) + aw / 2, lp.y + 286 + 21];
   await check('loadout: locked picks stay locked; unlocked perk and shape are used and kept', async () => {
     await page.keyboard.press('KeyL');
     await page.waitForTimeout(150);
@@ -189,8 +191,10 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(s.loadoutOpen, 'L opens the loadout screen');
     assert.equal(s.level, 1);
     await page.mouse.click(...perkRow(1));
+    await page.mouse.click(...altBtn(1));
     await page.waitForTimeout(120);
     assert.equal((await state(page)).loadout.perk, 0, 'a locked perk is not picked at level 1');
+    assert.equal((await state(page)).loadout.alt, 0, 'nor the locked sidegrade weapon');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(120);
     assert.ok(!(await state(page)).loadoutOpen, 'Esc closes it');
@@ -207,11 +211,13 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     await page.waitForTimeout(150);
     await page.mouse.click(...perkRow(2));
     await page.mouse.click(...skinBtn(2));
+    await page.mouse.click(...altBtn(1));
     await page.waitForTimeout(150);
     await shot(page, 'warfield-loadout.png');
     s = await state(page);
     assert.equal(s.loadout.perk, 2);
     assert.equal(s.loadout.skin, 2);
+    assert.equal(s.loadout.alt, 1, 'sidegrade weapon picked');
     await page.reload();
     await waitFor(page, (x) => x.state?.me.vehicle > 0, 'reload spawn 2');
     s = await state(page);
@@ -220,7 +226,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     s = await waitFor(page, (x) => x.mine, 'my vehicle in the snapshot');
     assert.equal(s.mine.perk, 2, 'the deployed vehicle carries the perk');
     assert.equal(s.mine.skin, 2, 'and the shape');
-    return `level ${s.level}, ${s.loadout.type} perk ${s.loadout.perk} shape ${s.loadout.skin}`;
+    assert.equal(s.state.me.alt, 1, 'and the sidegrade weapon');
+    return `level ${s.level}, ${s.loadout.type} perk ${s.loadout.perk} shape ${s.loadout.skin} alt ${s.state.me.alt}`;
   });
 
   // Commander screen (C, or the menu's Commander row): panel min(480, W-16) wide, h = 64 + 4 * 66 + 80,

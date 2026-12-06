@@ -15,8 +15,8 @@ import { VERSION_STAMP } from '../version.generated';
 import { STICK_R, sticks } from '../input/intents';
 import type { GameState, Snapshot } from '../view';
 import { SIDE_COL } from './scene3d';
-import { MAX_LEVEL, SKIN_NAMES, UNLOCKS, levelOf, perkSummary, unlockLevel, unlockName, type ProgressState } from '../progress';
-import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, weaponOf, type WeaponStats } from '../../sim/tune';
+import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, perkSummary, unlockLevel, unlockName, type ProgressState } from '../progress';
+import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, unaimed, weaponOf, type WeaponStats } from '../../sim/tune';
 import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
 import { shapePath } from './shapes';
 import { fill, hasUi, loadUiArt, nine, onUiArt, sprite, spriteAt, sweep, uiTexture, UI_TINT, type UiName } from './uiArt';
@@ -529,7 +529,7 @@ export class Hud {
       if (lo) {
         const perk = perkDef(st.me.choice, lo.perk)?.name ?? 'No perk';
         const cmd = COMMANDERS[st.me.commander] ?? COMMANDERS[0];
-        const text = `${cmd.name} (${cmd.role}) · ${perk} · ${SKIN_NAMES[st.me.choice][lo.skin]} shape`;
+        const text = `${cmd.name} (${cmd.role}) · ${perk} · ${altName(st.me.choice, lo.alt)} · ${SKIN_NAMES[st.me.choice][lo.skin]} shape`;
         this.label(mid, y + ch + 8, text, 12, 'rgba(255,255,255,0.85)', 'center');
         const r = { x: mid - 126, y: y + ch + 26, w: 120, h: 26 };
         this.card(r, 'Loadout', '', false, true);
@@ -778,9 +778,11 @@ export class Hud {
   private weaponWidget(st: GameState, meV: { type: VehicleType; perk: number; cmd: number }, touch: boolean, small: boolean, bottom: number) {
     const c = this.ctx, W = this.w, H = this.h;
     const ls = loadoutStats(meV.type, meV.perk, meV.cmd);
-    const wpn = [weaponOf(ls, 0), weaponOf(ls, 1)];
+    const wpn = [weaponOf(ls, 0), weaponOf(ls, 1, st.me.alt)];
     const ammo = st.me.ammo;
-    const key = `${Math.floor(ammo[0])}:${Math.floor(ammo[1])}`;
+    // A lock-on missile shows its lock instead of a reload time while it has a pip.
+    const lockText = wpn[1].lockSec > 0 && ammo[1] >= 1 ? (st.me.lock ? (st.me.lockT >= 1 ? 'LOCKED' : `lock ${Math.floor(st.me.lockT * 10) * 10}%`) : 'no lock') : '';
+    const key = `${Math.floor(ammo[0])}:${Math.floor(ammo[1])}:${lockText}`;
     if (key !== this.lastPips) { this.lastPips = key; this.dirty = true; }
     // Weapon rows on the right. Desktop: both, bottom-right. Phone: the main weapon only, above the
     // alternate weapon's button (which shows its own ammo).
@@ -789,7 +791,7 @@ export class Hud {
     const keys = touch ? ['', ''] : ['LMB', 'RMB'];
     for (let i = 0; i < (touch ? 1 : 2); i++) {
       const Wp = wpn[i], y = touch ? cy - r - 34 : bottom - (2 - i) * 18;
-      const rw = touch ? 140 : 180, x0 = W - 8 - rw;
+      const rw = touch ? 152 : 210, x0 = W - 8 - rw;
       const name = `${keys[i] ? keys[i] + ' ' : ''}${Wp.name}`;
       if (!nine(c, 'weapon-row', x0, y - 2, rw, 18)) {
         c.fillStyle = 'rgba(20,24,30,0.55)';
@@ -798,8 +800,8 @@ export class Hud {
       this.label(x0 + 6, y, name, 11, i ? '#ffc29a' : '#ffffff', 'left');
       const pw = Wp.mag > 4 ? 9 : 14;
       this.pips(x0 + rw - 78, y + 3, Wp, ammo[i], pw, 8);
-      const t = this.refillText(Wp, ammo[i]);
-      if (t) this.label(x0 + rw - 6, y, t, 10, 'rgba(255,255,255,0.8)', 'right');
+      const t = (i === 1 && lockText) || this.refillText(Wp, ammo[i]);
+      if (t) this.label(x0 + rw - 6, y, t, 10, t === 'LOCKED' ? '#A6F03A' : 'rgba(255,255,255,0.8)', 'right');
     }
     if (!touch) return;
     // Phone: the alternate weapon's button. Press and drag to aim, release to fire; tap: nearest target.
@@ -813,7 +815,7 @@ export class Hud {
     c.strokeStyle = ready ? '#ff9a5a' : 'rgba(255,255,255,0.3)'; c.lineWidth = 3;
     c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (a >= A.mag ? 1 : a % 1)); c.stroke();
     const pw = A.mag > 4 ? 6 : 9;
-    const t = this.refillText(A, a);
+    const t = lockText || this.refillText(A, a);
     if (art) {
       // The sprite carries the icon: pips low inside the button, the weapon name underneath.
       this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + r * 0.5, A, a, pw, 6);
@@ -821,7 +823,7 @@ export class Hud {
     } else {
       this.fitText(A.name, cx - r + 4, cy - 12, r * 2 - 8, 10, 600, '#ffffff', 'center');
       this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + 4, A, a, pw, 7);
-      this.label(cx, cy + r + 4, t || (A.mine ? 'tap: drop' : 'drag · tap'), 10, '#ffffff', 'center');
+      this.label(cx, cy + r + 4, t || (unaimed(A) ? 'tap: use' : 'drag · tap'), 10, '#ffffff', 'center');
     }
     // A generous touch margin: a near miss used to start the main aim stick and fire the main gun.
     const pad = 16;
@@ -871,7 +873,7 @@ export class Hud {
     y += extra;
     const text: Record<string, string> = {
       resume: 'Resume',
-      loadout: 'Loadout: perks and shapes',
+      loadout: 'Loadout: perks, weapons, shapes',
       commander: `Commander: ${COMMANDERS[this.myCommander]?.name ?? '?'}`,
       sound: `Sound: ${this.settings.sound ? 'On' : 'Off'}`,
       quality: `Graphics: ${this.settings.quality === 'high' ? 'High (shadows)' : 'Low (faster)'}`,
@@ -996,7 +998,11 @@ export class Hud {
     const lo = prog.loadouts[t];
     const pw = Math.min(420, W - 16);
     const rowH = small ? 30 : 34;
-    const ph = 96 + (PERKS_PER_VEHICLE + 1) * (rowH + 4) + 30 + (small ? 1 : 0) * 0 + (rowH + 8) + 74;
+    // Short screens (a landscape phone) lay the perks out two to a row so the panel fits.
+    const cols = H < 520 ? 2 : 1;
+    const perkH = cols === 2 ? rowH + 8 : rowH;
+    const perkRows = Math.ceil((PERKS_PER_VEHICLE + 1) / cols);
+    const ph = 96 + perkRows * (perkH + 4) + 30 + (rowH + 8) + 74 + 24 + (rowH + 12);
     const p = { x: (W - pw) / 2, y: Math.max(4, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
     this.panelBg(p, 0.94);
@@ -1016,16 +1022,30 @@ export class Hud {
     // Perk slot.
     this.label(p.x + 16, y, 'Perk (one slot, each trades something)', 11, 'rgba(255,255,255,0.7)', 'left');
     y += 16;
+    const cw = (p.w - 32 - (cols - 1) * 6) / cols;
     for (let i = 0; i <= PERKS_PER_VEHICLE; i++) {
       const need = unlockLevel(t, 'perk', i);
       const locked = need > level;
-      const r = { x: p.x + 16, y, w: p.w - 32, h: rowH };
+      const r = { x: p.x + 16 + (i % cols) * (cw + 6), y, w: cw, h: perkH };
       const name = i === 0 ? 'No perk' : perkDef(t, i)?.name ?? '?';
-      this.option(r, name, locked ? `Unlocks at level ${need}` : perkSummary(t, i), i === lo.perk, locked, small);
+      this.option(r, name, locked ? `Unlocks at level ${need}` : perkSummary(t, i), i === lo.perk, locked, small, cols === 2);
       this.buttons.push({ r, a: `lo:perk:${i}` });
-      y += rowH + 4;
+      if (i % cols === cols - 1 || i === PERKS_PER_VEHICLE) y += perkH + 4;
     }
     y += 8;
+
+    // Alternate weapon: the standard one or the sidegrade (owner, 6 Dec 2026).
+    this.label(p.x + 16, y, 'Alternate weapon (sidegrade)', 11, 'rgba(255,255,255,0.7)', 'left');
+    y += 16;
+    const aw = (p.w - 32 - (ALTS_PER_VEHICLE - 1) * 6) / ALTS_PER_VEHICLE;
+    for (let i = 0; i < ALTS_PER_VEHICLE; i++) {
+      const need = unlockLevel(t, 'alt', i);
+      const locked = need > level;
+      const r = { x: p.x + 16 + i * (aw + 6), y, w: aw, h: rowH + 8 };
+      this.option(r, altName(t, i), locked ? `Unlocks at level ${need}` : ALT_BLURB[altKey(t, i)] ?? '', i === lo.alt, locked, small, true);
+      this.buttons.push({ r, a: `lo:alt:${i}` });
+    }
+    y += rowH + 20;
 
     // Shape skin (team colour stays).
     this.label(p.x + 16, y, 'Shape (team colour stays)', 11, 'rgba(255,255,255,0.7)', 'left');

@@ -3,6 +3,7 @@
 import type { Side } from '../sim/map';
 import { TUNE, type VehicleType } from '../sim/tune';
 import { World, type PlayerInput, type WorldEvent } from '../sim/world';
+import { lockOf } from '../sim/protocol';
 import { SnapshotBuffer, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from './view';
 import type { Campaign } from '../sim/campaign';
 
@@ -22,7 +23,7 @@ export class LocalGame implements GameSource {
     // The war is already happening when the player arrives.
     this.world.warmUp(TUNE.round.warmupSeconds);
     const p = this.world.addPlayer('You', false);
-    p.choice = choice.type; p.perk = choice.perk; p.skin = choice.skin; p.commander = choice.commander;
+    p.choice = choice.type; p.perk = choice.perk; p.skin = choice.skin; p.commander = choice.commander; p.alt = choice.alt;
     this.playerId = p.id;
     this.reset = buildingState(this.world);
     this.buf.push(this.snapshot(0));
@@ -60,6 +61,7 @@ export class LocalGame implements GameSource {
       vehicles: [...w.vehicles.values()].map((v) => ({ id: v.id, side: v.side, type: v.type, player: v.player, x: v.x, y: v.y, heading: v.heading, turret: v.turret, hp: v.hp / v.maxHp, perk: v.perk, skin: v.skin, cmd: v.cmd, active: v.abilityLeft > 0 })),
       creeps: [...w.creeps.values()].map((c) => ({ id: c.id, side: c.side, x: c.x, y: c.y, heading: c.heading, moving: c.moving })),
       mines: w.mines.map((m) => ({ id: m.id, side: m.side, x: m.x, y: m.y, armed: w.tick >= m.armAt })),
+      smokes: w.smokes.map((m) => ({ id: m.id, side: m.side, x: m.x, y: m.y, left: (m.until - w.tick) / w.hz })),
     };
   }
 
@@ -73,7 +75,7 @@ export class LocalGame implements GameSource {
 
   choose(l: Loadout) {
     const p = this.world.players.get(this.playerId);
-    if (p) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; p.commander = l.commander; }
+    if (p) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; p.commander = l.commander; p.alt = l.alt; }
   }
 
   sample(): Snapshot | null {
@@ -93,7 +95,7 @@ export class LocalGame implements GameSource {
       winner: w.winner,
       round: w.round,
       overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / w.hz) : 0,
-      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / w.hz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0, ammo: [mine?.ws[0].ammo ?? 0, mine?.ws[1].ammo ?? 0] },
+      me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / w.hz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0, ammo: [mine?.ws[0].ammo ?? 0, mine?.ws[1].ammo ?? 0], alt: p.alt, ...(mine ? lockOf(mine) : { lock: 0, lockT: 0 }) },
       humans,
       online: false,
       campaign: w.campaign,

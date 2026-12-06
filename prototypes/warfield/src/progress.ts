@@ -1,8 +1,9 @@
-// Progression (BRIEF.md v5 scope step 3): XP and levels unlock vehicle perks and shape skins.
+// Progression (BRIEF.md v5 scope step 3): XP and levels unlock vehicle perks, shape skins and a
+// sidegrade alternate weapon per vehicle (owner, 6 Dec 2026).
 // No accounts (out of scope), so progress lives in this browser, in the prototype's one save key.
 // XP comes from what the player did, read from the same world events everyone receives: vehicle
 // and infantry kills, points captured while on them, and the round result.
-import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, perkDef, type VehicleType } from '../sim/tune';
+import { ALTS_PER_VEHICLE, TUNE, VEHICLE_NAMES, VEHICLE_TYPES, perkDef, stats, weapon, type VehicleType, type WeaponKey } from '../sim/tune';
 import type { Loadout } from './view';
 import type { PointDef, Side } from '../sim/map';
 import type { WorldEvent } from '../sim/world';
@@ -14,13 +15,15 @@ export const SKIN_NAMES: Record<VehicleType, string[]> = {
   aa: ['Standard', 'Quad Gun', 'Skyguard'],
 };
 
-export interface Unlock { level: number; type: VehicleType; kind: 'perk' | 'skin'; index: number }
+export type UnlockKind = 'perk' | 'skin' | 'alt';
+export interface Unlock { level: number; type: VehicleType; kind: UnlockKind; index: number }
 
 /** The unlock track: level 2 onward, one unlock per level, cycling through the vehicles. */
 export const UNLOCKS: Unlock[] = (() => {
   const out: Unlock[] = [];
   let level = 2;
-  const steps: [Unlock['kind'], number][] = [['perk', 1], ['skin', 1], ['perk', 2], ['skin', 2], ['perk', 3]];
+  // The sidegrade alternate weapons come third, at levels 10 to 13.
+  const steps: [Unlock['kind'], number][] = [['perk', 1], ['skin', 1], ['alt', 1], ['perk', 2], ['skin', 2], ['perk', 3]];
   for (const [kind, index] of steps) for (const type of VEHICLE_TYPES) out.push({ level: level++, type, kind, index });
   return out;
 })();
@@ -35,16 +38,37 @@ export function levelOf(xp: number): { level: number; into: number; need: number
   return { level, into: level >= MAX_LEVEL ? 0 : left, need: level >= MAX_LEVEL ? 0 : levelCost(level) };
 }
 
-export function unlockLevel(type: VehicleType, kind: 'perk' | 'skin', index: number): number {
+export function unlockLevel(type: VehicleType, kind: UnlockKind, index: number): number {
   if (index === 0) return 1;
   return UNLOCKS.find((u) => u.type === type && u.kind === kind && u.index === index)?.level ?? Infinity;
 }
 
 export function unlockName(u: Unlock): string {
+  if (u.kind === 'alt') return `${VEHICLE_NAMES[u.type]} weapon: ${altName(u.type, u.index)}`;
   return u.kind === 'perk'
     ? `${VEHICLE_NAMES[u.type]} perk: ${perkDef(u.type, u.index)?.name ?? '?'}`
     : `${VEHICLE_NAMES[u.type]} shape: ${SKIN_NAMES[u.type][u.index]}`;
 }
+
+/** A vehicle's alternate weapon key: 0 the standard one, 1 the sidegrade. */
+export function altKey(type: VehicleType, alt: number): WeaponKey {
+  const st = stats(type);
+  return (alt === 1 ? st.alt2 : st.alt) as WeaponKey;
+}
+export function altName(type: VehicleType, alt: number): string {
+  return weapon(altKey(type, alt)).name;
+}
+/** One line on what each alternate weapon does, for the loadout screen. */
+export const ALT_BLURB: Partial<Record<WeaponKey, string>> = {
+  hmg: 'Bursts vs infantry, helis',
+  smoke: 'Allies inside take less damage',
+  atm: 'Heavy missile vs armour',
+  squaddrop: '4 infantry to nearest point',
+  rockets: 'Area salvo vs ground',
+  aamissile: 'Quick lock, short, vs helis',
+  mines: 'AT mines behind you',
+  sam: 'Slow lock, long, vs helis',
+};
 
 /** "+20% armour, -12% speed" for a perk. */
 export function perkSummary(type: VehicleType, perk: number): string {
@@ -64,10 +88,11 @@ export function perkSummary(type: VehicleType, perk: number): string {
   return parts.join(', ');
 }
 
-export interface ProgressState { xp: number; loadouts: Record<VehicleType, { perk: number; skin: number }> }
+export interface ProgressState { xp: number; loadouts: Record<VehicleType, { perk: number; skin: number; alt: number }> }
 
 export function defaultProgress(): ProgressState {
-  return { xp: 0, loadouts: { tank: { perk: 0, skin: 0 }, apc: { perk: 0, skin: 0 }, heli: { perk: 0, skin: 0 }, aa: { perk: 0, skin: 0 } } };
+  const lo = () => ({ perk: 0, skin: 0, alt: 0 });
+  return { xp: 0, loadouts: { tank: lo(), apc: lo(), heli: lo(), aa: lo() } };
 }
 
 /** Clean a stored progress blob: unknown or locked picks fall back to the standard loadout. */
@@ -77,17 +102,18 @@ export function parseProgress(raw: unknown): ProgressState {
   const r = raw as Record<string, unknown>;
   out.xp = typeof r.xp === 'number' && Number.isFinite(r.xp) && r.xp > 0 ? Math.floor(r.xp) : 0;
   const level = levelOf(out.xp).level;
-  const lo = (r.loadouts ?? {}) as Record<string, { perk?: unknown; skin?: unknown }>;
+  const lo = (r.loadouts ?? {}) as Record<string, { perk?: unknown; skin?: unknown; alt?: unknown }>;
   for (const t of VEHICLE_TYPES) {
-    const perk = Number(lo[t]?.perk), skin = Number(lo[t]?.skin);
+    const perk = Number(lo[t]?.perk), skin = Number(lo[t]?.skin), alt = Number(lo[t]?.alt);
     if (Number.isInteger(perk) && unlockLevel(t, 'perk', perk) <= level) out.loadouts[t].perk = perk;
     if (Number.isInteger(skin) && unlockLevel(t, 'skin', skin) <= level) out.loadouts[t].skin = skin;
+    if (Number.isInteger(alt) && alt < ALTS_PER_VEHICLE && unlockLevel(t, 'alt', alt) <= level) out.loadouts[t].alt = alt;
   }
   return out;
 }
 
 export function loadoutFor(p: ProgressState, type: VehicleType, commander: number): Loadout {
-  return { type, perk: p.loadouts[type].perk, skin: p.loadouts[type].skin, commander };
+  return { type, perk: p.loadouts[type].perk, skin: p.loadouts[type].skin, commander, alt: p.loadouts[type].alt };
 }
 
 export interface XpGain { xp: number; reason: string }

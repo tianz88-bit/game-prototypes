@@ -25,11 +25,20 @@ export function weapon(key: WeaponKey): WeaponStats {
 }
 
 /** A vehicle's weapon in a slot, with the vehicle's multipliers (perk, commander) applied:
- *  damage, refill time (reloadSec) and range. */
-export function weaponOf(st: VehicleStats, slot: Slot): WeaponStats & { key: WeaponKey } {
-  const key = (slot === 0 ? st.main : st.alt) as WeaponKey;
+ *  damage, refill time (reloadSec) and range. `alt` picks the alternate weapon: 0 the standard
+ *  one, 1 the unlockable sidegrade (`alt2`). */
+export function weaponOf(st: VehicleStats, slot: Slot, alt = 0): WeaponStats & { key: WeaponKey } {
+  const key = (slot === 0 ? st.main : alt === 1 ? st.alt2 : st.alt) as WeaponKey;
   const w = weapon(key);
   return { ...w, key, damage: w.damage * st.damage, refillSec: w.refillSec * st.reloadSec, range: w.range * st.range };
+}
+
+/** Alternate weapons a vehicle can carry: 0 standard, 1 the sidegrade. */
+export const ALTS_PER_VEHICLE = 2;
+
+/** Weapons that are not aimed: mines, smoke and the squad drop act where the vehicle is. */
+export function unaimed(w: WeaponStats): boolean {
+  return !!(w.mine || w.smoke || w.squad);
 }
 
 /** Damage one ammo pip can do against a target class: what bots weigh and the HUD compares. */

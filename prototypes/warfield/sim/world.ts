@@ -11,7 +11,7 @@ import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } f
 import { Nav } from './nav';
 import { makeRng } from './rng';
 import {
-  PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, weapon, weaponOf,
+  ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, unaimed, weapon, weaponOf,
   type Slot, type VehicleStats, type VehicleType, type WeaponKey, type WeaponStats,
 } from './tune';
 import { COMMANDER_COUNT, abilityTimes, commanderKey, loadoutStats } from './commanders';
@@ -31,8 +31,13 @@ export interface PlayerInput {
 }
 
 /** One weapon slot's state: ammo pips (fractional while refilling), the gap before the next pip,
- *  the rounds left in the burst being fired, and a queued trigger (ticks it stays queued). */
-export interface WeaponState { ammo: number; gap: number; burst: number; burstT: number; queued: number }
+ *  the rounds left in the burst being fired, a queued trigger (ticks it stays queued), and for a
+ *  lock-on missile the aircraft it is locking (0 none) and how long it has held it (s). */
+export interface WeaponState { ammo: number; gap: number; burst: number; burstT: number; queued: number; lock: number; lockT: number }
+
+/** A tank's smoke screen: friendly vehicles inside take less damage, and enemy tap-targeting
+ *  does not lock into it. */
+export interface Smoke { id: number; side: Side; x: number; y: number; until: number }
 
 export interface Mine { id: number; side: Side; owner: number; player: number; x: number; y: number; armAt: number; until: number }
 
@@ -68,6 +73,9 @@ export interface Vehicle {
   abilityLeft: number;
   /** Enemy vehicles already rammed during this Ram shield. */
   rammed: number[];
+  /** Alternate weapon picked (0 standard, 1 the sidegrade), and the squad an APC last dropped. */
+  alt: number;
+  squadId: number;
 }
 
 export interface Creep {
@@ -85,6 +93,8 @@ export interface Creep {
   moving: boolean;
   /** Squad id: a wave spawns as squads of `creeps.squadSize` that share a goal and keep together. */
   squad: number;
+  /** A dropped squad heads for this point (index) until it holds it; -1 for wave infantry. */
+  pin: number;
 }
 
 export interface Shot {
@@ -115,9 +125,11 @@ export interface Player {
   bot: boolean;
   vehicle: number;
   choice: VehicleType;
-  /** Loadout for the chosen vehicle: perk (0 none, 1..3) and shape skin (0..2). */
+  /** Loadout for the chosen vehicle: perk (0 none, 1..3), shape skin (0..2) and alternate
+   *  weapon (0 standard, 1 the sidegrade). */
   perk: number;
   skin: number;
+  alt: number;
   /** Commander (0..7), applied from the next deploy, and a pending ability press. */
   commander: number;
   wantAbility: boolean;
@@ -138,6 +150,8 @@ export type WorldEvent =
   | { k: 'rear'; x: number; y: number; by: number }
   | { k: 'ability'; v: number; c: number; side: Side; x: number; y: number }
   | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number; j?: 1 }
+  | { k: 'squad'; side: Side; x: number; y: number }
+  | { k: 'smoke'; side: Side; x: number; y: number }
   | { k: 'boom'; x: number; y: number; size: number; air: boolean }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
   | { k: 'bhit'; id: number; hp: number }
@@ -174,6 +188,7 @@ export class World {
   creeps = new Map<number, Creep>();
   shots: Shot[] = [];
   mines: Mine[] = [];
+  smokes: Smoke[] = [];
   players = new Map<number, Player>();
   events: WorldEvent[] = [];
   /** Ticks until each side's next creep wave. */
@@ -225,6 +240,7 @@ export class World {
     this.creeps.clear();
     this.shots = [];
     this.mines = [];
+    this.smokes = [];
     this.phase = 'battle';
     this.winner = 0;
     this.waveIn = { 1: 0, 2: this.sec(TUNE.creeps.waveIntervalSec / 2) };
@@ -248,7 +264,7 @@ export class World {
     const humans = (s: Side) => [...this.players.values()].filter((p) => p.side === s && !p.bot).length;
     const s: Side = side ?? (humans(1) <= humans(2) ? 1 : 2);
     const p: Player = {
-      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', perk: 0, skin: 0, commander: 0, wantAbility: false, respawnAt: this.tick,
+      id: this.nextPlayer++, name, side: s, bot, vehicle: 0, choice: 'tank', perk: 0, skin: 0, alt: 0, commander: 0, wantAbility: false, respawnAt: this.tick,
       diedX: NaN, diedY: NaN, input: { mx: 0, my: 0, ax: 0, ay: 0, fire: false, alt: false }, brain: bot ? newBrain() : null, kills: 0, deaths: 0,
     };
     this.players.set(p.id, p);
@@ -304,7 +320,8 @@ export class World {
     // An empty weapon ignores the pull (it used to stay queued and fire on its own once a pip
     // refilled). It returns false so the client can play a dry click.
     if (!v || v.ws[slot].ammo < 1) return false;
-    v.ws[slot].queued = this.sec(2);
+    // A lock-on missile waits for its lock: the pull stays queued for the lock time and a bit more.
+    v.ws[slot].queued = this.sec(Math.max(2, v.wpn[slot].lockSec + 1));
     return true;
   }
 
@@ -342,6 +359,7 @@ export class World {
     this.stepCreeps(dt);
     this.stepShots(dt);
     this.stepMines();
+    if (this.smokes.length) this.smokes = this.smokes.filter((m) => this.tick < m.until);
     this.stepPoints(dt);
     this.stepTickets(dt);
     if (this.navDirty && this.tick - this.navAt >= this.sec(TUNE.props.navRebuildSec)) this.rebuildNav(false);
@@ -356,6 +374,7 @@ export class World {
         // Bots run varied loadouts too, so the battlefield shows every perk and shape.
         p.perk = Math.floor(this.rng() * (PERKS_PER_VEHICLE + 1));
         p.skin = Math.floor(this.rng() * SKINS_PER_VEHICLE);
+        p.alt = Math.floor(this.rng() * ALTS_PER_VEHICLE);
         p.commander = Math.floor(this.rng() * COMMANDER_COUNT);
       }
       const at = this.spawnSpot(p);
@@ -363,8 +382,8 @@ export class World {
       const v: Vehicle = {
         id: this.id(), side: p.side, type: p.choice, player: p.id, x: at.x, y: at.y, vx: 0, vy: 0, speed: 0,
         heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, maxHp: st.hp,
-        wpn: [weaponOf(st, 0), weaponOf(st, 1)], ws: [newWeaponState(st, 0), newWeaponState(st, 1)], combatAt: -9999,
-        perk: p.perk, skin: p.skin, st, cmd: p.commander, abilityCd: 0, abilityLeft: 0, rammed: [],
+        wpn: [weaponOf(st, 0), weaponOf(st, 1, p.alt)], ws: [newWeaponState(st, 0, 0), newWeaponState(st, 1, p.alt)], combatAt: -9999,
+        perk: p.perk, skin: p.skin, st, cmd: p.commander, abilityCd: 0, abilityLeft: 0, rammed: [], alt: p.alt, squadId: 0,
       };
       this.vehicles.set(v.id, v);
       p.vehicle = v.id;
@@ -402,7 +421,7 @@ export class World {
         if (i % c.squadSize === 0) squad = this.id();
         const k: Creep = {
           id: this.id(), side: s, x: base.x + (this.rng() - 0.5) * 8, y: base.y + (i - c.waveSize / 2) * 2.2,
-          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true, squad, jav: this.rng() * c.javelinReloadSec,
+          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true, squad, pin: -1, jav: this.rng() * c.javelinReloadSec,
         };
         this.creeps.set(k.id, k);
       }
@@ -468,20 +487,44 @@ export class World {
     if (s.ammo < W.mag) s.ammo = Math.min(W.mag, s.ammo + dt / (W.refillSec * fast));
     s.gap = Math.max(0, s.gap - dt);
     if (s.queued > 0) s.queued--;
+    if (W.lockSec > 0) this.stepLock(v, W, s, input, dt);
     if (s.burst > 0) {
       s.burstT -= dt;
       while (s.burst > 0 && s.burstT <= 1e-6) { this.fireRound(v, W, input); s.burst--; s.burstT += W.burstGap; }
       return;
     }
     if (!(held || s.queued > 0) || s.ammo < 1 || s.gap > 0) return;
-    // Mines drop behind the vehicle; everything else waits for the turret to come round.
-    if (!W.mine && !onTarget) return;
+    // A lock-on missile needs its lock; it launches up and turns, so the turret need not be on it.
+    if (W.lockSec > 0) { if (!s.lock || s.lockT < W.lockSec) return; }
+    // Mines, smoke and squads act where the vehicle is; everything else waits for the turret.
+    else if (!unaimed(W) && !onTarget) return;
+    // One dropped squad alive per APC at a time.
+    if (W.squad && v.squadId) for (const k of this.creeps.values()) if (k.squad === v.squadId) return;
     s.ammo -= 1;
     s.queued = 0;
     s.burst = W.burst;
     s.burstT = 0;
     s.gap = W.pipGap + W.burst * W.burstGap;
     while (s.burst > 0 && s.burstT <= 1e-6) { this.fireRound(v, W, input); s.burst--; s.burstT += W.burstGap; }
+  }
+
+  /** Lock-on: the enemy aircraft nearest the aim line, in range and in front of the aim. Holding the
+   *  same one builds the lock; a new one, or none, starts it again. Ace's flares break it. */
+  private stepLock(v: Vehicle, W: WeaponStats, s: WeaponState, input: PlayerInput, dt: number) {
+    const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
+    const ax = Math.cos(aimA), ay = Math.sin(aimA);
+    let best = 0, bs = -Infinity;
+    for (const o of this.vehicles.values()) {
+      if (o.side === v.side || o.type !== 'heli' || this.active(o, 'ace')) continue;
+      const dx = o.x - v.x, dy = o.y - v.y, d = Math.hypot(dx, dy);
+      if (d > W.range || d < 1e-3) continue;
+      const cos = (dx * ax + dy * ay) / d;
+      if (cos < TUNE.aim.lockCos) continue;
+      const score = cos - d / W.range * 0.3 + (o.id === s.lock ? 0.2 : 0);
+      if (score > bs) { bs = score; best = o.id; }
+    }
+    if (best && best === s.lock) s.lockT += dt;
+    else { s.lock = best; s.lockT = 0; }
   }
 
   /** True over a standing prop or a rubble spill (the nav grid cells are coarse). */
@@ -548,6 +591,8 @@ export class World {
     const C = TUNE.commanders;
     v.combatAt = this.tick;
     if (W.mine) { this.dropMine(v); return; }
+    if (W.smoke) { this.dropSmoke(v); return; }
+    if (W.squad) { this.dropSquad(v); return; }
     const key = commanderKey(v.cmd);
     const dmg = W.damage * (this.active(v, 'blitz') ? C.blitz.damageMult : 1);
     const bmult = key === 'breaker' ? C.breaker.passiveBuildingMult * (this.active(v, 'breaker') ? C.breaker.buildingMult : 1) : 1;
@@ -556,14 +601,18 @@ export class World {
     // A round leaves along the aim line itself when the turret is within the fire cone of it, so a
     // shot goes where the player aimed rather than up to a few degrees off.
     const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
-    const base = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone ? aimA : v.turret;
+    let base = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone ? aimA : v.turret;
+    // A locked missile leaves toward its target.
+    const locked = W.lockSec > 0 ? this.vehicles.get(v.ws[1].lock) : undefined;
+    if (locked) base = Math.atan2(locked.y - v.y, locked.x - v.x);
     for (let i = 0; i < W.pellets; i++) {
       const a = base + (W.spread ? (this.rng() - 0.5) * 2 * W.spread : 0);
       const dx = Math.cos(a), dy = Math.sin(a);
       let dist = W.toAimPoint ? aimDist * (1 + (W.scatter ? (this.rng() - 0.5) * 2 * W.scatter : 0)) : W.range;
       // Flak's lock-on burst: anti-air rounds home on the nearest enemy aircraft in front.
-      let homing = 0;
-      if (this.active(v, 'flak') && W.vsAir > 0) {
+      let homing = locked ? locked.id : 0;
+      if (locked) dist = W.range * 1.4;
+      else if (this.active(v, 'flak') && W.vsAir > 0) {
         let bd = C.flak.lockRange;
         for (const o of this.vehicles.values()) {
           if (o.side === v.side || o.type !== 'heli' || this.active(o, 'ace')) continue;
@@ -573,7 +622,8 @@ export class World {
         if (homing) dist = W.range * 1.3;
       }
       const x = v.x + dx * v.st.radius, y = v.y + dy * v.st.radius;
-      const s: Shot = { id: this.id(), side: v.side, weapon: W.key, air: v.type === 'heli', owner: v.id, x, y, dx, dy, left: dist, dmg, bmult, airMult, homing };
+      // A lock-on missile climbs after its aircraft, so (like a heli's rounds) only towers stop it.
+      const s: Shot = { id: this.id(), side: v.side, weapon: W.key, air: v.type === 'heli' || W.lockSec > 0, owner: v.id, x, y, dx, dy, left: dist, dmg, bmult, airMult, homing };
       this.shots.push(s);
       this.events.push(homing ? { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist, home: homing } : { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist });
     }
@@ -592,6 +642,42 @@ export class World {
     this.mines.push(m);
     const own = this.mines.filter((o) => o.player === v.player);
     for (let i = 0; i < own.length - M.maxPerPlayer; i++) this.mines.splice(this.mines.indexOf(own[i]), 1);
+  }
+
+  /** A smoke cloud where the tank stands (TUNE.smoke). */
+  private dropSmoke(v: Vehicle) {
+    this.smokes.push({ id: this.id(), side: v.side, x: v.x, y: v.y, until: this.tick + this.sec(TUNE.smoke.lifeSec) });
+    this.events.push({ k: 'smoke', side: v.side, x: v.x, y: v.y });
+  }
+
+  /** True when a vehicle of `side` at (x, y) is inside one of its side's smoke clouds. */
+  inSmoke(side: Side, x: number, y: number): boolean {
+    const r = TUNE.smoke.radius;
+    for (const m of this.smokes) if (m.side === side && Math.hypot(m.x - x, m.y - y) < r) return true;
+    return false;
+  }
+
+  /** An APC drops a squad behind it, sent to the point nearest the APC (owner, 6 Dec 2026). */
+  private dropSquad(v: Vehicle) {
+    const c = TUNE.creeps;
+    let pin = 0, bd = Infinity;
+    for (let i = 0; i < this.map.points.length; i++) {
+      const pt = this.map.points[i], d = Math.hypot(pt.x - v.x, pt.y - v.y);
+      if (d < bd) { bd = d; pin = i; }
+    }
+    const squad = this.id();
+    v.squadId = squad;
+    const back = v.st.radius + 1.5, bx = v.x - Math.cos(v.heading) * back, by = v.y - Math.sin(v.heading) * back;
+    for (let i = 0; i < TUNE.squadDrop.size; i++) {
+      const a = v.heading + Math.PI + (i - (TUNE.squadDrop.size - 1) / 2) * 0.5;
+      const k: Creep = {
+        id: this.id(), side: v.side, x: bx + Math.cos(a) * 1.2, y: by + Math.sin(a) * 1.2, hp: c.hp, heading: v.heading + Math.PI,
+        reload: this.rng() * c.reloadSec, goal: pin, think: this.sec(1), moving: true, squad, pin, jav: this.rng() * c.javelinReloadSec,
+      };
+      this.collideStatic(k, c.radius, false);
+      this.creeps.set(k.id, k);
+    }
+    this.events.push({ k: 'squad', side: v.side, x: bx, y: by });
   }
 
   /** Armed mines go off under enemy ground vehicles. */
@@ -693,7 +779,7 @@ export class World {
         if (!t || this.active(t, 'ace')) s.homing = 0;
         else {
           const want = Math.atan2(t.y - s.y, t.x - s.x);
-          const a = turnToward(Math.atan2(s.dy, s.dx), want, TUNE.commanders.flak.missileTurn * dt);
+          const a = turnToward(Math.atan2(s.dy, s.dx), want, (st.turn || TUNE.commanders.flak.missileTurn) * dt);
           s.dx = Math.cos(a); s.dy = Math.sin(a);
         }
       }
@@ -787,6 +873,7 @@ export class World {
         if (kv && !this.players.get(kv.player)?.bot) this.events.push({ k: 'rear', x: v.x, y: v.y, by: kv.player });
       } else dmg *= A.side;
     }
+    if (this.smokes.length && this.inSmoke(v.side, v.x, v.y)) dmg *= TUNE.smoke.damageMult;
     v.hp -= dmg;
     if (v.hp > 0) return;
     this.vehicles.delete(v.id);
@@ -886,7 +973,12 @@ export class World {
       const q = sq.get(k.squad)!;
       if (--k.think <= 0) {
         k.think = this.sec(1) + (k.id % 7);
-        k.goal = q.goal >= 0 ? q.goal : this.creepGoal(k);
+        // A dropped squad holds its point until its side owns it, then fights on like a wave.
+        if (k.pin >= 0) {
+          const ps = this.points[k.pin];
+          if (ps && ps.owner === k.side && !ps.contested) k.pin = -1;
+        }
+        k.goal = k.pin >= 0 ? k.pin : q.goal >= 0 ? q.goal : this.creepGoal(k);
       }
       if (q.goal < 0 && k.goal >= 0) q.goal = k.goal;
       // Engage the nearest visible enemy in range.
@@ -1029,8 +1121,8 @@ export function frontPoint(w: World, side: Side): number {
   return best < 0 ? 2 : best;
 }
 
-function newWeaponState(st: VehicleStats, slot: Slot): WeaponState {
-  return { ammo: weaponOf(st, slot).mag, gap: 0, burst: 0, burstT: 0, queued: 0 };
+function newWeaponState(st: VehicleStats, slot: Slot, alt: number): WeaponState {
+  return { ammo: weaponOf(st, slot, alt).mag, gap: 0, burst: 0, burstT: 0, queued: 0, lock: 0, lockT: 0 };
 }
 
 export const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
