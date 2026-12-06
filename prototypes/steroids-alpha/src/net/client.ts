@@ -128,7 +128,7 @@ export type NetFx =
   | { kind: 'shieldBreak'; id: number; x: number; y: number }
   | { kind: 'hull'; id: number; x: number; y: number }
   /** Sound only: one of our shots hit another ship / we picked something up. */
-  | { kind: 'landed' }
+  | { kind: 'landed'; id: number; x: number; y: number }
   | { kind: 'collected' };
 
 interface Timed {
@@ -437,7 +437,7 @@ export class NetClient {
       }
     } else if (msg.type === 'hits' && Array.isArray(msg.hits)) {
       for (const h of msg.hits) {
-        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed' }); }
+        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed', id: h.id, x: h.x, y: h.y }); }
         if (h.shielded) this.fx.push({ kind: 'shield', id: h.id, x: h.x, y: h.y });
         if (h.broke) this.fx.push({ kind: 'shieldBreak', id: h.id, x: h.x, y: h.y });
         if (h.hull===true || (h.hull===undefined && !h.shielded)) this.fx.push({ kind: 'hull', id: h.id, x: h.x, y: h.y });

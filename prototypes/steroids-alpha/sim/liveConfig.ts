@@ -56,7 +56,7 @@ export function upgradeConfig(input: unknown): unknown {
   }
   // Run economy epoch 5 (owner, 19 November 2026): minerals are the only run currency, banked on
   // warp-out. Older records take the whole approved economy once; later owner edits survive.
-  if (value.tune && [undefined, 2, 3, 4, 5, 6, 7].includes(oldBalance)) {
+  if (value.tune && [undefined, 2, 3, 4, 5, 6, 7, 8].includes(oldBalance)) {
     const d = defaultConfig().tune, v = value.tune;
     const take = (group: string, keys: string[]) => { if (v[group]) for (const k of keys) v[group][k] = structuredClone((d as any)[group][k]); };
     take('shop', ['turretCosts','turretFloors','shieldCosts','shieldFloors','damageCosts','damageFloors','missileCosts','missileFloors','mineCosts','mineFloors','holdBase','holdPerUpgrade','levelUp','levelXpBase','levelXpGrowth','levelEvolutionWeight','damagePerTier','shieldPerLevel','shieldPassiveLevels','balanceVersion']);
@@ -82,6 +82,10 @@ export function upgradeConfig(input: unknown): unknown {
     take('interceptor', ['turnRate']);
     take('battlecruiser', ['turnRate']);
     take('missileCruiser', ['turnRate']);
+    // Range epoch 9 (owner, 6 December 2026): shorter bullet and missile range so pilots can disengage.
+    take('weapon', ['bulletLifeSteps', 'assistRange']);
+    take('missile', ['lifeSeconds', 'lockRange']);
+    take('missileCruiser', ['lifeSeconds']);
     if (v.hotZone) v.hotZone.mineralMultiplier = v.hotZone.salvageMultiplier ?? d.hotZone.mineralMultiplier;
   }
   if ([2, 3].includes(value.tune?.shop?.balanceVersion)) {
@@ -186,6 +190,7 @@ export function validateConfig(input: unknown): ConfigData {
   { const b = value.tune.battlecruiser; if (!Number.isInteger(b.minUpgrades) || b.minUpgrades < 0 || b.minUpgrades > 20 || [b.minTurrets,b.minGuns].some(v=>!Number.isInteger(v)||v<0||v>4) || !(b.powerFloor >= 0) || !(b.cost >= 0)) fail('Battlecruiser: 0-20 total upgrades, turret/gun requirements 0-4, floor and cost 0 or more'); }
   { const v = value.tune.salvage; if (!(v.perMineral >= 0) || !(v.killPowerShare >= 0 && v.killPowerShare <= 2) || !(v.repeatKillWindowSeconds >= 0) || !(v.botDropFactor >= 0 && v.botDropFactor <= 1) || !(v.goldChunkValue > 0) || !Number.isInteger(v.goldChunksMax) || v.goldChunksMax < 1 || !(v.goldLifeSeconds > 0) || !(v.cargoMax >= 1) || !(v.bankRate >= 0 && v.bankRate <= 10) || !(v.homeBankRate >= 0 && v.homeBankRate <= 10) || !(v.haulBonusPerMinute >= 0 && v.haulBonusPerMinute <= 1) || !(v.haulBonusMax >= 0 && v.haulBonusMax <= 5) || !(v.haulBonusStartSeconds >= 0)) fail('Salvage: cargo hold at least 1, bank rates 0-10, haul bonus 0-100%/min up to 500%, rates 0 or more, kill share 0-2, bot factor 0..1, gold chunk value above 0, 1+ chunks, gold life above 0'); }
   { const b = value.tune.base; if (!Number.isInteger(b.pads) || b.pads < 1 || b.pads > 12 || !Number.isInteger(b.turrets) || b.turrets < 0 || b.turrets > 12 || !Number.isInteger(b.turretFireIntervalSteps) || b.turretFireIntervalSteps < 1 || !(b.padRadius > 0) || !(b.domeRadius > b.padRing) || !(b.turretBulletSpeed > 0) || !(b.dockRepairPerSecond >= 0 && b.dockRepairPerSecond <= 1)) fail('Clan base: 1-12 pads, 0-12 turrets, whole fire interval 1+, dome wider than the pad ring, repair 0..1 per second'); }
+  if (!(value.tune.turret.ordnanceDamage >= 0 && value.tune.turret.ordnanceDamage <= 100) || !(value.tune.ciws.ordnanceDamage >= 0 && value.tune.ciws.ordnanceDamage <= 100)) fail('Drone and CIWS damage to missiles and mines: 0-100');
   { const r = value.tune.arena; if (!Number.isInteger(r.teamSize) || r.teamSize < 1 || r.teamSize > 8 || !(r.roundSeconds >= 30 && r.roundSeconds <= 1800) || !(r.respawnSeconds >= 0 && r.respawnSeconds <= 60) || !(r.lobbyCountdownSeconds >= 3) || !(r.startCountdownSeconds >= 0) || !(r.overSeconds >= 3) || !(r.waitSeconds >= 1) || !(r.fullLobbySeconds >= 0) || !(r.spawnSpread >= 0)) fail('Arena: team size 1-8, round 30-1800 s, respawn 0-60 s'); }
   { const a = value.tune.asteroid; if (!Number.isInteger(a.richMax) || a.richMax < 0 || a.richMax > 10 || !(a.richMineralFactor >= 1 && a.richMineralFactor <= 10) || !(a.richHpFactor >= 0.5 && a.richHpFactor <= 10) || !(a.richRadiusFactor >= 0.5 && a.richRadiusFactor <= 1) || !(a.richRespawnSeconds >= 1)) fail('Rich asteroids: 0-10 alive, minerals 1-10x, health 0.5-10x, size 0.5-1x, respawn 1 s or more'); }
   { const z = value.tune.hotZone; if (!(z.radius >= 0) || !(z.moveSeconds > 0) || !(z.mineralMultiplier >= 1) || !(z.spawnShare >= 0 && z.spawnShare <= 1)) fail('Hot zone: radius 0 or more, move time above 0, multiplier 1 or more, spawn share 0..1'); }
@@ -208,6 +213,7 @@ export function validateConfig(input: unknown): ConfigData {
   if (!(r.shadowScale>=.2 && r.shadowScale<=1.5)) fail('Shadow scale must be 0.2-1.5');
   if (r.hoverLightX>100 || r.hoverLightY>200 || r.hoverLightWidth<=0 || r.hoverLightWidth>512 || r.hoverLightHeight<=0 || r.hoverLightHeight>256 || r.hoverLightOpacity>1) fail('Hover light settings out of range');
   if (![0,1].includes(r.rocks3d)) fail('3D rocks switch must be 0 or 1');
+  { const c = value.clientTune.camera, d = value.clientTune.dogfight; if (!(c.lookAhead >= 0 && c.lookAhead <= 400) || !(c.lookAheadResponse > 0 && c.lookAheadResponse <= 20) || ![0,1].includes(d.leadPip) || !(d.leadConeDeg >= 0 && d.leadConeDeg <= 180) || !(d.offscreenRange >= 0 && d.offscreenRange <= 4000) || !Number.isInteger(d.offscreenMax) || d.offscreenMax < 0 || d.offscreenMax > 20 || !(d.hitFromMs >= 0) || !(d.killConfirmMs >= 0)) fail('Camera and dogfight aid settings out of range'); }
   { const au = value.clientTune.audio; if (!(au.master >= 0 && au.master <= 1) || !(au.others >= 0 && au.others <= 1) || !Number.isInteger(au.maxVoices) || au.maxVoices < 1 || au.maxVoices > 16 || !(au.minGapSeconds >= 0 && au.minGapSeconds <= 1) || !(au.pitchJitter >= 0 && au.pitchJitter <= 0.5) || Object.values(au.sounds).some((v) => !(v >= 0 && v <= 2))) fail('Audio settings out of range'); }
   if (![0,1].includes(r.ffdEnabled) || r.ffdAccelPitch>30 || r.ffdBrakePitch>30 || r.ffdYawBank>30 || r.ffdResponse<=0 || r.ffdResponse>30 || r.ffdAccelThreshold>200 || r.ffdYawFullDegPerSec<=0 || r.ffdYawFullDegPerSec>720 || r.ffdMinScale>1 || r.ffdSlowFrameMs<16 || r.ffdSlowFrameMs>250 || r.ffdSlowSeconds<=0 || r.ffdSlowSeconds>10 || r.ffdRecoverySeconds<=0 || r.ffdRecoverySeconds>30) fail('Ship deformation settings out of range');
   return value;

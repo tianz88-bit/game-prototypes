@@ -62,14 +62,14 @@
   "weapon": {
     "fireIntervalSteps": 4,
     "bulletSpeed": 900,
-    "bulletLifeSteps": 24,
+    "bulletLifeSteps": 18,
     "bulletRadius": 6,
     "damage": 16,
     "muzzleSide": 34,
     "muzzleForward": 14,
     "convergeDistance": 420,
     "assistConeDeg": 10,
-    "assistRange": 650,
+    "assistRange": 540,
     "assistMaxDeg": 5,
     "assistConvergeMaxDeg": 20,
     "heatPerShot": 0.113,
@@ -82,7 +82,8 @@
     "aimTolerance": 0.12,
     "fireIntervalSteps": 12,
     "damage": 1.2,
-    "bulletSpeed": 750
+    "bulletSpeed": 750,
+    "ordnanceDamage": 12
   },
   "shop": {
     "turretFloors": [
@@ -156,7 +157,7 @@
     "levelEvolutionWeight": 3,
     "shieldPerLevel": 4,
     "shieldPassiveLevels": 16,
-    "balanceVersion": 8
+    "balanceVersion": 9
   },
   "missile": {
     "damage": 35,
@@ -168,8 +169,8 @@
     "turnRate": 2.6,
     "turnPerTier": 0.3,
     "lockConeDeg": 30,
-    "lockRange": 900,
-    "lifeSeconds": 3.5,
+    "lockRange": 700,
+    "lifeSeconds": 2,
     "refillSeconds": 12,
     "radius": 12
   },
@@ -419,7 +420,7 @@
     "reverseSeconds": 0.2,
     "turnRateMissile": 4.2,
     "missileRefillFactor": 0.375,
-    "lifeSeconds": 7,
+    "lifeSeconds": 4.5,
     "repeatSeconds": 0.3
   },
   "ciws": {
@@ -429,7 +430,8 @@
     "range": 520,
     "speed": 1050,
     "damage": 2.5,
-    "turnRate": 18
+    "turnRate": 18,
+    "ordnanceDamage": 9
   },
   "heavyTower": {
     "shots": 2,

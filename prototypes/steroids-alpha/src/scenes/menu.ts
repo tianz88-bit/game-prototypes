@@ -67,6 +67,7 @@ export class MenuScene extends Phaser.Scene {
   /** KEY HINTS on/off (PC only). */
   hintButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
   soundButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
+  fireModeButtons: { mode: 'hold' | 'toggle' | 'auto'; x: number; y: number; w: number; h: number }[] = [];
   private nameText!: Phaser.GameObjects.Text;
   private nameFrame!: Phaser.GameObjects.Rectangle;
   warpButton: { x: number; y: number; w: number; h: number } | null = null;
@@ -166,7 +167,7 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.destroy();this.stellarMap=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
-    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
+    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share')nameField().style.display='none';
     this.add.rectangle(w/2,h/2,w,h,metal.backdrop).setDepth(-1);
@@ -217,7 +218,12 @@ export class MenuScene extends Phaser.Scene {
       }else if(this.settingsTab==='clan'){
         label(b.x,top+103,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+143,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
-      }else if(intents.touch)label(b.x,top+120,'Drag to steer. Use FIRE and DASH.',11,'#9fb5c7');
+      }else if(intents.touch){
+        // Phone FIRE button (owner, 6 December 2026): hold, toggle on/off, or auto-fire on a target.
+        label(b.x,top+100,'Drag to steer. FIRE button:',11,'#9fb5c7');const fw=(b.w-40)/3;
+        this.fireModeButtons=(['hold','toggle','auto'] as const).map((mode,i)=>({mode,...button(left+20+fw*(i+.5),top+138,fw-6,mode.toUpperCase(),intents.fireMode===mode)}));
+        label(b.x,top+176,intents.fireMode==='hold'?'Hold to shoot.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
+      }
       else{
         label(b.x,top+100,'Steering',10,'#9fb5c7');
         this.controlButtons=(['marker','craft'] as const).map((id,i)=>({id,...button(b.x+(i?1:-1)*b.w*.22,top+127,b.w*.4,id==='marker'?'MOUSE':'KEYBOARD',intents.scheme===id)}));
@@ -354,6 +360,7 @@ export class MenuScene extends Phaser.Scene {
         const controls=this.controlButtons.find(hit);if(controls){intents.setScheme(controls.id);this.layout();return;}
         const hints=this.hintButtons.find(hit);if(hints){writeSave({keyHints:hints.on});this.layout();return;}
         const sound=this.soundButtons.find(hit);if(sound){setMuted(!sound.on);play('tap');this.layout();return;}
+        const fire=this.fireModeButtons.find(hit);if(fire){intents.setFireMode(fire.mode);play('tap');this.layout();return;}
         if(hit(this.restoreButton)){if(this.codeMode)void this.submitCode();else{writeSave({name});this.codeMode=true;this.accountNote='';input.value='';this.layout();}return;}
         continue;
       }

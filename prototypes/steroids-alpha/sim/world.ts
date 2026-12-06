@@ -27,6 +27,8 @@ interface Bullet {
   vx: number;
   vy: number;
   life: number;
+  /** Damage to missiles and mines, when it differs from damage (drone and CIWS shots). */
+  ordnanceDamage?: number;
 }
 
 export interface ShotEvent {
@@ -536,7 +538,7 @@ export class World {
           if (o.owner === b.owner) continue;
           const r = o.kind === 'missile' ? t.missile.radius*(o.heavy?t.missileCruiser.radiusFactor:1) : t.mine.radius;
           if (!hits(b.x, b.y, o.x, o.y, r + t.weapon.bulletRadius)) continue;
-          o.hp -= b.damage;
+          o.hp -= b.ordnanceDamage ?? b.damage;
           if (o.hp <= 0) {
             this.ordnance.delete(o.id);
             this.events.blasts.push({ x: o.x, y: o.y, r: r * 2, kind: o.kind, shot: true });
@@ -783,7 +785,8 @@ export class World {
         const vx = Math.cos(st.angle[i]) * tt.bulletSpeed;
         const vy = Math.sin(st.angle[i]) * tt.bulletSpeed;
         const life = Math.ceil(((tt.range + 60) / tt.bulletSpeed) * t.net.tickHz);
-        this.bullets.push({ owner: id, damage: tt.damage, x: at.x, y: at.y, vx, vy, life });
+        // Counterplay (owner, 6 December 2026): drone and CIWS shots hit missiles and mines hard enough to stop them.
+        this.bullets.push({ owner: id, damage: tt.damage, x: at.x, y: at.y, vx, vy, life, ordnanceDamage: capital ? c.ordnanceDamage : normal.ordnanceDamage });
         this.events.shots.push({ owner: id, x: at.x, y: at.y, vx, vy, side: TURRET_SIDE + i });
       }
       st.angle.length = st.cd.length = st.left.length=st.lock.length=n;
@@ -1019,6 +1022,25 @@ export class World {
       }
       // Mine.
       if (this.tick < o.armAt) continue;
+      // Counterplay (owner, 6 December 2026): an enemy missile flying within reach sets the mine off,
+      // and the blast destroys every enemy missile caught in it, so mines dropped behind you shield you.
+      const incoming = [...this.ordnance.values()].some((m) => m.kind === 'missile' && m.owner !== o.owner && !this.allies(o.owner, m.owner) && rel(o, m.x, m.y).d <= t.mine.triggerRadius + t.missile.radius * (m.heavy ? t.missileCruiser.radiusFactor : 1));
+      if (incoming) {
+        this.ordnance.delete(o.id);
+        this.events.blasts.push({ x: o.x, y: o.y, r: o.blast, kind: 'mine', shot: false });
+        for (const m of [...this.ordnance.values()]) {
+          if (m.kind !== 'missile' || m.owner === o.owner || this.allies(o.owner, m.owner) || rel(o, m.x, m.y).d > o.blast) continue;
+          this.ordnance.delete(m.id);
+          this.events.blasts.push({ x: m.x, y: m.y, r: t.missile.radius * 2, kind: 'missile', shot: true });
+        }
+        for (const [sid, s] of this.ships) {
+          if (sid === o.owner || s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(o.owner, sid)) continue;
+          const d = rel(o, s.x, s.y).d - shipRadius(s.hullMax, t, s.chassis);
+          if (d > o.blast) continue;
+          this.damageShip(sid, s, o.damage * (1 - 0.5 * Math.max(0, d) / o.blast), o.owner, o.x, o.y);
+        }
+        continue;
+      }
       let near: { s: ShipState; dx: number; dy: number; d: number } | null = null;
       for (const [sid, s] of this.ships) {
         if (sid === o.owner || s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(o.owner, sid)) continue;

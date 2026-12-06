@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-06 claude dogfight QoL, shorter range, missile counterplay, phone fire modes
+DID: Owner 6 Dec. Range epoch 9 (shop.balanceVersion 9): bullet range 720 to 540 (weapon.bulletLifeSteps 18; assistRange 540), missile flight 3.5 to 2 s and lock range 900 to 700, Missile Cruiser heavy missile 7 to 4.5 s. Counterplay: drone and CIWS shots deal turret/ciws.ordnanceDamage (12/9) to missiles and mines (3 drone hits stop a missile); a mine detonates when an enemy missile comes within trigger range and destroys enemy missiles in its blast. HUD: lead marker on the nearest enemy ahead in gun range, hit ticks and kill X, red edge arrows to enemies within 1600, red arcs toward hits on you, "+1 KILL · name", cyan ring on ships in drop-in protection, camera look-ahead. Phone FIRE modes in Settings > CONTROLS: HOLD (default), TOGGLE, AUTO (fires when aim help has a target; hold forces).
+FILES: tune.json, client.tune.json camera.* dogfight.*, sim/world.ts (ordnanceDamage, mine vs missile), sim/liveConfig.ts (epoch 9, ranges), src/scenes/flight.ts (noteCombat, drawDogfightAids, look-ahead, fire label), src/input/intents.ts (fireMode, latch, autoFireReady), src/save.ts, src/net/client.ts (landed carries target and point), src/scenes/menu.ts, scripts/test-steroids-counterplay.mjs.
+SEAM: NetFx landed gains id/x/y. New clientTune camera and dogfight groups.
+CROSS: none beyond flight.ts. Respawn protection already blocks firing (drop-in arrival), so "drops when you fire" needed no rule change; only the ring is new.
+FOR codex: dogfight aids are plain lines/text in drawDogfightAids; art polish welcome. Your VFX branch will need a merge in flight.ts around the fx loop.
+
 ## 2026-12-04 claude placeholder audio, Arena Leave and kill feed
 DID: Owner 4 Dec (playtest party polish). Synthesized placeholder sound effects (Web Audio, no files, no new dependency): own shots, hits landed, hits taken, shield break, explosions, rock breaks, missile/mine blasts, rams, pickups, level-up, dash, missile and mine launches, lobby and Arena countdown beeps, FIGHT!, victory/defeat/draw, UI taps. Others' sounds are quieter and panned by screen position; per-sound voice caps. Audio starts on the first tap; sound is on by default, Settings > SOUND or M toggles it (saved). Arena: a LEAVE chip under the status box (Esc on desktop), two presses within 3 s back to the lobby; a kill feed under the status box (last 3, 5 s). Fixed: the big centre text (Warzone/Arena) is recreated after a screen rebuild.
 FILES: src/audio/sfx.ts (new), client.tune.json audio.*, src/scenes/flight.ts (playSounds, Leave, kill feed), src/net/client.ts (landed/collected fx, killFeed), src/scenes/menu.ts (SOUND tab), src/scenes/arenaLobby.ts, src/input/intents.ts (M = mute), src/save.ts (muted), src/main.ts, sim/liveConfig.ts (audio ranges).
@@ -112,10 +119,3 @@ FILES: Cruiser module stack, calibration and versioned asset pack, plus the muzz
 SEAM: Gun recoils separately above the bay. Its muzzle moved with the art by 6.3 world units aft and 1.44 outward. Sparrow-style gun behavior retained.
 CROSS: Shared muzzle location only. Art pack published to game-assets and verified by hash.
 FOR claude: Candidate awaits release. Use manifest to stage the new bay automatically.
-
-## 2026-11-20 codex Missile Cruiser deck cannon art
-DID: Replaced the reused Sparrow sprite with a cruiser-specific deck cannon. Broad ivory muzzle, cobalt casing and orange mounting foot on the same right bow.
-FILES: Missile Cruiser rig module, calibration and hash-verified asset manifest.
-SEAM: Art only. The widened sprite keeps the existing muzzle position. Sparrow cadence, heat, drift and missile controls are unchanged.
-CROSS: None.
-FOR claude: Bow-gun candidate remains pending release. Revised source pack stored in game-assets. No gameplay changes in this pass.

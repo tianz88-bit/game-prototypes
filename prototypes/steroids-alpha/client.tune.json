@@ -26,6 +26,18 @@
   "mouse": {
     "deadZone": 40
   },
+  "camera": {
+    "lookAhead": 110,
+    "lookAheadResponse": 2.5
+  },
+  "dogfight": {
+    "leadPip": 1,
+    "leadConeDeg": 50,
+    "offscreenRange": 1600,
+    "offscreenMax": 6,
+    "hitFromMs": 700,
+    "killConfirmMs": 1600
+  },
   "audio": {
     "master": 0.6,
     "others": 0.55,
