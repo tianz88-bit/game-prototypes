@@ -504,7 +504,9 @@ test('weapons: bots fire their alternate weapons in a bot war, and vehicles live
   lives.sort((x, y) => x - y);
   const med = lives[Math.floor(lives.length / 2)];
   console.log(`    median vehicle life ${med.toFixed(1)} s over ${lives.length} deaths`);
-  assert.ok(med > 20, 'vehicles live longer than 20 s');
+  // Battlefield hit counts and reloads (owner, 6 Dec 2026): bots never retreat to regenerate, so a
+  // bot war is the floor; humans who pull back live longer.
+  assert.ok(med > 8, 'vehicles live longer than 8 s in an all-bot war');
 });
 
 test('towers: taller than the flight height they block helis and their rounds; low blocks do not', () => {
@@ -569,22 +571,28 @@ test('streets: no building stands on a street (the Civic Plaza obelisk is the on
   }
 });
 
-test('tank cannon kills a tank like Battlefield: 5 hits front, 4 side, 3 rear', () => {
-  const hits = (dir) => {
+test('vehicle weapons kill in Battlefield-like hit counts (direct hits, front / side / rear)', () => {
+  const hits = (wkey, type, dir) => {
     const w = new World(31);
     const a = w.addPlayer('A', false, 1), b = w.addPlayer('B', false, 2);
     for (let i = 0; i < 5 && !(a.vehicle && b.vehicle); i++) w.step();
     const shooter = w.vehicles.get(a.vehicle), v = w.vehicles.get(b.vehicle);
-    assert.equal(v.type, 'tank');
-    v.heading = 0;
-    const W = weapon('cannon');
+    v.type = type; v.hp = stats(type).hp; v.heading = 0;
+    const W = weapon(wkey);
     let n = 0;
-    while (w.vehicles.has(v.id) && n < 50) { w.damageVehicle(v, W.damage * W.vsGround, shooter.id, ...dir); n++; }
+    while (w.vehicles.has(v.id) && n < 400) { w.damageVehicle(v, W.damage * (type === 'heli' ? W.vsAir : W.vsGround), shooter.id, ...dir); n++; }
     return n;
   };
-  assert.equal(hits([-1, 0]), 5, 'front');
-  assert.equal(hits([0, 1]), 4, 'side');
-  assert.equal(hits([1, 0]), 3, 'rear');
+  const F = [-1, 0], SIDE = [0, 1], R = [1, 0];
+  const table = [
+    ['cannon', 'tank', F, 5], ['cannon', 'tank', SIDE, 4], ['cannon', 'tank', R, 3], ['cannon', 'apc', F, 5],
+    ['atm', 'tank', F, 4], ['atm', 'tank', SIDE, 3], ['atm', 'tank', R, 2],
+    ['mines', 'tank', SIDE, 4],
+    ['rockets', 'tank', F, 11], ['gunpod', 'tank', F, 30],
+    ['autocannon', 'tank', F, 162], ['autocannon', 'heli', F, 18],
+    ['hmg', 'heli', F, 62], ['aagun', 'heli', F, 25],
+  ];
+  for (const [wk, t, dir, n] of table) assert.equal(hits(wk, t, dir), n, `${wk} vs ${t} ${dir.join(',')}`);
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }
