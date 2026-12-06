@@ -29,6 +29,9 @@ Latest (5 Dec 2026, owner: "let's tweak to 4v4 instead"): 4 vehicles a side.
 Latest after that (5 Dec 2026, owner: the game feels like it runs at a variable frame rate): a
 frame pacing pass. (A switch to arcade driving was started on a misread and undone, uncommitted.)
 
+Latest (6 Dec 2026, owner: fps ranges 23 to 50+ on an Android phone on Low, dropping in dense, tall
+areas; the phone does not heat up): building draw order, to cut overdraw in dense views.
+
 Brief history kept from the owner's notes:
 - BRIEF.md v5 (3 Dec 2026): bots fill empty vehicle seats, sides named Cobalt Vanguard (west) vs
   Crimson Sentinel (east), step 3 defined (more maps, vehicle perks, alt skins; transport stays
@@ -38,6 +41,11 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Dense-area frame rate (6 Dec 2026): building chunks are now drawn highest first, so the tall
+  storeys nearest the top-down camera fill the depth buffer before the storeys and streets they
+  hide, and the GPU skips shading those hidden pixels. Measured in the headless browser (best of
+  12 renders): a dense Downtown view went from about 112 to 80 ms per render (about 29% less);
+  an open view was unchanged (about 45 ms). Low quality and the look are unchanged.
 - Always-on frame-rate readout (6 Dec 2026, owner request): next to the version stamp, every build
   shows `fps · worst ms · hitches/s · scale` (updated twice a second), so playtests report frame
   pacing without `?debug=1`.
@@ -310,6 +318,10 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Dense views are fill-rate bound (the phone not heating up and the drops tracking building
+  density point there; buildings were 50 to 63% of a dense view's cost). Cheapest fix first:
+  draw order, which changes no pixels. Building outlines stay on Low for now because they carry
+  the look; turning them off on Low would save about another 14% in dense views.
 - Offline only goes to 60 Hz: the server stays at 20 Hz (bandwidth and Worker CPU), and the
   sim is written in seconds, so both rates play the same.
 - Tower collision is a sim rule (server and offline alike), not a render trick, so a tower is real
@@ -349,6 +361,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Turn building outlines off on Low quality for more frame rate in dense areas (about 14% in
+  the headless measurement), at the cost of a flatter look on Low? Owner's call.
 - The frame-rate readout is on for everyone in every build, not just debug (owner request). Hide
   it again before any public release?
 - BRIEF.md says 16v16 (lines 3, 48 and 119); the owner asked for 8v8 on 3 Dec and 4v4 on 5 Dec
@@ -454,6 +468,9 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner plays the dense areas (Downtown core) on the phone on Low and reports the readout,
+  including the `scale` value during drops. If it is still low, decide on building outlines on
+  Low.
 - Owner plays and reports the always-on readout (fps, worst ms, hitches/s) during a fight.
 - Owner plays on a phone with `?debug=1`: check fps and render scale, try bringing down a
   tower, and fly a heli round the Downtown core.
