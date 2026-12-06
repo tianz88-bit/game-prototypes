@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-06 claude error reports, Arena results, what's new card
+DID: Owner 6 Dec. Uncaught browser errors and rejected promises are sent once each (max 8 per load) to POST /errors with build, scene and a coarse platform label; GET /errors?hours=N lists the most frequent with a sample stack. Every finished Arena match is saved (D1 arena_matches); GET /arena/results gives the latest matches and a 24-hour pilot leaderboard (humans only, wins then kills), shown in the Arena lobby as "Last match" and "TONIGHT". A "What's new" card opens once per update on the menu (save.newsSeen, NEWS_ID 2026-12-06).
+FILES: server/migrations/0003_errors_arena.sql, server/src/reports.ts (new), server/src/index.ts, server/src/room.ts (onArenaResult), src/net/errorReport.ts (new), src/main.ts, src/scenes/menu.ts (NEWS, news panel), src/scenes/arenaLobby.ts (results), src/save.ts, scripts/test-steroids-reports.mjs (real SQL via node:sqlite), scripts/test-steroids-arena.mjs.
+SEAM: new public routes POST/GET /errors and GET /arena/results; D1 migration 0003 (applied by the Worker deploy).
+CROSS: none. Gates pass; local server + D1: card shown once, a thrown error stored, lobby results drawn on phone.
+FOR codex: nothing.
+
 ## 2026-12-06 claude dogfight QoL, shorter range, missile counterplay, phone fire modes
 DID: Owner 6 Dec. Range epoch 9 (shop.balanceVersion 9): bullet range 720 to 540 (weapon.bulletLifeSteps 18; assistRange 540), missile flight 3.5 to 2 s and lock range 900 to 700, Missile Cruiser heavy missile 7 to 4.5 s. Counterplay: drone and CIWS shots deal turret/ciws.ordnanceDamage (12/9) to missiles and mines (3 drone hits stop a missile); a mine detonates when an enemy missile comes within trigger range and destroys enemy missiles in its blast. HUD: lead marker on the nearest enemy ahead in gun range, hit ticks and kill X, red edge arrows to enemies within 1600, red arcs toward hits on you, "+1 KILL · name", cyan ring on ships in drop-in protection, camera look-ahead. Phone FIRE modes in Settings > CONTROLS: HOLD (default), TOGGLE, AUTO (fires when aim help has a target; hold forces).
 FILES: tune.json, client.tune.json camera.* dogfight.*, sim/world.ts (ordnanceDamage, mine vs missile), sim/liveConfig.ts (epoch 9, ranges), src/scenes/flight.ts (noteCombat, drawDogfightAids, look-ahead, fire label), src/input/intents.ts (fireMode, latch, autoFireReady), src/save.ts, src/net/client.ts (landed carries target and point), src/scenes/menu.ts, scripts/test-steroids-counterplay.mjs.
@@ -112,10 +119,3 @@ FILES: Cruiser modules, calibration, manifest, shared muzzle and lab recoil.
 SEAM: Side 0 drives the centre gun. Firing behavior, controls and protocol remain as in the candidate.
 CROSS: Centreline muzzle coordinates and recoil check.
 FOR claude: Latest candidate supersedes the right-sided and bay placements. It stages the earlier deck cannon asset pack.
-
-## 2026-11-20 codex recessed Missile Cruiser bow bay
-DID: Added a blue armored recess to the right bow. Its cheeks frame the gun and the rear plate meets the right hull panel.
-FILES: Cruiser module stack, calibration and versioned asset pack, plus the muzzle offset in sim/chassis.ts.
-SEAM: Gun recoils separately above the bay. Its muzzle moved with the art by 6.3 world units aft and 1.44 outward. Sparrow-style gun behavior retained.
-CROSS: Shared muzzle location only. Art pack published to game-assets and verified by hash.
-FOR claude: Candidate awaits release. Use manifest to stage the new bay automatically.

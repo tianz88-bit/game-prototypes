@@ -9,6 +9,7 @@ import { HangarScene } from './scenes/hangar';
 import { RigReviewScene } from './scenes/rigReview';
 import { ArenaLobbyScene } from './scenes/arenaLobby';
 import { installAudioUnlock } from './audio/sfx';
+import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { shipArtStatus } from './render/shipArt';
 import { rockCoverage } from './render/rockPainted';
@@ -40,6 +41,7 @@ const game = new Phaser.Game({
 });
 
 installAudioUnlock();
+installErrorReporting(() => game.scene.getScenes(true).map((s) => s.scene.key).join('+') || 'boot');
 game.events.once(Phaser.Core.Events.READY, () => {
   intents.attach(game.canvas);
 });

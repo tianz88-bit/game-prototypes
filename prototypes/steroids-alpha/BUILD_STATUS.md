@@ -1,5 +1,7 @@
 ## Current milestone
 
+Playtest instrumentation (owner, 6 December 2026): automatic error reports (GET /errors), saved Arena results with a 24-hour leaderboard in the lobby, and a once-per-update "What's new" card. See HANDOFF 2026-12-06.
+
 Dogfight QoL (owner, 6 December 2026): shorter bullet and missile range, missile counterplay (drones, mines), lead marker, hit/kill markers, off-screen enemy arrows, hit-direction arcs, kill confirmation, protection ring, camera look-ahead and phone FIRE modes (hold/toggle/auto). See HANDOFF 2026-12-06.
 
 Playtest party polish (owner, 4 December 2026): placeholder synthesized sound effects with a saved mute (Settings SOUND, M), an Arena Leave button and an Arena kill feed. See HANDOFF 2026-12-04.
@@ -64,6 +66,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Tutorial redesign (owner, 6 December 2026: "a lot of following through motion without learning"): direction to be agreed before building.
 
 - BRIEF.md has no Arena section yet (owner decisions of 29 November 2026: 5v5, choose side with auto-balance, host bots checkbox, mining without banking, MVP, no room codes in v1); the brief may need updating.
 - Arena keeps the normal mineral hot zone (contested ore). An earlier default said no hot zone; it was left in because mining is allowed. Owner to confirm.

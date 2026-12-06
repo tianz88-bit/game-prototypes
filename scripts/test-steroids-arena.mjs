@@ -107,7 +107,9 @@ fr = R.arenaFrame(); assert.deepEqual(fr.kills, [1, 1]);
 me.last = { ...me.last, warp: true }; me.queue = [{ ...me.last, seq: 999, warp: true }];
 step(1); assert.equal(me.ship.warping, false, 'no warp in the Arena');
 // Time runs out: a 1-1 draw, the summary, then back to the lobby.
+let saved = null; R.onArenaResult = (r) => { saved = r; };
 R.arenaUntil = W.tick + 1; step(2);
+assert.ok(saved && saved.match === 'match00000001' && saved.winner === 0 && saved.kills.join() === '1,1' && saved.pilots.some((p) => p.name === 'Ann' && !p.bot) && saved.pilots.some((p) => p.bot), 'the result is handed over once the round ends');
 fr = R.arenaFrame();
 assert.equal(R.arenaPhase, 'over'); assert.equal(fr.winner, 0, 'equal kills is a draw');
 step(Math.round(A.overSeconds * hz) + 2);

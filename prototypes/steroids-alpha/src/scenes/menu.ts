@@ -58,6 +58,17 @@ function nameField(): HTMLInputElement {
   return field;
 }
 
+/** What's new (owner, 6 December 2026): one short card per update; bump NEWS_ID to show it again. */
+const NEWS_ID = '2026-12-06';
+const NEWS: [string, string][] = [
+  ['ARENA', '5v5 team deathmatch on the Warp map. Pick a side in the lobby; most kills in 5:00 wins. Nothing banks.'],
+  ['AIMING', 'Gold ring: where to aim at the enemy ahead. Red edge arrows: enemies just off screen. Red arc: where a hit came from.'],
+  ['COUNTERS', 'Shoot missiles down (3 hits); drones shoot them too. Mines blow up incoming missiles: drop them behind you.'],
+  ['RANGE', 'Guns and missiles reach less far, and ships turn slower: breaking away is a real escape now.'],
+  ['PHONE', 'FIRE button can Hold, Toggle or Auto-fire: Settings, CONTROLS.'],
+  ['SOUND', 'On by default. M, or Settings, SOUND, to mute.'],
+];
+
 export class MenuScene extends Phaser.Scene {
   buttons: MenuButton[] = [];
   nameBox = { x: 0, y: 0, w: 0, h: 0 };
@@ -76,7 +87,7 @@ export class MenuScene extends Phaser.Scene {
   private selectedPlanet: PlanetId | null = null;
   /** Tutorial planet (owner, 16 November 2026): single player, from the menu only. */
   private tutorialButton: { x: number; y: number; w: number; h: number } | null = null;
-  utility:'settings'|'account'|'share'|null=null;
+  utility:'settings'|'account'|'share'|'news'|null=null;
   utilityButtons:{id:string;x:number;y:number;w:number;h:number}[]=[];
   panelClose:{x:number;y:number;w:number;h:number}|null=null;
   restoreButton:{x:number;y:number;w:number;h:number}|null=null;
@@ -93,7 +104,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.utility=null;this.codeMode=false;
+    // What's new (owner, 6 December 2026): shown once per update, over the menu; any tap outside closes it.
+    this.utility=loadSave().newsSeen===NEWS_ID?null:'news';this.codeMode=false;
+    if(this.utility==='news')writeSave({newsSeen:NEWS_ID});
     this.mapOpen = false;
     this.selectedPlanet = null;
     this.layout();
@@ -169,7 +182,7 @@ export class MenuScene extends Phaser.Scene {
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
     this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
-    if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share')nameField().style.display='none';
+    if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
     this.add.rectangle(w/2,h/2,w,h,metal.backdrop).setDepth(-1);
     g.lineStyle(1,metal.seam,.8).lineBetween(16,h-58,w-16,h-58);
     if(this.textures.exists(combatKey('title-portals')))this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
@@ -208,8 +221,15 @@ export class MenuScene extends Phaser.Scene {
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
     const label=(x:number,y:number,s:string,size=12,c='#dfe8ff')=>text(this,x,y,s,size,c).setOrigin(.5).setDepth(102);
     const button=(x:number,y:number,w:number,s:string,on=false)=>{metalPanel(g,x-w/2,y-22,w,44,on?'selected':'standard');label(x,y,s,11);return{x,y,w,h:44};};
-    label(left+18,top+23,this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18).setOrigin(0,.5);
-    if(this.utility==='settings'){
+    label(left+18,top+23,this.utility==='news'?"What's new":this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18).setOrigin(0,.5);
+    if(this.utility==='news'){
+      const small=b.h<380,size=small?10:12,gap=small?15:20;let y=top+(small?50:60);
+      for(const [head,body] of NEWS){
+        label(left+20,y,head,size,'#ffd98a').setOrigin(0,0);
+        const t=label(left+20+(small?62:78),y,body,size,'#dfe8ff').setOrigin(0,0).setWordWrapWidth(b.w-(small?96:116));
+        y+=Math.max(gap,t.height+(small?4:7));
+      }
+    }else if(this.utility==='settings'){
       this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+65,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
       if(this.settingsTab==='sound'){
         // Placeholder sound (owner, 4 December 2026): on by default; M also toggles it in flight.
@@ -286,7 +306,7 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.setCounts(this.counts, this.war);
   }
 
-  private openUtility(next:'settings'|'account'|'share'|null):void{
+  private openUtility(next:'settings'|'account'|'share'|'news'|null):void{
     if(!this.codeMode)writeSave({name:cleanName(nameField().value)});
     nameField().blur();this.utility=next;this.codeMode=false;this.accountNote='';nameField().value=loadSave().name??'';this.layout();
   }
