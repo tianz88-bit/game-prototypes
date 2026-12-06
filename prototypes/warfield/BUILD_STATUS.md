@@ -38,6 +38,9 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Always-on frame-rate readout (6 Dec 2026, owner request): next to the version stamp, every build
+  shows `fps · worst ms · hitches/s · scale` (updated twice a second), so playtests report frame
+  pacing without `?debug=1`.
 - Frame pacing (5 Dec 2026):
   - Rubble: every collapse rebuilt and re-uploaded the rubble of every building fallen so far
     that round, so each collapse cost more than the last (about 13 a minute now). Heaps are now
@@ -346,6 +349,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- The frame-rate readout is on for everyone in every build, not just debug (owner request). Hide
+  it again before any public release?
 - BRIEF.md says 16v16 (lines 3, 48 and 119); the owner asked for 8v8 on 3 Dec and 4v4 on 5 Dec
   2026 in chat. BRIEF.md needs updating.
 - With 4v4 the map (320 x 192 m, 5 points) feels emptier: about 8 vehicle kills a minute against
@@ -449,7 +454,7 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Owner plays with `?debug=1` and reports `fps`, `worstMs` and `hitchesPerSec` during a fight.
+- Owner plays and reports the always-on readout (fps, worst ms, hitches/s) during a fight.
 - Owner plays on a phone with `?debug=1`: check fps and render scale, try bringing down a
   tower, and fly a heli round the Downtown core.
 - Owner plays on a phone: does the stutter go, does aiming feel tight, is the snap too strong or
