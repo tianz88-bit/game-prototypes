@@ -1,5 +1,5 @@
 // Navigation: flow fields over a 4 m grid, one per capture point and per layer.
-//   'veh' (ground vehicles): standing buildings (inflated) and rubble spills block.
+//   'veh' (ground vehicles): standing buildings (inflated) block; rubble spills and props are slow.
 //   'inf' (creep infantry):  only standing buildings block; infantry climb over spills.
 //   'air' (helis):           only standing towers taller than the heli's flight height block.
 // Collapsed footprints are passable but cost more (rubble). Rebuilt whenever a building falls,
@@ -60,11 +60,13 @@ export class Nav {
           // Props are thinner than a cell, so they mark every cell they touch (PROP_PAD), or the
           // flow field would lead troops and bots straight into a fence.
           if (b.kind === 'building') paint(b, 1, pad);
-          else if (layer === 'veh' && KIND_RULES[b.kind].crush) paint(b, 2, PROP_PAD);
+          // Ground vehicles cross every prop at half speed (cars and fences flatten; walls and
+          // sandbags stay as infantry cover).
+          else if (layer === 'veh') paint(b, 2, PROP_PAD);
           else paint(b, 1, PROP_PAD);
         } else {
           paint(b, 2, 0);
-          if (b.spill) paint(b.spill, layer === 'veh' ? 1 : 2, layer === 'veh' ? pad : 0);
+          if (b.spill) paint(b.spill, 2, 0);
         }
       }
       if (sync || this.fields[layer].length !== points.length) this.fields[layer] = points.map((p) => this.field(g, p.x, p.y));

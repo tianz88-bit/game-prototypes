@@ -81,6 +81,8 @@ export interface Creep {
   goal: number;
   think: number;
   moving: boolean;
+  /** Squad id: a wave spawns as squads of `creeps.squadSize` that share a goal and keep together. */
+  squad: number;
 }
 
 export interface Shot {
@@ -357,21 +359,10 @@ export class World {
     }
   }
 
-  /** Nearest held point to where the player died; the most forward held point on first spawn; base if none held. */
+  /** Every deploy is at your base (owner, 6 Dec 2026: the map is small enough). */
   private spawnSpot(p: Player): { x: number; y: number } {
-    const held = this.map.points.filter((pt, i) => this.points[i].owner === p.side && !this.underAttack(i, p.side));
-    let at: { x: number; y: number } = BASES[p.side];
-    if (held.length) {
-      if (Number.isNaN(p.diedX)) {
-        held.sort((a, b) => (p.side === 1 ? b.x - a.x : a.x - b.x));
-        at = held[0];
-      } else {
-        held.sort((a, b) => Math.hypot(a.x - p.diedX, a.y - p.diedY) - Math.hypot(b.x - p.diedX, b.y - p.diedY));
-        at = held[0];
-      }
-    }
-    // Inside the point's corner cover (which starts about 8 m out), never in one of its pockets.
-    const a = this.rng() * TAU, r = 3 + this.rng() * 2.5;
+    const at = BASES[p.side];
+    const a = this.rng() * TAU, r = 3 + this.rng() * 6;
     const spot = { x: at.x + Math.cos(a) * r, y: at.y + Math.sin(a) * r };
     this.collideStatic(spot, 3, true);
     return spot;
@@ -393,10 +384,12 @@ export class World {
       let count = 0;
       for (const k of this.creeps.values()) if (k.side === s) count++;
       const base = BASES[s];
+      let squad = 0;
       for (let i = 0; i < c.waveSize && count < c.maxPerSide; i++, count++) {
+        if (i % c.squadSize === 0) squad = this.id();
         const k: Creep = {
           id: this.id(), side: s, x: base.x + (this.rng() - 0.5) * 8, y: base.y + (i - c.waveSize / 2) * 2.2,
-          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true,
+          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true, squad,
         };
         this.creeps.set(k.id, k);
       }
@@ -435,7 +428,8 @@ export class World {
         const align = Math.cos(wrapAngle(want - v.heading));
         target = dir * mag * spd * Math.max(0, align) * (dir < 0 ? 0.6 : 1);
       }
-      if (this.nav.slow('veh', v.x, v.y)) target *= TUNE.buildings.rubbleSpeedMult;
+      // Rubble, spills and props: ground vehicles cross at rubbleSpeedMult (half speed).
+      if (this.nav.slow('veh', v.x, v.y) || this.onObstacle(v.x, v.y, st.radius * 0.6)) target *= TUNE.buildings.rubbleSpeedMult;
       const ds = st.accel * dt;
       v.speed += clamp(target - v.speed, -ds * 1.5, ds);
       const ox = v.x, oy = v.y;
@@ -477,6 +471,15 @@ export class World {
     while (s.burst > 0 && s.burstT <= 1e-6) { this.fireRound(v, W, input); s.burst--; s.burstT += W.burstGap; }
   }
 
+  /** True over a standing prop or a rubble spill (the nav grid cells are coarse). */
+  private onObstacle(x: number, y: number, r: number): boolean {
+    for (const b of this.buildings) {
+      if (!b.collapsed) { if (b.kind !== 'building' && inRect(b, x, y, r)) return true; }
+      else if (inRect(b, x, y) || (b.spill && inRect(b.spill, x, y, r))) return true;
+    }
+    return false;
+  }
+
   /** A ground vehicle driving into a car or fence flattens it (and loses a little speed). */
   private crushProps(v: Vehicle) {
     const r = v.st.radius * 0.8;
@@ -494,10 +497,9 @@ export class World {
     for (const w of this.map.water) if (inRect(w, p.x, p.y, rad) && pushOut(p, rad, w)) hit = true;
     for (const b of this.buildings) {
       if (!b.collapsed) {
-        if (vehicle && KIND_RULES[b.kind].crush) continue;
+        if (vehicle && b.kind !== 'building') continue; // props are slow ground, not walls, to vehicles
         if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true;
       }
-      else if (vehicle && b.spill && inRect(b.spill, p.x, p.y, rad) && pushOut(p, rad, b.spill)) hit = true;
     }
     const cx = clamp(p.x, rad, MAP_W - rad), cy = clamp(p.y, rad, MAP_H - rad);
     if (cx !== p.x || cy !== p.y) { p.x = cx; p.y = cy; hit = true; }
@@ -858,13 +860,22 @@ export class World {
   private stepCreeps(dt: number) {
     const c = TUNE.creeps;
     const all = [...this.creeps.values()];
+    // Squad centres and goals: a squad shares its first thinker's goal and closes up while moving.
+    const sq = new Map<number, { x: number; y: number; n: number; goal: number }>();
+    for (const k of all) {
+      const q = sq.get(k.squad);
+      if (q) { q.x += k.x; q.y += k.y; q.n++; } else sq.set(k.squad, { x: k.x, y: k.y, n: 1, goal: -1 });
+    }
+    for (const q of sq.values()) { q.x /= q.n; q.y /= q.n; }
     for (const k of all) {
       if (!this.creeps.has(k.id)) continue;
       k.reload = Math.max(0, k.reload - dt);
+      const q = sq.get(k.squad)!;
       if (--k.think <= 0) {
         k.think = this.sec(1) + (k.id % 7);
-        k.goal = this.creepGoal(k);
+        k.goal = q.goal >= 0 ? q.goal : this.creepGoal(k);
       }
+      if (q.goal < 0 && k.goal >= 0) q.goal = k.goal;
       // Engage the nearest visible enemy in range.
       let tx = 0, ty = 0, tgt: Creep | Vehicle | null = null, best = c.range;
       for (const o of all) {
@@ -884,7 +895,14 @@ export class World {
         if (k.reload <= 0) {
           k.reload = c.reloadSec * (0.8 + this.rng() * 0.4);
           this.events.push({ k: 'tracer', side: k.side, x0: k.x, y0: k.y, x1: tx, y1: ty });
-          if ('type' in tgt) this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle), 0, (tx - k.x) / best, (ty - k.y) / best);
+          if ('type' in tgt) {
+            // Strength in numbers: each friendly soldier close by (up to groupMax in all) adds
+            // groupBonusPerMate times the base damage against vehicles. A lone soldier only chips.
+            let mates = 0;
+            for (const o of all) if (o !== k && o.side === k.side && this.creeps.has(o.id) && (o.x - k.x) ** 2 + (o.y - k.y) ** 2 < c.groupRadius ** 2) mates++;
+            const group = 1 + c.groupBonusPerMate * Math.min(mates, c.groupMax - 1);
+            this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle) * group, 0, (tx - k.x) / best, (ty - k.y) / best);
+          }
           else this.damageCreep(tgt, c.damage, 0);
         }
         continue;
@@ -903,6 +921,9 @@ export class World {
         const ox = k.x - o.x, oy = k.y - o.y, d2 = ox * ox + oy * oy;
         if (d2 < 2.2 && d2 > 1e-4) { sx += ox / d2; sy += oy / d2; }
       }
+      // Keep the squad together: a straggler steers back toward the squad's centre.
+      const gx = q.x - k.x, gy = q.y - k.y, gd = Math.hypot(gx, gy);
+      if (gd > 4) { sx += (gx / gd) * 0.8; sy += (gy / gd) * 0.8; }
       const mx = d.x + sx * 0.4, my = d.y + sy * 0.4, ml = Math.hypot(mx, my) || 1;
       k.x += (mx / ml) * sp * dt;
       k.y += (my / ml) * sp * dt;
@@ -932,7 +953,8 @@ export class World {
       const pt = this.map.points[i], ps = this.points[i];
       const n: Record<Side, number> = { 1: 0, 2: 0 };
       for (const k of this.creeps.values()) if (Math.hypot(k.x - pt.x, k.y - pt.y) < cap.radius) n[k.side]++;
-      for (const v of this.vehicles.values()) if (v.type !== 'heli' && Math.hypot(v.x - pt.x, v.y - pt.y) < cap.radius) n[v.side]++;
+      // Helis capture too, at half a ground unit's rate (cap.heliWeight).
+      for (const v of this.vehicles.values()) if (Math.hypot(v.x - pt.x, v.y - pt.y) < cap.radius) n[v.side] += v.type === 'heli' ? cap.heliWeight : 1;
       ps.contested = n[1] > 0 && n[2] > 0;
       if (ps.contested || (n[1] === 0 && n[2] === 0)) continue;
       const s: Side = n[1] > 0 ? 1 : 2;
