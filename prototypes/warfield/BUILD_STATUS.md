@@ -1,5 +1,10 @@
 ## Current milestone
 
+Latest (6 Dec 2026, owner's third notes, part 1 of 2): points and tickets back at top-centre in
+one small strip, your health a small bar at bottom-centre, a lock-on bracket on the heli your
+missile is locking, Brawl Stars style ground aim shapes, and much stronger but frailer infantry.
+Next: home yards behind each map edge (part 2).
+
 Latest (6 Dec 2026, owner's second round of notes, part 4 of 4, all parts now built): every
 vehicle can unlock a sidegrade alternate weapon (levels 10-13): tank smoke screen, APC squad
 drop, heli AA missile, AA long-range SAM. Not yet playtested by a person.
@@ -75,6 +80,23 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Third notes, part 1 (owner, 6 Dec 2026):
+  - Top-centre strip: the A-E badges (smaller) with both ticket bars under them, numbers inside
+    the bars. On narrow screens it centres in the gap between the minimap and the menu button.
+    K/D and the kill feed stay top-right.
+  - Your health: a small bar at bottom-centre (22% of the width on desktop, 40% on phones,
+    150-260 px), same lime / red pulse / low-health edge glow. The first-seconds hint moved up.
+  - Lock-on bracket: four corners round the heli your AA missile or SAM is locking, drawn at
+    flight height; they close in as the lock builds and turn lime when locked.
+  - Aiming like Brawl Stars (owner asked): while an aim stick is held, the shot's footprint lies
+    on the ground as a translucent fill with a bright rim: a lane to full range for straight guns,
+    a cone for spread guns (AA gun) and lock-on missiles, a lane plus a filled blast circle and a
+    faint reach ring for aimed shells (cannon, gun cannon, rockets), and a circle round you for
+    smoke and the squad drop. Touch only, as before (the mouse aims directly).
+  - Infantry (owner picked "even stronger"): HP 40 -> 25, rifles vs vehicles x6 (`vsVehicle`
+    0.25 -> 1.5), javelin 90 -> 300. Bot war median vehicle life 31 s -> 24 s.
+  - Dev server only: `window.__warfieldWorld` exposes the offline World so screenshot scripts can
+    stage scenes (stripped from builds, checked).
 - Sidegrade alternate weapons (owner, 6 Dec 2026, second notes, part 4). Each replaces the
   vehicle's standard alternate in the loadout (new "Alternate weapon" row on the loadout screen;
   the standard one stays pickable). Unlocked one per level after the first shape skins: tank 10,
@@ -632,6 +654,10 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md may need its UI section updated again (top-centre points/tickets, bottom-centre health)
+  and for Brawl Stars style aim footprints.
+- Infantry at x6 rifles and 300 javelins: a full wave now takes most of a tank in a few seconds.
+  That is what was picked; tune by play.
 - BRIEF.md may need updating for the sidegrade weapons and where they unlock: the notes did not
   say the level, so I placed them at levels 10-13. Smoke numbers (40%, 6 s, 8 m), squad cooldown
   (45 s) and the missile numbers are my first guesses; tune by play.
@@ -779,6 +805,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Part 2: home yards (24 m behind each map edge, map 320 -> 368 m, enemies and their shots kept
+  out), invulnerable inside, instant loadout swap inside.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
   the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.
 - Owner opens the itch build after deploy, creates a room on one device and joins from the invite
