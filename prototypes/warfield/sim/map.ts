@@ -10,9 +10,17 @@ import { DISTRICTS } from './campaign';
 import { makeRng } from './rng';
 import { TUNE } from './tune';
 
-export const MAP_W = 320;
+/** Each side's home yard: a strip this wide behind its map edge where it deploys (owner, 6 Dec
+ *  2026). The enemy cannot enter it or shoot into it, and vehicles inside are invulnerable. */
+export const YARD = 24;
+/** The battlefield between the yards (both districts), and the whole map with the yards. */
+export const FIELD_W = 320;
+export const MAP_W = FIELD_W + 2 * YARD;
 export const MAP_H = 192;
+/** World x of the border between the two districts (point C). */
 export const HALF = MAP_W / 2;
+/** The border in a district's local coordinates (from its outer edge). */
+const LHALF = FIELD_W / 2;
 export const POINT_COUNT = 5;
 
 export type Side = 1 | 2;
@@ -90,7 +98,13 @@ export interface GameMap {
 /** Asphalt for districts laid out on a street grid (their ground colour becomes the sidewalks). */
 export const ROAD_COLOR = '#7f8280';
 
-export const BASES: Record<Side, { x: number; y: number }> = { 1: { x: 14, y: 96 }, 2: { x: MAP_W - 14, y: 96 } };
+/** Deploy spots: the middle of each side's home yard. */
+export const BASES: Record<Side, { x: number; y: number }> = { 1: { x: YARD / 2, y: 96 }, 2: { x: MAP_W - YARD / 2, y: 96 } };
+export const YARDS: Record<Side, Rect> = { 1: { x0: 0, y0: 0, x1: YARD, y1: MAP_H }, 2: { x0: MAP_W - YARD, y0: 0, x1: MAP_W, y1: MAP_H } };
+/** True inside a side's home yard (pad widens it). */
+export function inYard(side: Side, x: number, pad = 0): boolean {
+  return side === 1 ? x < YARD + pad : x > MAP_W - YARD - pad;
+}
 export const BORDER_POINT = { x: HALF, y: 96 };
 const POINT_CLEAR = 15;
 /** Props may stand inside a point's clear zone (cover), but not on the point itself. */
@@ -169,7 +183,7 @@ const inset = (r: Rect, d: number): Rect => ({ x0: r.x0 + d, y0: r.y0 + d, x1: r
 function fill(g: Gen, x0: number, y0: number, x1: number, y1: number, nx: number, nz: number, h0: number, h1: number, o: { border?: boolean; gap?: number } = {}) {
   g.block(x0, y0, x1, y1);
   const pad = 1.2;
-  for (const l of lots({ x0: x0 + pad, y0: y0 + pad, x1: x1 - (o.border && x1 >= HALF - 1 ? 0 : pad), y1: y1 - pad }, nx, nz, o.gap ?? 2.5)) {
+  for (const l of lots({ x0: x0 + pad, y0: y0 + pad, x1: x1 - (o.border && x1 >= LHALF - 1 ? 0 : pad), y1: y1 - pad }, nx, nz, o.gap ?? 2.5)) {
     g.add(l.x0, l.y0, l.x1, l.y1, h0 + Math.round(g.rng() * (h1 - h0)), { border: o.border });
   }
 }
@@ -234,8 +248,8 @@ function ring(g: Gen, kind: 'wall' | 'fence' | 'sandbag', r: Rect, t: number, ga
 function borderCover(g: Gen, kind: 'sandbag' | 'wall', style = 0) {
   const y = BORDER_POINT.y;
   for (const sy of [-1, 1]) {
-    g.prop(kind, HALF - 11, y + sy * 9.5, HALF - 8, y + sy * 10.5, style);
-    g.prop(kind, HALF - 11, y + sy * 7.5, HALF - 10, y + sy * 10.5, style);
+    g.prop(kind, LHALF - 11, y + sy * 9.5, LHALF - 8, y + sy * 10.5, style);
+    g.prop(kind, LHALF - 11, y + sy * 7.5, LHALF - 10, y + sy * 10.5, style);
   }
 }
 
@@ -245,7 +259,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
     points: [[60, 140], [112, 70]],
     ground: '#6f6a5e',
     build(g) {
-      g.water(BASE_CLEAR, 0, HALF, 22);
+      g.water(BASE_CLEAR, 0, LHALF, 22);
       g.decor(BASE_CLEAR, 22, BORDER_CLEAR, 28, '#9a8f78'); // quay
       for (const x of [52, 104, 132]) g.add(x - 2, 23, x + 2, 27, 24, { tall: true }); // cranes (clear of the x=90 street)
       for (let y = 34; y < 96; y += 6.5) {
@@ -331,10 +345,10 @@ export const DISTRICT_DEFS: DistrictDef[] = [
     ground: '#70757d',
     build(g) {
       const PLAZA = '#a9aaa4';
-      g.street(BASE_CLEAR, LANES.north[0], HALF, LANES.north[1]); // Avenue
+      g.street(BASE_CLEAR, LANES.north[0], LHALF, LANES.north[1]); // Avenue
       g.street(BASE_CLEAR, 100, 78, 110); // Core, west half
-      g.street(104, 86, HALF, 96); // Core, east half to C
-      g.street(BASE_CLEAR, LANES.south[0], HALF, LANES.south[1]); // Market Street
+      g.street(104, 86, LHALF, 96); // Core, east half to C
+      g.street(BASE_CLEAR, LANES.south[0], LHALF, LANES.south[1]); // Market Street
       g.street(70, 40, 78, 82); // V1: Avenue to Midtown
       g.street(126, 62, 134, 86); // Exchange Square to the Core
       g.street(BASE_CLEAR, 110, 46, 152); // V2, by the base
@@ -343,17 +357,17 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.decor(78, 82, 104, 118, PLAZA); // Midtown crossing
       g.decor(46, 128, 84, 152, PLAZA); // Transit Plaza (north of Market Street)
       // Blocks. The north and south edge rows frame the map; the core towers are the tallest.
-      fill(g, BASE_CLEAR, 0, HALF, 22, 6, 1, 18, 26, { border: true });
+      fill(g, BASE_CLEAR, 0, LHALF, 22, 6, 1, 18, 26, { border: true });
       fill(g, BASE_CLEAR, 40, 70, 100, 2, 3, 22, 30);
       fill(g, 78, 40, 92, 82, 1, 2, 24, 30);
       fill(g, 92, 62, 126, 82, 2, 1, 22, 28);
-      fill(g, 136, 40, HALF, 62, 1, 1, 26, 30, { border: true });
-      fill(g, 134, 62, HALF, 80, 1, 1, 20, 24, { border: true });
+      fill(g, 136, 40, LHALF, 62, 1, 1, 26, 30, { border: true });
+      fill(g, 134, 62, LHALF, 80, 1, 1, 20, 24, { border: true });
       fill(g, 104, 96, 140, 118, 2, 1, 26, 34);
-      fill(g, 120, 118, HALF, 152, 2, 2, 18, 24, { border: true });
+      fill(g, 120, 118, LHALF, 152, 2, 2, 18, 24, { border: true });
       fill(g, 84, 118, 112, 152, 2, 2, 14, 20);
       fill(g, 46, 110, 78, 128, 2, 1, 7, 9); // low shopfronts between the Core and the Transit Plaza
-      fill(g, BASE_CLEAR, LANES.south[1], HALF, MAP_H, 6, 1, 14, 20, { border: true });
+      fill(g, BASE_CLEAR, LANES.south[1], LHALF, MAP_H, 6, 1, 14, 20, { border: true });
       // Avenue: a planter median with gaps, broken by the square.
       for (let x = 38; x < 146; x += 16) if (x + 7 < 92 || x > 136) g.prop('wall', x, 30, x + 7, 32, PROP_STYLE.wall.planter);
       carsAlongY(g, 31, 18, BASE_CLEAR + 4, 88, 0.3);
@@ -370,7 +384,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       // Transit Plaza (A): a row of buses with gaps and corner cover.
       for (const x of [49, 74]) g.prop('car', x, 134, x + 5.4, 136, PROP_STYLE.car.truck);
       cornerCover(g, 64, 150, 9.5, 'sandbag');
-      carsAlongY(g, 158, 12, 90, HALF - 6, 0.35);
+      carsAlongY(g, 158, 12, 90, LHALF - 6, 0.35);
       borderCover(g, 'sandbag');
     },
   },
@@ -386,24 +400,24 @@ export const DISTRICT_DEFS: DistrictDef[] = [
     ground: '#8d877a',
     build(g) {
       const SQUARE = '#cbc2ab';
-      g.street(BASE_CLEAR, LANES.north[0] + 4, HALF, LANES.north[1]); // Parade Road
+      g.street(BASE_CLEAR, LANES.north[0] + 4, LHALF, LANES.north[1]); // Parade Road
       g.street(BASE_CLEAR, 86, 84, 106); // Ceremonial Axis
-      g.street(BASE_CLEAR, LANES.south[0], HALF, LANES.south[1]); // Arcade Lane
+      g.street(BASE_CLEAR, LANES.south[0], LHALF, LANES.south[1]); // Arcade Lane
       g.street(142, 40, 150, 76); // Parade gate into the square
       g.street(BASE_CLEAR, 40, 40, LANES.south[0]); // west link by the base
       g.decor(84, 76, 150, LANES.south[0], SQUARE); // Great Square
-      g.decor(150, 78, HALF, 114, SQUARE); // square opening onto C
+      g.decor(150, 78, LHALF, 114, SQUARE); // square opening onto C
       g.decor(40, 40, 80, 70, SQUARE); // Ministry Court
       // Blocks: ministries round the square, the library on its north side.
-      fill(g, BASE_CLEAR, 0, HALF, LANES.north[0] + 4, 5, 1, 12, 17, { border: true });
+      fill(g, BASE_CLEAR, 0, LHALF, LANES.north[0] + 4, 5, 1, 12, 17, { border: true });
       fill(g, 40, 70, 84, 86, 2, 1, 10, 14);
       g.block(84, 40, 124, 76);
       g.add(88, 45, 120, 72, 14, { landmark: true }); // the library (drawn as the rotunda)
       fill(g, 124, 40, 142, 76, 1, 2, 12, 16);
-      fill(g, 150, 40, HALF, 78, 1, 1, 14, 16, { border: true });
+      fill(g, 150, 40, LHALF, 78, 1, 1, 14, 16, { border: true });
       fill(g, 40, 106, 84, LANES.south[0], 2, 2, 10, 17);
-      fill(g, 150, 114, HALF, LANES.south[0], 1, 1, 14, 16, { border: true });
-      fill(g, BASE_CLEAR, LANES.south[1], HALF, MAP_H, 5, 1, 10, 15, { border: true });
+      fill(g, 150, 114, LHALF, LANES.south[0], 1, 1, 14, 16, { border: true });
+      fill(g, BASE_CLEAR, LANES.south[1], LHALF, MAP_H, 5, 1, 10, 15, { border: true });
       // Ceremonial Axis: the obelisk splits the axis into two lanes and breaks the base's view.
       g.add(64, 94, 68, 98, 18, { tall: true, onStreet: true });
       // Great Square: staggered planters (infantry cover, vehicle lanes between) and a sandbag
@@ -412,7 +426,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       cornerCover(g, 117, 128, 9.5, 'sandbag');
       // Ministry Court (outer point): stone corner cover; cars along Parade Road outside it.
       cornerCover(g, 60, 54, 9.5, 'wall', PROP_STYLE.wall.stone);
-      carsAlongY(g, 33, 14, 84, HALF - 6, 0.35);
+      carsAlongY(g, 33, 14, 84, LHALF - 6, 0.35);
       // Arcade Lane: colonnade piers on the north kerb west of the square (infantry cover).
       for (let x = 44; x < 82; x += 9) g.prop('wall', x, 152.4, x + 1.2, 153.6, PROP_STYLE.wall.stone);
       borderCover(g, 'sandbag');
@@ -528,11 +542,12 @@ export function buildMap(left: number, right: number): GameMap {
   const layout: GameMap['layout'] = { blocks: [], streets: [] };
   const half = (district: number, side: Side) => {
     const def = DISTRICT_DEFS[district];
-    const toWorld = (r: Rect): Rect => (side === 1 ? { ...r } : { x0: MAP_W - r.x1, y0: r.y0, x1: MAP_W - r.x0, y1: r.y1 });
+    // Local coordinates run from the district's outer edge, which is the inside edge of its yard.
+    const toWorld = (r: Rect): Rect => (side === 1 ? { ...r, x0: r.x0 + YARD, x1: r.x1 + YARD } : { x0: MAP_W - YARD - r.x1, y0: r.y0, x1: MAP_W - YARD - r.x0, y1: r.y1 });
     const [outer, inner] = def.points;
     const localWater: Rect[] = [];
     const localBuildings: Rect[] = [];
-    const ground: Decor = { ...toWorld({ x0: BASE_CLEAR, y0: 0, x1: HALF, y1: MAP_H }), color: def.ground };
+    const ground: Decor = { ...toWorld({ x0: BASE_CLEAR, y0: 0, x1: LHALF, y1: MAP_H }), color: def.ground };
     decor.push(ground);
     const grids = new Set<string>();
     let designed = false;
@@ -544,7 +559,7 @@ export function buildMap(left: number, right: number): GameMap {
       grids.add(key);
       for (const r of out) layout.blocks.push({ ...toWorld(r), color: def.ground });
       for (const x of xs) layout.streets.push({ ...toWorld({ x0: x - street / 2, y0: 0, x1: x + street / 2, y1: MAP_H }), vertical: true });
-      for (const y of ys) layout.streets.push({ ...toWorld({ x0: BASE_CLEAR, y0: y - street / 2, x1: HALF, y1: y + street / 2 }), vertical: false });
+      for (const y of ys) layout.streets.push({ ...toWorld({ x0: BASE_CLEAR, y0: y - street / 2, x1: LHALF, y1: y + street / 2 }), vertical: false });
     };
     const rng = makeRng(7919 * (district + 1) + 13);
     const g: Gen = {
@@ -553,9 +568,9 @@ export function buildMap(left: number, right: number): GameMap {
         const r = { x0, y0, x1, y1 };
         // Designed districts may build right up to the border (closing the border street) except
         // around point C; generated ones stop at BORDER_CLEAR.
-        if (x0 < BASE_CLEAR || x1 > (o.border ? HALF : BORDER_CLEAR) || x1 - x0 < 1.5 || y1 - y0 < 1.5) return;
+        if (x0 < BASE_CLEAR || x1 > (o.border ? LHALF : BORDER_CLEAR) || x1 - x0 < 1.5 || y1 - y0 < 1.5) return;
         if (intersectsCircle(r, outer[0], outer[1], POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], POINT_CLEAR)) return;
-        if (o.border && intersectsCircle(r, HALF, BORDER_POINT.y, POINT_CLEAR)) return;
+        if (o.border && intersectsCircle(r, LHALF, BORDER_POINT.y, POINT_CLEAR)) return;
         if (localWater.some((w) => overlaps(w, r))) return;
         const b: Building = { id: buildings.length, kind: 'building', ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall, style: o.landmark ? 1 : 0 };
         b.maxHp = b.hp = buildingHp(b);
@@ -565,9 +580,9 @@ export function buildMap(left: number, right: number): GameMap {
       },
       prop(kind, x0, y0, x1, y1, style = 0) {
         const r = { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
-        if (r.x0 < BASE_CLEAR - 4 || r.x1 > HALF - 1 || r.y0 < 1 || r.y1 > MAP_H - 1) return;
+        if (r.x0 < BASE_CLEAR - 4 || r.x1 > LHALF - 1 || r.y0 < 1 || r.y1 > MAP_H - 1) return;
         if (intersectsCircle(r, outer[0], outer[1], PROP_POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], PROP_POINT_CLEAR)) return;
-        if (intersectsCircle(r, HALF, BORDER_POINT.y, PROP_POINT_CLEAR)) return;
+        if (intersectsCircle(r, LHALF, BORDER_POINT.y, PROP_POINT_CLEAR)) return;
         if (localWater.some((w) => overlaps(w, r)) || localBuildings.some((w) => overlaps(w, r))) return;
         const w = toWorld(r);
         // Rubble from a prop stays on its own footprint; it never spills.
@@ -585,7 +600,7 @@ export function buildMap(left: number, right: number): GameMap {
     clearStreets(buildings, firstBuilding, layout.streets.slice(firstStreet), onStreet);
     // On a street grid the district colour is the sidewalks; the open ground between is road.
     if (grids.size || designed) ground.color = ROAD_COLOR;
-    const pt = (l: number[]) => ({ x: side === 1 ? l[0] : MAP_W - l[0], y: l[1] });
+    const pt = (l: number[]) => ({ x: side === 1 ? l[0] + YARD : MAP_W - YARD - l[0], y: l[1] });
     return { outer: pt(outer), inner: pt(inner) };
   };
   const a = half(left, 1);

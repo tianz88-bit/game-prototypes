@@ -1,5 +1,11 @@
 ## Current milestone
 
+Latest (6 Dec 2026, owner's third notes, part 2 of 2, all built): home yards. Each side has a
+24 m safe yard behind its map edge (map 320 -> 368 m). The enemy cannot drive, fly or shoot into
+it; inside you take no damage, cannot fire, and a changed loadout swaps your vehicle in place with
+full health and ammo. Protocol v7. Map measurement tool added (bot-war heat and pair balance).
+Next: the district archetype rollout (owner approved the table, 6 Dec 2026).
+
 Latest (6 Dec 2026, owner's third notes, part 1 of 2): points and tickets back at top-centre in
 one small strip, your health a small bar at bottom-centre, a lock-on bracket on the heli your
 missile is locking, Brawl Stars style ground aim shapes, and much stronger but frailer infantry.
@@ -79,6 +85,27 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+
+- Third notes, part 2: home yards (owner, 6 Dec 2026):
+  - `sim/map.ts`: `YARD` 24, `FIELD_W` 320, `MAP_W` 368, `YARDS`, `inYard()`. Districts are
+    still generated in local half-map coordinates and shifted out by `YARD`; bases sit mid-yard.
+  - `sim/world.ts`: enemy vehicles, helis and infantry are pushed back out of a yard
+    (`keepOut`); shots stop at the yard edge with no damage; vehicles and infantry in their own
+    yard take no damage and are not targeted by infantry; weapons do not fire from inside the
+    yard; `swapAtHome` rebuilds a human's vehicle in place when the loadout changes (ability
+    cooldown carries over) and emits a `swap` event.
+  - Client: team-coloured yard apron with a bold edge stripe and a deploy pad; yards tinted on the
+    minimap; an in-yard row above the health bar ("Home yard: safe", Tank / APC / Heli / AA chips,
+    Loadout, Commander), two rows on narrow phones; a lime burst and a refit chime on swap. The
+    first-seconds controls hint is hidden while in the yard (the row replaces it).
+  - Debug "Destroy my vehicle" now works inside the yard (`damageVehicle(..., force)`).
+  - Protocol v7 (map size and the new event; old clients get the refresh notice).
+- `scripts/measure-warfield-maps.mjs` (PR #718): all-bot rounds on every front pair; per district
+  deaths/min, north/centre/south spread of deaths and traffic, deaths near points and at the
+  border, concentration, killer mix; per pair the win split, flagged lopsided over 60%; writes a
+  heatmap page. First run (6 rounds per pair): 75-87% of deaths within 2 point-radii everywhere;
+  the pilot lanes did not spread fights (Downtown 17/81/2% N/C/S); 3 pairs lopsided 6-0
+  (Harbor | Industrial, Civic Plaza | Riverside, Riverside | Suburbs).
 
 - Third notes, part 1 (owner, 6 Dec 2026):
   - Top-centre strip: the A-E badges (smaller) with both ticket bars under them, numbers inside
@@ -572,6 +599,18 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Yards are extra map width, not carved out of the districts, so every district layout and the
+  border bands are unchanged; only `toWorld` shifts by `YARD`.
+- No firing from inside your own yard (my call, flagged below): with invulnerability, firing out
+  would make the yard a free turret.
+- Bots do not swap in the yard (they pick at deploy as before).
+- Map design direction (owner, 6 Dec 2026): per-district archetypes with a signature feature,
+  points placed first, campaign goes from a dense core (Downtown, Civic Plaza) to open edges
+  (Harbor, Airfield). Table: Harbor split by water; Industrial dense maze with a rail cut; Old Town
+  fortress hub; Downtown three lanes (kept, south point moves in); Civic Plaza kept as the pilot;
+  Riverside split by a river with 3 crossings; Suburbs open with scattered cover; Airfield open
+  field. Each must pass the measure script at 40-60% wins in both pairs it is in.
+
 - Weapons gained four fields (`lockSec`, `turn`, `smoke`, `squad`, all 0 on the old weapons) and
   vehicles an `alt2` key, so a sidegrade is just tune.json data. Smoke and the squad drop act
   where the vehicle is, like mines (`unaimed()`), so they never wait for the turret.
@@ -653,6 +692,11 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+
+- BRIEF.md does not cover home yards (size, safety, no firing out, instant swap); it may need
+  updating. "No firing from the yard" was my decision, not the owner's.
+- BRIEF.md does not describe district archetypes or point placement rules; the approved table
+  above may need recording there.
 
 - BRIEF.md may need its UI section updated again (top-centre points/tickets, bottom-centre health)
   and for Brawl Stars style aim footprints.
@@ -751,6 +795,10 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- 3 front pairs are lopsided in bot play (6-0): Harbor | Industrial, Civic Plaza | Riverside,
+  Riverside | Suburbs. To be fixed by the archetype rollout.
+- Yards are only checked offline and against a local `wrangler dev`.
+
 - Rooms are only tested against a local `wrangler dev`; the first real check is after this deploys.
 - The phone share sheet opens right after "Create a room"; if the owner finds that abrupt, copying
   silently and keeping the menu row is the alternative.
@@ -805,8 +853,10 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Part 2: home yards (24 m behind each map edge, map 320 -> 368 m, enemies and their shots kept
-  out), invulnerable inside, instant loadout swap inside.
+- APC autocannon a bit stronger against vehicles (owner, 6 Dec 2026), then the archetype rollout:
+  Riverside + Harbor first, then Industrial + Suburbs, then Old Town + Airfield, then Downtown's
+  south point. Each batch gated by `scripts/measure-warfield-maps.mjs`.
+- Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
   the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.
 - Owner opens the itch build after deploy, creates a room on one device and joins from the invite

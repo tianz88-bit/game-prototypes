@@ -7,7 +7,7 @@
 // trees and every effect type are one InstancedMesh each. Low quality drops shadows (and fewer
 // puffs, no outlines on props and trees); units and buildings keep outlines, which make the style read.
 import * as THREE from 'three';
-import { BASES, HALF, MAP_H, MAP_W, ROAD_COLOR, inRect, type GameMap, type Rect, type Side } from '../../sim/map';
+import { BASES, FIELD_W, MAP_H, MAP_W, ROAD_COLOR, YARD, YARDS, inRect, inYard, type GameMap, type Rect, type Side } from '../../sim/map';
 import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, weapon, type VehicleType, type WeaponKey } from '../../sim/tune';
 import type { PointState, WorldEvent } from '../../sim/world';
 import { makeRng } from '../../sim/rng';
@@ -333,7 +333,7 @@ export class WarScene {
     // District ground first (each full half), then yards / plazas / runways on top, a hair higher each.
     // Ground decor covering a whole half is the district floor; on a street grid it is asphalt and
     // the blocks sit on it as raised sidewalks. Yards, plazas and runways go on top of those.
-    const isFloor = (d: Rect) => d.y1 - d.y0 >= MAP_H - 0.01 && d.x1 - d.x0 >= HALF - 31;
+    const isFloor = (d: Rect) => d.y1 - d.y0 >= MAP_H - 0.01 && d.x1 - d.x0 >= FIELD_W / 2 - 7;
     map.decor.forEach((d, i) => {
       if (isFloor(d)) flat(d, d.color, 0, 0.2, d.color === ROAD_COLOR);
       else flat(d, d.color, 0.05 + Math.min(0.09, i * 0.0006));
@@ -341,11 +341,20 @@ export class WarScene {
     for (const m of streetMeshes(map.layout)) group.add(m);
     this.water = null;
     for (const w of map.water) group.add(this.waterMesh(w));
+    // Home yards (owner, 6 Dec 2026): a team-coloured apron behind each map edge, with a bold
+    // stripe on the line the enemy cannot cross, and a deploy pad at the base.
     for (const s of [1, 2] as Side[]) {
-      const b = BASES[s];
-      const team = (r: Rect, color: string, y: number) => flat(r, color, y, 0.24, true);
-      team({ x0: b.x - 11, y0: b.y - 30, x1: b.x + 11, y1: b.y + 30 }, TEAM[s].accent, 0.1);
-      team({ x0: b.x - 9, y0: b.y - 28, x1: b.x + 9, y1: b.y + 28 }, TEAM[s].body, 0.14);
+      const b = BASES[s], y = YARDS[s];
+      const team = (r: Rect, color: string, h: number, keep = true) => flat(r, color, h, 0.24, keep);
+      team(y, TEAM[s].body, 0.08, false);
+      const edge = s === 1 ? YARD : MAP_W - YARD;
+      team({ x0: edge - 0.7, y0: 0, x1: edge + 0.7, y1: MAP_H }, TEAM[s].accent, 0.13);
+      for (let k = 6; k < MAP_H; k += 10) {
+        const x0 = s === 1 ? 2 : MAP_W - 2 - 1.2;
+        team({ x0, y0: k, x1: x0 + 1.2, y1: k + 5 }, TEAM[s].accent, 0.13);
+      }
+      team({ x0: b.x - 8, y0: b.y - 14, x1: b.x + 8, y1: b.y + 14 }, TEAM[s].accent, 0.11);
+      team({ x0: b.x - 6.5, y0: b.y - 12.5, x1: b.x + 6.5, y1: b.y + 12.5 }, TEAM[s].body, 0.14);
     }
     // District border: a dashed yellow line.
     for (let y = 2; y < MAP_H; y += 8) flat({ x0: MAP_W / 2 - 0.35, y0: y, x1: MAP_W / 2 + 0.35, y1: y + 4.5 }, '#d9d2bd', 0.12);
@@ -404,7 +413,7 @@ export class WarScene {
     const blocked = (x: number, y: number) =>
       map.buildings.some((b) => inRect(b, x, y, 2)) || map.water.some((w) => inRect(w, x, y, 1.5)) ||
       map.points.some((p) => Math.hypot(p.x - x, p.y - y) < TUNE.capture.radius + 2) ||
-      Math.abs(x - BASES[1].x) < 14 || Math.abs(x - BASES[2].x) < 14;
+      inYard(1, x, 2) || inYard(2, x, 2);
     const list: typeof this.treeList = [];
     for (const d of map.decor) {
       if (!green(d.color) || (d.x1 - d.x0) * (d.y1 - d.y0) > 6000) continue;
@@ -899,6 +908,7 @@ export class WarScene {
         }
         break;
       }
+      case 'swap': this.fx.burst(e.x, 1, e.y, 10, { col: '#A6F03A', life: 0.6, s0: 0.3, s1: 1.4, speed: 5, up: 1.2, drag: 3 }); break;
       case 'squad': this.fx.burst(e.x, 0.6, e.y, 5, { col: '#b9ae98', life: 0.7, s0: 0.3, s1: 1.1, speed: 3, up: 0.4, drag: 3 }); break;
       case 'bhit': {
         if (this.props?.has(e.id)) {

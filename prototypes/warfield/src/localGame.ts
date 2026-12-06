@@ -33,7 +33,7 @@ export class LocalGame implements GameSource {
   selfDestruct() {
     const p = this.world.players.get(this.playerId);
     const v = p ? this.world.vehicles.get(p.vehicle) : undefined;
-    if (v) this.world.damageVehicle(v, v.hp + 1, 0);
+    if (v) this.world.damageVehicle(v, v.hp + 1, 0, undefined, undefined, true); // works in the home yard too
   }
 
   get tickMs(): number { return 1000 / this.world.hz; }

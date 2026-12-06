@@ -4,7 +4,7 @@
 // offline match. Fixed tick (World.hz); everything that clients draw is also emitted as an
 // event (shots, booms, collapses), so the network layer only forwards them.
 import {
-  BASES, KIND_RULES, MAP_H, MAP_W, buildMap, cardinal, inRect, isTower, pushOut, segRect, spillRect,
+  BASES, KIND_RULES, MAP_H, MAP_W, YARD, buildMap, inYard, cardinal, inRect, isTower, pushOut, segRect, spillRect,
   type Building, type GameMap, type Side,
 } from './map';
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
@@ -151,6 +151,7 @@ export type WorldEvent =
   | { k: 'ability'; v: number; c: number; side: Side; x: number; y: number }
   | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number; j?: 1 }
   | { k: 'squad'; side: Side; x: number; y: number }
+  | { k: 'swap'; player: number; v: number; x: number; y: number }
   | { k: 'smoke'; side: Side; x: number; y: number }
   | { k: 'boom'; x: number; y: number; size: number; air: boolean }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
@@ -351,6 +352,7 @@ export class World {
       const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
       if (!v) continue;
       if (p.bot && p.brain) p.input = botInput(this, p, v, p.brain);
+      if (!p.bot && this.swapAtHome(p, v)) continue;
       this.stepAbility(p, v, dt);
       this.stepRepair(v, dt);
       this.driveVehicle(v, p.input, dt);
@@ -378,17 +380,42 @@ export class World {
         p.commander = Math.floor(this.rng() * COMMANDER_COUNT);
       }
       const at = this.spawnSpot(p);
-      const st = loadoutStats(p.choice, p.perk, p.commander);
-      const v: Vehicle = {
-        id: this.id(), side: p.side, type: p.choice, player: p.id, x: at.x, y: at.y, vx: 0, vy: 0, speed: 0,
-        heading: p.side === 1 ? 0 : Math.PI, turret: p.side === 1 ? 0 : Math.PI, hp: st.hp, maxHp: st.hp,
-        wpn: [weaponOf(st, 0), weaponOf(st, 1, p.alt)], ws: [newWeaponState(st, 0, 0), newWeaponState(st, 1, p.alt)], combatAt: -9999,
-        perk: p.perk, skin: p.skin, st, cmd: p.commander, abilityCd: 0, abilityLeft: 0, rammed: [], alt: p.alt, squadId: 0,
-      };
-      this.vehicles.set(v.id, v);
-      p.vehicle = v.id;
+      this.newVehicle(p, at.x, at.y, p.side === 1 ? 0 : Math.PI);
       if (p.brain) p.brain.goal = -1;
     }
+  }
+
+  /** A fresh vehicle for the player's current loadout at (x, y): full health and ammo. */
+  private newVehicle(p: Player, x: number, y: number, heading: number): Vehicle {
+    const st = loadoutStats(p.choice, p.perk, p.commander);
+    const v: Vehicle = {
+      id: this.id(), side: p.side, type: p.choice, player: p.id, x, y, vx: 0, vy: 0, speed: 0,
+      heading, turret: heading, hp: st.hp, maxHp: st.hp,
+      wpn: [weaponOf(st, 0), weaponOf(st, 1, p.alt)], ws: [newWeaponState(st, 0, 0), newWeaponState(st, 1, p.alt)], combatAt: -9999,
+      perk: p.perk, skin: p.skin, st, cmd: p.commander, abilityCd: 0, abilityLeft: 0, rammed: [], alt: p.alt, squadId: 0,
+    };
+    this.vehicles.set(v.id, v);
+    p.vehicle = v.id;
+    return v;
+  }
+
+  /** In the home yard a changed loadout takes effect at once (owner, 6 Dec 2026): the vehicle is
+   *  rebuilt where it stands with full health and ammo. The ability cooldown carries over. */
+  private swapAtHome(p: Player, v: Vehicle): boolean {
+    if (!inYard(p.side, v.x)) return false;
+    if (p.choice === v.type && p.perk === v.perk && p.skin === v.skin && p.alt === v.alt && p.commander === v.cmd) return false;
+    this.vehicles.delete(v.id);
+    const n = this.newVehicle(p, v.x, v.y, v.heading);
+    n.abilityCd = v.abilityCd;
+    this.collideStatic(n, n.st.radius, true);
+    this.events.push({ k: 'swap', player: p.id, v: n.id, x: n.x, y: n.y });
+    return true;
+  }
+
+  /** The enemy cannot enter a side's home yard: push a body of `side` back out of the other's. */
+  keepOut(p: { x: number; y: number }, side: Side, rad: number) {
+    if (side === 1) { if (p.x > MAP_W - YARD - rad) p.x = MAP_W - YARD - rad; }
+    else if (p.x < YARD + rad) p.x = YARD + rad;
   }
 
   /** Every deploy is at your base (owner, 6 Dec 2026: the map is small enough). */
@@ -444,6 +471,7 @@ export class World {
       v.vy += (tvy - v.vy) * k;
       v.x = clamp(v.x + v.vx * dt, 4, MAP_W - 4);
       v.y = clamp(v.y + v.vy * dt, 4, MAP_H - 4);
+      this.keepOut(v, v.side, st.radius);
       // Towers taller than the flight height are walls to a heli: it slides along them.
       const px = v.x, py = v.y;
       for (const b of this.buildings) if (isTower(b) && inRect(b, v.x, v.y, st.radius)) pushOut(v, st.radius, b);
@@ -469,6 +497,9 @@ export class World {
       v.y += Math.sin(v.heading) * v.speed * dt;
       // Scraping a wall bleeds speed: 0.85 per 1/20 s, the same at any tick rate.
       if (this.collideStatic(v, st.radius, true)) v.speed *= Math.pow(0.85, dt * 20);
+      const kx = v.x;
+      this.keepOut(v, v.side, st.radius);
+      if (kx !== v.x) v.speed *= Math.pow(0.85, dt * 20);
       this.crushProps(v);
       v.vx = (v.x - ox) / dt;
       v.vy = (v.y - oy) / dt;
@@ -476,17 +507,20 @@ export class World {
     }
     // The gun only fires once it points at the aim (within TUNE.aim.fireCone); see fireRound.
     const onTarget = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone;
-    this.stepWeapon(v, 0, input.fire, onTarget, input, dt);
-    this.stepWeapon(v, 1, !!input.alt, onTarget, input, dt);
+    // Weapons are safe inside your home yard (you are invulnerable there, so no firing out of it).
+    const home = inYard(v.side, v.x);
+    this.stepWeapon(v, 0, input.fire && !home, onTarget, input, dt, home);
+    this.stepWeapon(v, 1, !!input.alt && !home, onTarget, input, dt, home);
   }
 
   /** Refill ammo, run a burst, and start a new pip when held or triggered. */
-  private stepWeapon(v: Vehicle, slot: Slot, held: boolean, onTarget: boolean, input: PlayerInput, dt: number) {
+  private stepWeapon(v: Vehicle, slot: Slot, held: boolean, onTarget: boolean, input: PlayerInput, dt: number, safe = false) {
     const W = v.wpn[slot], s = v.ws[slot], C = TUNE.commanders;
     const fast = this.active(v, 'lifeline') ? C.lifeline.reloadMult : this.active(v, 'flak') ? C.flak.reloadMult : 1;
     if (s.ammo < W.mag) s.ammo = Math.min(W.mag, s.ammo + dt / (W.refillSec * fast));
     s.gap = Math.max(0, s.gap - dt);
     if (s.queued > 0) s.queued--;
+    if (safe) { s.queued = 0; s.burst = 0; s.lock = 0; s.lockT = 0; return; }
     if (W.lockSec > 0) this.stepLock(v, W, s, input, dt);
     if (s.burst > 0) {
       s.burstT -= dt;
@@ -783,7 +817,13 @@ export class World {
           s.dx = Math.cos(a); s.dy = Math.sin(a);
         }
       }
-      const step = Math.min(s.left, st.shotSpeed * dt);
+      let step = Math.min(s.left, st.shotSpeed * dt);
+      // Nothing flies into the enemy's home yard: a shot ends at its edge.
+      const edge = s.side === 1 ? MAP_W - YARD : YARD;
+      let stopped = false;
+      if (s.dx !== 0 && (s.side === 1 ? s.x + s.dx * step > edge : s.x + s.dx * step < edge)) {
+        step = Math.max(0, (edge - s.x) / s.dx); stopped = true;
+      }
       const x1 = s.x + s.dx * step, y1 = s.y + s.dy * step;
       let best = 1.01;
       let hitV: Vehicle | null = null, hitC: Creep | null = null, hitB: Building | null = null;
@@ -818,6 +858,7 @@ export class World {
         continue;
       }
       s.x = x1; s.y = y1; s.left -= step;
+      if (stopped) { this.events.push({ k: 'boom', x: s.x, y: s.y, size: 1, air: s.air }); continue; }
       if (s.left <= 0.01) {
         // End of flight: aimed weapons burst at the aim point (and can hit the roof below).
         if (st.toAimPoint) {
@@ -859,9 +900,10 @@ export class World {
   }
 
   /** Damage a vehicle. (dx, dy) is the direction the hit travels: ground vehicles take less from
-   *  the front and more from the rear (TUNE.armor). */
-  damageVehicle(v: Vehicle, dmg: number, by: number, dx?: number, dy?: number) {
-    if (dmg <= 0 || !this.vehicles.has(v.id) || this.active(v, 'rush')) return;
+   *  the front and more from the rear (TUNE.armor). `force` (debug only) ignores yard and rush. */
+  damageVehicle(v: Vehicle, dmg: number, by: number, dx?: number, dy?: number, force = false) {
+    if (dmg <= 0 || !this.vehicles.has(v.id)) return;
+    if (!force && (this.active(v, 'rush') || inYard(v.side, v.x))) return;
     v.combatAt = this.tick;
     if (dx !== undefined && dy !== undefined && v.type !== 'heli') {
       const A = TUNE.armor;
@@ -893,7 +935,7 @@ export class World {
   }
 
   damageCreep(c: Creep, dmg: number, by: number) {
-    if (dmg <= 0 || !this.creeps.has(c.id)) return;
+    if (dmg <= 0 || !this.creeps.has(c.id) || inYard(c.side, c.x)) return;
     if (this.inRubble(c.x, c.y) || this.inCover(c.x, c.y)) dmg *= 1 - TUNE.creeps.rubbleCover;
     c.hp -= dmg;
     if (c.hp > 0) return;
@@ -984,12 +1026,12 @@ export class World {
       // Engage the nearest visible enemy in range.
       let tx = 0, ty = 0, tgt: Creep | Vehicle | null = null, best = c.range;
       for (const o of all) {
-        if (o.side === k.side || !this.creeps.has(o.id)) continue;
+        if (o.side === k.side || !this.creeps.has(o.id) || inYard(o.side, o.x)) continue;
         const d = Math.hypot(o.x - k.x, o.y - k.y);
         if (d < best) { best = d; tgt = o; tx = o.x; ty = o.y; }
       }
       for (const v of this.vehicles.values()) {
-        if (v.side === k.side) continue;
+        if (v.side === k.side || inYard(v.side, v.x)) continue;
         const d = Math.hypot(v.x - k.x, v.y - k.y);
         if (d < best) { best = d; tgt = v; tx = v.x; ty = v.y; }
       }
@@ -1036,6 +1078,7 @@ export class World {
       k.y += (my / ml) * sp * dt;
       k.heading = Math.atan2(my, mx);
       this.collideStatic(k, c.radius, false);
+      this.keepOut(k, k.side, c.radius);
     }
   }
 

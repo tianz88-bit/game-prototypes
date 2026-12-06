@@ -7,7 +7,7 @@
 // (who took which district, your score, the next battle) -> next map. The menu (button, Esc or P)
 // holds sound, graphics and how-to-play; the war keeps going underneath it and it never blocks play.
 import * as THREE from 'three';
-import { MAP_H, MAP_W, SIDE_NAMES, SIDE_SHORT, districtName, type GameMap, type Side } from '../../sim/map';
+import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, type GameMap, type Side } from '../../sim/map';
 import { TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import type { WorldEvent } from '../../sim/world';
@@ -38,6 +38,7 @@ const BUSY_HZ = 30;
 const MAX_DOTS = 64;
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
+const SHORT_NAME: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Heli', aa: 'AA' };
 const ROLE: Record<VehicleType, string> = { tank: 'beats ground', apc: 'kills infantry', heli: 'beats tanks', aa: 'beats helis' };
 const SHORT: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Heli', aa: 'AA' };
 const other = (s: Side): Side => (s === 1 ? 2 : 1);
@@ -494,6 +495,8 @@ export class Hud {
         c.fillStyle = g;
         c.fillRect(0, 0, W, y);
       }
+      // Home yard (owner, 6 Dec 2026): safe ground where a changed loadout swaps in at once.
+      if (inYard(meV.side, meV.x)) this.yardRow(st, touch, small, y - 2 - (touch ? 6 : 8));
       this.abilityWidget(st, meV.cmd, touch, small, y - 8);
       this.weaponWidget(st, meV, touch, small, y - 8);
     }
@@ -613,7 +616,7 @@ export class Hud {
       this.alpha(1);
     }
 
-    if (now < this.hintUntil && !dead && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
+    if (now < this.hintUntil && !dead && !(meV && inYard(meV.side, meV.x)) && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
       const hint = touch ? 'Left thumb: drive · Right thumb: drag to aim, release to fire · tap: nearest target' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
       this.label(mid, H - (small ? 42 : 44), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
@@ -1300,6 +1303,11 @@ export class Hud {
         m.fillStyle = b.kind !== 'building' ? '#8c8576' : this.fallen.has(b.id) ? '#6f6a60' : '#b9b4a8';
         m.fillRect(b.x0 * s, b.y0 * s, Math.max(1, (b.x1 - b.x0) * s), Math.max(1, (b.y1 - b.y0) * s));
       }
+      // Home yards: each side's safe strip behind its map edge, tinted in its colour.
+      m.globalAlpha = 0.45;
+      m.fillStyle = SIDE_COL[1]; m.fillRect(0, 0, YARD * s, cv.height);
+      m.fillStyle = SIDE_COL[2]; m.fillRect((MAP_W - YARD) * s, 0, YARD * s, cv.height);
+      m.globalAlpha = 1;
       m.fillStyle = 'rgba(224,201,94,0.8)';
       m.fillRect((MAP_W / 2) * s - 0.5, 0, 1, cv.height);
       this.miniMap = cv;
@@ -1482,6 +1490,30 @@ export class Hud {
 
   /** A button: vehicle cards (with a class icon) on the death screen, small vehicle buttons in
    *  battle, and menu rows; each uses its sprite set when loaded. */
+  /** The in-yard bar above the health bar: a vehicle chip each, then Loadout and Commander. */
+  private yardRow(st: GameState, touch: boolean, small: boolean, bottom: number) {
+    const W = this.w, mid = W / 2;
+    const ch = small ? 28 : 30, cw = small ? 52 : 70, bw = small ? 74 : 92, gap = 4;
+    const total = 4 * cw + 3 * gap + 10 + 2 * bw + gap;
+    const twoRows = total > W - (touch ? 24 : 460);
+    const y1 = bottom - ch, y0 = twoRows ? y1 - ch - gap : y1;
+    const chipsW = 4 * cw + 3 * gap, btnW = 2 * bw + gap;
+    let x = twoRows ? mid - chipsW / 2 : mid - total / 2;
+    this.label(mid, y0 - 18, 'Home yard: safe · pick a vehicle to swap', 12, '#A6F03A', 'center');
+    VEHICLE_TYPES.forEach((t, i) => {
+      const r = { x: x + i * (cw + gap), y: y0, w: cw, h: ch };
+      const short = small ? SHORT_NAME[t] : `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`;
+      this.card(r, short, '', t === st.me.choice, true, `class-${t}`);
+      this.buttons.push({ r, a: `choose:${i}` });
+    });
+    x = twoRows ? mid - btnW / 2 : x + chipsW + 10;
+    const r1 = { x, y: y1, w: bw, h: ch }, r2 = { x: x + bw + gap, y: y1, w: bw, h: ch };
+    this.card(r1, 'Loadout', '', false, true);
+    this.buttons.push({ r: r1, a: 'loadout' });
+    this.card(r2, 'Commander', '', false, true);
+    this.buttons.push({ r: r2, a: 'commander' });
+  }
+
   private card(r: Rect, title: string, sub: string, selected: boolean, compact = false, icon?: string) {
     const c = this.ctx;
     const hot = !selected && this.isHover(r);

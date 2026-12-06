@@ -22,7 +22,7 @@ const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats } = S;
+const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -95,7 +95,7 @@ test('counter triangle: tank cannot hit helis, AA cannot hit ground, heli shreds
 test('a destroyed building collapses, spills rubble and changes the flow field', () => {
   const w = new World(3);
   // A Downtown building with a street on its east side.
-  const b = w.buildings.find((x) => x.district === 3 && x.x1 > 66 && x.x1 < 72);
+  const b = w.buildings.find((x) => x.district === 3 && x.x1 > 90 && x.x1 < 96);
   assert.ok(b, 'found a building');
   const before = w.nav.grid.veh.slice();
   w.damageBuilding(b, b.maxHp + 1, 1, 0);
@@ -601,7 +601,7 @@ test('vehicle weapons kill in Battlefield-like hit counts (direct hits, front / 
     const a = w.addPlayer('A', false, 1), b = w.addPlayer('B', false, 2);
     for (let i = 0; i < 5 && !(a.vehicle && b.vehicle); i++) w.step();
     const shooter = w.vehicles.get(a.vehicle), v = w.vehicles.get(b.vehicle);
-    v.type = type; v.hp = stats(type).hp; v.heading = 0;
+    v.type = type; v.hp = stats(type).hp; v.heading = 0; v.x = 180; // out of the home yard
     const W = weapon(wkey);
     let n = 0;
     while (w.vehicles.has(v.id) && n < 400) { w.damageVehicle(v, W.damage * (type === 'heli' ? W.vsAir : W.vsGround), shooter.id, ...dir); n++; }
@@ -774,6 +774,65 @@ test('sidegrades: a lock-on missile needs a held lock, then homes on the heli', 
   for (let i = 0; i < 40; i++) { behind.x = 85; behind.y = 96; w2.step(); }
   assert.equal(h2.v.ws[1].lock, 0, 'no lock on a tank or on a heli behind the aim');
   assert.ok(h2.v.ws[1].ammo >= weapon('aamissile').mag - 0.01, 'nothing fired');
+});
+
+test('home yards: each side spawns in its own yard behind the field', () => {
+  assert.ok(inYard(1, BASES[1].x) && inYard(2, BASES[2].x), 'bases sit in the yards');
+  const w = new World(5);
+  const a = w.addPlayer('A', false, 1), b = w.addPlayer('B', false, 2);
+  for (let i = 0; i < 5 && !(a.vehicle && b.vehicle); i++) w.step();
+  assert.ok(inYard(1, w.vehicles.get(a.vehicle).x) && inYard(2, w.vehicles.get(b.vehicle).x), 'deploys land in the yard');
+  for (const bl of w.buildings) assert.ok(bl.x0 >= YARD - 0.01 && bl.x1 <= MAP_W - YARD + 0.01, 'no building in a yard');
+});
+
+test('home yards: the enemy cannot drive or fly into a yard', () => {
+  for (const type of ['tank', 'heli']) {
+    const { w, add } = arena();
+    const { p, v } = add(1, type, 'wrench', MAP_W - YARD - 10, 96);
+    w.setInput(p.id, { mx: 1, my: 0, ax: MAP_W, ay: 96, fire: false, alt: false });
+    for (let i = 0; i < w.sec(4); i++) w.step();
+    assert.ok(w.vehicles.has(v.id) && !inYard(2, v.x), `${type} stays out of the enemy yard (x ${v.x.toFixed(1)})`);
+  }
+});
+
+test('home yards: inside your yard you take no damage and cannot fire; shots stop at the edge', () => {
+  const { w, add } = arena();
+  const { p: pa, v: va } = add(2, 'tank', 'wrench', MAP_W - 6, 96);
+  const { p: pb, v: vb } = add(1, 'tank', 'wrench', MAP_W - YARD - 20, 96);
+  w.damageVehicle(va, 1000, vb.id, -1, 0);
+  assert.equal(va.hp, stats('tank').hp, 'invulnerable in the yard');
+  vb.turret = 0; va.turret = Math.PI;
+  const aimB = { mx: 0, my: 0, ax: va.x, ay: va.y, fire: true, alt: false };
+  w.setInput(pb.id, aimB);
+  w.setInput(pa.id, { mx: 0, my: 0, ax: vb.x, ay: vb.y, fire: true, alt: false });
+  w.events.length = 0;
+  for (let i = 0; i < w.sec(2); i++) w.step();
+  const shots = w.events.filter((e) => e.k === 'shot');
+  assert.ok(shots.some((e) => e.side === 1), 'the field tank fires');
+  assert.ok(!shots.some((e) => e.side === 2), 'the yard tank cannot fire');
+  assert.equal(va.hp, stats('tank').hp, 'shots into the yard do no damage');
+  assert.ok(w.shots.every((s) => !inYard(2, s.x)), 'no shot lives inside the yard');
+  w.damageVehicle(vb, 50, va.id, 1, 0);
+  assert.ok(vb.hp < stats('tank').hp, 'outside the yard, damage lands');
+});
+
+test('home yards: a changed loadout swaps the vehicle in place, full health and ammo', () => {
+  const { w, add } = arena();
+  const { p, v } = add(1, 'tank', 'wrench', 10, 96);
+  v.hp = 10; v.ws[0].ammo = 0;
+  p.choice = 'aa';
+  w.events.length = 0;
+  w.step();
+  const n = w.vehicles.get(p.vehicle);
+  assert.ok(!w.vehicles.has(v.id) && n && n.type === 'aa', 'rebuilt as the new type');
+  assert.equal(n.hp, n.st.hp, 'full health');
+  assert.ok(n.ws[0].ammo >= weapon(stats('aa').main).mag - 0.01, 'full ammo');
+  assert.ok(Math.abs(n.x - 10) < 3 && Math.abs(n.y - 96) < 3, 'in place');
+  assert.ok(w.events.some((e) => e.k === 'swap' && e.player === p.id), 'swap event');
+  const { p: q, v: u } = add(1, 'tank', 'wrench', 100, 96);
+  q.choice = 'heli';
+  w.step();
+  assert.equal(w.vehicles.get(q.vehicle), u, 'out of the yard nothing swaps');
 });
 
 test('sidegrades: tank smoke cuts damage to friendlies inside, not outside, and clears', () => {
