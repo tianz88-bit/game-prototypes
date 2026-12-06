@@ -613,7 +613,7 @@ test('vehicle weapons kill in Battlefield-like hit counts (direct hits, front / 
     ['atm', 'tank', F, 4], ['atm', 'tank', SIDE, 3], ['atm', 'tank', R, 2],
     ['mines', 'tank', SIDE, 4],
     ['rockets', 'tank', F, 11], ['gunpod', 'tank', F, 30],
-    ['autocannon', 'tank', F, 162], ['autocannon', 'heli', F, 18],
+    ['autocannon', 'tank', F, 108], ['autocannon', 'heli', F, 18],
     ['hmg', 'heli', F, 62], ['aagun', 'heli', F, 25],
   ];
   for (const [wk, t, dir, n] of table) assert.equal(hits(wk, t, dir), n, `${wk} vs ${t} ${dir.join(',')}`);
