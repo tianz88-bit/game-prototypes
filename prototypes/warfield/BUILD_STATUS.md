@@ -1,5 +1,8 @@
 ## Current milestone
 
+Latest (6 Dec 2026): the APC's 30 mm autocannon hits vehicles 50% harder (owner: "slightly more
+effective against other ground units, not just infantry"). Next: the district archetype rollout.
+
 Latest (6 Dec 2026, owner's third notes, part 2 of 2, all built): home yards. Each side has a
 24 m safe yard behind its map edge (map 320 -> 368 m). The enemy cannot drive, fly or shoot into
 it; inside you take no damage, cannot fire, and a changed loadout swaps your vehicle in place with
@@ -85,6 +88,11 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+
+- APC autocannon `vsGround` 1.5 -> 2.25 (owner, 6 Dec 2026). Infantry and air damage unchanged.
+  Alone, the main gun now kills a tank side-on in about 27 s (was 40 s), an APC in 24 s (was
+  36 s), an AA in 22 s (was 32 s); 108 front hits on a tank (was 162). The tank still beats the
+  APC (counter-triangle test).
 
 - Third notes, part 2: home yards (owner, 6 Dec 2026):
   - `sim/map.ts`: `YARD` 24, `FIELD_W` 320, `MAP_W` 368, `YARDS`, `inYard()`. Districts are
@@ -693,6 +701,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Autocannon at +50% vs vehicles is my pick for "slightly more effective"; tune by play.
+
 - BRIEF.md does not cover home yards (size, safety, no firing out, instant swap); it may need
   updating. "No firing from the yard" was my decision, not the owner's.
 - BRIEF.md does not describe district archetypes or point placement rules; the approved table
@@ -853,7 +863,7 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- APC autocannon a bit stronger against vehicles (owner, 6 Dec 2026), then the archetype rollout:
+- The archetype rollout:
   Riverside + Harbor first, then Industrial + Suburbs, then Old Town + Airfield, then Downtown's
   south point. Each batch gated by `scripts/measure-warfield-maps.mjs`.
 - Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
