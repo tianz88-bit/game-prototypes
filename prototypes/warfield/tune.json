@@ -97,7 +97,7 @@
       "shotSpeed": 75,
       "range": 70,
       "splash": 4.5,
-      "vsGround": 1,
+      "vsGround": 6,
       "vsAir": 0,
       "vsCreep": 1,
       "buildingMult": 1,

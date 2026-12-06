@@ -102,8 +102,10 @@ const BORDER_CLEAR = 150;
 
 interface Gen {
   rng: () => number;
-  /** Add a building (local coords). Lots touching a point, the base zone, the border street or water are skipped. */
-  add(x0: number, y0: number, x1: number, y1: number, h: number, o?: { ruin?: boolean; tall?: boolean; border?: boolean; landmark?: boolean }): void;
+  /** Add a building (local coords). Lots touching a point, the base zone, the border street or water are skipped.
+   *  A building that clips a street is trimmed off it, one standing on it is dropped (see buildMap),
+   *  unless `onStreet` marks it as placed there on purpose. */
+  add(x0: number, y0: number, x1: number, y1: number, h: number, o?: { ruin?: boolean; tall?: boolean; border?: boolean; landmark?: boolean; onStreet?: boolean }): void;
   /** Render-only street layout for hand-designed districts: a city block drawn as a raised
    *  sidewalk, and a street that gets road paint (see GameMap.layout). */
   block(x0: number, y0: number, x1: number, y1: number): void;
@@ -245,7 +247,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
     build(g) {
       g.water(BASE_CLEAR, 0, HALF, 22);
       g.decor(BASE_CLEAR, 22, BORDER_CLEAR, 28, '#9a8f78'); // quay
-      for (const x of [52, 92, 132]) g.add(x - 2, 23, x + 2, 27, 24, { tall: true }); // cranes
+      for (const x of [52, 104, 132]) g.add(x - 2, 23, x + 2, 27, 24, { tall: true }); // cranes (clear of the x=90 street)
       for (let y = 34; y < 96; y += 6.5) {
         for (let x = 36; x < 146; x += 8.5) {
           if (g.rng() < 0.28) continue;
@@ -403,7 +405,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       fill(g, 150, 114, HALF, LANES.south[0], 1, 1, 14, 16, { border: true });
       fill(g, BASE_CLEAR, LANES.south[1], HALF, MAP_H, 5, 1, 10, 15, { border: true });
       // Ceremonial Axis: the obelisk splits the axis into two lanes and breaks the base's view.
-      g.add(64, 94, 68, 98, 18, { tall: true });
+      g.add(64, 94, 68, 98, 18, { tall: true, onStreet: true });
       // Great Square: staggered planters (infantry cover, vehicle lanes between) and a sandbag
       // ring at the inner point with an opening on every side.
       for (const [y, x0] of [[84, 90], [100, 96], [116, 90]] as const) for (let x = x0; x < 146; x += 12) g.prop('wall', x, y - 1.5, x + 3, y + 1.5, PROP_STYLE.wall.planter);
@@ -426,14 +428,19 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.water(rx0, 0, rx1, 42);
       g.water(rx0, 54, rx1, 138);
       g.water(rx0, 150, rx1, MAP_H);
-      for (const y of [42, 138]) g.decor(rx0 - 3, y, rx1 + 3, y + 12, '#9b8f7d'); // bridges
+      for (const y of [42, 138]) {
+        g.decor(rx0 - 3, y, rx1 + 3, y + 12, '#5f625f'); // bridge deck: dark asphalt, not the embankment stone
+        g.decor(rx0 - 3, y, rx1 + 3, y + 0.8, '#e4dfd0'); // railings
+        g.decor(rx0 - 3, y + 11.2, rx1 + 3, y + 12, '#e4dfd0');
+      }
       for (const b of blocks([62], [40, 80, 120, 160], 10)) {
         const r = { ...b, x1: Math.min(b.x1, rx0 - 5) };
         for (const l of lots(r, 1, 2, 3)) g.add(l.x0 + 1, l.y0 + 1, l.x1 - 1, l.y1 - 1, 7 + Math.round(g.rng() * 7));
       }
-      for (let y = 6; y < MAP_H - 10; y += 28) {
-        if (g.rng() < 0.3) continue;
-        g.add(rx1 + 7, y, rx1 + 23, y + 18, 6 + Math.round(g.rng() * 6));
+      // East bank: at most one building per block, between the cross streets.
+      for (const b of blocks([62], [40, 80, 120, 160], 10)) {
+        if (b.x0 < 62 || g.rng() < 0.3) continue;
+        g.add(rx1 + 7, b.y0 + 1, rx1 + 23, Math.min(b.y1 - 1, b.y0 + 19), 6 + Math.round(g.rng() * 6));
       }
       // Props: sandbagged bridgeheads on both banks (the bridge lane stays open), cars on the west streets.
       for (const y of [42, 138]) {
@@ -521,6 +528,8 @@ export function buildMap(left: number, right: number): GameMap {
     decor.push(ground);
     const grids = new Set<string>();
     let designed = false;
+    const firstBuilding = buildings.length, firstStreet = layout.streets.length;
+    const onStreet = new Set<Building>();
     gridSink = (xs, ys, street, out) => {
       const key = `${xs.join(',')}|${ys.join(',')}|${street}`;
       if (grids.has(key)) return;
@@ -544,6 +553,7 @@ export function buildMap(left: number, right: number): GameMap {
         b.maxHp = b.hp = buildingHp(b);
         buildings.push(b);
         localBuildings.push(r);
+        if (o.onStreet) onStreet.add(b);
       },
       prop(kind, x0, y0, x1, y1, style = 0) {
         const r = { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
@@ -564,6 +574,7 @@ export function buildMap(left: number, right: number): GameMap {
     };
     def.build(g);
     gridSink = null;
+    clearStreets(buildings, firstBuilding, layout.streets.slice(firstStreet), onStreet);
     // On a street grid the district colour is the sidewalks; the open ground between is road.
     if (grids.size || designed) ground.color = ROAD_COLOR;
     const pt = (l: number[]) => ({ x: side === 1 ? l[0] : MAP_W - l[0], y: l[1] });
@@ -578,7 +589,30 @@ export function buildMap(left: number, right: number): GameMap {
     { id: 3, name: 'D', ...b.inner, start: 2 },
     { id: 4, name: 'E', ...b.outer, start: 2 },
   ];
+  buildings.forEach((b, i) => { b.id = i; });
   return { districts: [left, right], buildings, water, points, decor, layout };
+}
+
+/** Keep streets clear of buildings (from index `from` on): one that only clips a street is trimmed
+ *  back to the kerb, one standing on it (less than 60% would be left) is removed. Props are left
+ *  alone: kerbside cars and street cover stand on roads on purpose. */
+function clearStreets(buildings: Building[], from: number, streets: (Rect & { vertical: boolean })[], keep: Set<Building>) {
+  for (let i = buildings.length - 1; i >= from; i--) {
+    const b = buildings[i];
+    if (b.kind !== 'building' || keep.has(b)) continue;
+    let trimmed = false, drop = false;
+    for (const s of streets) {
+      if (!overlaps(b, s)) continue;
+      const lo = s.vertical ? s.x0 - b.x0 : s.y0 - b.y0, hi = s.vertical ? b.x1 - s.x1 : b.y1 - s.y1;
+      const size = s.vertical ? b.x1 - b.x0 : b.y1 - b.y0;
+      if (Math.max(lo, hi) < Math.max(1.5, size * 0.6)) { drop = true; break; }
+      if (s.vertical) { if (lo >= hi) b.x1 = s.x0; else b.x0 = s.x1; }
+      else if (lo >= hi) b.y1 = s.y0; else b.y0 = s.y1;
+      trimmed = true;
+    }
+    if (drop) buildings.splice(i, 1);
+    else if (trimmed) b.maxHp = b.hp = buildingHp(b);
+  }
 }
 
 export function districtName(i: number): string {

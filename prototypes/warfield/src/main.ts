@@ -332,7 +332,9 @@ function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, s
 
 function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: number, st: GameState | null, snap: Snapshot | null): PlayerInput {
   const mv = intents.move;
-  let ax = meX + 20, ay = meY;
+  // With no aim and no move input the turret holds its current bearing (it used to swing to 0 rad).
+  const hold = me ? me.turret : 0;
+  let ax = meX + Math.cos(hold) * 20, ay = meY + Math.sin(hold) * 20;
   stickAim = null;
   if (intents.touch) {
     const d = intents.aimDir;

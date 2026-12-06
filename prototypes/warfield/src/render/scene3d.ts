@@ -323,7 +323,7 @@ export class WarScene {
   private waterMesh(r: Rect): THREE.Mesh {
     if (!this.water) {
       this.water = new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: 0 }, uDeep: { value: new THREE.Color('#5d7472') }, uShallow: { value: new THREE.Color('#71877f') }, uFoam: { value: new THREE.Color('#b9c4bb') } },
+        uniforms: { uTime: { value: 0 }, uDeep: { value: new THREE.Color('#47677f') }, uShallow: { value: new THREE.Color('#5a7f99') }, uFoam: { value: new THREE.Color('#b7c8d0') } },
         vertexShader: 'varying vec2 vXZ; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
         fragmentShader: `
           uniform float uTime; uniform vec3 uDeep, uShallow, uFoam; varying vec2 vXZ;
@@ -336,7 +336,8 @@ export class WarScene {
       });
     }
     const m = new THREE.Mesh(new THREE.PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0).rotateX(-Math.PI / 2), this.water);
-    m.position.set((r.x0 + r.x1) / 2, 0.06, (r.y0 + r.y1) / 2);
+    // Above every ground layer (district floor, embankments, plazas: tops up to 0.24) so it is never hidden.
+    m.position.set((r.x0 + r.x1) / 2, 0.26, (r.y0 + r.y1) / 2);
     return m;
   }
 
