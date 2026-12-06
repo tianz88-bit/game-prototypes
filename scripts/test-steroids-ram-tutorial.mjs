@@ -5,7 +5,24 @@ const files={layout:'src/render/hudLayout',policy:'src/tutorial/policy',tips:'sr
 const contents=Object.entries(files).map(([name,file])=>`export * as ${name} from ${JSON.stringify(path.resolve('prototypes/steroids-alpha',file+'.ts'))};`).join('\n');
 const out=await build({stdin:{contents,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',write:false});
 const S=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'));
-for(let step=0;step<4;step++)for(const ready of [false,true])assert.deepEqual(S.policy.tutorialPolicy(step,ready),{shop:step===3||(step===1&&ready),minerals:step===1||step===3,fire:step===1||step===3,warp:step===3});
+for(let l=0;l<5;l++)assert.deepEqual(S.policy.tutorialPolicy(l),{shop:l===2||l===4,minerals:l===2||l===4,fire:l===1||l===3||l===4,warp:l===4});
+assert.equal(S.policy.missileOutcome(5,true,true),'hit');assert.equal(S.policy.missileOutcome(1,false,false),'outran');
+assert.equal(S.policy.missileOutcome(9,false,true),'mined');assert.equal(S.policy.missileOutcome(9,false,false),'shot');
+// Lesson 4 on the real room: a launcher's missile homes on the learner; a mine behind them destroys it;
+// a missile that reaches them never kills (the lesson restarts the moment instead).
+for(const mined of [true,false]){
+ const room=new S.room.Room();room.setPlanet('tutorial');room.setManualBots(true);const w=room.sim;
+ const me=w.addShipNear(50,2000,2000,0);Object.assign(me,{heading:0,travelHeading:0,arrival:0,speed:0,mineTier:1,mineCharges:2});
+ const bot=room.addTutorialBot('target',1200,2000,'LAUNCHER');
+ if(mined){w.stepShip(50,{seq:1,turn:0,aim:NaN,thrust:0,dash:false,fire:false,missile:false,mine:true,warp:false});for(let i=0;i<25;i++)w.step();}
+ me.hp=1;me.shield=0;w.drain();
+ const m=w.spawnTutorialMissile(bot,50);assert(m>0&&w.ordnance.get(m).target===50);
+ let mine=false,hit=false;
+ for(let i=0;i<60&&w.ordnance.has(m);i++){w.step();const ev=w.drain();mine||=ev.blasts.some(b=>b.kind==='mine');hit||=ev.hits.some(h=>h.id===50&&h.by===bot);}
+ assert(!w.ordnance.has(m),'missile resolved');
+ if(mined)assert(mine&&!hit,'a mine behind the learner stops the missile');
+ else{assert(hit,'the missile reaches a learner who does nothing');assert.equal(me.hp,1,'tutorial hits never kill the learner');}
+}
 for(const x of [420,570,720])assert(S.policy.crossedTutorialGate({x:0,y:0},{x:800,y:0},{x,y:0},8000,8000));
 assert(S.policy.crossedTutorialGate({x:7900,y:100},{x:200,y:100},{x:20,y:100},8000,8000));
 assert(!S.policy.crossedTutorialGate({x:0,y:0},{x:800,y:0},{x:420,y:200},8000,8000));
@@ -65,4 +82,4 @@ for(const [w,h] of [[844,390],[640,360],[568,320],[480,600]]){
  for(const b of boxes){assert(b.hw*2>=44&&b.hh*2>=44);assert(b.x-b.hw>=0&&b.x+b.hw<=w&&b.y-b.hh>=0&&b.y+b.hh<=h);}
  for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert(Math.abs(a.x-b.x)>=a.hw+b.hw||Math.abs(a.y-b.y)>=a.hh+b.hh,'independent combat hit areas');}
 }
-console.log('PASS: tutorial stage gates, room-held weapon suppression, online isolation, staged mineral drops, swept multi-ring/wrapped crossing, orange bow cue and 800ms collapse');
+console.log('PASS: five-lesson rules, lesson 4 missile outcomes (mined, hit without death), room-held weapon suppression, online isolation, staged mineral drops, swept multi-ring/wrapped crossing, orange bow cue and 800ms collapse');

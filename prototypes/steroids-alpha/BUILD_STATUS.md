@@ -1,5 +1,7 @@
 ## Current milestone
 
+Tutorial v2 (owner, 6 December 2026): "Learn to fly" opens a lesson list with five short replayable lessons (Turning, Fighting, Levelling, Threats, Banking), ticked when done, with Play all. Failing restarts only that moment; each success shows one line on why it works. Replaces the old 4-step tutorial including the dash-ram lesson. See HANDOFF 2026-12-06 tutorial v2.
+
 Playtest instrumentation (owner, 6 December 2026): automatic error reports (GET /errors), saved Arena results with a 24-hour leaderboard in the lobby, and a once-per-update "What's new" card. See HANDOFF 2026-12-06.
 
 Dogfight QoL (owner, 6 December 2026): shorter bullet and missile range, missile counterplay (drones, mines), lead marker, hit/kill markers, off-screen enemy arrows, hit-direction arcs, kill confirmation, protection ring, camera look-ahead and phone FIRE modes (hold/toggle/auto). See HANDOFF 2026-12-06.
@@ -35,7 +37,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Arena: Warp map entry, lobby screen, per-match rooms with seat tickets, team spawns, respawn keeping level and cards, mining without banking, no warp, live MVP (♛ and the bounty marker), round summary and return to the lobby. Rules in tune.json arena.
 
 - 3D asteroids: src/render/rocks3d.ts draws every rock as a chiselled low-poly stone (one belt colour, painted grain, 5 toon bands, navy outline) through a Phaser Extern sharing the WebGL2 context. Mineral rocks: smaller core, 2-3 geodes with 3-5 big crystals, gold veins; ore uses a shimmer material (sun glints, twinkle, night glow). Damage shows cracks at 70% and 35% health, hits flash white, smaller rocks tumble faster, shadows follow the sun.
-- Rock hits flash white with a small pop (160 ms). Tutorial Dash & Ram lesson: no rings, ram the target ship twice to destroy it (0/2 counter); landed rams refund the dash and repair the pilot.
+- Rock hits flash white with a small pop (160 ms).
 - Mineral-rich rocks collide at asteroid.richRadiusFactor (0.85) of the normal radius, through sim asteroidRadius() used by world, bots and client prediction.
 
 - One currency: minerals. Ordinary planets no longer spawn salvage cargo. Minerals carried out on warp bank as credits at salvage.bankRate (1); clan home planets at salvage.homeBankRate (0). Home fuel and the treasury are unchanged.
@@ -47,7 +49,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Hot zone x2 minerals. Warp lockdown 90 s. Hangar prices unchanged (evolution 500, ship 1500).
 - HUD: MIN carried/hold, level and XP to next, "BANKS ON WARP" or "HOME: MINERALS DON'T BANK", "HOLD FULL · WARP TO BANK". Results show minerals banked.
 - Mobile speed (owner, 21 November 2026): the stick steers. A half push (inside the faint ring, under 55% of the radius) brakes to minimum speed and lands on your pad. A fuller push, or no finger, holds cruise. Hold MAX (right above Dash) for top speed. A new touch gets 150 ms to move out before braking counts.
-- Tutorial: "Mine & level up" lesson teaches picking a card.
+- Tutorial v2 lessons: 1 Turning (two rings at a sharp angle; brake to turn tighter), 2 Fighting (one quiet drone; lead marker, overheat, shield before hull), 3 Levelling (collect minerals, pick a card), 4 Threats (a missile from behind after a 3 s warning; beat it by shooting it, a mine or outrunning it, and the game names the method), 5 Banking (collect minerals, a hunter arrives; warp out or win the fight).
 - Evolution equip slot removed (owner, 20 November 2026). The menu has a full-width Learn to fly button. Hangar EVOLVE shows owned evolutions as "OWNED · OFFERED IN RUNS"; tapping an owned one only explains it. The Ships tab card shows how many are owned. The menu tagline now reads "Mine. Level up. Fight. Warp out with minerals."
 - The preview uses shared graphite frames, monochrome equipment glyphs and tier pips. Gold identifies evolution offers and their confirmation flash. The same three standard cards are shown in a staged fight at 1280×720 and 848×344.
 - In-match buttons share the graphite palette. The cargo HUD shows one mineral total with a text-only banking or haul bonus line. The haul bonus remains +10% per full minute starting at 3:00, capped at +50% (PR604).
@@ -67,7 +69,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
-- Tutorial redesign (owner, 6 December 2026: "a lot of following through motion without learning"): direction to be agreed before building.
+- BRIEF.md does not describe tutorial v2 (lesson list, five lessons, dash-ram lesson dropped); the brief may need updating.
+- Dashing and ramming are no longer taught anywhere in the tutorial (owner chose to replace the old tutorial outright). A dash mention survives only as a missile escape in lesson 4.
 
 - BRIEF.md has no Arena section yet (owner decisions of 29 November 2026: 5v5, choose side with auto-balance, host bots checkbox, mining without banking, MVP, no room codes in v1); the brief may need updating.
 - Arena keeps the normal mineral hot zone (contested ore). An earlier default said no hot zone; it was left in because mining is allowed. Owner to confirm.
@@ -79,6 +82,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- Tutorial v2 was checked in headless browsers by scripted success for each lesson (teleports and forced kills), plus real key input for the mine counter and card pick. Nobody has played the lessons by hand yet, so difficulty (ring angle, missile distance 560) is unproven.
+- Tutorial pilots never die (the local room keeps hull at 1); lesson 5 restarts the moment below 25% hull.
 
 - Dogfight aids checked in headless browsers: lead marker, edge arrows, look-ahead, AUTO label and Settings were seen; hit ticks, kill X, hit-direction arcs and the kill confirmation follow the same code paths but were not caught in a screenshot frame.
 
@@ -96,4 +102,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Dry run on 2 or 3 real phones before the playtest party (frame rate with 3D rocks, sound levels, Leave and kill feed). Then pick real sounds to replace the placeholders.
+Play the five lessons by hand on desktop and a phone and adjust ring angle or missile distance if they feel too easy or hard. Then the netcode review the owner asked for (6 December 2026). Dry run on 2 or 3 real phones before the playtest party (frame rate with 3D rocks, sound levels, Leave and kill feed). Then pick real sounds to replace the placeholders.

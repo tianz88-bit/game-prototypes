@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-06 claude tutorial v2: five replayable lessons
+DID: Owner 6 Dec ("Definitely shorter... break up the tutorial into steps that players can revisit"; "replace it"). Menu "Learn to fly" opens a new lesson list scene: five lessons with a tick when done (save.lessonsDone), tap one to replay it, PLAY ALL runs them in order without leaving flight, BACK/Esc to the menu. Lessons: Turning (2 sharp-angle rings), Fighting (quiet drone, lead marker, overheat, shield then hull), Levelling (minerals, pick a card), Threats (missile from 560 behind after a 3 s warning; shoot it, mine it or outrun it, named on success), Banking (minerals, then a hunter; warp out or win). Failure restarts only that moment with a short note; success shows one "why" line for 2.8 s. Old 4-step tutorial (incl. dash-ram) removed. Tutorial pilots never die (local room keeps hull at 1) and the local room drops a closed pilot at once (no reconnect-grace ghost between lessons).
+FILES: src/tutorial/guide.ts (rewritten), src/tutorial/policy.ts, src/scenes/lessons.ts (new), src/main.ts (scene, __steroids.lessonsScene), src/scenes/menu.ts (button opens lessons), src/scenes/flight.ts (exits to lessons, end screen line), src/save.ts, sim/world.ts (spawnTutorialMissile, tutorial no-death), server/src/room.ts (tutorial close = leave), scripts/test-steroids-ram-tutorial.mjs.
+SEAM: none online (all changes are tutorial-only or guarded by the tutorial planet).
+CROSS: menu.ts and flight.ts touched in small places only.
+FOR codex: lesson list and lesson panels are plain panels/text; art polish welcome. Owner said you are on a UI overhaul; tell me which files so we keep clear.
+
 ## 2026-12-06 claude error reports, Arena results, what's new card
 DID: Owner 6 Dec. Uncaught browser errors and rejected promises are sent once each (max 8 per load) to POST /errors with build, scene and a coarse platform label; GET /errors?hours=N lists the most frequent with a sample stack. Every finished Arena match is saved (D1 arena_matches); GET /arena/results gives the latest matches and a 24-hour pilot leaderboard (humans only, wins then kills), shown in the Arena lobby as "Last match" and "TONIGHT". A "What's new" card opens once per update on the menu (save.newsSeen, NEWS_ID 2026-12-06).
 FILES: server/migrations/0003_errors_arena.sql, server/src/reports.ts (new), server/src/index.ts, server/src/room.ts (onArenaResult), src/net/errorReport.ts (new), src/main.ts, src/scenes/menu.ts (NEWS, news panel), src/scenes/arenaLobby.ts (results), src/save.ts, scripts/test-steroids-reports.mjs (real SQL via node:sqlite), scripts/test-steroids-arena.mjs.
@@ -112,10 +119,3 @@ FILES: Shared ship/world/state, Cruiser rig art, HUD/controls, Evolution Lab and
 SEAM: Protocol34 appends missile fire spacing independently of gun heat and ammo reload. Side 0 drives recoil at the center mount.
 CROSS: Type/build/sim/config/bank/rig/lab, public Crimson and lab weapon smoke pass. Itch 44662655440, Worker 44662655259, Pages 44662655472.
 FOR claude: Deferred. Current release in CLAUDE_BACKLOG and ../steroids-alpha-lab/centre-cannon-release-proof.json.
-
-## 2026-11-20 codex centreline Missile Cruiser cannon
-DID: Removed the right bow bay. The custom cannon sits over the white nose plating on the centreline.
-FILES: Cruiser modules, calibration, manifest, shared muzzle and lab recoil.
-SEAM: Side 0 drives the centre gun. Firing behavior, controls and protocol remain as in the candidate.
-CROSS: Centreline muzzle coordinates and recoil check.
-FOR claude: Latest candidate supersedes the right-sided and bay placements. It stages the earlier deck cannon asset pack.
