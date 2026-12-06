@@ -76,6 +76,9 @@ export class Hud {
   private map: GameMap | null = null;
   private fallen = new Set<number>();
   status = '';
+  /** Frame-rate readout, always shown next to the version stamp (owner request, 6 Dec 2026). */
+  private perfText = '';
+  setPerf(t: string) { if (t !== this.perfText) { this.perfText = t; this.dirty = true; } }
   menuOpen = false;
   helpOpen = false;
   settings: HudSettings = { sound: true, quality: 'high' };
@@ -281,6 +284,13 @@ export class Hud {
     c.textAlign = 'left';
     c.textBaseline = 'top';
     c.fillText(VERSION_STAMP, 4, 3);
+    if (this.perfText) {
+      const x = 4 + c.measureText(VERSION_STAMP).width + 8;
+      c.lineWidth = 2.5; c.strokeStyle = 'rgba(0,0,0,0.55)';
+      c.strokeText(this.perfText, x, 3);
+      c.fillStyle = 'rgba(255,255,255,0.85)';
+      c.fillText(this.perfText, x, 3);
+    }
 
     const top = small ? 16 : 8, mid = W / 2;
     const menuBtn = small ? { x: W - 44, y: top + 86, w: 36, h: 28 } : { x: W - 44, y: top, w: 36, h: 30 };

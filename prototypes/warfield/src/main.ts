@@ -224,6 +224,7 @@ function perfTick(now: number, frameMs: number) {
   perf.worstMs = Math.round(perfWorst);
   perf.hitchesPerSec = Math.round((perfHitches / sec) * 10) / 10;
   perfWorst = 0; perfHitches = 0;
+  hud.setPerf(`${perf.fps} fps · worst ${perf.worstMs} ms · ${perf.hitchesPerSec} hitches/s · scale ${worldScale.toFixed(1)}`);
   perf.renderScale = worldScale;
   perf.hudRedrawsPerSec = Math.round((hud.redraws - perfRedraws) / sec);
   perf.drawCalls = renderer.info.render.calls;
