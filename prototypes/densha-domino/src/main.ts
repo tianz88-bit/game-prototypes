@@ -3,6 +3,9 @@ import Phaser from 'phaser';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { HEIGHT, PIXEL_RATIO, WIDTH, fitLogical, setLogicalSize, setResume } from './pixelRatio';
 import { GameScene } from './scenes/GameScene';
+import { trackBoot } from './analytics';
+
+trackBoot('boot_start');
 
 const host = document.getElementById('app')!;
 let game: Phaser.Game | null = null;

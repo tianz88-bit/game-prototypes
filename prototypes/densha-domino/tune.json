@@ -17,6 +17,7 @@
     "unlockAll": 0,
     "gateEvery": 10,
     "gateStars": 12,
+    "recoveryRestarts": 3,
     "followAfterSide": 1
   },
   "feel": {

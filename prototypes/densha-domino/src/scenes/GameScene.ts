@@ -17,7 +17,7 @@ import { drawYard } from '../render/yard';
 import {preloadArt,registerArt,hasArt} from '../render/art';
 import {makeBlockedIcon, makeIcon, makeCustomer, CUSTOMERS, type IconKind} from '../render/icons';
 import { tune } from '../tune';
-import { track, type AnalyticsName } from '../analytics';
+import { track, trackBoot, type AnalyticsName } from '../analytics';
 import { VERSION_STAMP } from '../version.generated';
 
 /** On phones and tablets, ask for real fullscreen when the player starts. Unsupported (iPhone Safari) or refused requests are ignored. */
@@ -182,6 +182,7 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     registerArt(this);
+    trackBoot('art_ready');
     // A page closed or hidden mid-attempt (mobile tabs are often discarded without an unload) counts as a quit.
     const onHide = () => { if (this.taps > 0 && (this.phase === 'play' || this.phase === 'animating')) this.report('level_quit', { reason: 'close' }); };
     window.addEventListener('pagehide', onHide);
@@ -287,7 +288,7 @@ export class GameScene extends Phaser.Scene {
     this.bus.on((i) => this.onIntent(i));
     bindKeyboard(this, this.bus);
     bindPointer(this, this.bus, () => tune.feel.swipePx);
-    this.input.on('pointerdown', () => (this.hold = true));
+    this.input.on('pointerdown', () => { this.hold = true; trackBoot('first_input'); });
     this.input.on('pointerup', () => (this.hold = false));
     this.input.on('pointerupoutside', () => (this.hold = false));
 
@@ -348,6 +349,8 @@ export class GameScene extends Phaser.Scene {
         menuOpen: () => this.phase === 'menu',
         coach: () => this.coach.text,
         hintShown: () => !!this.hint,
+        recovery: () => ({ restarts: this.restartsInRow, offered: this.recoveryOffered(), tag: !!(this.hintBtn.container.getByName('hint-free') as Phaser.GameObjects.Container | null)?.visible, adBadge: !!(this.hintBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.visible, dialog: this.dialogOpen }),
+        tapHint: () => this.requestHint(),
         slow: (s: number) => (this.testSlow = s),
         levels: () => LEVELS.length,
         layout: () => ({ w: WIDTH, h: HEIGHT }),
@@ -410,6 +413,7 @@ export class GameScene extends Phaser.Scene {
       if(!still){const bob=this.tweens.add({targets:g,y:g.y-6,duration:900,delay:k*220,yoyo:true,repeat:-1,ease:'Sine.InOut'});g.once('destroy',()=>bob.stop());}
     });
     const cover=this.add.container(0,0,[...layers,title,start.container,...guests]).setDepth(450);
+    trackBoot('title_shown');
   }
 
   private loadSave(): void {
@@ -450,17 +454,33 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Reports a play event for the current level (see analytics.ts). */
-  private report(name: AnalyticsName, extra: { stars?: number; reason?: 'restart' | 'leave' | 'close' } = {}): void {
+  private report(name: AnalyticsName, extra: { stars?: number; reason?: 'restart' | 'leave' | 'close'; free?: boolean; restarts?: number } = {}): void {
     const daily = this.levelIndex === DAILY;
     track({ name, level: daily ? 'daily' : this.levelIndex + 1, levelName: this.level.name, par: this.par, taps: this.taps,
       ms: Date.now() - this.levelStartedAt, longestChain: this.longestChain, ...extra });
   }
   private levelStartedAt = Date.now();
+  /** Restarts in a row of the current level without a win (reset by a win or another level). */
+  private restartsInRow = 0;
+  /**
+   * Free recovery hint (owner, 6 December 2026): after rules.recoveryRestarts restarts in a row of a campaign
+   * level (not the tutorial or the Daily), Hint is free until the first move of the attempt and shows that move.
+   */
+  private recoveryOffered(): boolean {
+    const n = tune.rules.recoveryRestarts;
+    return n > 0 && this.restartsInRow >= n && this.taps === 0 && this.levelIndex !== DAILY && !COACH[this.levelIndex] && !this.save.pass;
+  }
 
   private startLevel(index: number): void {
     // An attempt left with moves made and no result: a restart of the same level, or leaving it (not the tutorial's guided rewind).
     if (this.level && this.taps > 0 && (this.phase === 'play' || this.phase === 'animating' || this.phase === 'menu') && !this.freeRestart)
       this.report('level_quit', { reason: index === this.levelIndex ? 'restart' : 'leave' });
+    // Restarts in a row of the same campaign level, for the free recovery hint (a tutorial rewind is not one).
+    if (this.level && !this.freeRestart) {
+      const tried = (this.taps > 0 && (this.phase === 'play' || this.phase === 'animating' || this.phase === 'menu')) || this.phase === 'failed';
+      if (index !== this.levelIndex) this.restartsInRow = 0;
+      else if (tried) this.restartsInRow++;
+    }
     if (this.attemptLive && !this.freeRestart) this.endAttempt(true);
     else this.endAttempt(false);
     this.freeRestart = false;
@@ -514,6 +534,7 @@ export class GameScene extends Phaser.Scene {
     this.persist();
     this.levelStartedAt = Date.now();
     this.report('level_start');
+    if (this.recoveryOffered()) this.report('recovery_offer', { restarts: this.restartsInRow });
 
     this.layoutBoard();
     if(!reuseYard){
@@ -694,11 +715,32 @@ export class GameScene extends Phaser.Scene {
     this.placeAssist();
   }
 
+  /** "Free" tag on the Hint button while the recovery hint is offered, with a gentle pulse (never blocks input). */
+  private setHintFree(on: boolean): void {
+    const c = this.hintBtn.container;
+    let tag = c.getByName('hint-free') as Phaser.GameObjects.Container | null;
+    if (!tag && !on) return;
+    if (!tag) {
+      tag = this.add.container(ACTION_W / 2 - 10, -19).setName('hint-free');
+      tag.add([this.add.graphics().fillStyle(0xfff9ee, 1).fillRoundedRect(-22, -10, 44, 20, 10).lineStyle(2, 0x387d68, 1).strokeRoundedRect(-22, -10, 44, 20, 10),
+        this.hudText(0, 0, 12, '#2f6b57').setText('Free')]);
+      c.add(tag);
+    }
+    if (tag.visible === on && (!on || this.tweens.isTweening(tag))) return;
+    tag.setVisible(on);
+    this.tweens.killTweensOf(tag);
+    tag.setScale(1);
+    if (on && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      this.tweens.add({ targets: tag, scale: 1.15, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+  }
+
   /** Undo and Hint under the board (portrait) or at the bottom of the left column (wide). */
   private placeAssist(): void {
     const free = !this.save.pass && this.freeUndos > 0;
     (this.undoBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass && !free);
-    (this.hintBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass);
+    const recovery = this.recoveryOffered();
+    (this.hintBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.setVisible(!this.save.pass && !recovery);
+    this.setHintFree(recovery);
     const freeBadge = this.undoBtn.container.getByName('free-badge') as Phaser.GameObjects.Container;
     freeBadge.setVisible(free); (freeBadge.getByName('free-count') as Phaser.GameObjects.Text).setText(String(this.freeUndos));
     const bottom = this.oy + this.cs * this.level.rows;
@@ -904,6 +946,7 @@ export class GameScene extends Phaser.Scene {
     const before=this.state.slice();this.visualState=before.slice();
     const res = applyTap(this.level, this.state, { train, dir }, this.rules);
     this.taps++;
+    trackBoot('first_move', this.levelIndex === DAILY ? 'daily' : this.levelIndex + 1);
     this.state = res.state;
     this.phase = 'animating';
     this.refreshHud();
@@ -1111,8 +1154,9 @@ export class GameScene extends Phaser.Scene {
 
   private requestHint(): void {
     if (this.phase !== 'play' || this.dialogOpen) return;
-    const show = () => { const m = solve(this.level, this.state, 400000, this.rules).moves[0]; if (m) { this.report('hint'); this.clearHint(); this.drawHint(m); } };
-    if (this.save.pass) show(); else this.mockRewardedAd(show);
+    const free = this.recoveryOffered();
+    const show = () => { const m = solve(this.level, this.state, 400000, this.rules).moves[0]; if (m) { this.report('hint', free ? { free } : {}); this.clearHint(); this.drawHint(m); } };
+    if (this.save.pass || free) show(); else this.mockRewardedAd(show);
   }
 
   /** A short cue instead of a restart, for a swipe across the track or a tap on a train that cannot move. */
@@ -1835,6 +1879,8 @@ export class GameScene extends Phaser.Scene {
 
   private win(): void {
     this.report('level_win', { stars: this.starsFor(this.taps) });
+    trackBoot('first_win', this.levelIndex === DAILY ? 'daily' : this.levelIndex + 1);
+    this.restartsInRow = 0;
     if (this.levelIndex === DAILY) return this.dailyWin();
     this.phase = 'won';
     this.refreshHud();
