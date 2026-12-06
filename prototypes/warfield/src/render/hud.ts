@@ -318,7 +318,10 @@ export class Hud {
     c.fillText(VERSION_STAMP, 4, 3);
 
     const top = small ? 16 : 8, mid = W / 2;
-    const menuBtn = small ? { x: W - 44, y: top + 86, w: 36, h: 28 } : { x: W - 44, y: top, w: 36, h: 30 };
+    // Layout (owner, 6 Dec 2026): minimap top-left under the version stamp; scores, K/D and the kill
+    // feed top-right next to the menu button; ammo on the right; the ability on the left; your
+    // health as a strip along the whole bottom edge. The middle stays clear for the fight.
+    const menuBtn = { x: W - 44, y: top, w: 36, h: small ? 28 : 30 };
 
     if (st) this.myCommander = st.me.commander;
     if (!st || !map) {
@@ -360,48 +363,43 @@ export class Hud {
     this.drawKillMarks(project, toPx);
     this.drawRearMarks(project, toPx);
 
-    // Top bar: tickets and points.
-    const barW = Math.min(150, W * 0.26);
+    // Top-right: point badges, then both sides' tickets, then your K/D.
+    const bw = 5 * 30, bx = W - 52 - bw, br = W - 8;
+    for (let i = 0; i < map.points.length; i++) {
+      const ps = st.points[i], px = bx + 15 + i * 30;
+      this.badge(px, top + 14, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 11, ps.contested, ps.progress);
+      this.captureRing(i, px, top + 14, 11, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
+    }
+    const half = (br - bx - 6) / 2;
     for (const side of [1, 2] as Side[]) {
       const t = Math.max(0, st.tickets[side]);
       this.tDisp[side] += (t / TUNE.round.tickets - this.tDisp[side]) * follow(this.dt, 6);
       const frac = clamp01(this.tDisp[side]);
-      const x = side === 1 ? mid - 92 - barW : mid + 92;
-      if (nine(c, side === 1 ? 'tickets-left' : 'tickets-right', x, top + 15, barW, 10)) {
-        fill(c, 'tickets-fill', x + 2, top + 17, barW - 4, 6, frac, SIDE_COL[side], side === 1);
+      const x = side === 1 ? bx : bx + half + 6, y = top + 46;
+      if (nine(c, side === 1 ? 'tickets-left' : 'tickets-right', x, y - 1, half, 10)) {
+        fill(c, 'tickets-fill', x + 2, y + 1, half - 4, 6, frac, SIDE_COL[side], side === 1);
       } else {
         c.fillStyle = 'rgba(0,0,0,0.5)';
-        c.fillRect(x, top + 16, barW, 8);
+        c.fillRect(x, y, half, 8);
         c.fillStyle = SIDE_COL[side];
-        if (side === 1) c.fillRect(x + barW * (1 - frac), top + 16, barW * frac, 8);
-        else c.fillRect(x, top + 16, barW * frac, 8);
+        if (side === 1) c.fillRect(x + half * (1 - frac), y, half * frac, 8);
+        else c.fillRect(x, y, half * frac, 8);
       }
-      this.label(side === 1 ? x + barW : x, top, `${SIDE_SHORT[side]} ${Math.ceil(t)}`, 13, '#ffffff', side === 1 ? 'right' : 'left');
+      this.label(side === 1 ? bx : br, top + 31, `${side === 1 ? SIDE_SHORT[1] + ' ' : ''}${Math.ceil(t)}${side === 2 ? ' ' + SIDE_SHORT[2] : ''}`, 12, '#ffffff', side === 1 ? 'left' : 'right');
     }
-    for (let i = 0; i < map.points.length; i++) {
-      const ps = st.points[i];
-      this.badge(mid + (i - 2) * 34, top + 14, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
-      this.captureRing(i, mid + (i - 2) * 34, top + 14, 12, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
-    }
-    const vs = `${districtName(map.districts[0])} vs ${districtName(map.districts[1])}`;
-    if (hasUi('district-plate')) {
-      c.font = '600 12px system-ui, sans-serif';
-      const pw = c.measureText(vs).width + 28;
-      nine(c, 'district-plate', mid - pw / 2, top + 31, pw, 20);
-    }
-    this.label(mid, top + 34, vs, 12, '#ffe9a8', 'center');
+    this.label(br, top + 58, `K ${st.me.kills}  D ${st.me.deaths}`, 10, 'rgba(255,255,255,0.7)', 'right');
 
     // Menu button.
     this.iconButton(menuBtn, this.menuOpen);
     this.buttons.push({ r: menuBtn, a: 'menu' });
 
-    // Minimap: top-right under the buttons on small screens, bottom-right on large ones.
-    const mw = small ? 128 : 200, mh = mw * (MAP_H / MAP_W);
-    const mm = small ? { x: W - 8 - mw, y: top + 122, w: mw, h: mh } : { x: W - 12 - mw, y: H - 12 - mh, w: mw, h: mh };
+    // Minimap: top-left, under the version stamp.
+    const mw = small ? 120 : 180, mh = mw * (MAP_H / MAP_W);
+    const mm = { x: 10, y: 20, w: mw, h: mh };
     this.minimap(st, snap, map, mm);
 
-    // Kill feed: under the minimap on small screens, under the vehicle row on large ones.
-    const fx = W - (small ? 8 : 12), fy0 = small ? mm.y + mm.h + 6 : top + 90;
+    // Kill feed: top-right, under the scores.
+    const fx = W - 8, fy0 = top + 74;
     // Lines slide in from the right, glide up as older ones leave, and fade out.
     let fy = fy0;
     this.feed = this.feed.filter((f) => f.until > now);
@@ -462,10 +460,9 @@ export class Hud {
       ty += t.big ? (hasUi('toast-big') ? 32 : 26) : hasUi('toast') ? 24 : 20;
     }
 
-    // Bottom-left: my vehicle.
+    // Bottom edge: your health as a strip across the whole screen.
     if (meV) {
-      const y = H - (touch ? 30 : 44);
-      this.label(12, y - 18, `${VEHICLE_NAMES[meV.type]} · ${ROLE[meV.type]}`, 13, '#ffffff', 'left');
+      const sh = touch ? 6 : 8, y = H - sh;
       // Health eases to its value; a light trail shows the damage just taken, then drains.
       const hp = clamp01(meV.hp);
       if (Math.abs(hp - this.hpDisp) > 0.002 || this.hpTrail > hp + 0.002) this.busy = true;
@@ -473,26 +470,23 @@ export class Hud {
       if (hp >= this.hpTrail) { this.hpTrail = hp; this.hpHold = 0.35; }
       else if ((this.hpHold -= this.dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - this.dt * 0.7);
       const low = hp <= 0.35 ? 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 4) : 0;
-      const hpCol = hp > 0.35 ? UI_TINT.player : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
-      if (nine(c, 'health-frame', 12, y - 1, 150, 11)) {
-        // The trail is the slice between the current value and the delayed one.
-        const iw = 146;
-        c.save(); c.beginPath(); c.rect(14 + iw * this.hpDisp, y, iw * Math.max(0, this.hpTrail - this.hpDisp), 9); c.clip();
-        fill(c, 'health-trail', 14, y + 1.5, iw, 6, 1);
-        c.restore();
-        fill(c, 'health-fill', 14, y + 1.5, iw, 6, this.hpDisp, hp > 0.35 ? UI_TINT.player : '#ff5a4d');
-        if (low) { this.alpha(0.35 * low); fill(c, 'health-fill', 14, y + 1.5, iw, 6, this.hpDisp, '#ffffff'); this.alpha(1); }
-      } else {
-        c.fillStyle = 'rgba(0,0,0,0.55)';
-        c.fillRect(12, y, 150, 9);
-        c.fillStyle = 'rgba(255,240,220,0.85)';
-        c.fillRect(12 + 150 * this.hpDisp, y, 150 * Math.max(0, this.hpTrail - this.hpDisp), 9);
-        c.fillStyle = hpCol;
-        c.fillRect(12, y, 150 * this.hpDisp, 9);
+      if (low) this.busy = true;
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(0, y, W, sh);
+      c.fillStyle = 'rgba(255,240,220,0.85)';
+      c.fillRect(W * this.hpDisp, y, W * Math.max(0, this.hpTrail - this.hpDisp), sh);
+      c.fillStyle = hp > 0.35 ? UI_TINT.self : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
+      c.fillRect(0, y, W * this.hpDisp, sh);
+      // Low health: the screen edge glows red as well, so it reads without looking down.
+      if (low) {
+        const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.42, mid, H / 2, Math.max(W, H) * 0.72);
+        g.addColorStop(0, 'rgba(255,40,30,0)');
+        g.addColorStop(1, `rgba(255,40,30,${0.12 + 0.1 * low})`);
+        c.fillStyle = g;
+        c.fillRect(0, 0, W, y);
       }
-      this.label(12, y + 12, `K ${st.me.kills}  D ${st.me.deaths}`, 11, 'rgba(255,255,255,0.7)', 'left');
-      this.abilityWidget(st, meV.cmd, touch, small, y - 18);
-      this.weaponWidget(st, meV, touch, small, touch ? y - 22 : y - 18 - 50);
+      this.abilityWidget(st, meV.cmd, touch, small, y - 8);
+      this.weaponWidget(st, meV, touch, small, y - 8);
     }
 
     // Vehicle choice: big cards while waiting to deploy, a small row otherwise.
@@ -545,14 +539,6 @@ export class Hud {
         this.buttons.push({ r: r2, a: 'commander' });
       }
       this.alpha(1);
-    } else {
-      const bw = small ? 46 : 58, bh = 24;
-      const y = top + 46;
-      VEHICLE_TYPES.forEach((t, i) => {
-        const r = { x: W - 8 - (4 - i) * (bw + 4), y, w: bw, h: bh };
-        this.card(r, SHORT[t], '', t === st.me.choice, true, `class-${t}`);
-        this.buttons.push({ r, a: `choose:${i}` });
-      });
     }
 
     // Battle intro: names the fight and the goal, fades out; play continues underneath.
@@ -796,24 +782,27 @@ export class Hud {
     const ammo = st.me.ammo;
     const key = `${Math.floor(ammo[0])}:${Math.floor(ammo[1])}`;
     if (key !== this.lastPips) { this.lastPips = key; this.dirty = true; }
+    // Weapon rows on the right. Desktop: both, bottom-right. Phone: the main weapon only, above the
+    // alternate weapon's button (which shows its own ammo).
+    const r = small ? 32 : 36;
+    const cx = W - r - 22, cy = Math.min(H - r - 30, H * 0.5 + (small ? 30 : 34) + r + 22);
     const keys = touch ? ['', ''] : ['LMB', 'RMB'];
-    for (let i = 0; i < 2; i++) {
-      const Wp = wpn[i], y = bottom - (2 - i) * 18;
+    for (let i = 0; i < (touch ? 1 : 2); i++) {
+      const Wp = wpn[i], y = touch ? cy - r - 34 : bottom - (2 - i) * 18;
+      const rw = touch ? 140 : 180, x0 = W - 8 - rw;
       const name = `${keys[i] ? keys[i] + ' ' : ''}${Wp.name}`;
-      if (!nine(c, 'weapon-row', 8, y - 2, 180, 18)) {
+      if (!nine(c, 'weapon-row', x0, y - 2, rw, 18)) {
         c.fillStyle = 'rgba(20,24,30,0.55)';
-        c.fillRect(10, y - 1, 176, 16);
+        c.fillRect(x0 + 2, y - 1, rw - 4, 16);
       }
-      this.label(14, y, name, 11, i ? '#ffc29a' : '#ffffff', 'left');
+      this.label(x0 + 6, y, name, 11, i ? '#ffc29a' : '#ffffff', 'left');
       const pw = Wp.mag > 4 ? 9 : 14;
-      this.pips(110, y + 3, Wp, ammo[i], pw, 8);
+      this.pips(x0 + rw - 78, y + 3, Wp, ammo[i], pw, 8);
       const t = this.refillText(Wp, ammo[i]);
-      if (t) this.label(182, y, t, 10, 'rgba(255,255,255,0.8)', 'right');
+      if (t) this.label(x0 + rw - 6, y, t, 10, 'rgba(255,255,255,0.8)', 'right');
     }
     if (!touch) return;
     // Phone: the alternate weapon's button. Press and drag to aim, release to fire; tap: nearest target.
-    const r = small ? 32 : 36;
-    const cx = W - r - 22, cy = Math.min(H - r - 30, H * 0.5 + (small ? 30 : 34) + r + 22);
     const A = wpn[1], a = ammo[1], ready = a >= 1;
     const held = !!sticks.alt;
     const art = spriteAt(c, held ? 'alt-held' : ready ? 'alt-normal' : 'alt-empty', cx, cy, (r * 2) / 72 * 1.12);
@@ -842,8 +831,8 @@ export class Hud {
     const pw = Math.min(340, W - 32);
     const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help', ...(this.room ? ['room:copy', 'room:leave'] : [])];
     const helpLines = touch
-      ? ['Left thumb: drive', 'Right thumb: drag to aim, release to fire; tap: nearest target', 'Orange button: alternate weapon (drag or tap)', 'Round button: commander ability', 'Tap a vehicle button to pick your next spawn']
-      : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · M: sound'];
+      ? ['Left thumb: drive', 'Right thumb: drag to aim, release to fire; tap: nearest target', 'Orange button: alternate weapon (drag or tap)', 'Round button (left): commander ability', 'Pick your next vehicle on the respawn screen']
+      : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle (shown when you respawn) · L: loadout · C: commander · M: sound'];
     const rules = [
       'Hold capture points (A-E) with your infantry.',
       'Deaths and lost points drain tickets; at zero the',
@@ -1150,7 +1139,7 @@ export class Hud {
     const breathe = 0.5 + 0.5 * Math.sin((now / 1000) * Math.PI * (on ? 4 : 1.6));
     if (touch) {
       const r = small ? 30 : 34;
-      const cx = W - r - 22, cy = H * 0.5;
+      const cx = r + 22, cy = H * 0.5;
       const k = (r * 2) / 68;
       if (spriteAt(c, 'ability-socket', cx, cy, k)) {
         // The portrait sits in a circle inside the socket; the rings sweep around it.
@@ -1179,7 +1168,7 @@ export class Hud {
       this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'ability' });
       return;
     }
-    const r = { x: 12, y: bottom - 44, w: 190, h: 38 };
+    const r = { x: 12, y: bottom - 38, w: 190, h: 38 };
     // Active: the panel stays dark (labels carry a dark outline) with a yellow border and a draining bar.
     const { duration } = abilityTimes(cmd);
     c.fillStyle = 'rgba(20,24,30,0.7)';
@@ -1332,7 +1321,7 @@ export class Hud {
         if (v.side !== st.me.side && !seen.has(v.id)) continue; // fog: unseen enemies stay off the map
         const me = v.id === st.me.vehicle, size = me ? 6.4 : 4;
         this.dots.setMatrixAt(n, put(r.x + v.x * k, r.y + v.y * k, size, size));
-        this.dots.setColorAt(n, this.col.set(me ? '#ffe14d' : SIDE_COL[v.side]));
+        this.dots.setColorAt(n, this.col.set(me ? UI_TINT.self : SIDE_COL[v.side]));
         n++;
       }
     }

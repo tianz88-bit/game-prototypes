@@ -38,7 +38,7 @@ const UI_MAX_PIXEL_RATIO = window.matchMedia('(pointer: coarse)').matches ? 2 : 
 const MIN_WORLD_SCALE = 0.6;
 let worldScale = 1;
 const app = document.getElementById('app')!;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
 renderer.autoClear = false;
 renderer.info.autoReset = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -168,7 +168,7 @@ function resizeScene() {
     const samples = MSAA_SAMPLES[settings.quality];
     if (sceneTarget && sceneTarget.samples !== samples) { sceneTarget.dispose(); sceneTarget = null; }
     if (!sceneTarget) {
-      sceneTarget = new THREE.WebGLRenderTarget(tw, th, { samples });
+      sceneTarget = new THREE.WebGLRenderTarget(tw, th, { samples, stencilBuffer: true });
       sceneTarget.texture.colorSpace = THREE.SRGBColorSpace;
       blitMat.map = sceneTarget.texture;
       blitMat.needsUpdate = true;
