@@ -1,4 +1,5 @@
 import { netstatsRoute } from './netstats';
+import { arenaResultsRoute, errorsRoute, saveArenaResult } from './reports';
 import { authorizePublisher, readBounded } from './configAuth';
 import { parseRecord } from '../../sim/liveConfig';
 import {adminResponse} from './admin';
@@ -151,6 +152,8 @@ export default {
     }
     if (url.pathname === '/account' || url.pathname === '/account/recover' || url.pathname === '/account/buy') return accountRoute(request, env, url.pathname);
     if (url.pathname === '/netstats') return netstatsRoute(request, env.STASH, PLANETS.map((p) => p.id));
+    if (url.pathname === '/errors') return errorsRoute(request, env.STASH);
+    if (url.pathname === '/arena/results') return arenaResultsRoute(request, env.STASH);
     if (url.pathname === '/health') {
       return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION });
     }
@@ -222,6 +225,9 @@ export class PlanetRoom {
       const body = (await request.json()) as { match?: unknown; seats?: unknown; bots?: unknown };
       const seats = Array.isArray(body.seats) ? (body.seats as ArenaSeat[]).slice(0, 2 * TUNE.arena.teamSize) : [];
       this.room.setBots(false);
+      const db = this.env.STASH;
+      // Every finished match is kept for the lobby's recent results and tonight's leaderboard.
+      if (db) this.room.onArenaResult = (r) => { void saveArenaResult(db, r).catch(() => {}); };
       return this.room.setupArena(String(body.match ?? ''), seats, body.bots === true) ? Response.json({ ok: true }) : Response.json({ ok: false }, { status: 409 });
     }
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
