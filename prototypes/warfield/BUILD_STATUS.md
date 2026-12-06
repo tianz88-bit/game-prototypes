@@ -1,6 +1,12 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner: set the mine cap to 4, and give codex a UI asset list): each player
+Latest (6 Dec 2026, owner: "complete all the 3D ones and implement the UI elements"): the 12
+vehicle shapes are rebuilt to match codex's revised concept sheets, and codex's UI sprite set
+(87 PNGs) is wired into the HUD and the world-space guides with the code-drawn HUD as fallback.
+The art is not in R2 yet: Tian uploads `warfield_assets.zip` (built this session), and the next
+itch deploy fetches it. Until then every build shows the code-drawn HUD.
+
+Earlier (6 Dec 2026): owner: set the mine cap to 4, and give codex a UI asset list. Each player
 keeps at most 4 mines across lives (was 6). A 32-item UI asset list went to codex in the Warfield
 art thread; nothing is implemented until Tian approves an asset set.
 
@@ -57,6 +63,45 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Vehicle shapes from codex's sheets (6 Dec 2026), all 12 in `src/render/models.ts`, still built
+  in code from chamfered primitives with the TEAM vertex colours:
+  - Shared parts: segmented track pads with hubs, big rubber wheels with grey hubs, rocket and
+    missile boxes with a 2x2 cluster of tube mouths, rear doors on the APCs.
+  - Tank: Standard has a round turret with a cupola, a gun mantlet and mudguards; Bulwark a wide
+    armoured hull with skirts, a tall box turret and a short thick gun; Lancer a wedge turret and
+    a very long gun.
+  - APC: Standard has 8 wheels, a sloped nose and a small turret; Tracked IFV adds a quad missile
+    box on the turret side; Strider has 6 big wheels, a tall cab with dark windows and a ring mount.
+  - Heli: one faceted airframe with skids, stub wings and a chin gun (kept separate, per codex),
+    in three variants: Standard (one pod a side), Viper (slim, tandem canopy, two pods a side) and
+    Hornet (coaxial rotors, twin tail fins).
+  - AA: Standard has twin guns from dark mounts, a flat radar panel on a post and side pods (per
+    codex); Quad Gun has four barrels and a dish; Skyguard has two quad missile boxes on posts and
+    a dish on a mast. Radar posts moved onto the hull so the turret cannot swing them away from
+    the spinning dish.
+  - Muzzle points follow the new barrels. Hit radii, speeds and the sim are unchanged.
+- UI sprites (6 Dec 2026), `src/render/uiArt.ts`: loads every `loose/ui-<name>.png` listed in the
+  packed art manifest. Sizes and 9-slice insets come from codex's `ui-manifest.json`; team-tinted
+  sprites are white and multiplied by the team colour. Every draw helper returns false while its
+  sprite is missing and the HUD then draws the old shapes, so an art-free build is unchanged.
+  - HUD: ticket bars, objective badges and capture rings, district plate, health bar with damage
+    trail, weapon rows and ammo pips, the alternate weapon button, the ability socket with the
+    commander portrait and its cooldown/ready/active rings, the menu button, minimap frame and
+    point markers, kill feed lines, toasts, the battle banner, the damage vignette, respawn and XP
+    bars, the level badge, territory tiles, kill and rear-hit markers, the deploy ring, the logo.
+  - Screens: pause panel and rows, deploy cards with class icons, small vehicle buttons with class
+    icons, loadout and commander rows with the lock icon, all 8 commander portraits.
+  - Touch sticks: base, knob and dead-zone sprites on the GPU layer.
+  - World: unit and building health bars, the dashed aim line, the splash ring, the capture-point
+    floor rings.
+  - Not used yet: `fire-arc-*`, `aim-line-locked` (the line is tinted instead), `point-flag` (the
+    3D flag stays), `commander-card` (the commander rows are wide), `capture-progress` on the
+    minimap, `map-own/friendly/enemy` (the minimap dots are a GPU layer), `building-damage-*`
+    (building bars share the unit bar sprites).
+- Art pipeline: `deploy-warfield-itch.yml` now reads the R2 ETag of `warfield_assets.zip`, caches
+  on it, and fetches and packs the art before the build; when the zip is absent it builds without
+  art and says so. Names are flattened to `loose/ui-<name>.png` because the shared packer copies
+  top-level `loose/` files only (left unchanged, so other prototypes are unaffected).
 - Mine cap 4 (6 Dec 2026, owner request): `mines.maxPerPlayer` 6 to 4 in `tune.json`. No code
   change; the per-player cap test reads the tuned value.
 - UI asset list for codex (6 Dec 2026): sent in the Warfield art thread. Covers the top bar,
@@ -387,6 +432,12 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- UI art loads at run time from the packed manifest rather than being imported, so the art stays
+  out of git and the bundle, and an art-free checkout builds and plays the same.
+- Selected panels in codex's set are dark with a yellow border, so selected text turns yellow on
+  the sprites (it stays dark on the old yellow fill).
+- The alternate weapon sprite carries its own chevron icon, so with art the weapon name moves
+  under the button and the pips sit low inside it.
 - Battlefield balance changes hit counts and reload times together: hit counts alone cut median
   vehicle life in an all-bot war from 21.5 s to 7 s. With slower reloads it is about 13 s. Bots
   never retreat to regenerate, so that figure is a floor; the sim test floor moved from 20 s to
@@ -441,8 +492,10 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
-- Which UI assets should codex concept first? Waiting on Tian; the HUD keeps its code-drawn
-  placeholders until an asset set is approved. BRIEF.md does not cover UI art.
+- UI art and the new vehicle shapes were approved in chat (6 Dec 2026, "complete all the 3D ones
+  and implement the UI elements"). BRIEF.md has no art section and may need one.
+- Should the unused sprites (fire arc, locked aim line, point flag, commander card, minimap unit
+  markers) replace their current shapes? Each needs a small design call.
 - Bots never retreat, so they get little from the faster regen. Teach them to pull back when low
   (and to avoid enemy mines)? BRIEF.md does not cover bot tactics at this level.
 - BRIEF.md may need to record the Battlefield-reference balance and the retreat-and-regen loop as
@@ -512,6 +565,10 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- The UI art shows only after Tian uploads `warfield_assets.zip` to R2 and Warfield deploys again
+  (a push that touches Warfield, or a manual run of the itch workflow).
+- On phones the small vehicle buttons are too narrow for icon and name, so they show the name only.
+- The unit health bar sprite is stretched, not 9-sliced, because it is a single 3D quad.
 - Frame pacing on a real phone is not measured: the software renderer cannot show GPU cost or
   phone GC pauses. Per-frame allocations remain (interpolated snapshots build new objects every
   frame); next to trim if `hitchesPerSec` stays high.
@@ -556,6 +613,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Tian uploads `warfield_assets.zip` (from the Claude session, SHA-256 cd92078e...) to R2, then
+  runs the itch workflow; then plays and reviews the HUD and the new vehicle shapes on a phone.
 - Owner playtests the new balance: a tank duel (5 front hits, one shell every 4.5 s), heli vs AA,
   and backing off to regenerate. Then Riverside's streets and bridges.
 - Owner playtests: tank fights (5 front hits), the idle turret holding its aim, Riverside and

@@ -19,6 +19,9 @@ import { MAX_LEVEL, SKIN_NAMES, UNLOCKS, levelOf, perkSummary, unlockLevel, unlo
 import { PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, weaponOf, type WeaponStats } from '../../sim/tune';
 import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
 import { shapePath } from './shapes';
+import { fill, hasUi, loadUiArt, nine, onUiArt, sprite, spriteAt, sweep, uiTexture, UI_TINT, type UiName } from './uiArt';
+
+const SHAPE: Record<number, 'square' | 'circle' | 'diamond'> = { 0: 'diamond', 1: 'square', 2: 'circle' };
 
 interface Rect { x: number; y: number; w: number; h: number }
 
@@ -161,6 +164,23 @@ export class Hud {
     for (const m of [...this.stickParts, ...this.deadParts]) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
     this.scene.add(this.dots, ...this.stickParts, ...this.deadParts);
     this.hintUntil = performance.now() + 10000;
+    // Codex's UI sprites, when the art is present; until each loads the code-drawn HUD shows.
+    onUiArt(() => { this.dirty = true; this.stickArt(); });
+    loadUiArt();
+  }
+
+  /** Switches the touch sticks to the sprite textures once they load. */
+  private stickArt() {
+    const base = uiTexture('stick-base'), knob = uiTexture('stick-knob'), dz = uiTexture('aim-dead-zone');
+    const disc = new THREE.PlaneGeometry(2, 2);
+    const swap = (m: THREE.Mesh, map: THREE.Texture | null, tint: string, opacity: number) => {
+      if (!map || (m.userData.art as boolean)) return;
+      m.userData.art = true;
+      m.geometry = disc;
+      m.material = new THREE.MeshBasicMaterial({ map, color: tint, transparent: true, opacity, depthTest: false, depthWrite: false });
+    };
+    this.stickParts.forEach((m, i) => swap(m, i % 2 ? knob : base, i >= 4 ? '#ffc29a' : '#ffffff', i % 2 ? 0.9 : 0.75));
+    this.deadParts.forEach((m) => swap(m, dz, '#ffffff', 0.6));
   }
 
   resize(w: number, h: number, dpr: number) {
@@ -298,7 +318,7 @@ export class Hud {
     if (st) this.myCommander = st.me.commander;
     if (!st || !map) {
       const dots = '.'.repeat(1 + (Math.floor(now / 400) % 3));
-      this.label(mid, H / 2 - 20, 'WARFIELD', 30, '#ffe9a8', 'center');
+      if (!spriteAt(c, 'warfield-logo', mid, H / 2 - 8, 1)) this.label(mid, H / 2 - 20, 'WARFIELD', 30, '#ffe9a8', 'center');
       this.label(mid, H / 2 + 20, this.status || `Joining the war${dots}`, 15, '#ffffff', 'center');
       this.flush();
       return;
@@ -317,7 +337,12 @@ export class Hud {
     }
     this.lastVehicle = st.me.vehicle;
     this.hurt = Math.max(0, this.hurt - this.dt * 1.8);
-    if (this.hurt > 0.01) {
+    if (this.hurt > 0.01 && hasUi('damage-vignette')) {
+      this.busy = true;
+      this.alpha(Math.min(1, this.hurt * 1.1));
+      sprite(c, 'damage-vignette', 0, 0, W, H);
+      this.alpha(1);
+    } else if (this.hurt > 0.01) {
       this.busy = true;
       const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.35, mid, H / 2, Math.max(W, H) * 0.75);
       g.addColorStop(0, 'rgba(255,40,30,0)');
@@ -337,11 +362,15 @@ export class Hud {
       this.tDisp[side] += (t / TUNE.round.tickets - this.tDisp[side]) * follow(this.dt, 6);
       const frac = clamp01(this.tDisp[side]);
       const x = side === 1 ? mid - 92 - barW : mid + 92;
-      c.fillStyle = 'rgba(0,0,0,0.5)';
-      c.fillRect(x, top + 16, barW, 8);
-      c.fillStyle = SIDE_COL[side];
-      if (side === 1) c.fillRect(x + barW * (1 - frac), top + 16, barW * frac, 8);
-      else c.fillRect(x, top + 16, barW * frac, 8);
+      if (nine(c, side === 1 ? 'tickets-left' : 'tickets-right', x, top + 15, barW, 10)) {
+        fill(c, 'tickets-fill', x + 2, top + 17, barW - 4, 6, frac, SIDE_COL[side], side === 1);
+      } else {
+        c.fillStyle = 'rgba(0,0,0,0.5)';
+        c.fillRect(x, top + 16, barW, 8);
+        c.fillStyle = SIDE_COL[side];
+        if (side === 1) c.fillRect(x + barW * (1 - frac), top + 16, barW * frac, 8);
+        else c.fillRect(x, top + 16, barW * frac, 8);
+      }
       this.label(side === 1 ? x + barW : x, top, `${SIDE_SHORT[side]} ${Math.ceil(t)}`, 13, '#ffffff', side === 1 ? 'right' : 'left');
     }
     for (let i = 0; i < map.points.length; i++) {
@@ -352,7 +381,13 @@ export class Hud {
     const youSide = `You: ${SIDE_NAMES[st.me.side]}`;
     this.macro(st, map, small ? 8 : 12, top + (small ? 86 : 40), small);
     this.xpBar(small ? 8 : 12, top + (small ? 86 : 40) + 30);
-    this.label(mid, top + 34, `${districtName(map.districts[0])} vs ${districtName(map.districts[1])}`, 12, '#ffe9a8', 'center');
+    const vs = `${districtName(map.districts[0])} vs ${districtName(map.districts[1])}`;
+    if (hasUi('district-plate')) {
+      c.font = '600 12px system-ui, sans-serif';
+      const pw = c.measureText(vs).width + 28;
+      nine(c, 'district-plate', mid - pw / 2, top + 31, pw, 20);
+    }
+    this.label(mid, top + 34, vs, 12, '#ffe9a8', 'center');
     this.label(mid, small ? H - 14 : top + 50, `${youSide} · ${st.online ? `online · ${st.humans[1] + st.humans[2]} ${st.humans[1] + st.humans[2] === 1 ? 'player' : 'players'}` : 'offline (bots)'}`, 11, 'rgba(255,255,255,0.75)', 'center');
 
     // Menu button.
@@ -378,8 +413,13 @@ export class Hud {
       const widths = f.parts.map((p) => c.measureText(p.t).width);
       const total = widths.reduce((a, b) => a + b, 0);
       const ox = (1 - ain) * 40;
-      c.fillStyle = f.mine ? 'rgba(255,225,77,0.28)' : 'rgba(0,0,0,0.4)';
-      c.fillRect(fx - total - 8 + ox, f.y - 2, total + 8, small ? 15 : 17);
+      if (!nine(c, 'feed-line', fx - total - 10 + ox, f.y - 2, total + 12, small ? 15 : 17)) {
+        c.fillStyle = f.mine ? 'rgba(255,225,77,0.28)' : 'rgba(0,0,0,0.4)';
+        c.fillRect(fx - total - 8 + ox, f.y - 2, total + 8, small ? 15 : 17);
+      } else if (f.mine) {
+        c.fillStyle = 'rgba(255,225,77,0.22)';
+        c.fillRect(fx - total - 8 + ox, f.y, total + 8, small ? 11 : 13);
+      }
       let x = fx - total - 4 + ox;
       f.parts.forEach((p, i) => { this.label(x, f.y, p.t, small ? 10 : 11, p.c, 'left'); x += widths[i]; });
       fy += small ? 16 : 18;
@@ -400,18 +440,25 @@ export class Hud {
       c.translate(mid, t.y - (1 - ain) * 12);
       c.scale(k, k);
       this.alpha(ain * clamp01((t.until - now) / 350));
+      if (!t.big && hasUi('toast')) {
+        c.font = '600 14px system-ui, sans-serif';
+        const w = c.measureText(t.text).width + 28;
+        nine(c, 'toast', -w / 2, -3, w, 22);
+      }
       if (t.big) {
         c.font = '600 16px system-ui, sans-serif';
         const w = c.measureText(t.text).width + 28;
-        c.fillStyle = 'rgba(20,16,4,0.6)';
-        c.fillRect(-w / 2, -3, w, 24);
+        if (!nine(c, 'toast-big', -w / 2, -6, w, 30)) {
+          c.fillStyle = 'rgba(20,16,4,0.6)';
+          c.fillRect(-w / 2, -3, w, 24);
+        }
         c.fillStyle = `rgba(255,225,77,${0.9 * (1 - clamp01(age / 600))})`;
         c.fillRect(-w / 2, -3, w * easeOut(age / 400), 2);
       }
       this.label(0, 0, t.text, t.big ? 16 : 14, t.color, 'center');
       c.restore();
       this.alpha(1);
-      ty += t.big ? 26 : 20;
+      ty += t.big ? (hasUi('toast-big') ? 32 : 26) : hasUi('toast') ? 24 : 20;
     }
 
     // Bottom-left: my vehicle.
@@ -424,13 +471,24 @@ export class Hud {
       this.hpDisp += (hp - this.hpDisp) * follow(this.dt, 16);
       if (hp >= this.hpTrail) { this.hpTrail = hp; this.hpHold = 0.35; }
       else if ((this.hpHold -= this.dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - this.dt * 0.7);
-      c.fillStyle = 'rgba(0,0,0,0.55)';
-      c.fillRect(12, y, 150, 9);
-      c.fillStyle = 'rgba(255,240,220,0.85)';
-      c.fillRect(12 + 150 * this.hpDisp, y, 150 * Math.max(0, this.hpTrail - this.hpDisp), 9);
       const low = hp <= 0.35 ? 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 4) : 0;
-      c.fillStyle = hp > 0.35 ? '#ffe14d' : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
-      c.fillRect(12, y, 150 * this.hpDisp, 9);
+      const hpCol = hp > 0.35 ? UI_TINT.player : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
+      if (nine(c, 'health-frame', 12, y - 1, 150, 11)) {
+        // The trail is the slice between the current value and the delayed one.
+        const iw = 146;
+        c.save(); c.beginPath(); c.rect(14 + iw * this.hpDisp, y, iw * Math.max(0, this.hpTrail - this.hpDisp), 9); c.clip();
+        fill(c, 'health-trail', 14, y + 1.5, iw, 6, 1);
+        c.restore();
+        fill(c, 'health-fill', 14, y + 1.5, iw, 6, this.hpDisp, hp > 0.35 ? UI_TINT.player : '#ff5a4d');
+        if (low) { this.alpha(0.35 * low); fill(c, 'health-fill', 14, y + 1.5, iw, 6, this.hpDisp, '#ffffff'); this.alpha(1); }
+      } else {
+        c.fillStyle = 'rgba(0,0,0,0.55)';
+        c.fillRect(12, y, 150, 9);
+        c.fillStyle = 'rgba(255,240,220,0.85)';
+        c.fillRect(12 + 150 * this.hpDisp, y, 150 * Math.max(0, this.hpTrail - this.hpDisp), 9);
+        c.fillStyle = hpCol;
+        c.fillRect(12, y, 150 * this.hpDisp, 9);
+      }
       this.label(12, y + 12, `K ${st.me.kills}  D ${st.me.deaths}`, 11, 'rgba(255,255,255,0.7)', 'left');
       this.abilityWidget(st, meV.cmd, touch, small, y - 18);
       this.weaponWidget(st, meV, touch, small, touch ? y - 22 : y - 18 - 50);
@@ -454,17 +512,20 @@ export class Hud {
       if (this.killedBy) this.label(mid, y - 66 + sy, `Destroyed by ${this.killedBy}`, 14, '#ff8f80', 'center');
       this.label(mid, y - 44 + sy, `Deploying in ${st.me.respawnIn.toFixed(1)}s · pick your vehicle`, 17, '#ffffff', 'center');
       const bw = Math.min(220, W - 60), prog = clamp01(1 - st.me.respawnIn / this.deadTotal);
-      c.fillStyle = 'rgba(0,0,0,0.5)';
-      c.fillRect(mid - bw / 2, y - 18, bw, 3);
-      c.fillStyle = '#ffe14d';
-      c.fillRect(mid - bw / 2, y - 18, bw * prog, 3);
+      if (nine(c, 'respawn-frame', mid - bw / 2, y - 21, bw, 8)) fill(c, 'respawn-fill', mid - bw / 2 + 2, y - 19, bw - 4, 4, prog);
+      else {
+        c.fillStyle = 'rgba(0,0,0,0.5)';
+        c.fillRect(mid - bw / 2, y - 18, bw, 3);
+        c.fillStyle = '#ffe14d';
+        c.fillRect(mid - bw / 2, y - 18, bw * prog, 3);
+      }
       VEHICLE_TYPES.forEach((t, i) => {
         const r = { x: mid - total / 2 + i * (cw + 8), y, w: cw, h: ch };
         const k = (age - 80 - i * 60) / 300;
         c.save();
         c.translate(0, (1 - easeBack(k)) * 24);
         this.alpha(clamp01(k * 1.6));
-        this.card(r, `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`, ROLE[t], t === st.me.choice);
+        this.card(r, `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`, ROLE[t], t === st.me.choice, false, `class-${t}`);
         c.restore();
         this.buttons.push({ r, a: `choose:${i}` });
       });
@@ -488,7 +549,7 @@ export class Hud {
       const y = top + 46;
       VEHICLE_TYPES.forEach((t, i) => {
         const r = { x: W - 8 - (4 - i) * (bw + 4), y, w: bw, h: bh };
-        this.card(r, SHORT[t], '', t === st.me.choice, true);
+        this.card(r, SHORT[t], '', t === st.me.choice, true, `class-${t}`);
         this.buttons.push({ r, a: `choose:${i}` });
       });
       this.label(W - 8, y + bh + 4, 'next spawn', 10, 'rgba(255,255,255,0.6)', 'right');
@@ -503,11 +564,14 @@ export class Hud {
       const open = easeOut((age - 250) / 400);
       const bh = small ? 70 : 76;
       this.alpha(out);
-      c.fillStyle = 'rgba(0,0,0,0.45)';
-      c.fillRect(mid - (W / 2) * open, H * 0.3, W * open, bh);
-      c.fillStyle = 'rgba(255,225,77,0.85)';
-      c.fillRect(mid - (W / 2) * open, H * 0.3, W * open, 2);
-      c.fillRect(mid - (W / 2) * open, H * 0.3 + bh - 2, W * open, 2);
+      const bannerW = Math.min(W - 16, small ? 520 : 680);
+      if (open > 0 && !nine(c, 'battle-banner', mid - (bannerW / 2) * open, H * 0.3, bannerW * open, bh)) {
+        c.fillStyle = 'rgba(0,0,0,0.45)';
+        c.fillRect(mid - (W / 2) * open, H * 0.3, W * open, bh);
+        c.fillStyle = 'rgba(255,225,77,0.85)';
+        c.fillRect(mid - (W / 2) * open, H * 0.3, W * open, 2);
+        c.fillRect(mid - (W / 2) * open, H * 0.3 + bh - 2, W * open, 2);
+      }
       const t1 = easeOut((age - 450) / 350), t2 = easeOut((age - 600) / 350);
       this.alpha(out * t1);
       this.label(mid - (1 - t1) * 40, H * 0.3 + 10, `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
@@ -571,9 +635,13 @@ export class Hud {
         const p = project(meV.x, meV.y, meV.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 1);
         if (p.visible) {
           const s = toPx(p);
-          c.strokeStyle = `rgba(255,225,77,${1 - u})`;
-          c.lineWidth = 3 * (1 - u) + 1;
-          c.beginPath(); c.arc(s.x, s.y, 16 + 70 * easeOut(u), 0, Math.PI * 2); c.stroke();
+          this.alpha(1 - u);
+          if (!spriteAt(c, 'player-ring', s.x, s.y, (32 + 140 * easeOut(u)) / 64)) {
+            c.strokeStyle = `rgba(255,225,77,${1 - u})`;
+            c.lineWidth = 3 * (1 - u) + 1;
+            c.beginPath(); c.arc(s.x, s.y, 16 + 70 * easeOut(u), 0, Math.PI * 2); c.stroke();
+          }
+          this.alpha(1);
         }
       }
     }
@@ -668,6 +736,7 @@ export class Hud {
       const s = toPx(p), age = now - m.at;
       const k = 11 * easeBack(age / 200), r0 = 4;
       this.alpha(1 - clamp01((age - 450) / 450));
+      if (spriteAt(c, 'kill-marker', s.x, s.y, (r0 * 2 + k * 2) / 24, UI_TINT.player)) continue;
       c.lineCap = 'round';
       for (const [w, col] of [[5, 'rgba(0,0,0,0.6)'], [2.5, '#ffe14d']] as const) {
         c.strokeStyle = col; c.lineWidth = w;
@@ -690,6 +759,7 @@ export class Hud {
       if (!p.visible) continue;
       const s = toPx(p), age = now - m.at;
       this.alpha(1 - clamp01((age - 450) / 350));
+      spriteAt(this.ctx, 'rear-hit-marker', s.x, s.y - 30 - 16 * easeOut(age / 800), 1, '#ff9a5a');
       this.label(s.x, s.y - 14 - 16 * easeOut(age / 800), 'REAR HIT', 12 + 3 * (1 - clamp01(age / 150)), '#ff9a5a', 'center');
     }
     this.alpha(1);
@@ -700,6 +770,7 @@ export class Hud {
     const c = this.ctx;
     for (let i = 0; i < W.mag; i++) {
       const px = x + i * (pw + 3), f = clamp01(ammo - i);
+      if (sprite(c, f >= 1 ? 'ammo-full' : f > 0 ? 'ammo-refilling' : 'ammo-empty', px, y, pw, ph)) continue;
       c.fillStyle = 'rgba(0,0,0,0.55)';
       c.fillRect(px, y, pw, ph);
       if (f <= 0) continue;
@@ -728,8 +799,10 @@ export class Hud {
     for (let i = 0; i < 2; i++) {
       const Wp = wpn[i], y = bottom - (2 - i) * 18;
       const name = `${keys[i] ? keys[i] + ' ' : ''}${Wp.name}`;
-      c.fillStyle = 'rgba(20,24,30,0.55)';
-      c.fillRect(10, y - 1, 176, 16);
+      if (!nine(c, 'weapon-row', 8, y - 2, 180, 18)) {
+        c.fillStyle = 'rgba(20,24,30,0.55)';
+        c.fillRect(10, y - 1, 176, 16);
+      }
       this.label(14, y, name, 11, i ? '#ffc29a' : '#ffffff', 'left');
       const pw = Wp.mag > 4 ? 9 : 14;
       this.pips(110, y + 3, Wp, ammo[i], pw, 8);
@@ -741,15 +814,25 @@ export class Hud {
     const r = small ? 32 : 36;
     const cx = W - r - 22, cy = Math.min(H - r - 30, H * 0.5 + (small ? 30 : 34) + r + 22);
     const A = wpn[1], a = ammo[1], ready = a >= 1;
-    c.fillStyle = ready ? 'rgba(60,30,14,0.82)' : 'rgba(20,24,30,0.7)';
-    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+    const held = !!sticks.alt;
+    const art = spriteAt(c, held ? 'alt-held' : ready ? 'alt-normal' : 'alt-empty', cx, cy, (r * 2) / 72 * 1.12);
+    if (!art) {
+      c.fillStyle = ready ? 'rgba(60,30,14,0.82)' : 'rgba(20,24,30,0.7)';
+      c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+    }
     c.strokeStyle = ready ? '#ff9a5a' : 'rgba(255,255,255,0.3)'; c.lineWidth = 3;
     c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (a >= A.mag ? 1 : a % 1)); c.stroke();
-    this.fitText(A.name, cx - r + 4, cy - 12, r * 2 - 8, 10, 600, '#ffffff', 'center');
     const pw = A.mag > 4 ? 6 : 9;
-    this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + 4, A, a, pw, 7);
     const t = this.refillText(A, a);
-    this.label(cx, cy + r + 4, t || (A.mine ? 'tap: drop' : 'drag · tap'), 10, '#ffffff', 'center');
+    if (art) {
+      // The sprite carries the icon: pips low inside the button, the weapon name underneath.
+      this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + r * 0.5, A, a, pw, 6);
+      this.label(cx, cy + r + 4, t ? `${A.name} ${t}` : A.name, 10, '#ffffff', 'center');
+    } else {
+      this.fitText(A.name, cx - r + 4, cy - 12, r * 2 - 8, 10, 600, '#ffffff', 'center');
+      this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + 4, A, a, pw, 7);
+      this.label(cx, cy + r + 4, t || (A.mine ? 'tap: drop' : 'drag · tap'), 10, '#ffffff', 'center');
+    }
     this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'altstick' });
   }
 
@@ -770,12 +853,8 @@ export class Hud {
     const ph = this.helpOpen ? 84 + (helpLines.length + rules.length) * 18 + 58 : 84 + rows.length * 50;
     const p = { x: (W - pw) / 2, y: Math.max(8, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
-    c.fillStyle = 'rgba(14,18,24,0.92)';
-    c.fillRect(p.x, p.y, p.w, p.h);
-    c.strokeStyle = 'rgba(255,225,77,0.7)';
-    c.lineWidth = 2;
-    c.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
-    this.label(W / 2, p.y + 14, this.helpOpen ? 'How to play' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
+    this.panelBg(p, 0.92);
+    if (this.helpOpen || !spriteAt(c, 'warfield-logo', W / 2, p.y + 23, small ? 0.48 : 0.55)) this.label(W / 2, p.y + 14, this.helpOpen ? 'How to play' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
     this.label(W / 2, p.y + 44, 'The war goes on while this menu is open', 11, 'rgba(255,255,255,0.6)', 'center');
     let y = p.y + 72;
     if (this.helpOpen) {
@@ -814,15 +893,19 @@ export class Hud {
     this.xpDisp = this.xpDisp < 0 ? target : this.xpDisp + (target - this.xpDisp) * follow(this.dt, 5);
     const glow = 1 - clamp01((now - this.levelAt) / 1200);
     if (glow > 0 || Math.abs(target - this.xpDisp) > 0.002) this.busy = true;
-    this.label(x, y, level >= MAX_LEVEL ? `Level ${level} (max)` : `Level ${level} · ${into}/${need} XP`, 10, glow > 0 ? '#ffe14d' : '#9fe8ff', 'left');
+    const badge = spriteAt(c, 'level-badge', x + 6, y + 5, 0.5);
+    this.label(x + (badge ? 15 : 0), y, level >= MAX_LEVEL ? `Level ${level} (max)` : `Level ${level} · ${into}/${need} XP`, 10, glow > 0 ? '#ffe14d' : '#9fe8ff', 'left');
     if (glow > 0) {
       c.fillStyle = `rgba(255,225,77,${0.5 * glow})`;
       c.fillRect(x - 2, y + 12, w + 4, 8);
     }
-    c.fillStyle = 'rgba(0,0,0,0.5)';
-    c.fillRect(x, y + 14, w, 4);
-    c.fillStyle = '#9fe8ff';
-    c.fillRect(x, y + 14, w * clamp01(this.xpDisp), 4);
+    if (nine(c, 'xp-frame', x, y + 13, w, 6)) fill(c, 'xp-fill', x + 2, y + 14.5, w - 4, 3, clamp01(this.xpDisp));
+    else {
+      c.fillStyle = 'rgba(0,0,0,0.5)';
+      c.fillRect(x, y + 14, w, 4);
+      c.fillStyle = '#9fe8ff';
+      c.fillRect(x, y + 14, w * clamp01(this.xpDisp), 4);
+    }
   }
 
   /**
@@ -841,11 +924,7 @@ export class Hud {
     const ph = 96 + (PERKS_PER_VEHICLE + 1) * (rowH + 4) + 30 + (small ? 1 : 0) * 0 + (rowH + 8) + 74;
     const p = { x: (W - pw) / 2, y: Math.max(4, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
-    c.fillStyle = 'rgba(14,18,24,0.94)';
-    c.fillRect(p.x, p.y, p.w, p.h);
-    c.strokeStyle = 'rgba(255,225,77,0.7)';
-    c.lineWidth = 2;
-    c.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
+    this.panelBg(p, 0.94);
     this.label(W / 2, p.y + 10, 'Loadout', small ? 18 : 20, '#ffe9a8', 'center');
     this.label(W / 2, p.y + 34, `Level ${level} · used from your next deploy in that vehicle`, 11, 'rgba(255,255,255,0.65)', 'center');
 
@@ -896,18 +975,27 @@ export class Hud {
     const c = this.ctx;
     this.alpha(locked ? 0.5 : 1);
     const hot = !selected && !locked && this.isHover(r);
-    c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
-    c.fillRect(r.x, r.y, r.w, r.h);
-    c.strokeStyle = selected ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.35)';
-    c.lineWidth = 1.5;
-    c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    const art = nine(c, selected ? 'loadout-selected' : locked ? 'loadout-locked' : 'loadout-normal', r.x, r.y, r.w, r.h);
+    if (art) {
+      if (hot) { c.strokeStyle = 'rgba(255,225,77,0.6)'; c.lineWidth = 1.5; c.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5); }
+    } else {
+      c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
+      c.fillRect(r.x, r.y, r.w, r.h);
+      c.strokeStyle = selected ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.35)';
+      c.lineWidth = 1.5;
+      c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    }
     c.textBaseline = 'middle';
-    const fg = selected ? '#111' : '#fff', sub = selected ? '#333' : 'rgba(255,255,255,0.72)';
+    const dark = selected && !art;
+    const fg = dark ? '#111' : selected ? '#ffe14d' : '#fff', sub = dark ? '#333' : 'rgba(255,255,255,0.72)';
+    const lockArt = locked && hasUi('lock');
+    const lockMark = locked && !lockArt ? '🔒 ' : '';
     if (centred) {
       c.textAlign = 'center';
       c.font = `700 ${small ? 11 : 12}px system-ui, sans-serif`;
       c.fillStyle = fg;
-      c.fillText((locked ? '🔒 ' : '') + title, r.x + r.w / 2, r.y + (detail ? r.h * 0.36 : r.h / 2));
+      c.fillText(lockMark + title, r.x + r.w / 2, r.y + (detail ? r.h * 0.36 : r.h / 2));
+      if (lockArt) spriteAt(c, 'lock', r.x + r.w / 2 - c.measureText(title).width / 2 - 9, r.y + (detail ? r.h * 0.36 : r.h / 2), 0.5, '#ffffff');
       if (detail) {
         c.font = '500 10px system-ui, sans-serif';
         c.fillStyle = sub;
@@ -917,7 +1005,8 @@ export class Hud {
       c.textAlign = 'left';
       c.font = `700 ${small ? 11 : 12}px system-ui, sans-serif`;
       c.fillStyle = fg;
-      c.fillText((locked ? '🔒 ' : '') + title, r.x + 10, r.y + r.h / 2);
+      if (lockArt) spriteAt(c, 'lock', r.x + 16, r.y + r.h / 2, 0.5, '#ffffff');
+      c.fillText(lockMark + title, r.x + (lockArt ? 28 : 10), r.y + r.h / 2);
       c.textAlign = 'right';
       c.font = `500 ${small ? 9 : 10}px system-ui, sans-serif`;
       c.fillStyle = sub;
@@ -949,6 +1038,7 @@ export class Hud {
   private portrait(x: number, y: number, size: number, cmd: number, dim = false) {
     const c = this.ctx, d = COMMANDERS[cmd] ?? COMMANDERS[0];
     this.alpha(dim ? 0.55 : 1);
+    if (sprite(c, `portrait-${d.key}` as UiName, x, y, size, size)) { this.alpha(1); return; }
     c.fillStyle = d.color;
     c.fillRect(x, y, size, size);
     c.fillStyle = 'rgba(0,0,0,0.18)';
@@ -977,11 +1067,22 @@ export class Hud {
     if (touch) {
       const r = small ? 30 : 34;
       const cx = W - r - 22, cy = H * 0.5;
-      c.fillStyle = on ? 'rgba(255,225,77,0.9)' : 'rgba(20,24,30,0.78)';
-      c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
-      this.portrait(cx - r * 0.55, cy - r * 0.62, r * 1.1, cmd, !ready && !on);
-      c.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.35)'; c.lineWidth = ready ? 3 + breathe * 1.5 : 3;
-      c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (ready ? 1 : 1 - cd / cooldown)); c.stroke();
+      const k = (r * 2) / 68;
+      if (spriteAt(c, 'ability-socket', cx, cy, k)) {
+        // The portrait sits in a circle inside the socket; the rings sweep around it.
+        c.save(); c.beginPath(); c.arc(cx, cy, r * 0.84, 0, Math.PI * 2); c.clip();
+        this.portrait(cx - r * 0.84, cy - r * 0.84, r * 1.68, cmd, !ready && !on);
+        c.restore();
+        if (on) { this.alpha(0.7 + 0.3 * breathe); spriteAt(c, 'ability-active', cx, cy, k); this.alpha(1); }
+        else if (ready) { this.alpha(0.7 + 0.3 * breathe); spriteAt(c, 'ability-ready', cx, cy, k); this.alpha(1); }
+        else sweep(c, 'ability-cooldown', cx, cy, k, 1 - cd / cooldown);
+      } else {
+        c.fillStyle = on ? 'rgba(255,225,77,0.9)' : 'rgba(20,24,30,0.78)';
+        c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+        this.portrait(cx - r * 0.55, cy - r * 0.62, r * 1.1, cmd, !ready && !on);
+        c.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.35)'; c.lineWidth = ready ? 3 + breathe * 1.5 : 3;
+        c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (ready ? 1 : 1 - cd / cooldown)); c.stroke();
+      }
       if (on) {
         c.strokeStyle = `rgba(255,225,77,${0.4 + 0.5 * breathe})`; c.lineWidth = 2;
         c.beginPath(); c.arc(cx, cy, r + 5 + breathe * 3, 0, Math.PI * 2); c.stroke();
@@ -1030,26 +1131,27 @@ export class Hud {
     const ph = 64 + 4 * (ch + 6) + 34 + 46;
     const p = { x: (W - pw) / 2, y: Math.max(4, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
-    c.fillStyle = 'rgba(14,18,24,0.94)';
-    c.fillRect(p.x, p.y, p.w, p.h);
-    c.strokeStyle = 'rgba(255,225,77,0.7)'; c.lineWidth = 2;
-    c.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
+    this.panelBg(p, 0.94);
     this.label(W / 2, p.y + 10, 'Commander', small ? 18 : 20, '#ffe9a8', 'center');
     this.label(W / 2, p.y + 34, 'Free pick · any vehicle · from your next deploy', 11, 'rgba(255,255,255,0.65)', 'center');
     const sel = st.me.commander;
     COMMANDERS.forEach((d, i) => {
       const r = { x: p.x + 16 + (i % 2) * (cw + 8), y: p.y + 56 + Math.floor(i / 2) * (ch + 6), w: cw, h: ch };
       const on = i === sel, hot = !on && this.isHover(r);
-      c.fillStyle = on ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
-      c.fillRect(r.x, r.y, r.w, r.h);
-      c.strokeStyle = on ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.3)'; c.lineWidth = 1.5;
-      c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      const art = nine(c, on ? 'loadout-selected' : 'loadout-normal', r.x, r.y, r.w, r.h);
+      if (!art) {
+        c.fillStyle = on ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
+        c.fillRect(r.x, r.y, r.w, r.h);
+        c.strokeStyle = on ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.3)'; c.lineWidth = 1.5;
+        c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      } else if (hot) { c.strokeStyle = 'rgba(255,225,77,0.6)'; c.lineWidth = 1.5; c.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5); }
+      const dark = on && !art;
       const ps = ch - 12;
       this.portrait(r.x + 6, r.y + 6, ps, i);
       const tx = r.x + ps + 14, tw = r.w - ps - 20;
-      this.fitText(`${d.name} · ${d.role}`, tx, r.y + 6, tw, 12, 700, on ? '#111' : '#fff');
-      this.fitText(`Active: ${d.active}`, tx, r.y + 6 + ch * 0.32, tw, 10, 500, on ? '#333' : 'rgba(255,255,255,0.8)');
-      this.fitText(`Passive: ${d.passive}`, tx, r.y + 6 + ch * 0.56, tw, 10, 500, on ? '#333' : 'rgba(255,255,255,0.8)');
+      this.fitText(`${d.name} · ${d.role}`, tx, r.y + 6, tw, 12, 700, dark ? '#111' : on ? '#ffe14d' : '#fff');
+      this.fitText(`Active: ${d.active}`, tx, r.y + 6 + ch * 0.32, tw, 10, 500, dark ? '#333' : 'rgba(255,255,255,0.8)');
+      this.fitText(`Passive: ${d.passive}`, tx, r.y + 6 + ch * 0.56, tw, 10, 500, dark ? '#333' : 'rgba(255,255,255,0.8)');
       this.buttons.push({ r, a: `cmd:${i}` });
     });
     const d = COMMANDERS[sel] ?? COMMANDERS[0];
@@ -1100,11 +1202,22 @@ export class Hud {
     this.alpha(0.88);
     c.drawImage(this.miniMap, r.x, r.y, r.w, r.h);
     this.alpha(1);
-    c.strokeStyle = 'rgba(255,255,255,0.45)';
-    c.lineWidth = 1;
-    c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+    if (!nine(c, 'minimap-frame', r.x - 4, r.y - 4, r.w + 8, r.h + 8)) {
+      c.strokeStyle = 'rgba(255,255,255,0.45)';
+      c.lineWidth = 1;
+      c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+    }
     for (let i = 0; i < map.points.length; i++) {
       const p = map.points[i], ps = st.points[i];
+      const pn = `map-point-${SHAPE[ps.owner]}` as UiName;
+      if (hasUi(pn)) {
+        spriteAt(c, pn, r.x + p.x * k, r.y + p.y * k, 12 / 8, ps.owner ? SIDE_COL[ps.owner] : '#e8e8e8');
+        c.font = '700 7px system-ui, sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillStyle = '#111';
+        c.fillText(p.name, r.x + p.x * k, r.y + p.y * k + 0.5);
+        continue;
+      }
       c.fillStyle = 'rgba(0,0,0,0.5)';
       shapePath(c, ps.owner, r.x + p.x * k, r.y + p.y * k, 5.5); c.fill();
       c.fillStyle = ps.owner ? SIDE_COL[ps.owner] : '#e8e8e8';
@@ -1170,9 +1283,11 @@ export class Hud {
     for (let i = 0; i < TERRITORIES; i++) {
       const o = owner(st.campaign, i);
       const fighting = i === map.districts[0] || i === map.districts[1];
-      c.fillStyle = SIDE_COL[o];
       this.alpha(fighting ? 1 : 0.6);
-      c.fillRect(x + i * (w + gap), y, w, h);
+      if (!sprite(c, 'territory-tile', x + i * (w + gap), y, w, h, SIDE_COL[o])) {
+        c.fillStyle = SIDE_COL[o];
+        c.fillRect(x + i * (w + gap), y, w, h);
+      }
       this.alpha(1);
       if (fighting) {
         c.strokeStyle = '#ffe14d'; c.lineWidth = 1.5;
@@ -1204,14 +1319,21 @@ export class Hud {
 
   private badge(x: number, y: number, text: string, owner: Side | 0, color: string, r: number, blink: boolean, progress?: number) {
     const c = this.ctx;
-    c.fillStyle = 'rgba(0,0,0,0.55)';
-    shapePath(c, owner, x, y, r + 2); c.fill();
-    c.fillStyle = color;
-    shapePath(c, owner, x, y, r); c.fill();
+    const shape = `objective-${SHAPE[owner]}` as UiName;
+    const art = spriteAt(c, shape, x, y, ((r + 3) * 2) / 30, color);
+    if (!art) {
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      shapePath(c, owner, x, y, r + 2); c.fill();
+      c.fillStyle = color;
+      shapePath(c, owner, x, y, r); c.fill();
+    }
     if (progress !== undefined && Math.abs(progress) < 1) {
-      c.strokeStyle = progress < 0 ? SIDE_COL[1] : SIDE_COL[2];
-      c.lineWidth = 3;
-      c.beginPath(); c.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.abs(progress) * Math.PI * 2); c.stroke();
+      const pc = progress < 0 ? SIDE_COL[1] : SIDE_COL[2];
+      if (!sweep(c, 'capture-progress', x, y, ((r + 5) * 2) / 34, Math.abs(progress), pc)) {
+        c.strokeStyle = pc;
+        c.lineWidth = 3;
+        c.beginPath(); c.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.abs(progress) * Math.PI * 2); c.stroke();
+      }
     }
     if (blink) {
       // Contested: a smooth pulse rather than a hard blink.
@@ -1228,6 +1350,7 @@ export class Hud {
 
   private iconButton(r: Rect, active: boolean) {
     const c = this.ctx;
+    if (nine(c, active ? 'menu-pressed' : 'menu-normal', r.x, r.y, r.w, r.h)) return;
     c.fillStyle = active ? 'rgba(255,225,77,0.92)' : 'rgba(20,24,30,0.78)';
     c.fillRect(r.x, r.y, r.w, r.h);
     c.strokeStyle = 'rgba(255,255,255,0.45)';
@@ -1241,23 +1364,61 @@ export class Hud {
     return !!this.hover && inside(r, this.hover.x, this.hover.y);
   }
 
-  private card(r: Rect, title: string, sub: string, selected: boolean, compact = false) {
+  /** Menu, loadout and commander panel background. */
+  private panelBg(p: Rect, opacity: number) {
+    const c = this.ctx;
+    if (nine(c, 'pause-panel', p.x, p.y, p.w, p.h)) return;
+    c.fillStyle = `rgba(14,18,24,${opacity})`;
+    c.fillRect(p.x, p.y, p.w, p.h);
+    c.strokeStyle = 'rgba(255,225,77,0.7)';
+    c.lineWidth = 2;
+    c.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
+  }
+
+  /** A button: vehicle cards (with a class icon) on the death screen, small vehicle buttons in
+   *  battle, and menu rows; each uses its sprite set when loaded. */
+  private card(r: Rect, title: string, sub: string, selected: boolean, compact = false, icon?: string) {
     const c = this.ctx;
     const hot = !selected && this.isHover(r);
-    c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
-    c.fillRect(r.x, r.y, r.w, r.h);
-    c.strokeStyle = selected ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.35)';
-    c.lineWidth = 1.5;
-    c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    c.fillStyle = selected ? '#111' : '#fff';
+    const pressed = !!this.pressed && this.pressed.r.x === r.x && this.pressed.r.y === r.y;
+    const set = icon ? (compact ? 'vehicle-select' : 'deploy') : 'pause-row';
+    const state = selected ? 'selected' : set === 'vehicle-select' ? (pressed ? 'pressed' : 'normal') : set === 'pause-row' && hot ? 'hover' : 'normal';
+    const art = nine(c, `${set}-${state}` as UiName, r.x, r.y, r.w, r.h);
+    if (!art) {
+      c.fillStyle = selected ? 'rgba(255,225,77,0.92)' : hot ? 'rgba(46,54,66,0.9)' : 'rgba(20,24,30,0.78)';
+      c.fillRect(r.x, r.y, r.w, r.h);
+      c.strokeStyle = selected ? '#fff' : hot ? 'rgba(255,225,77,0.8)' : 'rgba(255,255,255,0.35)';
+      c.lineWidth = 1.5;
+      c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    } else if (hot && set !== 'pause-row') {
+      c.strokeStyle = 'rgba(255,225,77,0.6)'; c.lineWidth = 1.5;
+      c.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5);
+    }
+    const dark = selected && !art;
+    const fg = dark ? '#111' : selected ? '#ffe14d' : '#fff';
+    const iconName = icon as UiName | undefined;
+    // A small button too narrow for icon and name shows the name only.
+    const showIcon = !!iconName && art && hasUi(iconName) && (!compact || (c.font = `700 11px system-ui, sans-serif`, c.measureText(title).width + 17 <= r.w - 6));
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = `700 ${compact ? 11 : 13}px system-ui, sans-serif`;
-    c.fillText(title, r.x + r.w / 2, r.y + (sub ? r.h * 0.38 : r.h / 2));
+    if (showIcon && compact) {
+      // Small vehicle button: the class icon left of the short name (name only if both do not fit).
+      const tw = c.measureText(title).width, iw = 14, gx = r.x + r.w / 2 - (tw + iw + 3) / 2;
+      sprite(c, iconName!, gx, r.y + r.h / 2 - iw / 2, iw, iw, fg);
+      c.fillStyle = fg;
+      c.textAlign = 'left';
+      c.fillText(title, gx + iw + 3, r.y + r.h / 2);
+      return;
+    }
+    const ty = showIcon ? r.y + r.h * 0.5 : r.y + (sub ? r.h * 0.38 : r.h / 2);
+    if (showIcon) spriteAt(c, iconName!, r.x + r.w / 2, r.y + r.h * 0.24, r.h < 60 ? 0.65 : 0.8, fg);
+    c.fillStyle = fg;
+    c.fillText(title, r.x + r.w / 2, ty);
     if (sub) {
       c.font = '500 11px system-ui, sans-serif';
-      c.fillStyle = selected ? '#333' : 'rgba(255,255,255,0.7)';
-      c.fillText(sub, r.x + r.w / 2, r.y + r.h * 0.7);
+      c.fillStyle = dark ? '#333' : 'rgba(255,255,255,0.7)';
+      c.fillText(sub, r.x + r.w / 2, showIcon ? r.y + r.h * 0.78 : r.y + r.h * 0.7);
     }
   }
 }
