@@ -1,10 +1,10 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner's gameplay notes, part 1 of 3): ground vehicles cross walls, sandbags
-and rubble at half speed, helis capture at half rate, every respawn is at base, and infantry come
-in squads of 4 that keep together and hurt vehicles hard when grouped. Part 2 (self outline, no
-aim snap, less HUD clutter, no fps readout) and part 3 (start menu, rooms on a Durable Object,
-live server on) follow as separate PRs.
+Latest (6 Dec 2026, owner's gameplay notes, parts 1 and 2 of 3): ground vehicles cross walls,
+sandbags and rubble at half speed, helis capture at half rate, every respawn is at base, and
+infantry come in squads of 4 (part 1, merged in #708). Part 2: your vehicle wears a player-yellow
+outline instead of the ground ring, aim snapping is gone, and the battle HUD is trimmed. Part 3
+(start menu, rooms on a Durable Object, live server on) follows as its own PR.
 
 Previous (6 Dec 2026): the 12 vehicle shapes are rebuilt and codex's UI sprite set is wired into
 the HUD. The art is not in R2 yet: Tian uploads `warfield_assets.zip`, and the next itch deploy
@@ -67,6 +67,15 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Gameplay notes part 2 (6 Dec 2026):
+  - Your vehicle's outline is player yellow (#FFE14D) and a little thicker; the yellow ground ring
+    is gone. Other vehicles keep the dark outline.
+  - Aim snapping is removed: the aim stick fires exactly where it points (`aim.assistRad` and
+    `aim.assistReach` removed from tune.json, unused now).
+  - HUD clutter cut: no fps readout, no "You: <side> · offline" line, no "next spawn" label; the
+    campaign map and the level/XP bar moved into the menu (above its rows); the controls hint shows
+    in the first game only (saved as `hinted` in `warfield:save:v1`); the kill feed keeps 3 lines.
+    Frame stats are still measured for `?debug=1` and the tests.
 - Gameplay notes part 1 (6 Dec 2026):
   - Ground vehicles drive over walls, sandbags and collapsed rubble (footprints and spills) at
     `buildings.rubbleSpeedMult` (now 0.5). Walls and sandbags stay standing as infantry cover;
@@ -449,6 +458,10 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- The self outline swaps the outline material on your vehicle's meshes each frame (cheap: one
+  vehicle), so a respawned or rebuilt vehicle picks it up without extra bookkeeping. It keeps
+  normal depth testing, so tall buildings can hide it; the camera's near top-down view keeps that
+  rare. The old ring drew over buildings.
 - Walls and sandbags are slow ground for vehicles rather than crushable, so infantry keep their
   cover (owner picked "keep them standing", 6 Dec 2026).
 - The infantry group bonus applies to vehicle targets only, so infantry fights stay as they were.
@@ -591,6 +604,7 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- On phones the vehicle row sits close under the district plate; it fits but is tight.
 - With 64 infantry per side allowed, crowded fights may cost frame time on older phones; not yet
   checked on a device.
 - The UI art shows only after Tian uploads `warfield_assets.zip` to R2 and Warfield deploys again
@@ -641,7 +655,6 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- PR2: self outline in player yellow, no aim snap, HUD clutter cuts, no fps readout.
 - PR3: start menu (single player with bots, or a multiplayer room with a code and share link and a
   "fill with bots" box), one Durable Object per room that closes 30 s after the last human
   leaves, live server switched on.

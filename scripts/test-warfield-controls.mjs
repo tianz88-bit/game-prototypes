@@ -121,10 +121,10 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(!(await state(page)).menuOpen, 'P closes it');
   });
 
-  // Menu rows (Resume, Loadout, Commander, Sound, Graphics, How to play): panel h = 84 + 6 * 50 = 384,
-  // centred; rows start at y + 72, 50 apart, 40 tall.
-  const py = (H - 384) / 2;
-  const row = (i) => [W / 2, py + 72 + i * 50 + 20];
+  // Menu rows (Resume, Loadout, Commander, Sound, Graphics, How to play) under the campaign map and
+  // level (58 px): panel h = 84 + 58 + 6 * 50 = 442, centred; rows start at y + 130, 50 apart, 40 tall.
+  const py = (H - 442) / 2;
+  const row = (i) => [W / 2, py + 130 + i * 50 + 20];
   await check('menu rows toggle sound and graphics, open help, and persist', async () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
