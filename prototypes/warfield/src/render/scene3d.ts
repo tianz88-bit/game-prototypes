@@ -724,6 +724,16 @@ export class WarScene {
         col.setXYZ(i * 2, this.tmpC.r, this.tmpC.g, this.tmpC.b);
         col.setXYZ(i * 2 + 1, this.tmpC.r, this.tmpC.g, this.tmpC.b);
         this.tracers.push({ age: 0, i });
+        // A javelin: a smoke trail along the line and a small blast on the vehicle.
+        if (e.j && Math.hypot(e.x1 - meX, e.y1 - meY) < 70) {
+          const n = 5;
+          for (let k = 1; k <= n; k++) {
+            const f = k / (n + 1);
+            this.fx.puff(e.x0 + (e.x1 - e.x0) * f, 1.4 + f, e.y0 + (e.y1 - e.y0) * f, 0, 0.3, 0, { col: '#c9c4ba', life: 0.7, s0: 0.25, s1: 0.8, drag: 2, rise: 0.4 });
+          }
+          this.fx.flash(e.x1, 1.6, e.y1, 2.2, '#ffb35a');
+          this.fx.burst(e.x1, 1.4, e.y1, 6, { col: '#5d5852', life: 0.7, s0: 0.35, s1: 1, speed: 3, up: 1.2, drag: 2, rise: 0.6 });
+        }
         break;
       }
       case 'boom': {

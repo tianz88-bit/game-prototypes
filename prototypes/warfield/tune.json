@@ -29,9 +29,8 @@
     "vsVehicle": 0.25,
     "vsAir": 0.15,
     "rubbleCover": 0.5,
-    "groupRadius": 8,
-    "groupMax": 4,
-    "groupBonusPerMate": 4
+    "javelinDamage": 90,
+    "javelinReloadSec": 6
   },
   "vehicles": {
     "tank": {

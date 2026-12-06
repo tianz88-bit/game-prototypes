@@ -235,6 +235,13 @@ export class Sfx {
     this.tone(o, 110, 0.35, { type: 'sawtooth', vol: 0.3, slide: 2.2 });
   }
 
+  /** A trigger pulled on an empty weapon. */
+  dry() {
+    const o = this.out(null, null, 0.3, 0.1);
+    if (!o) return;
+    this.tone(o, 180, 0.05, { type: 'square', vol: 0.25 });
+  }
+
   click() {
     const o = this.out(null, null, 0.3, 0.1);
     if (!o) return;

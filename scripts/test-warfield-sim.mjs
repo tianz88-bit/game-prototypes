@@ -665,7 +665,7 @@ test('respawn: every deploy is at your base', () => {
   assert.ok(deploys >= 3, `respawns happened (${deploys})`);
 });
 
-test('infantry: waves are squads of 4 that keep together; a squad hurts a vehicle far more than a lone soldier', () => {
+test('infantry: waves are squads of 4 that keep together; javelins hit ground vehicles for flat damage, no group bonus', () => {
   const C = TUNE.creeps;
   const w = new World(6);
   for (let t = 0; t < w.sec(C.waveIntervalSec) + 2; t++) w.step();
@@ -679,13 +679,31 @@ test('infantry: waves are squads of 4 that keep together; a squad hurts a vehicl
     w['waveIn'] = { 1: 1e9, 2: 1e9 };
     const { v } = add(2, 'tank', 'wrench', 160, 40);
     w.creeps.clear();
-    for (let i = 0; i < n; i++) w.creeps.set(9000 + i, { id: 9000 + i, side: 1, x: 150, y: 38 + i, hp: 1e9, heading: 0, reload: 0, goal: -1, think: 1e9, moving: false, squad: 1 });
+    for (let i = 0; i < n; i++) w.creeps.set(9000 + i, { id: 9000 + i, side: 1, x: 150, y: 38 + i, hp: 1e9, heading: 0, reload: 0, goal: -1, think: 1e9, moving: false, squad: 1, jav: 0 });
     const hp0 = v.hp;
     for (let t = 0; t < w.sec(6); t++) { w['stepCreeps'](1 / w.hz); v.x = 160; v.y = 40; }
     return hp0 - v.hp;
   };
   const one = dmg(1), four = dmg(4);
-  assert.ok(one > 0 && four > 4 * one * 8, `four together (${four.toFixed(0)}) far beyond 4 x one (${one.toFixed(0)})`);
+  // In 6 s a soldier fires one javelin (the next is javelinReloadSec x 0.85+ away) and rifles in between.
+  assert.ok(one >= C.javelinDamage * 0.5 && one < C.javelinDamage * 3, `one soldier: about a javelin (${one.toFixed(0)})`);
+  assert.ok(four / one > 2.5 && four / one < 5, `four do about four times one (armour facing varies), no group bonus (${four.toFixed(0)} vs ${one.toFixed(0)})`);
+});
+
+test('weapons: a trigger pulled while empty is ignored, not fired later when a pip refills', () => {
+  const { w, add } = arena();
+  const { p, v } = add(1, 'tank', 'wrench', 100, 96);
+  v.ws[0].ammo = 1 - 0.5 / v.wpn[0].refillSec; // refills in 0.5 s, inside the old 2 s queue window
+  assert.equal(w.trigger(p.id, 0), false, 'refused while empty');
+  let shots = 0;
+  for (let t = 0; t < w.sec(v.wpn[0].refillSec + 1); t++) {
+    v.x = 100; v.y = 96;
+    w.step();
+    for (const e of w.takeEvents()) if (e.k === 'shot' && e.id && Math.hypot(e.x - v.x, e.y - v.y) < 6) shots++;
+  }
+  assert.ok(v.ws[0].ammo >= 1, 'a pip refilled');
+  assert.equal(shots, 0, 'nothing fired on its own');
+  assert.equal(w.trigger(p.id, 0), true, 'accepted once loaded');
 });
 
 test('rooms: a humans-only war has no bots, and leaving never refills with them', () => {
