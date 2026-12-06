@@ -11,6 +11,7 @@ import { upgradeTotal } from '../../sim/chassis';
 
 /** Screen-space silhouette clearance, supplied by the existing projected ship rig. */
 export interface CombatHudAnchor {x:number;y:number;radius:number;visible:boolean;}
+export const classicCombatHud = new URLSearchParams(window.location.search).get('combatHud') === 'classic';
 const clamp=(v:number):number=>Math.max(0,Math.min(1,v));
 
 /** Two quiet instrument halves around the pilot; informational only, with no touch hit area. */
@@ -39,9 +40,9 @@ export class CombatHud {
       // Each right-hand instrument has its own full semicircle, thinner than the shield/hull.
       const meter=(radius:number,start:number,end:number,value:number,colour:number,width:number,fromBottom=false,notchCapacity=0)=>{
         const f=clamp(value),a=fromBottom?end-(end-start)*f:start,b=fromBottom?end:start+(end-start)*f;
-        arc(radius,start,end,width+2*k,0x071321,.4);
+        arc(radius,start,end,width+2*k,0x071321,classicCombatHud ? .4 : .82);
         arc(radius,start,end,width,0x7a929b,.2);
-        arc(radius,a,b,width,colour,.68);
+        arc(radius,a,b,width,colour,classicCombatHud ? .68 : .9);
         arc(radius-width*.3,a,b,.55*k,0xf3e5c9,.3);
         for(let capacity=10;capacity<=notchCapacity;capacity+=10){
           const angle=start+(end-start)*capacity/notchCapacity,c=Math.cos(angle),sn=Math.sin(angle);
@@ -75,7 +76,7 @@ export class CombatHud {
       }
       const rightStart=-Math.PI/2+gap,rightBase=Math.PI/2-gap,rightEnd=rightBase-.15;
       const dashRadius=r,weaponRadius=r+2.3*k,weaponEnd=rightEnd-.24;
-      const weaponColour=p.overheated?0xf18d73:0xf2bc6c;
+      const weaponColour=p.overheated?0xf18d73:classicCombatHud?0xf2bc6c:0xe3e9ef;
       meter(weaponRadius,rightStart,weaponEnd,1-clamp(p.heat),weaponColour,2.3*k,true);
       baseSymbol(weaponRadius,weaponEnd+.08,weaponColour,'weapon');
       const charging=p.dashCharge>0,active=p.dashTime>0;
@@ -92,6 +93,17 @@ export class CombatHud {
     // on warp-out from ordinary planets; clan home planets bank nothing (members still carry fuel).
     const home=hold==='fuel',cap=walletCap(p,TUNE)-TUNE.ship.maxHp,carried=mineralBalance(p,TUNE),full=carried>=cap-.5;
     const lv=levelsEarned(p.xp,TUNE),need=xpForLevel(lv+1,TUNE),from=xpForLevel(lv,TUNE),xp=Math.floor(p.xp-from),step=Math.round(need-from);
+    if(!classicCombatHud && hold==='none'){
+      const width=touch?110:148,level=touch?34:44;
+      g.fillStyle(0x141a21,.94).fillRect(12,12,width,26);
+      g.lineStyle(1,0x56616c,.9).strokeRect(12,12,width,26);
+      g.lineBetween(12+width-level,13,12+width-level,37);
+      icon(0,'mineral',25,25,15);
+      label(0,36,18,(touch?'':'MIN ')+Math.floor(carried),full?0xffb394:UI.uiText,touch?10:12,0);
+      label(1,12+width-level/2,18,'Lv '+lv,UI.uiText,touch?10:12);
+      g.fillStyle(0xaab8c5,.75).fillRect(13+width-level,35,(level-2)*clamp(xp/Math.max(1,step)),2);
+      return;
+    }
     panel(g,12,12,196,36,UI.uiBorder);
     icon(0,'mineral',25,24,18);
     label(0,40,16,`MIN ${Math.floor(carried)}/${cap}`,full?0xffb394:UI.uiGold,touch?13:14,0);
