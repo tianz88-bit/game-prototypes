@@ -11,10 +11,10 @@ import { type RuleOptions, applyTap, canRun, initialState, isCleared, look, trai
 import { solve } from '../game/solver';
 import { type Dir, GONE, type Level, type State, type TapEvent } from '../game/types';
 import { type Intent, IntentBus, bindKeyboard, bindPointer } from '../input/intents';
-import { BASE_W, HEIGHT, WIDTH, PIXEL_RATIO, colX, colY, takeResume, type Resume } from '../pixelRatio';
+import { BASE_W, HEIGHT, WIDTH, PIXEL_RATIO, colX, colY, takeResume, hasResume, type Resume } from '../pixelRatio';
 import { TrainView,SIDE_BODY_LIFT } from '../render/train';
 import { drawYard } from '../render/yard';
-import {preloadArt,registerArt,hasArt} from '../render/art';
+import {preloadArt,loadRestOfArt,registerArt,hasArt} from '../render/art';
 import {makeBlockedIcon, makeIcon, makeCustomer, CUSTOMERS, type IconKind} from '../render/icons';
 import { tune } from '../tune';
 import { track, trackBoot, type AnalyticsName } from '../analytics';
@@ -178,11 +178,23 @@ export class GameScene extends Phaser.Scene {
     super('game');
   }
 
-  preload():void {preloadArt(this);}
+  /**
+   * Title first (owner, 6 December 2026): on a normal page load only the title art is loaded before the title shows;
+   * the board art (most of the download) loads while the player is on the title. Test mode and a fold/rotate
+   * rebuild load everything up front as before.
+   */
+  private titleFirst = false;
+  /** False until the board, HUD and input exist (title-first loads them after the title shows). */
+  private boardReady = false;
+  /** Play tapped before the board art finished: runs once it has. */
+  private onBoardReady: (() => void) | null = null;
+
+  preload():void {
+    this.titleFirst = !hasResume() && new URLSearchParams(location.search).get('test') !== '1';
+    preloadArt(this, this.titleFirst);
+  }
 
   create(): void {
-    registerArt(this);
-    trackBoot('art_ready');
     // A page closed or hidden mid-attempt (mobile tabs are often discarded without an unload) counts as a quit.
     const onHide = () => { if (this.taps > 0 && (this.phase === 'play' || this.phase === 'animating')) this.report('level_quit', { reason: 'close' }); };
     window.addEventListener('pagehide', onHide);
@@ -201,6 +213,22 @@ export class GameScene extends Phaser.Scene {
       pitchStep: () => tune.feel.pitchStepPerLink,
       pitchStepMax: () => tune.feel.pitchStepMax,
     });
+
+    this.input.on('pointerdown', () => trackBoot('first_input'));
+    if (this.titleFirst) {
+      this.loadSave();
+      this.music = startMusic(this, true);
+      this.showTitle();
+      loadRestOfArt(this, () => { registerArt(this); trackBoot('art_ready'); this.createBoard(true); });
+      return;
+    }
+    registerArt(this);
+    trackBoot('art_ready');
+    this.createBoard(false);
+  }
+
+  /** Board, HUD, input and the first level. titleShown: the title is already up (title-first load). */
+  private createBoard(titleShown: boolean): void {
 
     // The backdrop (gradient or pack art) is painted into the per-level surround image (drawSurround), not as
     // separate full-screen layers: those were drawn every frame and then covered (performance pass, 30 November 2026).
@@ -288,11 +316,11 @@ export class GameScene extends Phaser.Scene {
     this.bus.on((i) => this.onIntent(i));
     bindKeyboard(this, this.bus);
     bindPointer(this, this.bus, () => tune.feel.swipePx);
-    this.input.on('pointerdown', () => { this.hold = true; trackBoot('first_input'); });
+    this.input.on('pointerdown', () => (this.hold = true));
     this.input.on('pointerup', () => (this.hold = false));
     this.input.on('pointerupoutside', () => (this.hold = false));
 
-    this.loadSave();
+    if (!titleShown) this.loadSave();
     const resume = takeResume();
     // A fold/rotate rebuild keeps the attempt going (restored below, after the level is rebuilt).
     const keepAttempt = !!resume && resume.taps > 0 && this.save.attemptLevel === resume.level;
@@ -306,8 +334,14 @@ export class GameScene extends Phaser.Scene {
     if (resume) this.applyResume(resume);
     if (keepAttempt) { this.attemptLive = true; this.save.attemptLevel = this.levelIndex; this.persist(); }
     const title = resume ? resume.title : new URLSearchParams(location.search).get('test') !== '1';
-    this.music = startMusic(this, title);
-    if(title)this.showTitle();
+    if (!titleShown) {
+      this.music = startMusic(this, title);
+      if(title)this.showTitle();
+    }
+    this.boardReady = true;
+    const play = this.onBoardReady;
+    this.onBoardReady = null;
+    play?.();
 
     if (new URLSearchParams(location.search).get('test') === '1') {
       const timings:number[]=[];let frameStart=0;
@@ -402,8 +436,14 @@ export class GameScene extends Phaser.Scene {
     layers.push(this.hudText(WIDTH/2,HEIGHT-22,12,'#9a7486').setText('Daily-Daily Games 2026'));
     const title = createTitleArt(this, WIDTH / 2, colY(310), BASE_W - 32)
       ?? this.hudText(WIDTH / 2, colY(310), 40, '#74374a').setText('Kaiten Express');
+    const go=()=>{this.titleOpen=false;this.music?.playGameplay();cover.destroy();};
     const start=new Button(this,WIDTH/2,colY(495),210,58,this.save.level?'Continue':'Play',null,{fill:0x387d68,edge:0x92dac3},()=>{
-      this.titleOpen=false;this.music?.playGameplay();cover.destroy();requestFullscreenOnTouch();
+      if(this.onBoardReady)return;
+      requestFullscreenOnTouch();
+      if(this.boardReady)return go();
+      // Board art still loading (title-first): say so on the button and carry on by itself when it is in.
+      (start.container.list.find(c=>c instanceof Phaser.GameObjects.Text) as Phaser.GameObjects.Text|undefined)?.setText('Loading…');
+      this.onBoardReady=go;
     },23);
     // The four customers wait at the counter under Play, bobbing out of step (fills the lower half; the title Menu
     // button was removed: its sound settings are also in the in-game menu).
@@ -639,7 +679,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** What to carry over when the game is rebuilt for a new screen shape. */
-  snapshot(): Resume {
+  snapshot(): Resume | null {
+    if (!this.boardReady) return null;
     return { level: this.levelIndex, state: this.state.slice(), taps: this.taps, longestChain: this.longestChain, title: this.titleOpen };
   }
 
@@ -2222,6 +2263,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time:number,delta:number): void {
+    if (!this.boardReady) return;
     this.coach.setVisible(this.coach.text.length>0);
     this.refreshHearts();
     const assist = this.phase === 'play' && !this.titleOpen && !this.dialogOpen && !COACH[this.levelIndex];

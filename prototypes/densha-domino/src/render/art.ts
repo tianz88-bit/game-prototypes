@@ -11,28 +11,49 @@ export const PROP_BOXES = [[132,46,278,288],[602,35,338,295],[1159,44,232,283],[
 export const TUNNEL_BOXES = [[204,46,414,508],[915,46,416,508],[60,637,644,326],[829,637,648,326]];
 
 
-/** Optional manifest/loose-art loader. Missing art never prevents starting a game. */
-export function preloadArt(scene: Phaser.Scene): void {
+/** Art the title screen draws (owner, 6 December 2026: show the title before the board art has loaded). */
+export const TITLE_ART = new Set(['title_name', 'title_express', 'title_salmon', 'title_honk', 'title_mint', 'noren', 'sushi_decor', 'customer_0', 'customer_1', 'customer_2', 'customer_3']);
+
+function artOff(): boolean { return new URLSearchParams(location.search).get('art') === '0'; }
+
+/** Queues the art files from the cached manifest whose key passes `want`. */
+function queueArt(scene: Phaser.Scene, want: (key: string) => boolean): void {
+  const manifest=scene.cache.json.get('dd_manifest') as {path:string;hash?:string}[]|undefined;
+  if(!Array.isArray(manifest))return;
+  const catalog:Record<string,Record<string,string>>=sets.sets;
+  const requested=new URLSearchParams(location.search).get('artSet')??sets.defaultSet;
+  const files=new Map(manifest.map(entry=>[entry.path,entry]));
+  let set=Object.prototype.hasOwnProperty.call(catalog,requested)?requested:sets.defaultSet;
+  if(set==='long-deck'&&!Object.values(catalog[set]).every(path=>files.has(path)))set='classic';
+  const active=catalog[set];
+  scene.registry.set('dd_art_set',set);
+  // optional: loaded when the zip has them (new art in progress); the release check only requires shared and sets.
+  for(const [key,path] of Object.entries({...sets.optional,...sets.shared,...active})){
+    const entry=files.get(path);
+    if(entry&&want(key)&&!scene.textures.exists(key))scene.load.image(key,'assets/'+path+(entry.hash?'?v='+encodeURIComponent(entry.hash):''));
+  }
+}
+
+/**
+ * Optional manifest/loose-art loader. Missing art never prevents starting a game.
+ * titleOnly: load just the title art now; loadRestOfArt() fetches the rest later.
+ */
+export function preloadArt(scene: Phaser.Scene, titleOnly = false): void {
   if (!scene.textures.exists('reward_heart')) scene.load.svg('reward_heart', 'data:image/svg+xml;base64,' + btoa(rewardHeart));
-  if(new URLSearchParams(location.search).get('art')==='0')return;
-  if (!scene.textures.exists('stage_clear_stamp')) scene.load.image('stage_clear_stamp', new URL('../../art/stage-clear.webp', import.meta.url).href);
-  scene.load.once('filecomplete-json-dd_manifest',()=>{
-    const manifest=scene.cache.json.get('dd_manifest') as {path:string;hash?:string}[];
-    if(!Array.isArray(manifest))return;
-    const catalog:Record<string,Record<string,string>>=sets.sets;
-    const requested=new URLSearchParams(location.search).get('artSet')??sets.defaultSet;
-    const files=new Map(manifest.map(entry=>[entry.path,entry]));
-    let set=Object.prototype.hasOwnProperty.call(catalog,requested)?requested:sets.defaultSet;
-    if(set==='long-deck'&&!Object.values(catalog[set]).every(path=>files.has(path)))set='classic';
-    const active=catalog[set];
-    scene.registry.set('dd_art_set',set);
-    // optional: loaded when the zip has them (new art in progress); the release check only requires shared and sets.
-    for(const [key,path] of Object.entries({...sets.optional,...sets.shared,...active})){
-      const entry=files.get(path);
-      if(entry&&!scene.textures.exists(key))scene.load.image(key,'assets/'+path+(entry.hash?'?v='+encodeURIComponent(entry.hash):''));
-    }
-  });
+  if(artOff())return;
+  if (!titleOnly && !scene.textures.exists('stage_clear_stamp')) scene.load.image('stage_clear_stamp', new URL('../../art/stage-clear.webp', import.meta.url).href);
+  scene.load.once('filecomplete-json-dd_manifest',()=>queueArt(scene,key=>!titleOnly||TITLE_ART.has(key)));
   scene.load.json('dd_manifest','assets/manifest.json');
+}
+
+/** Loads the art preloadArt(scene, true) left out, then calls `done` (also when a file fails or nothing is left). */
+export function loadRestOfArt(scene: Phaser.Scene, done: () => void): void {
+  if(!artOff()){
+    if (!scene.textures.exists('stage_clear_stamp')) scene.load.image('stage_clear_stamp', new URL('../../art/stage-clear.webp', import.meta.url).href);
+    queueArt(scene,()=>true);
+  }
+  scene.load.once('complete',done);
+  scene.load.start();
 }
 
 export function hasArt(scene: Phaser.Scene,key: string): boolean {return scene.textures.exists(key);}

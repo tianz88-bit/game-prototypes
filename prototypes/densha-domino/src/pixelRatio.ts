@@ -40,6 +40,9 @@ let pendingResume: Resume | null = null;
 export function setResume(r: Resume | null): void {
   pendingResume = r;
 }
+export function hasResume(): boolean {
+  return pendingResume !== null;
+}
 export function takeResume(): Resume | null {
   const r = pendingResume;
   pendingResume = null;
