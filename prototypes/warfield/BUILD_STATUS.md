@@ -1,10 +1,11 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner's gameplay notes, parts 1 and 2 of 3): ground vehicles cross walls,
-sandbags and rubble at half speed, helis capture at half rate, every respawn is at base, and
-infantry come in squads of 4 (part 1, merged in #708). Part 2: your vehicle wears a player-yellow
-outline instead of the ground ring, aim snapping is gone, and the battle HUD is trimmed. Part 3
-(start menu, rooms on a Durable Object, live server on) follows as its own PR.
+Latest (6 Dec 2026, owner's gameplay notes, all 3 parts done): a start menu (Single player with
+bots, or Multiplayer) and multiplayer rooms. Each room is its own Durable Object named by a 4-letter
+code, plays its own full campaign, is created with or without bots (a check box), and deletes
+itself 30 s after its last human leaves. The live server is switched on. Parts 1 and 2 (obstacles
+at half speed, heli capture, base respawn, infantry squads; self outline, no aim snap, less HUD
+clutter) merged in #708 and #709.
 
 Previous (6 Dec 2026): the 12 vehicle shapes are rebuilt and codex's UI sprite set is wired into
 the HUD. The art is not in R2 yet: Tian uploads `warfield_assets.zip`, and the next itch deploy
@@ -67,6 +68,28 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Gameplay notes part 3 (6 Dec 2026), lobby and rooms:
+  - Start screen (canvas, over an offline war that is already running): "Single player (with
+    bots)" closes it and keeps that war; "Multiplayer" opens the room page: "Create a room", a
+    "Fill empty seats with bots" / "Humans only" box, and join-by-code with 4 slots, on-screen
+    letter keys (no I or O) and keyboard typing. It only shows when a server address is built in;
+    without one (local dev, server off) play starts at once as before.
+  - Rooms: `?room=CODE` joins that room directly, skipping the start screen. Creating a room
+    copies the invite link (phones get the share sheet). While in a room the pause menu adds
+    "Room CODE · copy invite link" and "Leave room (play solo)". The address bar keeps
+    `?room=CODE`, so a reload rejoins. If a room cannot be reached, play falls back offline.
+  - Server: `/room/<CODE>/ws` and `/room/<CODE>/status` route to one Durable Object per code
+    (`room:<CODE>`). The first player sets bots on or off (stored); later joiners keep it. Each room
+    stores its own campaign. When the last human leaves the war pauses and a storage alarm fires
+    in 30 s; if nobody came back the room deletes its storage, and that code starts fresh next
+    time. Rooms start at minute zero (no warm-up). The old single `/ws` war is gone.
+  - Humans-only rooms: `World.botsOn = false` keeps every seat empty that no human takes.
+  - `.github/warfield-server` is `on` (owner: "Yes, switch it on").
+  - Tests: `scripts/test-warfield-rooms.mjs <server>` (run against `wrangler dev`) checks the bots
+    setting, joiners keeping it, bot fill, rejoin within 30 s, and the 30 s shutdown; a sim test
+    covers humans-only. A Playwright run against the local server checked create, invite link,
+    second player joining from the link on a phone, the room menu rows, and the landscape-phone
+    layout.
 - Gameplay notes part 2 (6 Dec 2026):
   - Your vehicle's outline is player yellow (#FFE14D) and a little thicker; the yellow ground ring
     is gone. Other vehicles keep the dark outline.
@@ -458,6 +481,13 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- The 30 s shutdown uses a Durable Object alarm rather than a timer, so it fires even if the
+  object would otherwise be evicted; `deleteAll()` wipes the room's campaign and settings.
+- Codes are picked at random on the client (24^4, about 330k codes). Two groups picking the same
+  code at once would share a room; acceptable for a prototype.
+- Room codes are typed on canvas keys, not a DOM text field (canvas-only UI rule).
+- The invite link is the page's own address plus `?room=CODE`. On itch.io the game runs in an
+  iframe, so the link opens the game's iframe page directly rather than the itch.io page.
 - The self outline swaps the outline material on your vehicle's meshes each frame (cheap: one
   vehicle), so a respawned or rebuilt vehicle picks it up without extra bookkeeping. It keeps
   normal depth testing, so tall buildings can hide it; the camera's near top-down view keeps that
@@ -525,6 +555,10 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md may need updating for the start menu and rooms (create, join by code, bots box, 30 s
+  shutdown, per-room campaign); it currently describes one shared live war.
+- Should the invite link point at the itch.io page instead of the game's iframe address? That
+  needs the itch.io page to pass the room code in, which itch does not do by default.
 - BRIEF.md may need updating for the 6 Dec 2026 gameplay notes: base-only respawn, heli capture at
   half rate, infantry squads and their group bonus, vehicles crossing obstacles at half speed, and
   (coming) the start menu and multiplayer rooms.
@@ -604,6 +638,9 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Rooms are only tested against a local `wrangler dev`; the first real check is after this deploys.
+- The phone share sheet opens right after "Create a room"; if the owner finds that abrupt, copying
+  silently and keeping the menu row is the alternative.
 - On phones the vehicle row sits close under the district plate; it fits but is tight.
 - With 64 infantry per side allowed, crowded fights may cost frame time on older phones; not yet
   checked on a device.
@@ -655,9 +692,9 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- PR3: start menu (single player with bots, or a multiplayer room with a code and share link and a
-  "fill with bots" box), one Durable Object per room that closes 30 s after the last human
-  leaves, live server switched on.
+- Owner opens the itch build after deploy, creates a room on one device and joins from the invite
+  link on another; checks the humans-only box and the 30 s shutdown (rejoin after a minute starts a
+  fresh campaign).
 - Owner playtests the squads: are they dangerous enough when ignored, too strong in groups?
 - Tian uploads `warfield_assets.zip` (from the Claude session, SHA-256 cd92078e...) to R2, then
   runs the itch workflow; then plays and reviews the HUD and the new vehicle shapes on a phone.

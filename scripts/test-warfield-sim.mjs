@@ -688,5 +688,18 @@ test('infantry: waves are squads of 4 that keep together; a squad hurts a vehicl
   assert.ok(one > 0 && four > 4 * one * 8, `four together (${four.toFixed(0)}) far beyond 4 x one (${one.toFixed(0)})`);
 });
 
+test('rooms: a humans-only war has no bots, and leaving never refills with them', () => {
+  const w = new World(9);
+  w.botsOn = false;
+  w.fillBots();
+  const a = w.addPlayer('A', false), b = w.addPlayer('B', false);
+  for (let t = 0; t < w.sec(3); t++) w.step();
+  assert.equal([...w.players.values()].filter((p) => p.bot).length, 0, 'no bots');
+  assert.equal(w.vehicles.size, 2, 'two humans drive');
+  w.removePlayer(b.id);
+  assert.equal(w.players.size, 1, 'no bot takes the seat');
+  assert.notEqual(a.side, b.side, 'humans split across sides');
+});
+
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }
 console.log('Warfield sim: all tests passed');

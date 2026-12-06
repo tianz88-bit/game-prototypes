@@ -1,4 +1,4 @@
-// Online war: one WebSocket to the Warfield Worker. Snapshots are drawn TUNE.net.interpDelayMs in
+// Online war: one WebSocket to a room on the Warfield Worker (/room/<CODE>/ws). Snapshots are drawn TUNE.net.interpDelayMs in
 // the past (server clock), interpolated. If the socket does not open and welcome us within
 // TUNE.net.connectTimeoutMs, or drops, `onFail` hands the player to the offline war.
 import { PROTOCOL_VERSION, decodeSnapshot, type SnapshotMsg } from '../../sim/protocol';
@@ -14,7 +14,25 @@ export function serverUrl(): string {
   return (import.meta.env.VITE_WARFIELD_SERVER as string | undefined) ?? '';
 }
 
+/** Room codes: 4 letters, without I and O (they read as 1 and 0). */
+export const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/** A new random room code. */
+export function newRoomCode(): string {
+  let s = '';
+  for (let i = 0; i < 4; i++) s += ROOM_LETTERS[Math.floor(Math.random() * ROOM_LETTERS.length)];
+  return s;
+}
+
+/** A valid room code from user text (a link or typed letters), upper-cased, or null. */
+export function parseRoomCode(t: string | null): string | null {
+  const c = (t ?? '').trim().toUpperCase();
+  return /^[A-Z]{4}$/.test(c) ? c : null;
+}
+
 export class NetGame implements GameSource {
+  /** Whether this room fills empty seats with bots (from the server's welcome). */
+  bots = true;
   private ws: WebSocket;
   private buf = new SnapshotBuffer();
   private last: SnapshotMsg | null = null;
@@ -31,13 +49,14 @@ export class NetGame implements GameSource {
   private lastSend = 0;
   private timer: ReturnType<typeof setTimeout>;
 
-  constructor(url: string, private choice: Loadout, private onFail: (reason: string) => void) {
+  /** `bots` only matters if this connection creates the room; an existing room keeps its own. */
+  constructor(url: string, readonly room: string, bots: boolean, private choice: Loadout, private onFail: (reason: string) => void) {
     const name = 'Player';
-    this.ws = new WebSocket(`${url.replace(/\/$/, '')}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}&c=${choice.type}&p=${choice.perk}&s=${choice.skin}&k=${choice.commander}`);
+    this.ws = new WebSocket(`${url.replace(/\/$/, '')}/room/${room}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}&bots=${bots ? 1 : 0}&c=${choice.type}&p=${choice.perk}&s=${choice.skin}&k=${choice.commander}`);
     this.ws.binaryType = 'arraybuffer';
     this.timer = setTimeout(() => { if (!this.welcomed) this.fail('timeout'); }, TUNE.net.connectTimeoutMs);
     this.ws.onmessage = (e) => this.onMessage(e.data);
-    this.ws.onclose = (e) => this.fail(e.code === 4002 ? 'version mismatch' : this.welcomed ? 'disconnected' : 'unreachable');
+    this.ws.onclose = (e) => this.fail(e.code === 4002 ? 'version mismatch' : e.code === 4001 ? 'room full' : this.welcomed ? 'disconnected' : 'unreachable');
     this.ws.onerror = () => this.fail('unreachable');
   }
 
@@ -69,6 +88,7 @@ export class NetGame implements GameSource {
     if (m.t === 'welcome') {
       this.welcomed = true;
       clearTimeout(this.timer);
+      this.bots = m.bots !== false;
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
       this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };

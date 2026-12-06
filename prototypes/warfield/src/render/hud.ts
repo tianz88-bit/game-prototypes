@@ -51,7 +51,10 @@ const follow = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
 
 interface FeedLine { parts: { t: string; c: string }[]; until: number; mine: boolean; born: number; y: number }
 interface Toast { text: string; color: string; until: number; born: number; y: number; big: boolean }
-type Overlay = '' | 'menu' | 'help' | 'loadout' | 'commander';
+/** The room-code keys: the code letters (no I or O), then delete. */
+const ROOM_KEYS = [...'ABCDEFGHJKLMNPQRSTUVWXYZ', 'del'];
+
+type Overlay = '' | 'menu' | 'help' | 'loadout' | 'commander' | 'start';
 
 export interface HudSettings { sound: boolean; quality: 'high' | 'low' }
 
@@ -83,6 +86,15 @@ export class Hud {
   status = '';
   /** Frame-rate readout, always shown next to the version stamp (owner request, 6 Dec 2026). */
   menuOpen = false;
+  /** The start screen (single player or multiplayer). An offline war runs behind it. */
+  startOpen = false;
+  startPage: 'start' | 'multi' = 'start';
+  /** The "Fill empty seats with bots" box on the create-room page. */
+  roomBots = true;
+  /** Letters typed so far for joining a room. */
+  codeEntry = '';
+  /** The room you are in ('' offline): the menu then offers the invite link and leaving. */
+  room = '';
   helpOpen = false;
   settings: HudSettings = { sound: true, quality: 'high' };
   progress: ProgressState | null = null;
@@ -221,6 +233,7 @@ export class Hud {
   /** CSS px -> UI action, or null (the press goes to the game). */
   hitTest(x: number, y: number): string | null {
     for (const b of this.buttons) if (inside(b.r, x, y)) { this.pressed = { r: b.r, at: performance.now() }; return b.a; }
+    if (this.startOpen) return 'noop';
     if (this.menuOpen || this.loadoutOpen || this.commanderOpen) return this.panel && inside(this.panel, x, y) ? 'noop' : 'outside';
     return null;
   }
@@ -544,7 +557,7 @@ export class Hud {
 
     // Battle intro: names the fight and the goal, fades out; play continues underneath.
     // The band opens from the centre, the title slides in, then all of it fades out.
-    if (now < this.introUntil && st.phase === 'battle' && !dead) {
+    if (now < this.introUntil && st.phase === 'battle' && !dead && !this.startOpen) {
       const age = now - (this.introUntil - 5500);
       const out = Math.min(1, (this.introUntil - now) / 700);
       if (age < 1000 || out < 1) this.busy = true;
@@ -605,7 +618,7 @@ export class Hud {
       this.alpha(1);
     }
 
-    if (now < this.hintUntil && !dead && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
+    if (now < this.hintUntil && !dead && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
       const hint = touch ? 'Left thumb: drive · Right thumb: drag to aim, release to fire · tap: nearest target' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
       this.label(mid, H - (small ? 34 : 26), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
@@ -652,7 +665,7 @@ export class Hud {
    * out when closed. Buttons answer only while it is open.
    */
   private drawOverlay(st: GameState, touch: boolean, small: boolean) {
-    const kind: Overlay = this.commanderOpen ? 'commander' : this.loadoutOpen ? 'loadout' : this.menuOpen ? (this.helpOpen ? 'help' : 'menu') : '';
+    const kind: Overlay = this.startOpen ? 'start' : this.commanderOpen ? 'commander' : this.loadoutOpen ? 'loadout' : this.menuOpen ? (this.helpOpen ? 'help' : 'menu') : '';
     if (kind && kind !== this.ov.kind) { this.ov.a = this.ov.kind ? Math.min(this.ov.a, 0.55) : this.ov.a; this.ov.kind = kind; }
     this.ov.a = clamp01(this.ov.a + (kind ? this.dt / 0.2 : -this.dt / 0.14));
     if (this.ov.a > 0 && this.ov.a < 1) this.busy = true;
@@ -668,7 +681,8 @@ export class Hud {
     this.alpha(1);
     const n = this.buttons.length, help = this.helpOpen;
     this.helpOpen = this.ov.kind === 'help';
-    if (this.ov.kind === 'commander') this.drawCommanders(st, small);
+    if (this.ov.kind === 'start') this.drawStart(small);
+    else if (this.ov.kind === 'commander') this.drawCommanders(st, small);
     else if (this.ov.kind === 'loadout') this.drawLoadout(st, small);
     else this.drawMenu(st, touch, small);
     this.helpOpen = help;
@@ -826,7 +840,7 @@ export class Hud {
   private drawMenu(st: GameState, touch: boolean, small: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
     const pw = Math.min(340, W - 32);
-    const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help'];
+    const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help', ...(this.room ? ['room:copy', 'room:leave'] : [])];
     const helpLines = touch
       ? ['Left thumb: drive', 'Right thumb: drag to aim, release to fire; tap: nearest target', 'Orange button: alternate weapon (drag or tap)', 'Round button: commander ability', 'Tap a vehicle button to pick your next spawn']
       : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · M: sound'];
@@ -838,8 +852,11 @@ export class Hud {
       'APC shreds infantry. Shoot buildings to open lanes.',
     ];
     // The campaign map and your level live here rather than on the battle screen (owner, 6 Dec 2026).
-    const extra = this.helpOpen ? 0 : 58;
-    const ph = this.helpOpen ? 84 + (helpLines.length + rules.length) * 18 + 58 : 84 + extra + rows.length * 50;
+    // Short screens (a landscape phone) drop the campaign strip and tighten the rows so all fit.
+    const short = H < 480;
+    const extra = this.helpOpen || short ? 0 : 58;
+    const step = Math.max(32, Math.min(50, Math.floor((H - 16 - 84 - extra) / Math.max(1, rows.length))));
+    const ph = this.helpOpen ? 84 + (helpLines.length + rules.length) * 18 + 58 : 84 + extra + rows.length * step;
     const p = { x: (W - pw) / 2, y: Math.max(8, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
     this.panelBg(p, 0.92);
@@ -855,11 +872,11 @@ export class Hud {
       this.buttons.push({ r, a: 'help' });
       return;
     }
-    if (this.map) {
+    if (this.map && extra) {
       const tw = TERRITORIES * 20 + (TERRITORIES - 1) * 2; // the tiles at 20 px with 2 px gaps
       this.macro(st, this.map, p.x + Math.max(16, (p.w - tw) / 2), y - 4, false);
     }
-    this.xpBar(p.x + Math.max(16, (p.w - 120) / 2), y + 26);
+    if (extra) this.xpBar(p.x + Math.max(16, (p.w - 120) / 2), y + 26);
     y += extra;
     const text: Record<string, string> = {
       resume: 'Resume',
@@ -868,13 +885,85 @@ export class Hud {
       sound: `Sound: ${this.settings.sound ? 'On' : 'Off'}`,
       quality: `Graphics: ${this.settings.quality === 'high' ? 'High (shadows)' : 'Low (faster)'}`,
       help: 'How to play',
+      'room:copy': `Room ${this.room} · copy invite link`,
+      'room:leave': 'Leave room (play solo)',
     };
     for (const a of rows) {
-      const r = { x: p.x + 16, y, w: p.w - 32, h: 40 };
+      const r = { x: p.x + 16, y, w: p.w - 32, h: step - 10 };
       this.card(r, text[a], '', a === 'resume');
       this.buttons.push({ r, a: a === 'resume' ? 'close' : a });
-      y += 50;
+      y += step;
     }
+  }
+
+  /**
+   * The start screen. Page 'start': single player or multiplayer. Page 'multi': create a room (with
+   * the bots box) or type a 4-letter code to join one. Letters come from the on-screen keys or the
+   * keyboard, so phones need no text field.
+   */
+  private drawStart(small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const pw = Math.min(340, W - 24);
+    const multi = this.startPage === 'multi';
+    // A short screen (landscape phone) drops the subtitle and shrinks the key height so it all fits.
+    const short = H < 480;
+    const head = short ? 44 : 66;
+    const cols = 9, key = Math.min(34, (pw - 32 - (cols - 1) * 4) / cols), rows = Math.ceil(ROOM_KEYS.length / cols);
+    const fixed = head + 44 + 34 + 22 + 40 + 8 + 44;
+    const kh = Math.max(22, Math.min(key, (H - 12 - fixed) / rows - 4));
+    const ph = multi ? fixed + rows * (kh + 4) : head + 2 * 54 + 30;
+    const p = { x: (W - pw) / 2, y: Math.max(6, (H - ph) / 2), w: pw, h: ph };
+    this.panel = p;
+    this.panelBg(p, 0.94);
+    if (multi || !spriteAt(c, 'warfield-logo', W / 2, p.y + 23, small ? 0.48 : 0.55)) this.label(W / 2, p.y + 14, multi ? 'Multiplayer' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
+    if (!short) this.label(W / 2, p.y + 44, multi ? 'Invite friends with a room code' : 'Choose how to play', 11, 'rgba(255,255,255,0.65)', 'center');
+    let y = p.y + head;
+    const btn = (a: string, text: string, sel: boolean, h = 44, x = p.x + 16, w = p.w - 32) => {
+      const r = { x, y, w, h };
+      this.card(r, text, '', sel);
+      this.buttons.push({ r, a });
+      return r;
+    };
+    if (!multi) {
+      btn('start:solo', 'Single player (with bots)', true); y += 54;
+      btn('start:multi', 'Multiplayer', false); y += 54;
+      return;
+    }
+    btn('room:create', 'Create a room', true, 38); y += 44;
+    // The bots box.
+    const box = { x: p.x + 16, y, w: p.w - 32, h: 28 };
+    c.strokeStyle = '#ffe14d'; c.lineWidth = 1.5;
+    c.strokeRect(box.x + 2.5, y + 6.5, 15, 15);
+    if (this.roomBots) {
+      c.beginPath(); c.moveTo(box.x + 6, y + 14); c.lineTo(box.x + 9.5, y + 18); c.lineTo(box.x + 16, y + 9); c.stroke();
+    }
+    this.label(box.x + 26, y + 7, this.roomBots ? 'Fill empty seats with bots' : 'Humans only', 13, '#ffffff', 'left');
+    this.buttons.push({ r: box, a: 'room:bots' });
+    y += 34;
+    this.label(W / 2, y + 2, 'or join a room', 11, 'rgba(255,255,255,0.65)', 'center');
+    y += 22;
+    // The four code slots.
+    const sw = 30, sg = 8, sx = W / 2 - (4 * sw + 3 * sg) / 2;
+    for (let i = 0; i < 4; i++) {
+      const x = sx + i * (sw + sg);
+      c.fillStyle = 'rgba(255,255,255,0.08)';
+      c.fillRect(x, y, sw, 32);
+      c.fillStyle = i === this.codeEntry.length ? '#ffe14d' : 'rgba(255,255,255,0.4)';
+      c.fillRect(x, y + 30, sw, 2);
+      if (this.codeEntry[i]) this.label(x + sw / 2, y + 7, this.codeEntry[i], 18, '#ffffff', 'center');
+    }
+    y += 40;
+    // On-screen letter keys, then delete.
+    const kx = p.x + (p.w - (cols * key + (cols - 1) * 4)) / 2;
+    ROOM_KEYS.forEach((k, i) => {
+      const r = { x: kx + (i % cols) * (key + 4), y: y + Math.floor(i / cols) * (kh + 4), w: key, h: kh };
+      this.card(r, k === 'del' ? '⌫' : k, '', false, true);
+      this.buttons.push({ r, a: `key:${k}` });
+    });
+    y += rows * (kh + 4) + 8;
+    const half = (p.w - 32 - 8) / 2;
+    btn('start:back', 'Back', false, 38, p.x + 16, half);
+    btn('room:join', this.codeEntry.length === 4 ? `Join ${this.codeEntry}` : 'Join', this.codeEntry.length === 4, 38, p.x + 16 + half + 8, half);
   }
 
   /** Level and XP to the next level, under the campaign tally. */
