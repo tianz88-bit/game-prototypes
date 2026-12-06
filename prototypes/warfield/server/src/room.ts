@@ -1,7 +1,9 @@
-// The live war: one World ticking at TUNE.net.tickHz while anyone is connected. Bots fill every
-// seat a human does not take. The round in progress lives in memory; the campaign (macro map and
-// tally) is stored in Durable Object storage, so it survives restarts. A fresh object starts the
-// round at the stored front and runs it forward first, so nobody joins at minute zero.
+// One multiplayer room: a World ticking at TUNE.net.tickHz while anyone is connected. The player
+// who creates the room picks whether bots fill the seats humans do not take (`?bots=1`) or the room
+// is humans only (`?bots=0`); later joiners get the room as it was set up. The round in progress
+// lives in memory; the room's campaign and bots setting are stored in Durable Object storage. When
+// the last human leaves, the war pauses and an alarm fires 30 s later: if nobody came back, the room
+// deletes its storage and drops the war, so the next use of that code starts a new room.
 import { MAX_HUMANS, PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseChoice, parseInput } from '../../sim/protocol';
 import { TUNE } from '../../sim/tune';
 import { World } from '../../sim/world';
@@ -12,7 +14,16 @@ interface CfSocket extends WebSocket { accept(): void }
 declare const WebSocketPair: { new (): { 0: CfSocket; 1: CfSocket } };
 
 interface Conn { ws: CfSocket; player: number }
-interface Storage { get<T>(key: string): Promise<T | undefined>; put(key: string, value: unknown): Promise<void> }
+interface Storage {
+  get<T>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  deleteAll(): Promise<void>;
+  setAlarm(at: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
+}
+
+/** How long an empty room waits for a human before it shuts itself down (owner, 6 Dec 2026). */
+export const EMPTY_ROOM_MS = 30_000;
 
 export class WarRoom {
   private world: World | null = null;
@@ -22,6 +33,8 @@ export class WarRoom {
   private readonly snapEvery = Math.max(1, Math.round(TUNE.net.tickHz / TUNE.net.snapshotHz));
 
   private campaign: Campaign | null = null;
+  /** Bots fill empty seats; null until the room is created. */
+  private bots: boolean | null = null;
 
   /** TEST_TICKETS: testing only (a `--var` on `wrangler dev`), short rounds so a round end can be checked. Unset in production. */
   constructor(private state: { storage: Storage }, env: { TEST_TICKETS?: string }) {
@@ -32,14 +45,26 @@ export class WarRoom {
   private async load(): Promise<void> {
     if (this.campaign) return;
     this.campaign = parseCampaign(await this.state.storage.get<Campaign>('campaign'));
+    const b = await this.state.storage.get<boolean>('bots');
+    this.bots = typeof b === 'boolean' ? b : null;
+  }
+
+  /** The empty-room alarm: shut the room down unless a human came back. */
+  async alarm(): Promise<void> {
+    if (this.conns.size) return;
+    this.stop();
+    this.world = null;
+    this.campaign = null;
+    this.bots = null;
+    await this.state.storage.deleteAll();
   }
 
   private war(): World {
     if (!this.world) {
       const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined);
       w.onCampaign = (c) => void this.state.storage.put('campaign', c);
+      w.botsOn = this.bots !== false;
       w.fillBots();
-      w.warmUp(TUNE.round.warmupSeconds);
       this.world = w;
       this.round = w.round;
     }
@@ -49,20 +74,26 @@ export class WarRoom {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     await this.load();
-    if (url.pathname === '/status') {
+    if (url.pathname.endsWith('/status')) {
       const w = this.world;
-      return Response.json({ players: this.conns.size, round: w?.round ?? 0, tickets: w ? [Math.ceil(w.tickets[1]), Math.ceil(w.tickets[2])] : null, campaign: w?.campaign ?? this.campaign }, { headers: { 'Access-Control-Allow-Origin': '*' } });
+      return Response.json({ players: this.conns.size, round: w?.round ?? 0, tickets: w ? [Math.ceil(w.tickets[1]), Math.ceil(w.tickets[2])] : null, campaign: w?.campaign ?? this.campaign, bots: this.bots }, { headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('expected websocket', { status: 426 });
     const pair = new WebSocketPair();
     const client = pair[0], server = pair[1];
     server.accept();
     if (Number(url.searchParams.get('v')) !== PROTOCOL_VERSION) server.close(4002, 'protocol version');
-    else if (this.conns.size >= MAX_HUMANS) server.close(4001, 'war full');
+    else if (this.conns.size >= MAX_HUMANS) server.close(4001, 'room full');
     else {
       // The loadout rides on the connect URL so the first vehicle (spawned on the next tick, before
       // any message could arrive) already has it.
       const q = url.searchParams;
+      // The first player in creates the room and sets its bots option; it then stays as set.
+      if (this.bots === null) {
+        this.bots = q.get('bots') !== '0';
+        await this.state.storage.put('bots', this.bots);
+      }
+      await this.state.storage.deleteAlarm();
       this.join(server, q.get('name') ?? 'Player', parseChoice({ v: q.get('c'), p: Number(q.get('p')), s: Number(q.get('s')), k: Number(q.get('k')) }));
     }
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
@@ -75,12 +106,16 @@ export class WarRoom {
     if (loadout) { p.choice = loadout.type; p.perk = loadout.perk; p.skin = loadout.skin; p.commander = loadout.commander; }
     const conn: Conn = { ws, player: p.id };
     this.conns.add(conn);
-    ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w) }));
+    ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w), bots: w.botsOn }));
     ws.addEventListener('message', (e: MessageEvent) => this.onMessage(conn, e.data));
     const leave = () => {
       if (!this.conns.delete(conn)) return;
       this.world?.removePlayer(conn.player);
-      if (!this.conns.size) this.stop();
+      if (!this.conns.size) {
+        // Nobody left: pause the war and give everyone EMPTY_ROOM_MS to come back.
+        this.stop();
+        void this.state.storage.setAlarm(Date.now() + EMPTY_ROOM_MS);
+      }
     };
     ws.addEventListener('close', leave);
     ws.addEventListener('error', leave);

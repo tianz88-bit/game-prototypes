@@ -262,8 +262,15 @@ export class World {
     this.fillBots();
   }
 
-  /** Keep each side at TUNE.bots.vehiclesPerSide drivers: bots fill empty seats. */
+  /** False for a humans-only multiplayer room: no bots drive, and empty seats stay empty. */
+  botsOn = true;
+
+  /** Keep each side at TUNE.bots.vehiclesPerSide drivers: bots fill empty seats (unless bots are off). */
   fillBots() {
+    if (!this.botsOn) {
+      for (const p of [...this.players.values()]) if (p.bot) { if (p.vehicle) this.vehicles.delete(p.vehicle); this.players.delete(p.id); }
+      return;
+    }
     for (const s of [1, 2] as Side[]) {
       let n = [...this.players.values()].filter((p) => p.side === s).length;
       while (n < TUNE.bots.vehiclesPerSide) {

@@ -48,6 +48,13 @@ const actionQueue: string[] = [];
 /** Called on any key or pointer press (audio can only start from a user gesture). */
 let onGesture: () => void = () => {};
 
+/** While a room-code entry is on screen, letter keys type (key:A..Z, key:del, room:join) instead of driving. */
+let typing = false;
+export function setTyping(on: boolean) {
+  if (on && !typing) { keys.clear(); updateKeyMove(); }
+  typing = on;
+}
+
 export function drainActions(): string[] {
   return actionQueue.splice(0, actionQueue.length);
 }
@@ -80,6 +87,13 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
   onGesture = gesture;
   window.addEventListener('keydown', (e) => {
     onGesture();
+    if (typing) {
+      if (/^Key[A-Z]$/.test(e.code)) { actionQueue.push(`key:${e.code.slice(3)}`); return; }
+      if (e.code === 'Backspace') { actionQueue.push('key:del'); e.preventDefault(); return; }
+      if (e.code === 'Enter') { if (!e.repeat) actionQueue.push('room:join'); return; }
+      if (e.code === 'Escape') { if (!e.repeat) actionQueue.push('start:back'); e.preventDefault(); return; }
+      return;
+    }
     if (/^Digit[1-4]$/.test(e.code)) { actionQueue.push(`choose:${Number(e.code.slice(5)) - 1}`); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) actionQueue.push('menu'); e.preventDefault(); return; }
     if (e.code === 'KeyM') { if (!e.repeat) actionQueue.push('sound'); return; }

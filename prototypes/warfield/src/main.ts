@@ -1,5 +1,7 @@
-// Warfield client. No lobby: on load it joins the live war on the server, or, if the server does
-// not answer in time (or with ?offline=1), starts an offline war already in progress with bots.
+// Warfield client. On load an offline war with bots starts at once. When a server is configured,
+// the start screen sits over it: Single player keeps that war, Multiplayer creates or joins a room
+// (one Durable Object per 4-letter code). A link with ?room=CODE joins that room directly. If a room
+// cannot be reached, play falls back to the offline war.
 import * as THREE from 'three';
 import { bakeRubble } from './render/rubble';
 import { TUNE, VEHICLE_TYPES, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
@@ -8,9 +10,9 @@ import { BASES, buildMap, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
 import { WarScene } from './render/scene3d';
 import { Hud } from './render/hud';
-import { bindDevices, drainActions, intents } from './input/intents';
+import { bindDevices, drainActions, intents, setTyping } from './input/intents';
 import { LocalGame } from './localGame';
-import { NetGame, serverUrl } from './net/client';
+import { NetGame, newRoomCode, parseRoomCode, serverUrl } from './net/client';
 import { mountDebugPanel, type PerfStats } from './debug/panel';
 import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings, loadHinted, saveHinted } from './save';
 import { COMMANDER_COUNT, loadoutStats } from '../sim/commanders';
@@ -80,14 +82,59 @@ function startOffline(note = '') {
   hud.status = note;
 }
 
-function start() {
+/** Keeps ?room=CODE in the address bar while in a room, so a reload rejoins and the link shares it. */
+function setRoomParam(code: string) {
+  const u = new URL(location.href);
+  if (code) u.searchParams.set('room', code); else u.searchParams.delete('room');
+  history.replaceState(null, '', u.toString());
+}
+
+/** Joins (or, if nobody is in it, creates) the room `code`. */
+function joinRoom(code: string, bots: boolean) {
   const url = serverUrl();
-  if (params.get('offline') === '1' || !url) { startOffline(); return; }
-  const net = new NetGame(url, loadout(), (reason) => {
+  if (!url) return;
+  source?.dispose();
+  const net = new NetGame(url, code, bots, loadout(), (reason) => {
     // Never leave the player waiting: fall back to the offline war.
-    if (source === net) startOffline(`Server unavailable (${reason}): playing offline with bots`);
+    if (source !== net) return;
+    hud.room = '';
+    setRoomParam('');
+    startOffline(`Room ${code} unavailable (${reason}): playing offline with bots`);
   });
   source = net;
+  hud.room = code;
+  hud.status = '';
+  hud.startOpen = false;
+  setTyping(false);
+  setRoomParam(code);
+}
+
+/** The invite link for the room you are in (this page with ?room=CODE). */
+function inviteLink(): string {
+  const u = new URL(location.href);
+  u.search = '';
+  u.searchParams.set('room', hud.room);
+  return u.toString();
+}
+
+async function shareInvite() {
+  const link = inviteLink();
+  try {
+    if (intents.touch && navigator.share) { await navigator.share({ title: 'Warfield', text: `Join my Warfield room ${hud.room}`, url: link }); return; }
+    await navigator.clipboard.writeText(link);
+    hud.notify(`Invite link copied (room ${hud.room})`);
+  } catch {
+    hud.notify(`Room ${hud.room}: ${link}`);
+  }
+}
+
+function start() {
+  const url = serverUrl();
+  const room = parseRoomCode(params.get('room'));
+  if (url && room && params.get('offline') !== '1') { joinRoom(room, true); return; }
+  startOffline();
+  // The start screen only appears when multiplayer is possible; otherwise play starts at once.
+  if (url && params.get('offline') !== '1') { hud.startOpen = true; hud.startPage = 'start'; }
 }
 start();
 
@@ -158,10 +205,18 @@ function handleAction(a: string) {
     sfx.click();
     return;
   }
+  if (a.startsWith('key:')) {
+    const k = a.slice(4);
+    if (k === 'del') hud.codeEntry = hud.codeEntry.slice(0, -1);
+    else if (hud.codeEntry.length < 4 && /^[A-Z]$/.test(k)) hud.codeEntry += k;
+    sfx.click();
+    return;
+  }
   if (a === 'ability') { source.ability(); return; }
   if (a.startsWith('fire:') || a.startsWith('tap:')) { fireQueue.push(a); return; }
   switch (a) {
     case 'menu':
+      if (hud.startOpen) return;
       if (hud.loadoutOpen || hud.commanderOpen) { hud.loadoutOpen = false; hud.commanderOpen = false; break; }
       hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
     case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false; hud.commanderOpen = false; break;
@@ -175,6 +230,24 @@ function handleAction(a: string) {
       hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false;
       break;
     case 'help': hud.helpOpen = !hud.helpOpen; break;
+    case 'start:solo': hud.startOpen = false; break;
+    case 'start:multi': hud.startPage = 'multi'; hud.codeEntry = ''; setTyping(true); break;
+    case 'start:back': hud.startPage = 'start'; setTyping(false); break;
+    case 'room:bots': hud.roomBots = !hud.roomBots; break;
+    case 'room:create': joinRoom(newRoomCode(), hud.roomBots); void shareInvite(); break;
+    case 'room:join': {
+      const code = parseRoomCode(hud.codeEntry);
+      if (!code) { hud.notify('Room codes have 4 letters'); return; }
+      joinRoom(code, true);
+      break;
+    }
+    case 'room:copy': void shareInvite(); break;
+    case 'room:leave':
+      hud.room = '';
+      setRoomParam('');
+      hud.menuOpen = false;
+      startOffline();
+      break;
     case 'sound':
       settings.sound = !settings.sound;
       sfx.setEnabled(settings.sound);
@@ -428,6 +501,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
+    startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
