@@ -72,6 +72,8 @@ export interface Vehicle {
 
 export interface Creep {
   id: number;
+  /** Seconds until this soldier can fire another javelin at a ground vehicle. */
+  jav: number;
   side: Side;
   x: number;
   y: number;
@@ -135,7 +137,7 @@ export type WorldEvent =
   | { k: 'shot'; id: number; weapon: WeaponKey; side: Side; x: number; y: number; dx: number; dy: number; dist: number; home?: number }
   | { k: 'rear'; x: number; y: number; by: number }
   | { k: 'ability'; v: number; c: number; side: Side; x: number; y: number }
-  | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number }
+  | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number; j?: 1 }
   | { k: 'boom'; x: number; y: number; size: number; air: boolean }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
   | { k: 'bhit'; id: number; hp: number }
@@ -296,10 +298,14 @@ export class World {
 
   /** A trigger pull (a released aim stick, a tap, a click): fires one ammo pip of the slot as soon
    *  as it is loaded and the turret is on target, if that happens within 2 s (time for the turret to come round). */
-  trigger(playerId: number, slot: Slot) {
+  trigger(playerId: number, slot: Slot): boolean {
     const p = this.players.get(playerId);
     const v = p?.vehicle ? this.vehicles.get(p.vehicle) : undefined;
-    if (v) v.ws[slot].queued = this.sec(2);
+    // An empty weapon ignores the pull (it used to stay queued and fire on its own once a pip
+    // refilled). It returns false so the client can play a dry click.
+    if (!v || v.ws[slot].ammo < 1) return false;
+    v.ws[slot].queued = this.sec(2);
+    return true;
   }
 
   /** The ability key or button: used on the next tick if the vehicle's ability is ready. */
@@ -396,7 +402,7 @@ export class World {
         if (i % c.squadSize === 0) squad = this.id();
         const k: Creep = {
           id: this.id(), side: s, x: base.x + (this.rng() - 0.5) * 8, y: base.y + (i - c.waveSize / 2) * 2.2,
-          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true, squad,
+          hp: c.hp, heading: s === 1 ? 0 : Math.PI, reload: this.rng() * c.reloadSec, goal: -1, think: 0, moving: true, squad, jav: this.rng() * c.javelinReloadSec,
         };
         this.creeps.set(k.id, k);
       }
@@ -897,19 +903,21 @@ export class World {
       }
       if (tgt && !this.lineOfSight(k.x, k.y, tx, ty)) tgt = null;
       k.moving = !tgt;
+      if (k.jav > 0) k.jav -= dt;
       if (tgt) {
         k.heading = Math.atan2(ty - k.y, tx - k.x);
+        // A ground vehicle in range: a small javelin missile when one is ready (flat damage, no
+        // group bonus; owner, 6 Dec 2026). Rifles still chip at vehicles in between.
+        if ('type' in tgt && tgt.type !== 'heli' && k.jav <= 0) {
+          k.jav = c.javelinReloadSec * (0.85 + this.rng() * 0.3);
+          this.events.push({ k: 'tracer', side: k.side, x0: k.x, y0: k.y, x1: tx, y1: ty, j: 1 });
+          this.damageVehicle(tgt, c.javelinDamage, 0, (tx - k.x) / best, (ty - k.y) / best);
+          continue;
+        }
         if (k.reload <= 0) {
           k.reload = c.reloadSec * (0.8 + this.rng() * 0.4);
           this.events.push({ k: 'tracer', side: k.side, x0: k.x, y0: k.y, x1: tx, y1: ty });
-          if ('type' in tgt) {
-            // Strength in numbers: each friendly soldier close by (up to groupMax in all) adds
-            // groupBonusPerMate times the base damage against vehicles. A lone soldier only chips.
-            let mates = 0;
-            for (const o of all) if (o !== k && o.side === k.side && this.creeps.has(o.id) && (o.x - k.x) ** 2 + (o.y - k.y) ** 2 < c.groupRadius ** 2) mates++;
-            const group = 1 + c.groupBonusPerMate * Math.min(mates, c.groupMax - 1);
-            this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle) * group, 0, (tx - k.x) / best, (ty - k.y) / best);
-          }
+          if ('type' in tgt) this.damageVehicle(tgt, c.damage * (tgt.type === 'heli' ? c.vsAir : c.vsVehicle), 0, (tx - k.x) / best, (ty - k.y) / best);
           else this.damageCreep(tgt, c.damage, 0);
         }
         continue;

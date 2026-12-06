@@ -823,7 +823,9 @@ export class Hud {
       this.pips(cx - (A.mag * (pw + 3) - 3) / 2, cy + 4, A, a, pw, 7);
       this.label(cx, cy + r + 4, t || (A.mine ? 'tap: drop' : 'drag · tap'), 10, '#ffffff', 'center');
     }
-    this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'altstick' });
+    // A generous touch margin: a near miss used to start the main aim stick and fire the main gun.
+    const pad = 16;
+    this.buttons.push({ r: { x: cx - r - pad, y: cy - r - pad, w: r * 2 + pad * 2, h: r * 2 + pad * 2 }, a: 'altstick' });
   }
 
   private drawMenu(st: GameState, touch: boolean, small: boolean) {
@@ -1165,7 +1167,8 @@ export class Hud {
         c.beginPath(); c.arc(cx, cy, r + 26 * easeOut(fu), 0, Math.PI * 2); c.stroke();
       }
       this.label(cx, cy + r + 4, ready ? d.active : `${Math.ceil(cd)}s`, 10, '#ffffff', 'center');
-      this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'ability' });
+      const pad = 16;
+      this.buttons.push({ r: { x: cx - r - pad, y: cy - r - pad, w: r * 2 + pad * 2, h: r * 2 + pad * 2 }, a: 'ability' });
       return;
     }
     const r = { x: 12, y: bottom - 38, w: 190, h: 38 };

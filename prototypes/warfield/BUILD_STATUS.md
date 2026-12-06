@@ -1,8 +1,9 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner's second round of notes, part 1 of 4): the HUD is rearranged to give
-the fight the middle of the screen, your vehicle has a lime outer silhouette, and engines are
-quieter. Next: fire bugs and smarter tap targeting with javelin infantry (part 2), shorter weapon
+Latest (6 Dec 2026, owner's second round of notes, parts 1-2 of 4): the HUD is rearranged
+around the fight with a lime outer silhouette on your vehicle and quieter engines (#712); now the
+two fire bugs are fixed, taps pick targets by score, and infantry fire javelins at flat damage.
+Was next: fire bugs and smarter tap targeting with javelin infantry (part 2), shorter weapon
 ranges (part 3), and new secondary weapons as sidegrade unlocks (part 4).
 
 Before that (6 Dec 2026): start menu and multiplayer rooms (#711), self outline and HUD clutter cut
@@ -69,6 +70,20 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Fire fixes and targeting (owner, 6 Dec 2026, second notes, part 2):
+  - A tap just outside the alternate weapon button started the main aim stick and fired the main
+    gun (reproduced in Playwright: 8 px past the edge). The alt and ability buttons now take a
+    16 px touch margin.
+  - A trigger pulled on an empty weapon used to stay queued for 2 s and fire on its own when a pip
+    refilled. `World.trigger` now refuses it (returns false) and the client plays a dry click.
+  - Tap targeting scores every enemy in range: the weapon's multiplier against it, whether it shot
+    at you in the last 4 s (x2.5), how hurt it is, distance, how far the turret must turn, and the
+    last tapped target (x1.3, so it does not flip). Targets behind standing buildings are skipped
+    (helis see over them); splash weapons favour bunched infantry.
+  - Infantry: the squad group bonus is gone. Soldiers fire a small javelin at ground vehicles in
+    range (`creeps.javelinDamage` 90 every `javelinReloadSec` 6 s, about 15 dps each, so an
+    ignored squad of 4 takes a quarter of a tank in about 17 s) and rifles in between. Javelins
+    show a smoke trail and a small blast. Helis only take rifle fire.
 - HUD layout (owner, 6 Dec 2026, second notes):
   - Minimap top-left, under the version stamp.
   - Top-right: point badges, both sides' tickets, your K/D, and the 3-line kill feed, beside the
@@ -575,6 +590,7 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Javelin numbers (90 damage every 6 s) are my first guess at "decent flat damage"; tune by play.
 - BRIEF.md may need its UI section updated for the new layout (minimap top-left, scores
   top-right, ability left, full-width health strip, picker on the respawn screen only).
 - BRIEF.md may need updating for the start menu and rooms (create, join by code, bots box, 30 s
@@ -714,9 +730,6 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Part 2: tapping the alternate weapon must not fire the main one; ignore a trigger while empty
-  (dry click); scored tap targeting; infantry use small javelin missiles at flat damage (the
-  squad group bonus goes).
 - Part 3: weapon ranges x0.6 and a small camera pull-back on portrait screens.
 - Part 4: secondary weapon sidegrades: heli AA missile, AA long-range missiles, tank smoke, APC
   squad drop (to the nearest point).

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { bakeRubble } from './render/rubble';
 import { TUNE, VEHICLE_TYPES, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
-import { BASES, buildMap, type GameMap } from '../sim/map';
+import { BASES, buildMap, segRect, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
 import { WarScene } from './render/scene3d';
 import { Hud } from './render/hud';
@@ -354,33 +354,79 @@ function stickReach(W: WeaponStats, mag: number): number {
   return W.toAimPoint ? Math.max(6, W.range * Math.min(1, Math.max(0.1, (mag - dz) / (1 - dz)))) : W.range;
 }
 
-/** A tap: the nearest enemy infantry the weapon can hurt in range, else the nearest enemy vehicle it can hurt. */
-function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot): { x: number; y: number } | null {
-  let best: { x: number; y: number } | null = null, bd = W.range;
+/** Standing-building state for tap targeting's line of sight: ids of the fallen ones. */
+const fallen = new Set<number>();
+/** Enemy vehicles that shot at you lately: vehicle id -> time (ms). */
+const threats = new Map<number, number>();
+/** The last vehicle a tap picked, kept while it stays a good target (no flip-flopping). */
+let tapTarget = 0;
+
+/** No standing building between two ground points (client copy of the sim's rule). */
+function clearLine(x0: number, y0: number, x1: number, y1: number): boolean {
+  if (!map) return true;
+  for (const b of map.buildings) if (b.kind === 'building' && !fallen.has(b.id) && segRect(x0, y0, x1, y1, b) >= 0) return false;
+  return true;
+}
+
+/** An enemy shot whose line passes close to you marks the enemy vehicle that fired it as a threat. */
+function noteThreat(e: { side: number; x: number; y: number; dx: number; dy: number; dist: number }, me: VVehicle, snap: Snapshot | null, now: number) {
+  const t = (me.x - e.x) * e.dx + (me.y - e.y) * e.dy;
+  if (t < 0 || t > e.dist + 4) return;
+  if (Math.hypot(e.x + e.dx * t - me.x, e.y + e.dy * t - me.y) > 5) return;
+  let best = 0, bd = 6;
+  for (const v of snap?.vehicles ?? []) {
+    if (v.side === e.side && Math.hypot(v.x - e.x, v.y - e.y) < bd) { bd = Math.hypot(v.x - e.x, v.y - e.y); best = v.id; }
+  }
+  if (best) threats.set(best, now);
+}
+
+/**
+ * A tap: the best target for this weapon in range, scored on (owner, 6 Dec 2026):
+ * how much the weapon is made for it (its damage multiplier), whether it shot at you in the last
+ * 4 s, how hurt it is, how close it is, how far the turret has to turn, and whether it is the
+ * target you tapped last. Anything behind a standing building is skipped (helis see over them).
+ * Splash weapons count the infantry bunched around a soldier.
+ */
+function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot, now: number): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null, bs = 0, bestId = 0;
+  const turnOf = (x: number, y: number) => {
+    const a = Math.atan2(y - me.y, x - me.x) - me.turret;
+    return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / Math.PI;
+  };
+  const consider = (x: number, y: number, eff: number, hp: number, threat: boolean, sticky: boolean, air: boolean, id: number) => {
+    if (eff <= 0) return;
+    const d = Math.hypot(x - me.x, y - me.y);
+    if (d > W.range || d < 2) return;
+    if (!air && me.type !== 'heli' && !clearLine(me.x, me.y, x, y)) return;
+    const score = eff * (threat ? 2.5 : 1) * (1 + 0.8 * (1 - hp)) * (1 - 0.4 * (d / W.range)) * (1 - 0.35 * turnOf(x, y)) * (sticky ? 1.3 : 1);
+    if (score > bs) { bs = score; best = { x, y }; bestId = id; }
+  };
+  for (const v of snap.vehicles) {
+    if (v.side === st.me.side) continue;
+    const recent = (threats.get(v.id) ?? -1e9) > now - 4000;
+    consider(v.x, v.y, v.type === 'heli' ? W.vsAir : W.vsGround, v.hp, recent, v.id === tapTarget, v.type === 'heli', v.id);
+  }
   if (W.vsCreep > 0) {
     for (const c of snap.creeps) {
       if (c.side === st.me.side) continue;
-      const d = Math.hypot(c.x - me.x, c.y - me.y);
-      if (d < bd) { bd = d; best = c; }
+      let n = 1;
+      if (W.splash > 0) for (const o of snap.creeps) if (o !== c && o.side === c.side && Math.hypot(o.x - c.x, o.y - c.y) < W.splash) n++;
+      consider(c.x, c.y, W.vsCreep * (1 + 0.3 * (n - 1)), 1, false, false, false, 0);
     }
-    if (best) return { x: best.x, y: best.y };
   }
-  bd = W.range;
-  for (const v of snap.vehicles) {
-    if (v.side === st.me.side || (v.type === 'heli' ? W.vsAir : W.vsGround) <= 0) continue;
-    const d = Math.hypot(v.x - me.x, v.y - me.y);
-    if (d < bd) { bd = d; best = v; }
-  }
-  return best ? { x: best.x, y: best.y } : null;
+  tapTarget = bestId;
+  return best;
 }
 
 function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, snap: Snapshot | null, now: number) {
   if (!me || !st || !snap) return;
   const slot = (a.endsWith('1') ? 1 : 0) as Slot;
   const W = myWeapons(me)[slot];
+  // Empty: a dry click and nothing queued (an empty pull used to fire later on its own).
+  if (st.me.ammo[slot] < 1) { sfx.dry(); return; }
   let at: { x: number; y: number } | null = null;
   if (a.startsWith('fire:')) at = stickAim;
-  else if (!W.mine) at = autoTarget(me, W, st, snap) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
+  else if (!W.mine) at = autoTarget(me, W, st, snap, now) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
   if (at) aimLock = { x: at.x, y: at.y, until: now + 2000 };
   source.trigger(slot);
 }
@@ -446,6 +492,9 @@ function frame(t?: number) {
   if (reset) {
     const [left, right] = roundPair(reset.campaign);
     map = buildMap(left, right);
+    fallen.clear();
+    reset.dir.forEach((d, i) => { if (d >= 0) fallen.add(i); });
+    threats.clear();
     scene.loadMap(map, reset.hp, reset.dir);
     hud.setMap(map, reset.dir);
     if (!prewarmed) { scene.prewarm(renderer); prewarmed = true; }
@@ -453,6 +502,8 @@ function frame(t?: number) {
   const meInfo = st ? { player: st.me.player, side: st.me.side, vehicle: st.me.vehicle } : null;
   for (const e of source.takeEvents()) {
     scene.applyEvent(e, focus.x, focus.y);
+    if (e.k === 'collapse') fallen.add(e.id);
+    if (e.k === 'shot' && st && me && e.side !== st.me.side) noteThreat(e, me, snap, now);
     if (e.k === 'shot' && st && me && e.side === st.me.side && myWeapons(me).some((W) => W.key === e.weapon) && Math.hypot(e.x - focus.x, e.y - focus.y) < 4) myShots++;
     hud.onEvent(e, st, snap);
     if (meInfo) sfx.event(e, meInfo, buildingAt);
