@@ -6,7 +6,7 @@
 // never fire, the debug self-destruct shows the death screen and a redeploy in the chosen vehicle.
 // Phone (touch): both sticks at once drive and fire on release, a tap fires at the nearest target,
 // letting go in the aim stick's centre (a hold, or a drag out and back) does not fire,
-// the alternate weapon button aims and fires, taps on the vehicle row and the menu work.
+// the alternate weapon button aims and fires, taps on the menu and ability buttons work.
 // Fails on any console error. Saves screenshots of the menu, help, death and phone views.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -86,12 +86,11 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     return `${b.mine.type}: alt ammo ${a.state.me.ammo[1].toFixed(1)} -> ${b.state.me.ammo[1].toFixed(1)}`;
   });
 
-  await check('number keys and the HUD vehicle row pick the next vehicle', async () => {
+  await check('number keys pick the next vehicle (the picker row shows on the respawn screen only)', async () => {
     await page.keyboard.press('Digit2');
     await page.waitForTimeout(150);
     assert.equal((await state(page)).choice, 'apc');
-    // HUD row: four 58x24 buttons right-aligned at y = top + 46 (top 8).
-    await page.mouse.click(W - 8 - 2 * 62 + 29, 8 + 46 + 12);
+    await page.keyboard.press('Digit3');
     await page.waitForTimeout(150);
     assert.equal((await state(page)).choice, 'heli');
     await page.keyboard.press('Digit1');
@@ -332,22 +331,9 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.fail('the alternate weapon did not fire');
   });
 
-  await check('tap the vehicle row and the menu button', async () => {
-    // Small screens: buttons 46 wide at y = 16 + 46, right-aligned; menu at (W-44, 16+86).
-    // The row is only there while you have a vehicle (dead, it becomes the big cards), so wait for
-    // one, and try again if a busy war destroys you between the wait and the tap.
-    const tapRow = async (i, want, id) => {
-      for (let k = 0; k < 3; k++) {
-        await waitFor(page, (x) => x.state.me.vehicle > 0, 'a vehicle for the row tap');
-        await touch('touchStart', [[W - 8 - (4 - i) * 50 + 23, 16 + 46 + 12, id + k * 10]]); await touch('touchEnd', []);
-        await page.waitForTimeout(150);
-        if ((await state(page)).choice === want) return;
-      }
-      assert.equal((await state(page)).choice, want);
-    };
-    await tapRow(0, 'tank', 3);
-    await tapRow(3, 'aa', 4);
-    await touch('touchStart', [[W - 26, 16 + 86 + 14, 5]]); await touch('touchEnd', []);
+  await check('tap the menu button (top-right corner)', async () => {
+    // Small screens: the menu button is 36x28 at (W - 44, 16).
+    await touch('touchStart', [[W - 26, 16 + 14, 5]]); await touch('touchEnd', []);
     await page.waitForTimeout(200);
     assert.ok((await state(page)).menuOpen, 'menu open');
     await shot(page, 'warfield-phone-menu.png');
@@ -357,10 +343,10 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   });
 
   await check('tap the ability button', async () => {
-    // Small screens: a round button, radius 30, at (W - 52, H / 2).
+    // Small screens: a round button, radius 30, on the left at (52, H / 2).
     for (let k = 0; k < 3; k++) {
       await waitFor(page, (x) => x.state.me.vehicle > 0, 'a vehicle for the ability tap');
-      await touch('touchStart', [[W - 52, H / 2, 20 + k]]); await touch('touchEnd', []);
+      await touch('touchStart', [[52, H / 2, 20 + k]]); await touch('touchEnd', []);
       await page.waitForTimeout(250);
       if ((await state(page)).state.me.abilityCd > 0) break;
     }

@@ -17,7 +17,7 @@ import { PropsView } from './props';
 import { streetMeshes } from './streets';
 import { FurnitureView } from './furniture';
 import { shapePath } from './shapes';
-import { onUiArt, uiTexture } from './uiArt';
+import { onUiArt, uiTexture, UI_TINT } from './uiArt';
 import { Fx } from './fx';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
@@ -136,8 +136,19 @@ export class WarScene {
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly unitMat = toonMat({ vertexColors: true });
   private readonly unitLine = outlineMat('#121418', 0.15);
-  /** Your own vehicle's outline: player yellow and a little thicker, in place of the old ground ring. */
-  private readonly meLine = outlineMat('#ffe14d', 0.24);
+  /**
+   * Your own vehicle: a lime band around its outer silhouette only (owner, 6 Dec 2026). Your
+   * vehicle's body and dark outlines write 1 to the stencil buffer; the lime shell, thicker and drawn
+   * after them, shows only where the stencil is still 0, so no lime crosses the vehicle itself.
+   */
+  private readonly meBody = stencilWrite(this.unitMat.clone());
+  private readonly meDark = stencilWrite(this.unitLine.clone());
+  private readonly meLime = (() => {
+    const m = outlineMat(UI_TINT.self, 0.34);
+    m.stencilWrite = true; m.stencilRef = 1; m.stencilFunc = THREE.NotEqualStencilFunc;
+    m.stencilZPass = THREE.KeepStencilOp; m.stencilFail = THREE.KeepStencilOp; m.stencilZFail = THREE.KeepStencilOp;
+    return m;
+  })();
   /** Soft contact shadow under every vehicle (also the only shadow on Low graphics). */
   private readonly blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.55 });
@@ -247,7 +258,7 @@ export class WarScene {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
         const mat = o.material as THREE.Material;
-        if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.meLine && mat !== this.water) mat.dispose();
+        if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.meBody && mat !== this.meDark && mat !== this.meLime && mat !== this.water) mat.dispose();
       });
       this.buildings?.dispose();
       this.props?.dispose();
@@ -844,17 +855,39 @@ export class WarScene {
     this.moveCamera(dt, focus, aim);
   }
 
-  /** Gives your vehicle the yellow outline and returns any other to the dark one. A vehicle that
-   *  is rebuilt (respawn, new type) gets the dark outline, so check it again each frame. */
+  /** Gives your vehicle the lime silhouette and returns any other vehicle to normal. A vehicle that
+   *  is rebuilt (respawn, new type) comes back plain, so this checks again each frame. */
   private setOutlined(id: number) {
-    const paint = (vid: number, mat: THREE.Material) => {
-      this.vehicles.get(vid)?.group.traverse((o) => {
+    const plain = (vid: number) => {
+      const g = this.vehicles.get(vid)?.group;
+      if (!g?.userData.self) return;
+      g.userData.self = false;
+      const lime: THREE.Object3D[] = [];
+      g.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh && (m.material === this.unitLine || m.material === this.meLine)) m.material = mat;
+        if (!m.isMesh) return;
+        if (m.material === this.meLime) lime.push(m);
+        else if (m.material === this.meBody) m.material = this.unitMat;
+        else if (m.material === this.meDark) m.material = this.unitLine;
       });
+      for (const o of lime) o.removeFromParent();
     };
-    if (this.outlined !== id) { paint(this.outlined, this.unitLine); this.outlined = id; }
-    paint(id, this.meLine);
+    if (this.outlined !== id) { plain(this.outlined); this.outlined = id; }
+    const g = this.vehicles.get(id)?.group;
+    if (!g || g.userData.self) return;
+    g.userData.self = true;
+    const bodies: THREE.Mesh[] = [];
+    g.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.material === this.unitMat) { m.material = this.meBody; bodies.push(m); }
+      else if (m.material === this.unitLine) m.material = this.meDark;
+    });
+    for (const m of bodies) {
+      const shell = new THREE.Mesh(m.geometry, this.meLime);
+      shell.renderOrder = 6; // after every opaque mesh, so the stencil is complete
+      m.add(shell);
+    }
   }
 
   private drawUnits(snap: Snapshot, myVehicle: number, dt: number, focus: { x: number; y: number }) {
@@ -875,7 +908,7 @@ export class WarScene {
       m.bar.translateY(2.6); // above the vehicle on screen, not over it (the camera looks almost straight down)
       m.barFill.scale.x = Math.max(0.001, BAR_W * hp);
       m.barFill.position.x = -BAR_W * (1 - hp) / 2;
-      m.barFill.material = this.barMat(v.id === myVehicle ? '#ffe14d' : SIDE_COL[v.side]);
+      m.barFill.material = this.barMat(v.id === myVehicle ? UI_TINT.self : SIDE_COL[v.side]);
       m.group.rotation.y = -v.heading;
       m.turret.rotation.y = -(v.turret - v.heading);
       m.recoil = Math.max(0, m.recoil - dt * 5);
@@ -1130,4 +1163,11 @@ export class WarScene {
   }
 
   get qualityHigh() { return this.high; }
+}
+
+/** A copy of a material that also writes 1 to the stencil buffer where it draws (your vehicle). */
+function stencilWrite<T extends THREE.Material>(m: T): T {
+  m.stencilWrite = true; m.stencilRef = 1; m.stencilFunc = THREE.AlwaysStencilFunc;
+  m.stencilZPass = THREE.ReplaceStencilOp;
+  return m;
 }

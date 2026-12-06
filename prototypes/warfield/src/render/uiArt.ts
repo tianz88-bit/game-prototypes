@@ -48,7 +48,8 @@ export const UI_SPEC = {
 export type UiName = keyof typeof UI_SPEC;
 
 /** Codex's team tints (the HUD keeps its own SIDE_COL for live text). */
-export const UI_TINT = { player: '#FFE14D', neutral: '#929da5' };
+export const UI_TINT = { player: '#FFE14D', neutral: '#929da5', self: '#A6F03A' };
+/* `self`: lime, marks your own vehicle everywhere (outline, health, minimap dot; owner, 6 Dec 2026). */
 
 const images = new Map<UiName, HTMLImageElement>();
 const tinted = new Map<string, HTMLCanvasElement>();

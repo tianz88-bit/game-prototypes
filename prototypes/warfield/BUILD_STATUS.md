@@ -1,11 +1,12 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner's gameplay notes, all 3 parts done): a start menu (Single player with
-bots, or Multiplayer) and multiplayer rooms. Each room is its own Durable Object named by a 4-letter
-code, plays its own full campaign, is created with or without bots (a check box), and deletes
-itself 30 s after its last human leaves. The live server is switched on. Parts 1 and 2 (obstacles
-at half speed, heli capture, base respawn, infantry squads; self outline, no aim snap, less HUD
-clutter) merged in #708 and #709.
+Latest (6 Dec 2026, owner's second round of notes, part 1 of 4): the HUD is rearranged to give
+the fight the middle of the screen, your vehicle has a lime outer silhouette, and engines are
+quieter. Next: fire bugs and smarter tap targeting with javelin infantry (part 2), shorter weapon
+ranges (part 3), and new secondary weapons as sidegrade unlocks (part 4).
+
+Before that (6 Dec 2026): start menu and multiplayer rooms (#711), self outline and HUD clutter cut
+(#709), obstacles at half speed, heli capture, base respawn and infantry squads (#708).
 
 Previous (6 Dec 2026): the 12 vehicle shapes are rebuilt and codex's UI sprite set is wired into
 the HUD. The art is not in R2 yet: Tian uploads `warfield_assets.zip`, and the next itch deploy
@@ -68,6 +69,23 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- HUD layout (owner, 6 Dec 2026, second notes):
+  - Minimap top-left, under the version stamp.
+  - Top-right: point badges, both sides' tickets, your K/D, and the 3-line kill feed, beside the
+    menu button. The district name plate is gone from the battle screen (the intro banner names
+    the fight).
+  - Ammo on the right: desktop shows both weapon rows bottom-right; phones show the main weapon's
+    row above the alternate weapon button, whose own pips show its ammo.
+  - Commander ability on the left: the round button on phones (left edge, mid height), the
+    ability panel bottom-left on desktop.
+  - Your health is a strip along the whole bottom edge (lime; red and pulsing below 35%, with a
+    red edge glow over the screen so low health reads without looking down).
+  - The vehicle picker row is gone from the battle screen; you pick on the respawn screen (cards),
+    or with keys 1-4 on desktop. "Tank · beats ground" removed; K/D moved to the score block.
+- Your vehicle: a lime (#A6F03A) band around its outer silhouette only, drawn with the stencil
+  buffer (body and dark outlines write 1, the lime shell draws where it is 0). The bar over it and
+  your minimap dot are lime too.
+- Engine sound halved (`audio.engine` 0.35 -> 0.17, owner asked).
 - Gameplay notes part 3 (6 Dec 2026), lobby and rooms:
   - Start screen (canvas, over an offline war that is already running): "Single player (with
     bots)" closes it and keeps that war; "Multiplayer" opens the room page: "Create a room", a
@@ -481,6 +499,8 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- The renderer and the offscreen scene target now have a stencil buffer (for the lime
+  silhouette). The lime shell has renderOrder 6 so every opaque mesh has written the stencil first.
 - The 30 s shutdown uses a Durable Object alarm rather than a timer, so it fires even if the
   object would otherwise be evicted; `deleteAll()` wipes the room's campaign and settings.
 - Codes are picked at random on the client (24^4, about 330k codes). Two groups picking the same
@@ -555,6 +575,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md may need its UI section updated for the new layout (minimap top-left, scores
+  top-right, ability left, full-width health strip, picker on the respawn screen only).
 - BRIEF.md may need updating for the start menu and rooms (create, join by code, bots box, 30 s
   shutdown, per-room campaign); it currently describes one shared live war.
 - Should the invite link point at the itch.io page instead of the game's iframe address? That
@@ -692,6 +714,12 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Part 2: tapping the alternate weapon must not fire the main one; ignore a trigger while empty
+  (dry click); scored tap targeting; infantry use small javelin missiles at flat damage (the
+  squad group bonus goes).
+- Part 3: weapon ranges x0.6 and a small camera pull-back on portrait screens.
+- Part 4: secondary weapon sidegrades: heli AA missile, AA long-range missiles, tank smoke, APC
+  squad drop (to the nearest point).
 - Owner opens the itch build after deploy, creates a room on one device and joins from the invite
   link on another; checks the humans-only box and the 30 s shutdown (rejoin after a minute starts a
   fresh campaign).
