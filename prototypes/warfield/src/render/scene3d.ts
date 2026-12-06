@@ -1155,7 +1155,7 @@ export class WarScene {
     this.camera.aspect = aspect;
     // Narrow (portrait) screens see less sideways: widen the view so a phone sees enough of the fight.
     const fov = TUNE.camera.fov;
-    this.camera.fov = aspect < 1 ? fov + (1 - aspect) * 30 : fov;
+    this.camera.fov = aspect < 1 ? fov + (1 - aspect) * TUNE.camera.portraitWiden : fov;
     this.camera.updateProjectionMatrix();
   }
 

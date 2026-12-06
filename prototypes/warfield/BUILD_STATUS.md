@@ -1,6 +1,7 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner's second round of notes, parts 1-2 of 4): the HUD is rearranged
+Latest (6 Dec 2026, owner's second round of notes, parts 1-3 of 4): weapon ranges are now x0.6 so
+fights stay on screen and you can break off, and portrait screens see a little wider. Before that: the HUD is rearranged
 around the fight with a lime outer silhouette on your vehicle and quieter engines (#712); now the
 two fire bugs are fixed, taps pick targets by score, and infantry fire javelins at flat damage.
 Was next: fire bugs and smarter tap targeting with javelin infantry (part 2), shorter weapon
@@ -70,6 +71,12 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Ranges (owner, 6 Dec 2026, second notes, part 3): every weapon range x0.6 (owner asked, so
+  disengaging is possible): cannon 70 -> 42, HMG 50 -> 30, autocannon 55 -> 33, ATM 75 -> 45,
+  gunpod 50 -> 30, rockets 55 -> 33, AA gun 70 -> 42; Flak's missile lock range 70 -> 42. Vision
+  (minimap fog) and infantry range (22) unchanged. Portrait screens widen the view a little more
+  (`camera.portraitWiden` 30 -> 40, was hardcoded): a portrait phone now sees about 24 m sideways
+  and 53 m up and down, a landscape one about 55 m and 31 m. Bot war: median vehicle life 23 s.
 - Fire fixes and targeting (owner, 6 Dec 2026, second notes, part 2):
   - A tap just outside the alternate weapon button started the main aim stick and fired the main
     gun (reproduced in Playwright: 8 px past the edge). The alt and ability buttons now take a
@@ -590,6 +597,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Ranges still exceed the portrait view sideways (about 24 m). If off-screen hits still feel
+  unfair, the next lever is a further zoom-out on portrait, at the cost of smaller units.
 - Javelin numbers (90 damage every 6 s) are my first guess at "decent flat damage"; tune by play.
 - BRIEF.md may need its UI section updated for the new layout (minimap top-left, scores
   top-right, ability left, full-width health strip, picker on the respawn screen only).
@@ -730,7 +739,6 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Part 3: weapon ranges x0.6 and a small camera pull-back on portrait screens.
 - Part 4: secondary weapon sidegrades: heli AA missile, AA long-range missiles, tank smoke, APC
   squad drop (to the nearest point).
 - Owner opens the itch build after deploy, creates a room on one device and joins from the invite
