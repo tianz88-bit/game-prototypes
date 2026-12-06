@@ -193,6 +193,15 @@ export class Sfx {
     this.hiss(o, 1.2, { vol: 0.5, freq: 1200, to: 400, type: 'lowpass', attack: 0.05 });
   }
 
+  /** A loadout swap in the home yard: a quick rising refit chime. */
+  swap(x: number, y: number) {
+    const o = this.out(x, y, 0.5, 0.6, 'swap', 150);
+    if (!o) return;
+    this.tone(o, 440, 0.08, { type: 'triangle', vol: 0.4 });
+    this.tone(o, 660, 0.1, { type: 'triangle', vol: 0.4, delay: 0.07 });
+    this.hiss(o, 0.25, { vol: 0.3, freq: 2400, to: 900, type: 'lowpass' });
+  }
+
   /** A squad drop: the rear door clanks and boots hit the ground. */
   squadDrop(x: number, y: number) {
     const o = this.out(x, y, 0.5, 0.8, 'squad', 200);
@@ -276,6 +285,7 @@ export class Sfx {
       case 'ability': this.ability(e.c, e.x, e.y); break;
       case 'smoke': this.smokePop(e.x, e.y); break;
       case 'squad': this.squadDrop(e.x, e.y); break;
+      case 'swap': this.swap(e.x, e.y); break;
       case 'round': this.round(e.winner === me.side); break;
       case 'kill':
         if (e.type === 'creep') break;
