@@ -34,7 +34,7 @@ export interface PlayerInput {
  *  the rounds left in the burst being fired, and a queued trigger (ticks it stays queued). */
 export interface WeaponState { ammo: number; gap: number; burst: number; burstT: number; queued: number }
 
-export interface Mine { id: number; side: Side; owner: number; x: number; y: number; armAt: number; until: number }
+export interface Mine { id: number; side: Side; owner: number; player: number; x: number; y: number; armAt: number; until: number }
 
 export interface Vehicle {
   id: number;
@@ -564,18 +564,19 @@ export class World {
     }
   }
 
-  /** An AT mine behind the vehicle. A vehicle keeps at most TUNE.mines.maxPerVehicle; the oldest goes. */
+  /** An AT mine behind the vehicle. A player keeps at most TUNE.mines.maxPerPlayer across all their
+   *  lives (respawning does not reset the count); laying one more removes their oldest. */
   private dropMine(v: Vehicle) {
     const M = TUNE.mines;
     const back = v.st.radius + 1.2;
     const m: Mine = {
-      id: this.id(), side: v.side, owner: v.id, x: v.x - Math.cos(v.heading) * back, y: v.y - Math.sin(v.heading) * back,
+      id: this.id(), side: v.side, owner: v.id, player: v.player, x: v.x - Math.cos(v.heading) * back, y: v.y - Math.sin(v.heading) * back,
       armAt: this.tick + this.sec(M.armSec), until: this.tick + this.sec(M.lifeSec),
     };
     this.collideStatic(m, 0.5, false);
     this.mines.push(m);
-    const own = this.mines.filter((o) => o.owner === v.id);
-    if (own.length > M.maxPerVehicle) this.mines.splice(this.mines.indexOf(own[0]), 1);
+    const own = this.mines.filter((o) => o.player === v.player);
+    for (let i = 0; i < own.length - M.maxPerPlayer; i++) this.mines.splice(this.mines.indexOf(own[i]), 1);
   }
 
   /** Armed mines go off under enemy ground vehicles. */

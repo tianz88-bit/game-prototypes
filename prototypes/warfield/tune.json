@@ -277,7 +277,7 @@
     "armSec": 1,
     "triggerRadius": 3,
     "lifeSec": 90,
-    "maxPerVehicle": 6
+    "maxPerPlayer": 6
   },
   "buildings": {
     "hpPerCubicMeter": 0.6,

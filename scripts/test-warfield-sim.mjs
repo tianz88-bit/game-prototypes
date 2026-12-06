@@ -429,6 +429,24 @@ test('weapons: every vehicle has a main and an alternate; a pip fires a burst; t
   assert.ok(v.ws[0].ammo >= 1, 'a pip refilled');
 });
 
+test('mines: capped per player across lives; laying past the cap removes their oldest', () => {
+  const { w, add } = arena();
+  const cap = TUNE.mines.maxPerPlayer;
+  const first = add(1, 'aa', 'ghost', 100, 96);
+  const other = add(1, 'aa', 'ghost', 100, 60);
+  for (let i = 0; i < cap - 1; i++) { first.v.x += 3; w.dropMine(first.v); }
+  w.dropMine(other.v);
+  const firstIds = w.mines.filter((m) => m.player === first.p.id).map((m) => m.id);
+  // The same player respawns in a new vehicle: its mines still count toward the same cap.
+  const again = { ...first.v, id: first.v.id + 1000, x: 150, y: 120 };
+  w.dropMine(again); w.dropMine(again); w.dropMine(again);
+  const mine = w.mines.filter((m) => m.player === first.p.id);
+  assert.equal(mine.length, cap, 'never more than the cap for one player');
+  assert.ok(!mine.some((m) => m.id === firstIds[0] || m.id === firstIds[1]), 'the two oldest went');
+  assert.ok(mine.some((m) => m.id === firstIds[2]), 'newer ones stay');
+  assert.equal(w.mines.filter((m) => m.player === other.p.id).length, 1, "another player's mines are untouched");
+});
+
 test('weapons: AT mines arm, go off under an enemy ground vehicle, and ignore friends and helis', () => {
   const { w, add } = arena();
   const aa = add(1, 'aa', 'ghost', 100, 96);
