@@ -12,12 +12,14 @@
   "capture": {
     "radius": 12,
     "ratePerSec": 0.08,
-    "maxCounted": 3
+    "maxCounted": 3,
+    "heliWeight": 0.5
   },
   "creeps": {
-    "waveSize": 6,
-    "waveIntervalSec": 24,
-    "maxPerSide": 48,
+    "waveSize": 8,
+    "squadSize": 4,
+    "waveIntervalSec": 16,
+    "maxPerSide": 64,
     "hp": 40,
     "speed": 3.4,
     "radius": 0.6,
@@ -26,7 +28,10 @@
     "reloadSec": 0.8,
     "vsVehicle": 0.25,
     "vsAir": 0.15,
-    "rubbleCover": 0.5
+    "rubbleCover": 0.5,
+    "groupRadius": 8,
+    "groupMax": 4,
+    "groupBonusPerMate": 4
   },
   "vehicles": {
     "tank": {
@@ -285,7 +290,7 @@
     "maxHp": 1500,
     "spillDepth": 8,
     "spillWidthFrac": 0.7,
-    "rubbleSpeedMult": 0.6
+    "rubbleSpeedMult": 0.5
   },
   "bots": {
     "vehiclesPerSide": 4,

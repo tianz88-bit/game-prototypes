@@ -105,6 +105,10 @@ test('a destroyed building collapses, spills rubble and changes the flow field',
   let changed = 0;
   for (let i = 0; i < before.length; i++) if (before[i] !== w.nav.grid.veh[i]) changed++;
   assert.ok(changed > 0, 'nav grid changed');
+  // The spill is slow ground for vehicles, never a wall.
+  const sx = (b.spill.x0 + b.spill.x1) / 2, sy = (b.spill.y0 + b.spill.y1) / 2;
+  assert.notEqual(w.nav.grid.veh[cellOf(sx, sy)], 1, 'spill passable');
+  assert.ok(!w.collideStatic({ x: sx, y: sy }, 1.5, true), 'a vehicle drives onto the spill');
 });
 
 test('a 12-minute bot war: rounds end, the front moves, points change hands, buildings fall, no NaN', () => {
@@ -177,7 +181,7 @@ test('every district has props; none sits on a capture point', () => {
   }
 });
 
-test('props: tanks flatten cars and fences, walls stop them, infantry go round all of them', () => {
+test('props: tanks flatten cars and fences, cross walls at half speed, infantry go round all of them', () => {
   const w = new World(3, { front: 3, tally: { 1: 0, 2: 0 }, number: 1 }); // Downtown vs Civic Plaza
   const centre = (b) => cellOf((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
   const cars = w.buildings.filter((b) => b.kind === 'car');
@@ -197,11 +201,12 @@ test('props: tanks flatten cars and fences, walls stop them, infantry go round a
   w['crushProps'](v);
   assert.ok(car.collapsed, 'car crushed');
   assert.ok(v.speed < 5, 'crushing slows the vehicle');
-  // A wall pushes a ground vehicle out.
+  // A wall does not stop a ground vehicle (it crosses slowly and the wall stands); it stops infantry.
   const p = { x: (wall.x0 + wall.x1) / 2, y: (wall.y0 + wall.y1) / 2 };
-  assert.ok(w.collideStatic(p, 1.5, true), 'wall collides');
-  const nx = Math.max(wall.x0, Math.min(p.x, wall.x1)), ny = Math.max(wall.y0, Math.min(p.y, wall.y1));
-  assert.ok(Math.hypot(nx - p.x, ny - p.y) >= 1.49, 'pushed out of the wall');
+  assert.ok(!w.collideStatic({ ...p }, 1.5, true), 'a vehicle passes over a wall');
+  assert.ok(w.collideStatic({ ...p }, 0.6, false), 'infantry do not');
+  assert.ok(w['onObstacle'](p.x, p.y, 1), 'over the wall is slow ground');
+  assert.ok(!wall.collapsed, 'the wall still stands');
   // Infantry next to a standing wall are in cover; the crushed car gives none.
   assert.ok(w.inCover(wall.x0 - 1, (wall.y0 + wall.y1) / 2));
   // The crushed car clears its cell for vehicles after the batched lane rebuild.
@@ -611,6 +616,76 @@ test('vehicle weapons kill in Battlefield-like hit counts (direct hits, front / 
     ['hmg', 'heli', F, 62], ['aagun', 'heli', F, 25],
   ];
   for (const [wk, t, dir, n] of table) assert.equal(hits(wk, t, dir), n, `${wk} vs ${t} ${dir.join(',')}`);
+});
+
+test('obstacles: a tank on a prop or rubble moves at half speed', () => {
+  const { w, add } = arena();
+  const { v } = add(1, 'tank', 'wrench', 100, 96);
+  const run = (x, y) => {
+    v.x = x; v.y = y; v.heading = 0; v.speed = 0;
+    for (let i = 0; i < w.sec(4); i++) { w.driveVehicle(v, { mx: 1, my: 0, ax: v.x + 20, ay: v.y, fire: false }, 1 / w.hz); v.x = x; v.y = y; }
+    return v.speed;
+  };
+  const wall = w.buildings.find((b) => b.kind === 'wall' && !b.collapsed);
+  const free = run(4, 4); // the map corner, open ground
+  const slow = run((wall.x0 + wall.x1) / 2, (wall.y0 + wall.y1) / 2);
+  assert.ok(Math.abs(slow / free - TUNE.buildings.rubbleSpeedMult) < 0.02, `half speed over a wall (${slow.toFixed(2)} vs ${free.toFixed(2)})`);
+});
+
+test('capture: a heli captures at half the rate of a ground vehicle', () => {
+  const rate = (type) => {
+    const { w, add } = arena();
+    w.creeps.clear();
+    const i = w.points.findIndex((ps) => ps.owner === 0);
+    const pt = w.map.points[i];
+    add(1, type, 'wrench', pt.x, pt.y);
+    w.creeps.clear();
+    w['waveIn'] = { 1: 1e9, 2: 1e9 };
+    const before = w.points[i].progress;
+    for (let t = 0; t < w.sec(2); t++) { for (const v of w.vehicles.values()) if (v.side === 1) { v.x = pt.x; v.y = pt.y; } w['stepPoints'](1 / w.hz); }
+    return Math.abs(w.points[i].progress - before);
+  };
+  const ground = rate('tank'), air = rate('heli');
+  assert.ok(ground > 0 && Math.abs(air / ground - TUNE.capture.heliWeight) < 0.02, `heli ${air.toFixed(3)} vs tank ${ground.toFixed(3)}`);
+});
+
+test('respawn: every deploy is at your base', () => {
+  const w = new World(5);
+  w.fillBots();
+  const seen = new Set(w.vehicles.keys());
+  let deploys = 0;
+  for (let t = 0; t < w.sec(120); t++) {
+    w.step();
+    for (const v of w.vehicles.values()) {
+      if (seen.has(v.id)) continue;
+      seen.add(v.id); deploys++;
+      assert.ok(Math.hypot(v.x - BASES[v.side].x, v.y - BASES[v.side].y) < 14, `deploy near base (${v.x.toFixed(0)},${v.y.toFixed(0)})`);
+    }
+  }
+  assert.ok(deploys >= 3, `respawns happened (${deploys})`);
+});
+
+test('infantry: waves are squads of 4 that keep together; a squad hurts a vehicle far more than a lone soldier', () => {
+  const C = TUNE.creeps;
+  const w = new World(6);
+  for (let t = 0; t < w.sec(C.waveIntervalSec) + 2; t++) w.step();
+  const squads = new Map();
+  for (const k of w.creeps.values()) squads.set(k.squad, (squads.get(k.squad) ?? 0) + 1);
+  assert.ok(squads.size >= 2 && [...squads.values()].every((n) => n <= C.squadSize), 'squads of up to 4');
+  assert.ok([...squads.values()].filter((n) => n === C.squadSize).length >= 2, 'full squads spawn');
+  // Damage: one soldier vs four together against a tank, 6 s.
+  const dmg = (n) => {
+    const { w, add } = arena();
+    w['waveIn'] = { 1: 1e9, 2: 1e9 };
+    const { v } = add(2, 'tank', 'wrench', 160, 40);
+    w.creeps.clear();
+    for (let i = 0; i < n; i++) w.creeps.set(9000 + i, { id: 9000 + i, side: 1, x: 150, y: 38 + i, hp: 1e9, heading: 0, reload: 0, goal: -1, think: 1e9, moving: false, squad: 1 });
+    const hp0 = v.hp;
+    for (let t = 0; t < w.sec(6); t++) { w['stepCreeps'](1 / w.hz); v.x = 160; v.y = 40; }
+    return hp0 - v.hp;
+  };
+  const one = dmg(1), four = dmg(4);
+  assert.ok(one > 0 && four > 4 * one * 8, `four together (${four.toFixed(0)}) far beyond 4 x one (${one.toFixed(0)})`);
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

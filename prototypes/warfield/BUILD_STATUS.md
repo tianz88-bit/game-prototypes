@@ -1,10 +1,14 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner: "complete all the 3D ones and implement the UI elements"): the 12
-vehicle shapes are rebuilt to match codex's revised concept sheets, and codex's UI sprite set
-(87 PNGs) is wired into the HUD and the world-space guides with the code-drawn HUD as fallback.
-The art is not in R2 yet: Tian uploads `warfield_assets.zip` (built this session), and the next
-itch deploy fetches it. Until then every build shows the code-drawn HUD.
+Latest (6 Dec 2026, owner's gameplay notes, part 1 of 3): ground vehicles cross walls, sandbags
+and rubble at half speed, helis capture at half rate, every respawn is at base, and infantry come
+in squads of 4 that keep together and hurt vehicles hard when grouped. Part 2 (self outline, no
+aim snap, less HUD clutter, no fps readout) and part 3 (start menu, rooms on a Durable Object,
+live server on) follow as separate PRs.
+
+Previous (6 Dec 2026): the 12 vehicle shapes are rebuilt and codex's UI sprite set is wired into
+the HUD. The art is not in R2 yet: Tian uploads `warfield_assets.zip`, and the next itch deploy
+fetches it. Until then every build shows the code-drawn HUD.
 
 Earlier (6 Dec 2026): owner: set the mine cap to 4, and give codex a UI asset list. Each player
 keeps at most 4 mines across lives (was 6). A 32-item UI asset list went to codex in the Warfield
@@ -63,6 +67,19 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Gameplay notes part 1 (6 Dec 2026):
+  - Ground vehicles drive over walls, sandbags and collapsed rubble (footprints and spills) at
+    `buildings.rubbleSpeedMult` (now 0.5). Walls and sandbags stay standing as infantry cover;
+    cars and fences are still flattened. Only standing buildings block vehicles. The vehicle
+    flow field paints props and spills as slow cells instead of walls.
+  - Helis count `capture.heliWeight` (0.5) toward capturing a point; ground vehicles and
+    infantry count 1.
+  - Every respawn deploys at the side's base (the old "near a held point" spawn is gone).
+  - Infantry waves: `creeps.waveSize` 8 every `waveIntervalSec` 16 s, spawned as squads of
+    `squadSize` 4. A squad shares one goal and pulls toward its centre. A soldier's damage to
+    vehicles grows by `groupBonusPerMate` (4) per mate within `groupRadius` (8 m), up to
+    `groupMax` 4, so an ignored full squad takes about a quarter of a tank in 10 s.
+  - Sim tests cover each of these (`scripts/test-warfield-sim.mjs`).
 - Vehicle shapes from codex's sheets (6 Dec 2026), all 12 in `src/render/models.ts`, still built
   in code from chamfered primitives with the TEAM vertex colours:
   - Shared parts: segmented track pads with hubs, big rubber wheels with grey hubs, rocket and
@@ -432,6 +449,9 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Walls and sandbags are slow ground for vehicles rather than crushable, so infantry keep their
+  cover (owner picked "keep them standing", 6 Dec 2026).
+- The infantry group bonus applies to vehicle targets only, so infantry fights stay as they were.
 - UI art loads at run time from the packed manifest rather than being imported, so the art stays
   out of git and the bundle, and an art-free checkout builds and plays the same.
 - Selected panels in codex's set are dark with a yellow border, so selected text turns yellow on
@@ -492,6 +512,12 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md may need updating for the 6 Dec 2026 gameplay notes: base-only respawn, heli capture at
+  half rate, infantry squads and their group bonus, vehicles crossing obstacles at half speed, and
+  (coming) the start menu and multiplayer rooms.
+- The new infantry values (`creeps.*` squad and group numbers, `waveIntervalSec`) are my first
+  guesses, not tuned in play. Same for `capture.heliWeight` 0.5 and `rubbleSpeedMult` 0.5, which
+  the owner asked for directly.
 - UI art and the new vehicle shapes were approved in chat (6 Dec 2026, "complete all the 3D ones
   and implement the UI elements"). BRIEF.md has no art section and may need one.
 - Should the unused sprites (fire arc, locked aim line, point flag, commander card, minimap unit
@@ -565,6 +591,8 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- With 64 infantry per side allowed, crowded fights may cost frame time on older phones; not yet
+  checked on a device.
 - The UI art shows only after Tian uploads `warfield_assets.zip` to R2 and Warfield deploys again
   (a push that touches Warfield, or a manual run of the itch workflow).
 - On phones the small vehicle buttons are too narrow for icon and name, so they show the name only.
@@ -613,6 +641,11 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- PR2: self outline in player yellow, no aim snap, HUD clutter cuts, no fps readout.
+- PR3: start menu (single player with bots, or a multiplayer room with a code and share link and a
+  "fill with bots" box), one Durable Object per room that closes 30 s after the last human
+  leaves, live server switched on.
+- Owner playtests the squads: are they dangerous enough when ignored, too strong in groups?
 - Tian uploads `warfield_assets.zip` (from the Claude session, SHA-256 cd92078e...) to R2, then
   runs the itch workflow; then plays and reviews the HUD and the new vehicle shapes on a phone.
 - Owner playtests the new balance: a tank duel (5 front hits, one shell every 4.5 s), heli vs AA,
