@@ -7,7 +7,7 @@
 // (who took which district, your score, the next battle) -> next map. The menu (button, Esc or P)
 // holds sound, graphics and how-to-play; the war keeps going underneath it and it never blocks play.
 import * as THREE from 'three';
-import { MAP_H, MAP_W, SIDE_NAMES, inYard, SIDE_SHORT, districtName, type GameMap, type Side } from '../../sim/map';
+import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, type GameMap, type Side } from '../../sim/map';
 import { TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import type { WorldEvent } from '../../sim/world';
@@ -38,6 +38,7 @@ const BUSY_HZ = 30;
 const MAX_DOTS = 64;
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
+const SHORT_NAME: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Heli', aa: 'AA' };
 const ROLE: Record<VehicleType, string> = { tank: 'beats ground', apc: 'kills infantry', heli: 'beats tanks', aa: 'beats helis' };
 const SHORT: Record<VehicleType, string> = { tank: 'Tank', apc: 'APC', heli: 'Heli', aa: 'AA' };
 const other = (s: Side): Side => (s === 1 ? 2 : 1);
@@ -1302,6 +1303,11 @@ export class Hud {
         m.fillStyle = b.kind !== 'building' ? '#8c8576' : this.fallen.has(b.id) ? '#6f6a60' : '#b9b4a8';
         m.fillRect(b.x0 * s, b.y0 * s, Math.max(1, (b.x1 - b.x0) * s), Math.max(1, (b.y1 - b.y0) * s));
       }
+      // Home yards: each side's safe strip behind its map edge, tinted in its colour.
+      m.globalAlpha = 0.45;
+      m.fillStyle = SIDE_COL[1]; m.fillRect(0, 0, YARD * s, cv.height);
+      m.fillStyle = SIDE_COL[2]; m.fillRect((MAP_W - YARD) * s, 0, YARD * s, cv.height);
+      m.globalAlpha = 1;
       m.fillStyle = 'rgba(224,201,94,0.8)';
       m.fillRect((MAP_W / 2) * s - 0.5, 0, 1, cv.height);
       this.miniMap = cv;
@@ -1496,7 +1502,7 @@ export class Hud {
     this.label(mid, y0 - 18, 'Home yard: safe · pick a vehicle to swap', 12, '#A6F03A', 'center');
     VEHICLE_TYPES.forEach((t, i) => {
       const r = { x: x + i * (cw + gap), y: y0, w: cw, h: ch };
-      const short = small ? VEHICLE_NAMES[t].split(' ')[0] : `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`;
+      const short = small ? SHORT_NAME[t] : `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`;
       this.card(r, short, '', t === st.me.choice, true, `class-${t}`);
       this.buttons.push({ r, a: `choose:${i}` });
     });

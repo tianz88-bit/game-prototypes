@@ -900,9 +900,10 @@ export class World {
   }
 
   /** Damage a vehicle. (dx, dy) is the direction the hit travels: ground vehicles take less from
-   *  the front and more from the rear (TUNE.armor). */
-  damageVehicle(v: Vehicle, dmg: number, by: number, dx?: number, dy?: number) {
-    if (dmg <= 0 || !this.vehicles.has(v.id) || this.active(v, 'rush') || inYard(v.side, v.x)) return;
+   *  the front and more from the rear (TUNE.armor). `force` (debug only) ignores yard and rush. */
+  damageVehicle(v: Vehicle, dmg: number, by: number, dx?: number, dy?: number, force = false) {
+    if (dmg <= 0 || !this.vehicles.has(v.id)) return;
+    if (!force && (this.active(v, 'rush') || inYard(v.side, v.x))) return;
     v.combatAt = this.tick;
     if (dx !== undefined && dy !== undefined && v.type !== 'heli') {
       const A = TUNE.armor;
