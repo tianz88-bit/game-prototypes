@@ -1,5 +1,10 @@
 ## Current milestone
 
+Latest (6 Dec 2026, owner: balance the other vehicles like Battlefield too, align roads and bridges,
+raise regen so a tactical retreat makes sense): every vehicle weapon now kills in Battlefield-like
+hit counts with Battlefield-like reloads, regen is 4x faster, and Riverside's cross streets run
+onto its bridges.
+
 Latest (6 Dec 2026, owner playtest: tank shells weak, vehicles always point at 0 degrees, river
 and bridge look the same, buildings on roads): Battlefield-style tank cannon damage and three
 bug fixes (idle turret, hidden water, buildings on streets).
@@ -45,6 +50,29 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Battlefield balance for every vehicle (6 Dec 2026, owner chose "Battlefield hits + Battlefield
+  reloads"). Direct hits to kill, front armour unless noted (tune.json `vsGround` / `vsAir`, which
+  change vehicle damage only; buildings and infantry are unchanged):
+
+  | Weapon | Target | Hits | Reload (refillSec) |
+  |---|---|---|---|
+  | Tank cannon | tank | 5 front, 4 side, 3 rear | 2.4 to 4.5 s per shell |
+  | APC AT missile | tank | 4 front, 3 side, 2 rear | 9 s (unchanged) |
+  | APC autocannon | tank / heli | 162 rounds (chip) / 18 rounds | 1.6 to 2.0 s per burst |
+  | Heli gun pod | tank | 30 shells | 1.3 to 3.0 s per burst |
+  | Heli rockets | tank | 11 rockets (a full 8-salvo is about 73%) | 10 to 12 s |
+  | AA gun | heli | 25 pellets | 1.0 to 2.5 s per burst |
+  | AA mines | tank | 4 mines | 12 s (unchanged) |
+  | Tank MG | heli | 62 rounds (about 600 on a tank front) | 2.6 s (unchanged) |
+
+  The counter triangle still holds (heli beats tank, AA beats heli, tank beats APC; sim test).
+- Regen raised so pulling back pays: 8% of max HP a second (was 2%) once 5 s pass without taking
+  damage (was 6 s), so a vehicle at a quarter health is full about 14 s after it disengages.
+  Point repair stays 6% a second.
+- Riverside's cross streets moved from y 40/80/120/160 to y 48/144, the centres of the two bridges,
+  so both streets run straight across the river and no road ends at the water. Bridges (the
+  chokepoints) did not move. Lots are about 20 m deep so the long middle blocks keep a similar
+  building count; the points' clear zones leave the middle open.
 - Playtest fixes (6 Dec 2026):
   - Tank cannon vs vehicles now kills a tank in 5 hits from the front, 4 from the side and 3 from
     the rear (owner: "reference Battlefield"). Only the cannon's `vsGround` changed (1 to 6);
@@ -339,6 +367,13 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Battlefield balance changes hit counts and reload times together: hit counts alone cut median
+  vehicle life in an all-bot war from 21.5 s to 7 s. With slower reloads it is about 13 s. Bots
+  never retreat to regenerate, so that figure is a floor; the sim test floor moved from 20 s to
+  8 s on the owner's choice.
+- The heli gun pod and AA mines were set to the high end of Battlefield first and were the top
+  killers in bot wars (bots drive over mines a human would avoid), so they sit at 30 shells and
+  4 mines.
 - Battlefield damage through `vsGround`, not `damage`: the cannon's per-shell damage also drives
   building and infantry damage, which were not part of the request.
 - Streets are kept clear by one rule in the map builder rather than hand-moving each building, so
@@ -386,13 +421,12 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
-- Riverside's bridges (y 42 to 54 and 138 to 150) do not line up with the cross streets (y 40 and
-  120), so roads meet the river beside the bridges. Align them? That moves the chokepoints, a
-  level-design change. BRIEF.md may need to say how bridges relate to the street grid.
+- Bots never retreat, so they get little from the faster regen. Teach them to pull back when low
+  (and to avoid enemy mines)? BRIEF.md does not cover bot tactics at this level.
+- BRIEF.md may need to record the Battlefield-reference balance and the retreat-and-regen loop as
+  design intent, since both now drive tune.json.
 - Cannon splash on vehicles is still half a direct hit (now about 405 front-armour damage from a
   near miss). Battlefield splash on armour is smaller; lower it if near misses feel too strong.
-- The AT missile (320 damage, vsGround 1) is still about 17 front hits on a tank. Rebalance it
-  to Battlefield numbers too?
 - Turn building outlines off on Low quality for more frame rate in dense areas (about 14% in
   the headless measurement), at the cost of a flatter look on Low? Owner's call.
 - The frame-rate readout is on for everyone in every build, not just debug (owner request). Hide
@@ -500,6 +534,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner playtests the new balance: a tank duel (5 front hits, one shell every 4.5 s), heli vs AA,
+  and backing off to regenerate. Then Riverside's streets and bridges.
 - Owner playtests: tank fights (5 front hits), the idle turret holding its aim, Riverside and
   Harbor water. Report fps and scale in dense areas with the readout.
 - Owner plays the dense areas (Downtown core) on the phone on Low and reports the readout,

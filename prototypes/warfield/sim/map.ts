@@ -424,32 +424,40 @@ export const DISTRICT_DEFS: DistrictDef[] = [
     ground: '#6f7a6e',
     build(g) {
       const rx0 = 92, rx1 = 108;
+      // The two cross streets are the bridges: each 10 m street runs onto a 12 m deck at y 42-54 and
+      // 138-150, so no road ends at the river.
+      const cross = [48, 144], deck = 6;
       g.decor(rx0 - 3, 0, rx1 + 3, MAP_H, '#8f8a7c'); // embankments
-      g.water(rx0, 0, rx1, 42);
-      g.water(rx0, 54, rx1, 138);
-      g.water(rx0, 150, rx1, MAP_H);
-      for (const y of [42, 138]) {
-        g.decor(rx0 - 3, y, rx1 + 3, y + 12, '#5f625f'); // bridge deck: dark asphalt, not the embankment stone
+      g.water(rx0, 0, rx1, cross[0] - deck);
+      g.water(rx0, cross[0] + deck, rx1, cross[1] - deck);
+      g.water(rx0, cross[1] + deck, rx1, MAP_H);
+      for (const c of cross) {
+        const y = c - deck;
+        g.decor(rx0 - 3, y, rx1 + 3, y + 2 * deck, '#5f625f'); // bridge deck: dark asphalt, not the embankment stone
         g.decor(rx0 - 3, y, rx1 + 3, y + 0.8, '#e4dfd0'); // railings
-        g.decor(rx0 - 3, y + 11.2, rx1 + 3, y + 12, '#e4dfd0');
+        g.decor(rx0 - 3, y + 2 * deck - 0.8, rx1 + 3, y + 2 * deck, '#e4dfd0');
       }
-      for (const b of blocks([62], [40, 80, 120, 160], 10)) {
+      // Lots about 20 m deep, so the long middle blocks hold as many buildings as the old grid did.
+      const rows = (b: { y0: number; y1: number }) => Math.max(1, Math.round((b.y1 - b.y0) / 20));
+      for (const b of blocks([62], cross, 10)) {
         const r = { ...b, x1: Math.min(b.x1, rx0 - 5) };
-        for (const l of lots(r, 1, 2, 3)) g.add(l.x0 + 1, l.y0 + 1, l.x1 - 1, l.y1 - 1, 7 + Math.round(g.rng() * 7));
+        for (const l of lots(r, 1, rows(r), 3)) g.add(l.x0 + 1, l.y0 + 1, l.x1 - 1, l.y1 - 1, 7 + Math.round(g.rng() * 7));
       }
-      // East bank: at most one building per block, between the cross streets.
-      for (const b of blocks([62], [40, 80, 120, 160], 10)) {
-        if (b.x0 < 62 || g.rng() < 0.3) continue;
-        g.add(rx1 + 7, b.y0 + 1, rx1 + 23, Math.min(b.y1 - 1, b.y0 + 19), 6 + Math.round(g.rng() * 6));
+      // East bank: one strip of lots per block, between the cross streets, some left open.
+      for (const b of blocks([62], cross, 10)) {
+        if (b.x0 < 62) continue;
+        const r = { x0: rx1 + 7, y0: b.y0 + 1, x1: rx1 + 23, y1: b.y1 - 1 };
+        for (const l of lots(r, 1, rows(r), 6)) if (g.rng() >= 0.3) g.add(l.x0, l.y0, l.x1, l.y1, 6 + Math.round(g.rng() * 6));
       }
       // Props: sandbagged bridgeheads on both banks (the bridge lane stays open), cars on the west streets.
-      for (const y of [42, 138]) {
+      for (const c of cross) {
+        const y = c - deck;
         for (const x of [rx0 - 9, rx1 + 5]) {
           g.prop('sandbag', x, y - 3, x + 4, y - 2);
           g.prop('sandbag', x, y + 14, x + 4, y + 15);
         }
       }
-      for (const y of [40, 80, 120, 160]) carsAlongY(g, y, 10, BASE_CLEAR, rx0 - 6, 0.35);
+      for (const y of cross) carsAlongY(g, y, 10, BASE_CLEAR, rx0 - 6, 0.35);
       cornerCover(g, 56, 96, 9.5, 'wall', PROP_STYLE.wall.stone);
       cornerCover(g, 130, 96, 9.5, 'sandbag');
       borderCover(g, 'sandbag');
