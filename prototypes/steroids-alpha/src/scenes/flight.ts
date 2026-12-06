@@ -334,7 +334,7 @@ export class FlightScene extends Phaser.Scene {
       const paused = intents.consume('pause');
       if (paused && this.planet === TUTORIAL) {
         this.net.close();
-        this.scene.start('menu');
+        this.scene.start('lessons');
         return;
       }
       // Arena (owner, 4 December 2026): Esc leaves the match, with a second press to confirm.
@@ -511,7 +511,7 @@ export class FlightScene extends Phaser.Scene {
         if (!hit) continue;
         this.net.close();
         if (hit.id === 'retry') this.scene.restart({ planet: this.planet });
-        else this.scene.start('menu');
+        else this.scene.start(this.planet === TUTORIAL ? 'lessons' : 'menu');
         return;
       }
     } else this.stuckLabels.forEach((t) => t.setVisible(false));
@@ -1629,6 +1629,12 @@ export class FlightScene extends Phaser.Scene {
     this.drawDogfightAids(w, h);
     const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution);
     this.tipActive=!!tip;
+    if (this.planet === TUTORIAL && guide.wantsExit) {
+      guide.wantsExit = false;
+      this.net.close();
+      this.scene.start('lessons');
+      return;
+    }
     if (this.planet === TUTORIAL && (this.net.death || this.net.extracted)) guide.hide();
     else if(this.planet===TUTORIAL){
       const first=intents.shopZones[0];
@@ -1879,7 +1885,7 @@ export class FlightScene extends Phaser.Scene {
       const by = this.net.death?.killer ? `Destroyed by ${this.net.death.killerName || 'another pilot'}` : 'Your ship was destroyed';
       const x = this.net.extracted;
       // Extracted: the run's result. Banking the haul as currency comes with the bank milestone.
-      this.message.setAlign('center').setText(extracted && this.planet === TUTORIAL ? 'TUTORIAL COMPLETE\nPick a planet from the menu' : extracted ? `EXTRACTED\nMinerals ${x?.salvage ?? 0}  ·  ${x?.kills ?? 0} KO` : by);
+      this.message.setAlign('center').setText(extracted && this.planet === TUTORIAL ? `✓ BANKING\n${guide.endLine}` : extracted ? `EXTRACTED\nMinerals ${x?.salvage ?? 0}  ·  ${x?.kills ?? 0} KO` : by);
       this.message.setFontSize(18).setWordWrapWidth(0);
       const bw = 140;
       const bh = 44;
@@ -1925,7 +1931,7 @@ export class FlightScene extends Phaser.Scene {
       return true;
     }
     if (choice === 'menu') {
-      this.scene.start('menu');
+      this.scene.start(this.planet === TUTORIAL ? 'lessons' : 'menu');
       return true;
     }
     return false;

@@ -6,8 +6,6 @@ import { PALETTES } from '../render/palette';
 import Phaser from 'phaser';
 import { CLANS, PLANETS } from '../../sim/planets';
 import type { PlanetId } from '../../sim/planets';
-import { TUTORIAL } from '../../sim/planets';
-import { guide } from '../tutorial/guide';
 import { SHARE_URL, logicalSize, serverOrigin } from '../base';
 import QRCode from 'qrcode';
 import { goImmersive } from '../input/immersive';
@@ -397,9 +395,7 @@ export class MenuScene extends Phaser.Scene {
       const tb = this.tutorialButton;
       if (tb && !this.codeMode && Math.abs(t.x - tb.x) <= tb.w / 2 && Math.abs(t.y - tb.y) <= tb.h / 2) {
         writeSave({ name });
-        goImmersive(intents.touch);
-        guide.reset();
-        this.scene.start('flight', { planet: TUTORIAL });
+        this.scene.start('lessons');
         return;
       }
       const b = this.warpButton;

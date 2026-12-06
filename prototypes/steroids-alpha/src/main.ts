@@ -8,6 +8,7 @@ import { FlightScene } from './scenes/flight';
 import { HangarScene } from './scenes/hangar';
 import { RigReviewScene } from './scenes/rigReview';
 import { ArenaLobbyScene } from './scenes/arenaLobby';
+import { LessonsScene } from './scenes/lessons';
 import { installAudioUnlock } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
@@ -37,7 +38,7 @@ const game = new Phaser.Game({
   // Phaser input is off: all input goes through the intent layer.
   input: { mouse: false, touch: false, keyboard: false, gamepad: false },
   render: { antialias: true, roundPixels: false },
-  scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene],
+  scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene],
 });
 
 installAudioUnlock();
@@ -142,6 +143,7 @@ if (DEBUG) {
       shieldHit: (angle?: number) => flight()?.debugShieldHit(angle),
       nameBox: () => (game.scene.getScene('menu') as MenuScene).nameBox,
       /** Debug-only menu handle for map selection, resize and lifecycle checks. */
+      lessonsScene: () => game.scene.isActive('lessons') ? game.scene.getScene('lessons') as LessonsScene : null,
       menuScene: () => game.scene.isActive('menu') ? game.scene.getScene('menu') as MenuScene : null,
       reviewScene: () => game.scene.isActive('rig-review') ? game.scene.getScene('rig-review') as RigReviewScene : null,
       menuCredits: () => (game.scene.getScene('menu') as MenuScene).credits,

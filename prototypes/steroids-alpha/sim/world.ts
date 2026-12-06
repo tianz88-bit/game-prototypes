@@ -1103,6 +1103,19 @@ export class World {
     return id;
   }
 
+  /** Tutorial planet: a missile from ship owner, locked on ship target, leaving owner's nose toward it. Returns its id. */
+  spawnTutorialMissile(owner: number, target: number): number {
+    const s = this.ships.get(owner), o = this.ships.get(target);
+    if (!this.tutorial || !s || !o) return 0;
+    const m = this.tune.missile, W = this.tune.world.width, H = this.tune.world.height;
+    const h = Math.atan2(wrapDelta(o.y, s.y, H), wrapDelta(o.x, s.x, W));
+    s.heading = h;
+    const r = shipRadius(s.hullMax, this.tune, s.chassis) + m.radius;
+    const id = this.newOrdnanceId();
+    this.ordnance.set(id, { id, kind: 'missile', owner, x: wrap(s.x + Math.cos(h) * r, W), y: wrap(s.y + Math.sin(h) * r, H), heading: h, speed: m.launchSpeed, hp: m.hp, life: Math.round(m.lifeSeconds * this.tune.net.tickHz), armAt: this.tick, target, damage: m.damage, blast: 0, turn: m.turnRate });
+    return id;
+  }
+
   /** Tutorial planet: a training shot from a fixed point (no ship fired it). */
   spawnBullet(x: number, y: number, vx: number, vy: number, damage: number, life: number): void {
     this.bullets.push({ owner: BASE_OWNER, damage, x, y, vx, vy, life });
@@ -1187,6 +1200,8 @@ export class World {
     }
     const before = s.hp;
     s.hp = Math.max(0, s.hp - toHull);
+    // Tutorial lessons never kill the learner: the lesson restarts the moment instead (owner, 6 December 2026).
+    if (this.tutorial && s.hp === 0 && !this.botIds.has(id)) s.hp = 1;
     // Hull damage spills some carried minerals, bounded by the wallet; starting HP is never loot.
     // A destroyed ship drops a share of its wallet.
     const purse=mineralBalance(s,t);

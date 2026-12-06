@@ -14,6 +14,8 @@ export interface Save {
   muted?: boolean;
   /** The "what's new" card last shown (owner, 6 December 2026): shown once per update. */
   newsSeen?: string;
+  /** Tutorial lessons finished (indexes 0-4), ticked in the lesson list (owner, 6 December 2026). */
+  lessonsDone?: number[];
   /** Phone FIRE button (owner, 6 December 2026): hold (default), toggle on/off, or auto when aim help has a target. */
   fireMode?: 'hold' | 'toggle' | 'auto';
   /** PC key hints in the bottom-left corner during flight (default on). */

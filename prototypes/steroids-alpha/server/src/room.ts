@@ -829,7 +829,8 @@ export class Room {
   private dropped(player: Player, ws: CfSocket): void {
     if (player.ws !== ws || !this.players.has(player.id) || player.awayUntil >= 0) return;
     const grace = Math.round(this.tune.net.reconnectGraceSeconds * this.tune.net.tickHz);
-    if (grace <= 0) return this.leave(player.id);
+    // The in-page tutorial has no network to drop: a closed socket means the lesson ended.
+    if (grace <= 0 || this.tutorial) return this.leave(player.id);
     player.awayUntil = this.tick + grace;
     player.droppedAt = this.tick;
     player.hotDrop = this.world.hitWithin(player.id, this.tune.net.disconnectHitWindowSeconds);
