@@ -8,7 +8,7 @@ import { TUNE, VEHICLE_TYPES, unaimed, weaponOf, type Slot, type VehicleStats, t
 import type { PlayerInput } from '../sim/world';
 import { BASES, buildMap, segRect, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
-import { WarScene } from './render/scene3d';
+import { WarScene, type Aiming } from './render/scene3d';
 import { Hud } from './render/hud';
 import { bindDevices, drainActions, intents, setTyping } from './input/intents';
 import { LocalGame } from './localGame';
@@ -79,6 +79,8 @@ function startOffline(note = '') {
   const front = Number(params.get('front'));
   if (params.has('front') && Number.isInteger(front) && front >= 0 && front <= 6) campaign.front = front;
   source = new LocalGame(Number(params.get('seed')) || Math.floor(Math.random() * 1e9), loadout(), campaign, saveOfflineCampaign);
+  // Dev server only: the offline World, so screenshot scripts can stage a scene (never in a build).
+  if (import.meta.env.DEV) (window as unknown as { __warfieldWorld: unknown }).__warfieldWorld = (source as LocalGame).world;
   hud.status = note;
 }
 
@@ -339,6 +341,8 @@ const fireQueue: string[] = [];
 let aimLock: { x: number; y: number; until: number; id?: number } | null = null;
 /** Your alternate weapon pick (0 standard, 1 the sidegrade), from the game state. */
 let myAlt = 0;
+/** The last drawn snapshot (for the test hook). */
+let lastSnap: Snapshot | null = null;
 /** The world point the dragged aim stick points at (what a release fires at). `locked` is always
  *  false now that aim snapping is gone (owner, 6 Dec 2026); the scene still accepts it. */
 let stickAim: { x: number; y: number; locked: boolean } | null = null;
@@ -424,6 +428,18 @@ function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot,
   return best;
 }
 
+/** The ground footprint of the shot being aimed (owner, 6 Dec 2026: aiming like Brawl Stars):
+ *  aimed shells show a lane to the aim point and their blast circle, straight guns a lane to full
+ *  range, spread guns and lock-on missiles a cone, smoke and squads a circle round the vehicle. */
+function aimShape(me: VVehicle, W: WeaponStats, slot: Slot, aim: { x: number; y: number; locked: boolean }): Aiming {
+  const base = { x0: me.x, y0: me.y, x1: aim.x, y1: aim.y, slot, turret: me.turret, locked: aim.locked, range: W.range, splash: 0, width: 1, radius: 0 };
+  if (unaimed(W)) return { ...base, shape: 'self', radius: W.smoke ? TUNE.smoke.radius : 4 };
+  if (W.lockSec > 0) return { ...base, shape: 'cone', width: Math.acos(TUNE.aim.lockCos) };
+  if (W.toAimPoint) return { ...base, shape: 'lob', splash: Math.max(2, W.splash), width: 0.6 };
+  if (W.spread * W.range > 1.6) return { ...base, shape: 'cone', width: W.spread };
+  return { ...base, shape: 'strip', width: 1 };
+}
+
 function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, snap: Snapshot | null, now: number) {
   if (!me || !st || !snap) return;
   const slot = (a.endsWith('1') ? 1 : 0) as Slot;
@@ -483,6 +499,7 @@ function frame(t?: number) {
   const st = source.state();
   myAlt = st?.me.alt ?? 0;
   const snap = source.sample(now);
+  lastSnap = snap;
   const me = st && snap ? snap.vehicles.find((v) => v.id === st.me.vehicle) : undefined;
   if (me) {
     if (me.id !== lastVehicle) scene.snapCamera(me.x, me.y);
@@ -522,9 +539,9 @@ function frame(t?: number) {
     if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
-  const aiming = me && stickAim ? { x0: me.x, y0: me.y, x1: stickAim.x, y1: stickAim.y, slot: intents.aimSlot, splash: myWeapons(me)[intents.aimSlot].toAimPoint ? Math.max(2, myWeapons(me)[intents.aimSlot].splash) : 0, turret: me.turret, locked: stickAim.locked } : null;
+  const aiming = me && stickAim ? aimShape(me, myWeapons(me)[intents.aimSlot], intents.aimSlot, stickAim) : null;
   const ammo = me && st ? { mag: myWeapons(me)[0].mag, ammo: st.me.ammo[0] } : null;
-  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo);
+  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
   renderer.info.reset();
   if (sceneTarget) {
     renderer.setRenderTarget(sceneTarget);
@@ -566,6 +583,7 @@ function buildingAt(id: number) {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
     startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
+    helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
     perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
 };

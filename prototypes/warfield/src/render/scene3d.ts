@@ -71,7 +71,18 @@ const MAX_MINES = 96, MAX_PIPS = 6;
 /** The aim guide while an aim stick is dragged: from your vehicle to where the shot goes. */
 /** A dragged aim stick: from (x0, y0) to the aim point; `turret` the angle the gun points now (a
  *  fainter line shows it catching up). */
-export interface Aiming { x0: number; y0: number; x1: number; y1: number; slot: 0 | 1; splash: number; turret: number; locked: boolean }
+export interface Aiming {
+  x0: number; y0: number; x1: number; y1: number; slot: 0 | 1; splash: number; turret: number; locked: boolean;
+  /** The shot's footprint on the ground, drawn while the stick is held (in the style of
+   *  top-down brawlers): `strip` a straight shot to full range, `cone` a spread or lock-on cone,
+   *  `lob` a shell to the aim point with its blast circle, `self` an effect around the vehicle. */
+  shape: 'strip' | 'cone' | 'lob' | 'self';
+  /** Range (m), strip half-width or cone half-angle (rad), and the circle radius for `self`. */
+  range: number; width: number; radius: number;
+}
+
+/** Most points in one aim footprint outline. */
+const AIM_PTS = 48;
 
 interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
@@ -174,6 +185,13 @@ export class WarScene {
   private readonly aimLine: THREE.Mesh;
   private readonly gunLine: THREE.Mesh;
   private readonly aimRing: THREE.Mesh;
+  /** The aim footprint: a translucent fill and a brighter rim (rebuilt while aiming), the
+   *  weapon's reach as a faint circle, and the lock-on bracket. */
+  private readonly aimFill: THREE.Mesh;
+  private readonly aimRim: THREE.Mesh;
+  private readonly aimReach: THREE.Mesh;
+  private readonly aimBlast: THREE.Mesh;
+  private readonly lockBox: THREE.Group;
   /** Your main weapon's ammo pips, under your health bar. */
   private readonly ammoBar = new THREE.Group();
   private readonly pipBg: THREE.Mesh[] = [];
@@ -218,7 +236,31 @@ export class WarScene {
     this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), guide('#ffffff'));
     this.gunLine = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), guide('#ffffff'));
     (this.gunLine.material as THREE.MeshBasicMaterial).opacity *= 0.45;
-    for (const m of [this.aimLine, this.aimRing, this.gunLine]) { m.renderOrder = 9; m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+    const dyn = (n: number) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); return g; };
+    this.aimFill = new THREE.Mesh(dyn(AIM_PTS * 3), guide('#ffffff'));
+    (this.aimFill.material as THREE.MeshBasicMaterial).opacity = 0.2;
+    this.aimRim = new THREE.Mesh(dyn(AIM_PTS * 6), guide('#ffffff'));
+    (this.aimRim.material as THREE.MeshBasicMaterial).opacity = 0.75;
+    this.aimReach = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 72).rotateX(-Math.PI / 2), guide('#ffffff'));
+    (this.aimReach.material as THREE.MeshBasicMaterial).opacity = 0.22;
+    this.aimBlast = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), guide('#ffffff'));
+    (this.aimBlast.material as THREE.MeshBasicMaterial).opacity = 0.28;
+    for (const m of [this.aimLine, this.aimRing, this.gunLine, this.aimFill, this.aimRim, this.aimReach, this.aimBlast]) { m.renderOrder = 9; m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+    // Lock-on bracket: four corners, each two thin bars, lying flat at the heli's height.
+    this.lockBox = new THREE.Group();
+    const lockMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    const bar = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    for (let k = 0; k < 4; k++) {
+      const corner = new THREE.Group();
+      const a = new THREE.Mesh(bar, lockMat), b = new THREE.Mesh(bar, lockMat);
+      a.scale.set(2, 1, 0.4); a.position.set(1, 0, 0);
+      b.scale.set(0.4, 1, 2); b.position.set(0, 0, 1);
+      a.renderOrder = b.renderOrder = 40;
+      corner.add(a, b);
+      this.lockBox.add(corner);
+    }
+    this.lockBox.visible = false;
+    this.scene.add(this.lockBox);
     onUiArt(() => this.applyUiArt());
     for (let i = 0; i < MAX_PIPS; i++) {
       const bg = new THREE.Mesh(this.barGeo, this.barBg), fill = new THREE.Mesh(this.barGeo, this.barMat('#ffffff'));
@@ -554,26 +596,96 @@ export class WarScene {
   }
 
   private drawAiming(a: Aiming | null) {
-    this.aimLine.visible = this.aimRing.visible = this.gunLine.visible = !!a;
+    this.aimLine.visible = this.aimRing.visible = this.gunLine.visible = this.aimFill.visible = this.aimRim.visible = this.aimReach.visible = this.aimBlast.visible = !!a;
     if (!a) return;
     const col = a.locked ? '#ffe14d' : a.slot ? '#ff9a5a' : '#ffffff';
-    const dx = a.x1 - a.x0, dy = a.y1 - a.y0, len = Math.hypot(dx, dy);
+    const dx = a.x1 - a.x0, dy = a.y1 - a.y0, len = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    for (const m of [this.aimLine, this.aimRing, this.aimFill, this.aimRim, this.aimReach, this.aimBlast]) (m.material as THREE.MeshBasicMaterial).color.set(col);
     // Where the gun points right now, until it is on the aim line.
-    const off = Math.abs(Math.atan2(Math.sin(a.turret - Math.atan2(dy, dx)), Math.cos(a.turret - Math.atan2(dy, dx))));
-    this.gunLine.visible = off > 0.03;
-    this.gunLine.position.set(a.x0 + (Math.cos(a.turret) * len) / 2, 0.14, a.y0 + (Math.sin(a.turret) * len) / 2);
+    const off = Math.abs(Math.atan2(Math.sin(a.turret - ang), Math.cos(a.turret - ang)));
+    this.gunLine.visible = a.shape !== 'self' && off > 0.03;
+    const gl = a.shape === 'lob' ? len : a.range;
+    this.gunLine.position.set(a.x0 + (Math.cos(a.turret) * gl) / 2, 0.14, a.y0 + (Math.sin(a.turret) * gl) / 2);
     this.gunLine.rotation.y = -a.turret;
-    this.gunLine.scale.set(Math.max(0.1, len), 1, 0.3);
-    this.aimLine.position.set((a.x0 + a.x1) / 2, 0.15, (a.y0 + a.y1) / 2);
-    this.aimLine.rotation.y = -Math.atan2(dy, dx);
-    this.aimLine.scale.set(Math.max(0.1, len - (a.splash || 0)), 1, 0.5);
-    const lineMap = (this.aimLine.material as THREE.MeshBasicMaterial).map;
-    if (lineMap) lineMap.repeat.x = Math.max(0.1, len - (a.splash || 0)) / 6;
-    (this.aimLine.material as THREE.MeshBasicMaterial).color.set(col);
-    this.aimRing.visible = a.splash > 0;
-    this.aimRing.position.set(a.x1, 0.15, a.y1);
+    this.gunLine.scale.set(Math.max(0.1, gl), 1, 0.3);
+    // The footprint, as a convex outline around (x0, y0) facing `ang`.
+    const pts: [number, number][] = [];
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const at = (f: number, s: number): [number, number] => [a.x0 + ca * f - sa * s, a.y0 + sa * f + ca * s];
+    const start = 2;
+    if (a.shape === 'strip' || a.shape === 'lob') {
+      // A straight lane with a rounded tip: to full range, or (a shell) up to its blast circle.
+      const w = a.width, end = a.shape === 'lob' ? Math.max(start + 0.5, len - a.splash) : a.range;
+      pts.push(at(start, -w));
+      const n = 10;
+      for (let i = 0; i <= n; i++) { const t = -Math.PI / 2 + (i / n) * Math.PI; pts.push(at(end + Math.cos(t) * w * (a.shape === 'lob' ? 0 : 1), Math.sin(t) * w)); }
+      pts.push(at(start, w));
+    } else if (a.shape === 'cone') {
+      const n = 20, h = a.width;
+      pts.push(at(start * 0.5, 0));
+      for (let i = 0; i <= n; i++) { const t = -h + (i / n) * 2 * h; pts.push(at(Math.cos(t) * a.range, Math.sin(t) * a.range)); }
+    } else {
+      const n = 32;
+      for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2; pts.push([a.x0 + Math.cos(t) * a.radius, a.y0 + Math.sin(t) * a.radius]); }
+    }
+    this.fillPolygon(pts);
+    // A shell's blast circle where it lands, and its reach as a faint ring round the vehicle.
+    this.aimRing.visible = a.shape === 'lob' && a.splash > 0;
+    this.aimRing.position.set(a.x1, 0.16, a.y1);
     this.aimRing.scale.setScalar(a.splash);
-    (this.aimRing.material as THREE.MeshBasicMaterial).color.set(col);
+    this.aimBlast.visible = this.aimRing.visible;
+    this.aimBlast.position.set(a.x1, 0.14, a.y1);
+    this.aimBlast.scale.setScalar(a.splash);
+    this.aimReach.visible = a.shape === 'lob';
+    this.aimReach.position.set(a.x0, 0.12, a.y0);
+    this.aimReach.scale.setScalar(a.range);
+    this.aimLine.visible = false;
+  }
+
+  /** Writes a convex outline into the aim fill (a triangle fan) and rim (a band 0.3 m inside). */
+  private fillPolygon(pts: [number, number][]) {
+    const n = Math.min(pts.length, AIM_PTS);
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) { cx += pts[i][0]; cy += pts[i][1]; }
+    cx /= n; cy /= n;
+    const fp = this.aimFill.geometry.attributes.position as THREE.BufferAttribute;
+    const rp = this.aimRim.geometry.attributes.position as THREE.BufferAttribute;
+    const inner = pts.slice(0, n).map(([x, y]) => {
+      const d = Math.hypot(x - cx, y - cy) || 1, k = Math.max(0, 1 - 0.3 / d);
+      return [cx + (x - cx) * k, cy + (y - cy) * k] as [number, number];
+    });
+    const H = 0.13;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      fp.setXYZ(i * 3, cx, H, cy); fp.setXYZ(i * 3 + 1, pts[j][0], H, pts[j][1]); fp.setXYZ(i * 3 + 2, pts[i][0], H, pts[i][1]);
+      const o = i * 6;
+      rp.setXYZ(o, pts[i][0], H, pts[i][1]); rp.setXYZ(o + 1, inner[j][0], H, inner[j][1]); rp.setXYZ(o + 2, pts[j][0], H, pts[j][1]);
+      rp.setXYZ(o + 3, pts[i][0], H, pts[i][1]); rp.setXYZ(o + 4, inner[i][0], H, inner[i][1]); rp.setXYZ(o + 5, inner[j][0], H, inner[j][1]);
+    }
+    this.aimFill.geometry.setDrawRange(0, n * 3);
+    this.aimRim.geometry.setDrawRange(0, n * 6);
+    fp.needsUpdate = true; rp.needsUpdate = true;
+    (this.aimFill.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
+    (this.aimRim.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
+  }
+
+  /** The lock-on bracket round the heli your missile is locking: it closes in as the lock builds
+   *  and turns lime, still, once locked. */
+  private drawLock(lock: { id: number; t: number } | null) {
+    const v = lock && lock.id ? this.vehicles.get(lock.id) : undefined;
+    this.lockBox.visible = !!v;
+    if (!v || !lock) return;
+    const done = lock.t >= 1;
+    const size = done ? 6.5 : 6.5 + (1 - lock.t) * 4 + Math.sin(this.time * 10) * 0.3;
+    this.lockBox.position.set(v.lx, (stats('heli').altitude ?? 14) + 0.5, v.ly);
+    this.lockBox.children.forEach((corner, k) => {
+      // Corners at (+-size/2, +-size/2), each L's arms pointing back toward the centre.
+      const sx = k === 0 || k === 3 ? 1 : -1, sz = k < 2 ? 1 : -1;
+      corner.position.set(sx * size / 2, 0, sz * size / 2);
+      corner.scale.set(-sx, 1, -sz);
+    });
+    const m = (this.lockBox.children[0].children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    m.color.set(done ? '#A6F03A' : '#ffffff');
   }
 
   /** Main weapon pips under your health bar: full ones bright, the refilling one partly drawn. */
@@ -878,9 +990,11 @@ export class WarScene {
   update(
     dt: number, snap: Snapshot | null, points: PointState[] | null, myVehicle: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null,
     mySide: Side | 0 = 0, aiming: Aiming | null = null, ammo: { mag: number; ammo: number } | null = null,
+    lock: { id: number; t: number } | null = null,
   ) {
     this.mySide = mySide;
     this.drawAiming(aiming);
+    this.drawLock(lock);
     this.drawAmmo(snap, myVehicle, ammo);
     this.drawBuildingBars();
     if (snap) this.drawMines(snap, focus);

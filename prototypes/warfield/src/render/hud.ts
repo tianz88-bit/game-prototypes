@@ -363,31 +363,38 @@ export class Hud {
     this.drawKillMarks(project, toPx);
     this.drawRearMarks(project, toPx);
 
-    // Top-right: point badges, then both sides' tickets, then your K/D.
-    const bw = 5 * 30, bx = W - 52 - bw, br = W - 8;
+    // Top-centre (owner, 6 Dec 2026: back in the centre, kept small): one compact strip, the point
+    // badges with both sides' ticket bars just under them, numbers inside the bars.
+    const step = small ? 24 : 28, br0 = small ? 9 : 10, bw = 5 * step, br = W - 8;
+    // On a narrow screen the strip centres in the gap between the minimap and the menu button.
+    const mmRight = 10 + (small ? 120 : 180) + 6, menuLeft = W - 44 - 6, need = bw + 32;
+    const sm = mid - need / 2 < mmRight || mid + need / 2 > menuLeft ? (mmRight + menuLeft) / 2 : mid;
+    const bx = sm - bw / 2;
     for (let i = 0; i < map.points.length; i++) {
-      const ps = st.points[i], px = bx + 15 + i * 30;
-      this.badge(px, top + 14, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 11, ps.contested, ps.progress);
-      this.captureRing(i, px, top + 14, 11, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
+      const ps = st.points[i], px = bx + step / 2 + i * step;
+      this.badge(px, top + br0 + 2, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', br0, ps.contested, ps.progress);
+      this.captureRing(i, px, top + br0 + 2, br0, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
     }
-    const half = (br - bx - 6) / 2;
+    const half = Math.min(bw / 2 + 14, (menuLeft - mmRight) / 2 - 2), th = 12, tky = top + br0 * 2 + 8;
     for (const side of [1, 2] as Side[]) {
       const t = Math.max(0, st.tickets[side]);
       this.tDisp[side] += (t / TUNE.round.tickets - this.tDisp[side]) * follow(this.dt, 6);
       const frac = clamp01(this.tDisp[side]);
-      const x = side === 1 ? bx : bx + half + 6, y = top + 46;
-      if (nine(c, side === 1 ? 'tickets-left' : 'tickets-right', x, y - 1, half, 10)) {
-        fill(c, 'tickets-fill', x + 2, y + 1, half - 4, 6, frac, SIDE_COL[side], side === 1);
+      const x = side === 1 ? sm - 2 - half : sm + 2;
+      if (nine(c, side === 1 ? 'tickets-left' : 'tickets-right', x, tky - 1, half, th + 2)) {
+        fill(c, 'tickets-fill', x + 2, tky + 1, half - 4, th - 2, frac, SIDE_COL[side], side === 1);
       } else {
         c.fillStyle = 'rgba(0,0,0,0.5)';
-        c.fillRect(x, y, half, 8);
+        c.fillRect(x, tky, half, th);
         c.fillStyle = SIDE_COL[side];
-        if (side === 1) c.fillRect(x + half * (1 - frac), y, half * frac, 8);
-        else c.fillRect(x, y, half * frac, 8);
+        if (side === 1) c.fillRect(x + half * (1 - frac), tky, half * frac, th);
+        else c.fillRect(x, tky, half * frac, th);
       }
-      this.label(side === 1 ? bx : br, top + 31, `${side === 1 ? SIDE_SHORT[1] + ' ' : ''}${Math.ceil(t)}${side === 2 ? ' ' + SIDE_SHORT[2] : ''}`, 12, '#ffffff', side === 1 ? 'left' : 'right');
+      // Each side's tickets sit inside its bar, at the outer end.
+      this.label(side === 1 ? x + 4 : x + half - 4, tky + 1, `${Math.ceil(t)}`, 10, '#ffffff', side === 1 ? 'left' : 'right');
     }
-    this.label(br, top + 58, `K ${st.me.kills}  D ${st.me.deaths}`, 10, 'rgba(255,255,255,0.7)', 'right');
+    // Top-right: your K/D under the menu button, then the kill feed.
+    this.label(br, top + 38, `K ${st.me.kills}  D ${st.me.deaths}`, 10, 'rgba(255,255,255,0.7)', 'right');
 
     // Menu button.
     this.iconButton(menuBtn, this.menuOpen);
@@ -398,8 +405,8 @@ export class Hud {
     const mm = { x: 10, y: 20, w: mw, h: mh };
     this.minimap(st, snap, map, mm);
 
-    // Kill feed: top-right, under the scores.
-    const fx = W - 8, fy0 = top + 74;
+    // Kill feed: top-right, under your K/D.
+    const fx = W - 8, fy0 = top + 54;
     // Lines slide in from the right, glide up as older ones leave, and fade out.
     let fy = fy0;
     this.feed = this.feed.filter((f) => f.until > now);
@@ -460,9 +467,9 @@ export class Hud {
       ty += t.big ? (hasUi('toast-big') ? 32 : 26) : hasUi('toast') ? 24 : 20;
     }
 
-    // Bottom edge: your health as a strip across the whole screen.
+    // Bottom-centre: your health as a small bar (owner, 6 Dec 2026: back in the centre).
     if (meV) {
-      const sh = touch ? 6 : 8, y = H - sh;
+      const sh = touch ? 8 : 9, hw = Math.round(Math.min(260, Math.max(150, W * (touch ? 0.4 : 0.22)))), hx = mid - hw / 2, y = H - sh - (touch ? 10 : 12);
       // Health eases to its value; a light trail shows the damage just taken, then drains.
       const hp = clamp01(meV.hp);
       if (Math.abs(hp - this.hpDisp) > 0.002 || this.hpTrail > hp + 0.002) this.busy = true;
@@ -471,12 +478,14 @@ export class Hud {
       else if ((this.hpHold -= this.dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - this.dt * 0.7);
       const low = hp <= 0.35 ? 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 4) : 0;
       if (low) this.busy = true;
-      c.fillStyle = 'rgba(0,0,0,0.55)';
-      c.fillRect(0, y, W, sh);
+      c.fillStyle = 'rgba(0,0,0,0.6)';
+      c.fillRect(hx - 2, y - 2, hw + 4, sh + 4);
       c.fillStyle = 'rgba(255,240,220,0.85)';
-      c.fillRect(W * this.hpDisp, y, W * Math.max(0, this.hpTrail - this.hpDisp), sh);
+      c.fillRect(hx + hw * this.hpDisp, y, hw * Math.max(0, this.hpTrail - this.hpDisp), sh);
       c.fillStyle = hp > 0.35 ? UI_TINT.self : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
-      c.fillRect(0, y, W * this.hpDisp, sh);
+      c.fillRect(hx, y, hw * this.hpDisp, sh);
+      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
+      c.strokeRect(hx - 1.5, y - 1.5, hw + 3, sh + 3);
       // Low health: the screen edge glows red as well, so it reads without looking down.
       if (low) {
         const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.42, mid, H / 2, Math.max(W, H) * 0.72);
@@ -606,7 +615,7 @@ export class Hud {
 
     if (now < this.hintUntil && !dead && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
       const hint = touch ? 'Left thumb: drive · Right thumb: drag to aim, release to fire · tap: nearest target' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
-      this.label(mid, H - (small ? 34 : 26), hint, 12, 'rgba(255,255,255,0.8)', 'center');
+      this.label(mid, H - (small ? 42 : 44), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
     if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
 
