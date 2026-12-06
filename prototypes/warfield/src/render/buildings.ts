@@ -93,6 +93,8 @@ export class BuildingsView {
   readonly rubble = new RubbleView();
   /** Wall colour per building id (tints its heap). */
   private wallCol: THREE.Color[] = [];
+  /** Instance slot per chunk: chunks are drawn highest first (see the constructor). */
+  private slot = new Int32Array(0);
   /** First chunk index and count per building. */
   private ranges: [number, number][] = [];
   private hp: number[] = [];
@@ -218,8 +220,15 @@ export class BuildingsView {
       this.hp.push(1);
       this.fall.push(-1);
     }
+    // Draw order: highest chunk tops first. The camera looks almost straight down, so roofs and
+    // upper storeys then hide what is below them before it is shaded (the GPU skips hidden
+    // pixels it has already covered), instead of every storey of a tower shading the same roof
+    // area. Dense, tall districts were twice as slow to draw as open ground.
+    const order = this.chunks.map((_, i) => i).sort((a, b) => (this.chunks[b].py + this.chunks[b].sy / 2) - (this.chunks[a].py + this.chunks[a].sy / 2));
+    this.slot = new Int32Array(Math.max(1, this.chunks.length));
+    order.forEach((ci, si) => { this.slot[ci] = si; });
     const plainAttr = new Float32Array(Math.max(1, this.chunks.length));
-    this.chunks.forEach((k, i) => { plainAttr[i] = k.plain ? 1 : 0; });
+    this.chunks.forEach((k, i) => { plainAttr[this.slot[i]] = k.plain ? 1 : 0; });
     this.geo.setAttribute('aPlain', new THREE.InstancedBufferAttribute(plainAttr, 1));
     this.mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader
@@ -240,7 +249,7 @@ export class BuildingsView {
     this.mesh.frustumCulled = false;
     for (let i = 0; i < this.chunks.length; i++) {
       this.placeStanding(i);
-      this.mesh.setColorAt(i, this.chunks[i].base);
+      this.mesh.setColorAt(this.slot[i], this.chunks[i].base);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
@@ -299,7 +308,7 @@ export class BuildingsView {
     const k = this.chunks[i];
     this.e.set(k.tx, k.ty, k.tz);
     this.m.compose(this.v.set(k.px, k.py, k.pz), this.q.setFromEuler(this.e), this.s.set(k.sx, k.sy, k.sz));
-    this.mesh.setMatrixAt(i, this.m);
+    this.mesh.setMatrixAt(this.slot[i], this.m);
   }
 
   /** Rubble targets for a building falling toward `dir`. */
@@ -385,7 +394,7 @@ export class BuildingsView {
     const f = this.fall[id] >= 0 ? 0.62 : 0.55 + 0.45 * this.hp[id];
     for (let i = start; i < start + n; i++) {
       this.c.copy(this.chunks[i].base).multiplyScalar(f);
-      this.mesh.setColorAt(i, this.c);
+      this.mesh.setColorAt(this.slot[i], this.c);
     }
   }
 
@@ -403,7 +412,7 @@ export class BuildingsView {
     const sc = (1 + (k.es - 1) * u) * fade;
     this.s.set(k.sx * sc, k.sy * sc, k.sz * sc);
     this.m.compose(this.v, this.q, this.s);
-    this.mesh.setMatrixAt(i, this.m);
+    this.mesh.setMatrixAt(this.slot[i], this.m);
   }
 
   update(dt: number) {
