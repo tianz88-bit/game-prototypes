@@ -1,5 +1,7 @@
 ## Current milestone
 
+Approved for release (7 December 2026): cel combat VFX, high-contrast lead and damage cues, a concise kill confirmation, a compact Arena score strip, and in-button phone fire-mode labels. The local comparison replays the same Arena fight against bright terrain and dark space at desktop and folded-phone sizes.
+
 Tutorial v2 (owner, 6 December 2026): "Learn to fly" opens a lesson list with five short replayable lessons (Turning, Fighting, Levelling, Threats, Banking), ticked when done, with Play all. Failing restarts only that moment; each success shows one line on why it works. Replaces the old 4-step tutorial including the dash-ram lesson. See HANDOFF 2026-12-06 tutorial v2.
 
 Playtest instrumentation (owner, 6 December 2026): automatic error reports (GET /errors), saved Arena results with a 24-hour leaderboard in the lobby, and a once-per-update "What's new" card. See HANDOFF 2026-12-06.

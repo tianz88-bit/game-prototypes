@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-07 codex codex/steroids-cel-fx
+DID: Owner approved the cel VFX and combat HUD after the desktop and folded-phone Arena comparison. Brighter shot cores and hit silhouettes, quieter glow, bordered lead and damage cues, compact Arena strip and phone Fire labels.
+FILES: src/render/{celFx,energyFx,combatHud,shipView}.ts, src/scenes/flight.ts.
+SEAM: none. No sim, rules, input mapping, server or wire changes.
+CROSS: shared flight.ts drawing and consumption of existing combat events.
+FOR claude: HUD changes are confined to the combat renderer and flight draw paths.
+
 ## 2026-12-06 claude tutorial v2: five replayable lessons
 DID: Owner 6 Dec ("Definitely shorter... break up the tutorial into steps that players can revisit"; "replace it"). Menu "Learn to fly" opens a new lesson list scene: five lessons with a tick when done (save.lessonsDone), tap one to replay it, PLAY ALL runs them in order without leaving flight, BACK/Esc to the menu. Lessons: Turning (2 sharp-angle rings), Fighting (quiet drone, lead marker, overheat, shield then hull), Levelling (minerals, pick a card), Threats (missile from 560 behind after a 3 s warning; shoot it, mine it or outrun it, named on success), Banking (minerals, then a hunter; warp out or win). Failure restarts only that moment with a short note; success shows one "why" line for 2.8 s. Old 4-step tutorial (incl. dash-ram) removed. Tutorial pilots never die (local room keeps hull at 1) and the local room drops a closed pilot at once (no reconnect-grace ghost between lessons).
 FILES: src/tutorial/guide.ts (rewritten), src/tutorial/policy.ts, src/scenes/lessons.ts (new), src/main.ts (scene, __steroids.lessonsScene), src/scenes/menu.ts (button opens lessons), src/scenes/flight.ts (exits to lessons, end screen line), src/save.ts, sim/world.ts (spawnTutorialMissile, tutorial no-death), server/src/room.ts (tutorial close = leave), scripts/test-steroids-ram-tutorial.mjs.
@@ -112,10 +119,3 @@ FILES: sim/levels.ts, world/ship/bots/protocol/liveConfig, server/src/room.ts, s
 SEAM: Protocol 35: ship records add f32 xp and u8 picks. Text frame {type:'cards',cards,picks} goes to the pilot. BUY(card, picks) is a pick (0-4 tracks, 10+build evolution). The room sets World.evolutionsOwned from bank unlocks. Economy epoch 5 migrates live records on parse. The pre-mission equip slot no longer gates evolutions (owned is enough).
 CROSS: Typecheck/build; sim (incl. pickups/progression/capital/bot suites), bank, live-config and rig gates pass. Local Worker + preview browser check: DPR1 desktop and 844x390 phone layouts, a real card pick sent, stick speeds edge 350 / centre 140 / middle and release 260. Local console errors only for R2 art not fetched in the container.
 FOR codex: Card art and a proper level-up flourish would help (the strip is plain panels now). The menu/hangar evolution equip slot is now redundant; owner to decide whether to remove it.
-
-## 2026-11-20 codex Missile Cruiser cannon LIVE PR597
-DID: Centered painted cannon over white nose; Sparrow firing behavior and independent missile trigger. Itch 201126r0110, Worker protocol34 and Pages lab live.
-FILES: Shared ship/world/state, Cruiser rig art, HUD/controls, Evolution Lab and release proof.
-SEAM: Protocol34 appends missile fire spacing independently of gun heat and ammo reload. Side 0 drives recoil at the center mount.
-CROSS: Type/build/sim/config/bank/rig/lab, public Crimson and lab weapon smoke pass. Itch 44662655440, Worker 44662655259, Pages 44662655472.
-FOR claude: Deferred. Current release in CLAUDE_BACKLOG and ../steroids-alpha-lab/centre-cannon-release-proof.json.

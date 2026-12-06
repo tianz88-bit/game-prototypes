@@ -7,7 +7,7 @@ import { CelFx } from '../render/celFx';
 import { shipDestructionPose,SHIP_SMALL_BLASTS,SHIP_DESTRUCTION_MS } from '../render/shipDestruction';
 import type { CombatImpact } from '../render/combatEffects';
 import {drawEvolve,drawWarpCharge,drawWarpLaunch,drawCapitalEscort,shipTagClearance,EVOLVE_ART_MS,WARP_LAUNCH_ART_MS} from '../render/progressionArt';
-import { CombatHud } from '../render/combatHud';
+import { CombatHud, classicCombatHud } from '../render/combatHud';
 import type { CombatHudAnchor } from '../render/combatHud';
 import { drawTargetMeter, drawNoseMarker, drawSalvageZoneRing, drawConnectionBanner } from '../render/flightIndicators';
 import { CombatSprites } from '../render/combatSprites';
@@ -639,8 +639,8 @@ export class FlightScene extends Phaser.Scene {
   }
 
   // --- Dogfight aids (owner, 6 December 2026): readability only, no rule changes ---
-  private hitMarks: { x: number; y: number; at: number; kill: boolean }[] = [];
-  private hitFrom: { angle: number; at: number }[] = [];
+  private hitMarks: { x: number; y: number; at: number; id: number; kill: boolean }[] = [];
+  private hitFrom: { angle: number; at: number; shield: boolean }[] = [];
   private killConfirm: { name: string; at: number } | null = null;
   private killText: Phaser.GameObjects.Text | null = null;
   private fireModeText: Phaser.GameObjects.Text | null = null;
@@ -650,11 +650,11 @@ export class FlightScene extends Phaser.Scene {
   private noteCombat(fx: NetFx[]): void {
     const now = performance.now(), me = this.net.myId, own = this.net.predicted;
     for (const f of fx) {
-      if (f.kind === 'landed') this.hitMarks.push({ x: f.x, y: f.y, at: now, kill: false });
+      if (f.kind === 'landed') this.hitMarks.push({ x: f.x, y: f.y, at: now, id: f.id, kill: false });
       else if (f.kind === 'explosion' && f.killer === me && f.id !== me) {
-        this.hitMarks.push({ x: f.x, y: f.y, at: now, kill: true });
+        this.hitMarks.push({ x: f.x, y: f.y, at: now, id: f.id, kill: true });
         this.killConfirm = { name: this.net.roster.get(f.id)?.name ?? '', at: now };
-      } else if ((f.kind === 'hull' || f.kind === 'shield') && f.id === me && own) this.hitFrom.push({ angle: Math.atan2(wrapDelta(f.y, own.y, H), wrapDelta(f.x, own.x, W)), at: now });
+      } else if ((f.kind === 'hull' || f.kind === 'shield') && f.id === me && own) this.hitFrom.push({ angle: Math.atan2(wrapDelta(f.y, own.y, H), wrapDelta(f.x, own.x, W)), at: now, shield: f.kind === 'shield' });
     }
     this.hitMarks = this.hitMarks.filter((m) => now - m.at < (m.kill ? 600 : 320)).slice(-24);
     this.hitFrom = this.hitFrom.filter((x) => now - x.at < clientTune.dogfight.hitFromMs).slice(-6);
@@ -679,7 +679,8 @@ export class FlightScene extends Phaser.Scene {
       const at = this.toScreen(r.s.x, r.s.y);
       if (at.visible) g.lineStyle(2, 0x7fe9ff, 0.3 + 0.4 * Math.abs(Math.sin(now / 90))).strokeCircle(at.x, at.y, ringR(r.s, at.scale) * 1.35);
     }
-    for (const m of this.hitMarks) {
+    let leadId: number | undefined;
+    if(classicCombatHud) for (const m of this.hitMarks) {
       const at = this.toScreen(m.x, m.y);
       if (!at.visible) continue;
       const age = (now - m.at) / (m.kill ? 600 : 320), s = m.kill ? 12 + 6 * age : 6, a = 1 - age;
@@ -693,37 +694,76 @@ export class FlightScene extends Phaser.Scene {
     intents.autoFireReady = !!assistPick(own.x, own.y, own.heading, [...enemies.map((r) => ({ x: r.s.x, y: r.s.y, ship: true })), ...this.net.asteroidRender().map((r) => ({ x: r.x, y: r.y, ship: false }))], TUNE);
     // Lead marker: where to aim at the nearest enemy ahead, inside gun range.
     if (d.leadPip) {
-      let best: { s: ShipState; dist: number } | null = null;
+      let best: { s: ShipState; id: number; dist: number } | null = null;
       for (const r of enemies) {
         if ((r.s.arrival ?? 0) > 0) continue;
         const dx = wrapDelta(r.s.x, own.x, W), dy = wrapDelta(r.s.y, own.y, H), dist = Math.hypot(dx, dy);
         if (dist > range || Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - own.heading)) > (d.leadConeDeg * Math.PI) / 180) continue;
-        if (!best || dist < best.dist) best = { s: r.s, dist };
+        if (!best || dist < best.dist) best = { s: r.s, id: r.id, dist };
       }
       if (best) {
         const v = shipVelocity(best.s);
         let px = best.s.x, py = best.s.y;
         for (let i = 0; i < 2; i++) { const t = Math.hypot(wrapDelta(px, own.x, W), wrapDelta(py, own.y, H)) / TUNE.weapon.bulletSpeed; px = best.s.x + v.vx * t; py = best.s.y + v.vy * t; }
         const pip = this.toScreen(px, py), at = this.toScreen(best.s.x, best.s.y);
-        if (pip.visible && at.visible) {
+        if (pip.visible && at.visible && !classicCombatHud) {
+          leadId=best.id;
+          const hit=this.hitMarks.some(m=>!m.kill && m.id===leadId && now-m.at<220);
+          const r=hit?10:7;
+          const points=[{x:pip.x,y:pip.y-r},{x:pip.x+r,y:pip.y},{x:pip.x,y:pip.y+r},{x:pip.x-r,y:pip.y}];
+          g.lineStyle(4,0x080e16,.94).strokePoints(points,true);
+          g.lineStyle(1.6,hit?0xffffff:0xc9eeff,.98).strokePoints(points,true);
+          if(hit)for(const sign of [-1,1])g.lineBetween(pip.x+sign*(r+3),pip.y,pip.x+sign*(r+7),pip.y);
+        } else if (pip.visible && at.visible) {
           g.lineStyle(1, 0xffd27a, 0.35).lineBetween(at.x, at.y, pip.x, pip.y);
           g.lineStyle(2, 0xffd27a, 0.9).strokeCircle(pip.x, pip.y, 7);
           g.fillStyle(0xffd27a, 0.9).fillCircle(pip.x, pip.y, 1.8);
         }
       }
     }
+    if(!classicCombatHud){
+      const impact=this.hitMarks.slice().reverse().find(m=>!m.kill&&m.id!==leadId);
+      if(impact){
+        const at=this.toScreen(impact.x,impact.y),alpha=Math.max(0,1-(now-impact.at)/210);
+        if(at.visible&&alpha>0){
+          for(const [width,colour] of [[4,0x080e16],[1.5,0xffffff]]){
+            g.lineStyle(width,colour,alpha);
+            for(const sign of [-1,1])g.lineBetween(at.x+sign*4,at.y-2,at.x+sign*7,at.y-5);
+          }
+        }
+      }
+    }
     // Enemies just off screen: red arrows on the edge, brighter when closer.
     const m = 34, list = enemies.map((r) => { const dx = wrapDelta(r.s.x, own.x, W), dy = wrapDelta(r.s.y, own.y, H); return { r, dx, dy, dist: Math.hypot(dx, dy), at: this.toScreen(r.s.x, r.s.y) }; })
-      .filter((e) => e.dist <= d.offscreenRange && (!e.at.visible || e.at.x < m || e.at.x > w - m || e.at.y < m || e.at.y > h - m)).sort((a, b) => a.dist - b.dist).slice(0, d.offscreenMax);
+      .filter((e) => e.dist <= d.offscreenRange && (!e.at.visible || e.at.x < m || e.at.x > w - m || e.at.y < m || e.at.y > h - m)).sort((a, b) => a.dist - b.dist).slice(0, classicCombatHud ? d.offscreenMax : Math.min(2,d.offscreenMax));
     for (const e of list) {
       const a = Math.atan2(e.dy, e.dx), ca = Math.cos(a), sa = Math.sin(a);
       const t = Math.min(Math.abs((w / 2 - m) / (ca || 1e-6)), Math.abs((h / 2 - m) / (sa || 1e-6)));
       const x = w / 2 + ca * t, y = h / 2 + sa * t, s = 9, alpha = 0.45 + 0.5 * (1 - e.dist / Math.max(1, d.offscreenRange));
+      if(!classicCombatHud){
+        const cy=Phaser.Math.Clamp(y,intents.touch?66:38,h-(intents.touch?88:44));
+        const points=[{x:x-ca*6-sa*5,y:cy-sa*6+ca*5},{x:x+ca*5,y:cy+sa*5},{x:x-ca*6+sa*5,y:cy-sa*6-ca*5}];
+        g.lineStyle(5,0x080e16,.9).strokePoints(points);
+        g.lineStyle(2,0xff8a84,alpha+.12).strokePoints(points);
+        continue;
+      }
       g.fillStyle(0xff6b6b, alpha).fillTriangle(x + ca * s, y + sa * s, x - ca * s * 0.6 - sa * s * 0.7, y - sa * s * 0.6 + ca * s * 0.7, x - ca * s * 0.6 + sa * s * 0.7, y - sa * s * 0.6 - ca * s * 0.7);
     }
     // Hits on us: a red arc on the side they came from.
     const rr = ringR(own, me2.scale) * 1.55;
-    for (const x of this.hitFrom) {
+    for (const x of classicCombatHud?this.hitFrom:this.hitFrom.slice(-1)) {
+      if(!classicCombatHud){
+        const fade=Math.max(0,1-(now-x.at)/d.hitFromMs);
+        if(!fade)continue;
+        const from=this.toScreen(own.x+Math.cos(x.angle)*48,own.y+Math.sin(x.angle)*48);
+        const a=Math.atan2(from.y-me2.y,from.x-me2.x),r=rr*.9;
+        for(const [width,col] of [[7,0x080e16],[3,x.shield?0x7be3ff:0xff976e]]){
+          g.lineStyle(width,col,fade).beginPath();
+          g.arc(me2.x,me2.y,r,a-.24,a+.24,false);g.strokePath();
+          g.lineBetween(me2.x+Math.cos(a)*(r-2),me2.y+Math.sin(a)*(r-2),me2.x+Math.cos(a)*(r+5),me2.y+Math.sin(a)*(r+5));
+        }
+        continue;
+      }
       const a = 1 - (now - x.at) / d.hitFromMs;
       g.lineStyle(4, 0xff5a5a, 0.85 * a).beginPath();
       g.arc(me2.x, me2.y, rr, x.angle - 0.45, x.angle + 0.45, false);
@@ -732,6 +772,13 @@ export class FlightScene extends Phaser.Scene {
     const kc = this.killConfirm;
     if (kc && now - kc.at < d.killConfirmMs) {
       const a = Math.min(1, (d.killConfirmMs - (now - kc.at)) / 400);
+      if(!classicCombatHud){
+        const x=w/2,y=h*(intents.touch?.73:.72),width=156;
+        g.fillStyle(0x141a21,.92*a).fillRect(x-width/2,y-10,width,20);
+        g.lineStyle(1,0x667583,a).strokeRect(x-width/2,y-10,width,20);
+        this.killText.setVisible(true).setText(kc.name?'KILL · '+kc.name.slice(0,16):'KILL CONFIRMED').setPosition(x,y).setAlpha(a).setFontSize(11).setColor('#edf4f8');
+        return;
+      }
       this.killText.setVisible(true).setText(`+1 KILL${kc.name ? ` · ${kc.name}` : ''}`).setPosition(me2.x, me2.y - rr - 18 - 10 * ((now - kc.at) / d.killConfirmMs)).setAlpha(a);
     }
   }
@@ -809,13 +856,23 @@ export class FlightScene extends Phaser.Scene {
     this.arenaLeaveText.setVisible(false);this.killFeedTexts.forEach(t=>t.setVisible(false));this.arenaLeave=null;
     const av=this.net.arena;if(!av||this.net.status!=='open')return;
     const [t1,t2,t3]=this.siegeTexts,box=objectiveBox(w,intents.touch,this.mobilePanel),g=this.overlay,now=performance.now();
-    const k=av.kills,mine=this.net.clan,live=av.phase==='live',ph=box.compact?38:48;
+    const k=av.kills,mine=this.net.clan,live=av.phase==='live',ph=live&&!classicCombatHud?26:box.compact?38:48;
     const clock=(s:number)=>`${Math.floor(s/60)}:${String(Math.max(0,s)%60).padStart(2,'0')}`;
     const sideCss=(c:number)=>c===1?'#ff7a7f':'#7fc4ff';
     if(this.lastArenaPhase==='countdown'&&live)this.arenaStartAt=now;
     this.lastArenaPhase=av.phase;
     const line=(t:Phaser.GameObjects.Text,y:number,message:string,size=11)=>t.setVisible(true).setPosition(box.x,y).setFontSize(size).setText(message).setColor('#dfe8ff');
-    if(av.phase!=='over'){
+    if(live&&!classicCombatHud){
+      const width=Math.min(174,box.w),x=box.x-width/2,y=box.y,side=width*.26;
+      g.fillStyle(0x141a21,.94).fillRect(x,y,width,ph);
+      g.lineStyle(1,0x56616c,.9).strokeRect(x,y,width,ph);
+      g.fillStyle(0xff7a7f,.22).fillRect(x+1,y+1,side,ph-2);
+      g.fillStyle(0x7fc4ff,.22).fillRect(x+width-side-1,y+1,side,ph-2);
+      const score=(t:Phaser.GameObjects.Text,px:number,value:string,colour:string)=>line(t,y+6,value,11).setPosition(px,y+6).setColor(colour);
+      score(t1,x+side/2,String(k[0]),sideCss(1));
+      score(t2,box.x,clock(av.left),av.left<=30?'#ffb394':'#e7eff5');
+      if(!this.net.warDown)score(t3,x+width-side/2,String(k[1]),sideCss(2));
+    }else if(av.phase!=='over'){
       panel(g,box.x-box.w/2,box.y,box.w,ph,live?UI.uiDanger:UI.uiBorder);
       const phase=av.phase==='waiting'?`WAITING FOR PILOTS · ${av.left}s`:av.phase==='countdown'?`STARTS IN ${av.left}s`:`⏱ ${clock(av.left)}`;
       line(t1,box.y+3,box.w<260?phase:`ARENA · ${clanName(mine).toUpperCase()} · ${phase}`,box.compact?11:13);
@@ -1664,6 +1721,7 @@ export class FlightScene extends Phaser.Scene {
       intents.dashButton = null;
       intents.schemeButton = null;
       intents.fireButton = null;
+      this.fireModeText?.setVisible(false);
       return;
     }
     // Dash button in the bottom-right corner; the fire button, held to shoot, sits to its left.
@@ -1675,8 +1733,10 @@ export class FlightScene extends Phaser.Scene {
     // Phone fire mode (owner, 6 December 2026): the button says when it is toggled on or on auto.
     if(!this.fireModeText)this.fireModeText=text(this,0,0,'',10,'#c9d6e2').setOrigin(.5).setDepth(953);
     const fm=intents.fireMode;this.fireModeText.setVisible(fm!=='hold').setPosition(fb.x,fb.y+fr+10).setText(fm==='toggle'?(intents.fireLatched?'FIRING · TAP TO STOP':'TAP TO FIRE'):(intents.autoFireReady?'AUTO · ON TARGET':'AUTO')).setColor(fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady?'#ffb4a8':'#c9d6e2');
-    g.lineStyle(2,intents.fire?UI.uiDanger:0xeaf0f4,.9);g.strokeCircle(fb.x,fb.y,fr*.22);
-    for(let i=0;i<4;i++){const a=i*Math.PI/2;g.lineBetween(fb.x+Math.cos(a)*fr*.32,fb.y+Math.sin(a)*fr*.32,fb.x+Math.cos(a)*fr*.48,fb.y+Math.sin(a)*fr*.48);}
+    const fireY=classicCombatHud?fb.y:fb.y-5;
+    if(!classicCombatHud)this.fireModeText.setVisible(true).setPosition(fb.x,fb.y+9).setFontSize(8).setText(fm.toUpperCase());
+    g.lineStyle(2,intents.fire?UI.uiDanger:0xeaf0f4,.9);g.strokeCircle(fb.x,fireY,fr*.22);
+    for(let i=0;i<4;i++){const a=i*Math.PI/2;g.lineBetween(fb.x+Math.cos(a)*fr*.32,fireY+Math.sin(a)*fr*.32,fb.x+Math.cos(a)*fr*.48,fireY+Math.sin(a)*fr*.48);}
     // No steering toggle on phones (owner, 14 November 2026): the stick is always the direction marker.
     const cd = this.net.predicted?.dashCd ?? 0;
     const ready = cd <= 0;
