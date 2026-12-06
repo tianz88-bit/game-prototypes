@@ -8,11 +8,14 @@ import type { Phase, PlayerInput, PointState, WorldEvent } from '../sim/world';
 
 export interface VVehicle { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number; cmd: number; active: boolean }
 
-/** The next spawn: vehicle type, perk (0 none, 1..3), shape skin (0..2) and commander (0..7). */
-export interface Loadout { type: VehicleType; perk: number; skin: number; commander: number }
+/** The next spawn: vehicle type, perk (0 none, 1..3), shape skin (0..2), commander (0..7) and
+ *  alternate weapon (0 standard, 1 the sidegrade). */
+export interface Loadout { type: VehicleType; perk: number; skin: number; commander: number; alt: number }
 export interface VCreep { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }
 export interface VMine { id: number; side: Side; x: number; y: number; armed: boolean }
-export interface Snapshot { t: number; vehicles: VVehicle[]; creeps: VCreep[]; mines: VMine[] }
+/** A smoke screen: `left` seconds until it clears. */
+export interface VSmoke { id: number; side: Side; x: number; y: number; left: number }
+export interface Snapshot { t: number; vehicles: VVehicle[]; creeps: VCreep[]; mines: VMine[]; smokes: VSmoke[] }
 
 export interface GameState {
   points: PointState[];
@@ -22,7 +25,7 @@ export interface GameState {
   round: number;
   /** Seconds left in the round-over pause. */
   overLeft: number;
-  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number] };
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number]; alt: number; lock: number; lockT: number };
   humans: Record<Side, number>;
   online: boolean;
   campaign: Campaign;
@@ -95,6 +98,7 @@ export class SnapshotBuffer {
         return { ...c, x: lerp(p.x, c.x, k), y: lerp(p.y, c.y, k), heading: lerpAngle(p.heading, c.heading, k) };
       }),
       mines: b.mines,
+      smokes: b.smokes,
     };
   }
 }

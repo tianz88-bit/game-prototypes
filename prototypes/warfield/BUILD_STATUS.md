@@ -1,6 +1,10 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner's second round of notes, parts 1-3 of 4): weapon ranges are now x0.6 so
+Latest (6 Dec 2026, owner's second round of notes, part 4 of 4, all parts now built): every
+vehicle can unlock a sidegrade alternate weapon (levels 10-13): tank smoke screen, APC squad
+drop, heli AA missile, AA long-range SAM. Not yet playtested by a person.
+
+Before that (parts 1-3): weapon ranges are now x0.6 so
 fights stay on screen and you can break off, and portrait screens see a little wider. Before that: the HUD is rearranged
 around the fight with a lime outer silhouette on your vehicle and quieter engines (#712); now the
 two fire bugs are fixed, taps pick targets by score, and infantry fire javelins at flat damage.
@@ -71,6 +75,31 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Sidegrade alternate weapons (owner, 6 Dec 2026, second notes, part 4). Each replaces the
+  vehicle's standard alternate in the loadout (new "Alternate weapon" row on the loadout screen;
+  the standard one stays pickable). Unlocked one per level after the first shape skins: tank 10,
+  APC 11, heli 12, AA 13 (the later perks and skins move up 4 levels; max level 21 -> 25).
+  Bots pick either at random.
+  - Tank: Smoke screen. 1 charge, 20 s refill. An 8 m cloud for 6 s where the tank stands;
+    friendly vehicles inside take 40% less damage (`smoke.damageMult` 0.6). Enemy tap-targeting
+    skips ground vehicles inside enemy smoke (aiming by hand still works).
+  - APC: Squad drop. 1 charge, 45 s refill. 4 infantry out of the rear, sent to the point nearest
+    the APC; they hold it until their side owns it, then fight on like wave infantry. One dropped
+    squad alive per APC: the button does nothing (no charge used) while it lives.
+  - Heli: AA missile. 2 missiles, 7 s refill, 28 m, 0.5 s lock, turns fast (4 rad/s), vs helis only.
+  - AA: SAM. 2 missiles, 10 s refill, 60 m, 1.8 s lock, turns slower (2.4 rad/s), vs helis only.
+  - Lock-on: holding the alternate (or a tap, which keeps the aim on the tapped heli) locks the
+    enemy heli nearest the aim line within range and within about 37 degrees. Holding it builds
+    the lock; switching target restarts it. Ace's flares break it. Once locked the missile
+    launches toward it and homes; only towers stop it (it climbs). The HUD shows "no lock",
+    "lock 40%" or a green "LOCKED" in place of the reload time.
+  - Visuals and sound: smoke burst and drifting cloud, missile trails, dust at the squad drop,
+    a pop and hiss for smoke, a door clank for the squad.
+  - Wire: protocol v6. Snapshots carry your alternate pick and lock state, and the smoke clouds;
+    the choice frame and connect URL carry `a` (alternate pick).
+  - Tests: 5 new sim tests (sidegrade per vehicle, lock-on and homing, smoke damage and wire,
+    squad drop to the nearest point and one at a time, bots use all four); the controls test now
+    picks the sidegrade on the loadout screen and checks the deployed vehicle carries it.
 - Ranges (owner, 6 Dec 2026, second notes, part 3): every weapon range x0.6 (owner asked, so
   disengaging is possible): cannon 70 -> 42, HMG 50 -> 30, autocannon 55 -> 33, ATM 75 -> 45,
   gunpod 50 -> 30, rockets 55 -> 33, AA gun 70 -> 42; Flak's missile lock range 70 -> 42. Vision
@@ -521,6 +550,12 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Weapons gained four fields (`lockSec`, `turn`, `smoke`, `squad`, all 0 on the old weapons) and
+  vehicles an `alt2` key, so a sidegrade is just tune.json data. Smoke and the squad drop act
+  where the vehicle is, like mines (`unaimed()`), so they never wait for the turret.
+- The sidegrades sit in the unlock track after the first shape skins rather than at the end, so
+  they arrive mid-progression. Existing players whose picks are now above their level fall back to
+  standard for those picks (stored progress is re-checked on load).
 - The renderer and the offscreen scene target now have a stencil buffer (for the lime
   silhouette). The lime shell has renderOrder 6 so every opaque mesh has written the stencil first.
 - The 30 s shutdown uses a Durable Object alarm rather than a timer, so it fires even if the
@@ -597,6 +632,11 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- BRIEF.md may need updating for the sidegrade weapons and where they unlock: the notes did not
+  say the level, so I placed them at levels 10-13. Smoke numbers (40%, 6 s, 8 m), squad cooldown
+  (45 s) and the missile numbers are my first guesses; tune by play.
+- Lock-on gives no marker on the locked heli yet, only the HUD text. If players can't tell what
+  they are locking, a bracket on the target is the next step.
 - Ranges still exceed the portrait view sideways (about 24 m). If off-screen hits still feel
   unfair, the next lever is a further zoom-out on portrait, at the cost of smaller units.
 - Javelin numbers (90 damage every 6 s) are my first guess at "decent flat damage"; tune by play.
@@ -739,8 +779,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- Part 4: secondary weapon sidegrades: heli AA missile, AA long-range missiles, tank smoke, APC
-  squad drop (to the nearest point).
+- Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
+  the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.
 - Owner opens the itch build after deploy, creates a room on one device and joins from the invite
   link on another; checks the humans-only box and the 30 s shutdown (rejoin after a minute starts a
   fresh campaign).

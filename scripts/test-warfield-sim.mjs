@@ -251,9 +251,9 @@ test('perks are sidegrades and loadouts reach the vehicle', () => {
 });
 
 test('choice frames are validated', () => {
-  assert.deepEqual(parseChoice({ v: 'heli', p: 2, s: 1 }), { type: 'heli', perk: 2, skin: 1, commander: 0 });
-  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1 }), { type: 'aa', perk: 0, skin: 0, commander: 0 });
-  assert.deepEqual(parseChoice({ v: 'tank', p: 1.5, s: 'x' }), { type: 'tank', perk: 0, skin: 0, commander: 0 });
+  assert.deepEqual(parseChoice({ v: 'heli', p: 2, s: 1, a: 1 }), { type: 'heli', perk: 2, skin: 1, commander: 0, alt: 1 });
+  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1, a: 2 }), { type: 'aa', perk: 0, skin: 0, commander: 0, alt: 0 });
+  assert.deepEqual(parseChoice({ v: 'tank', p: 1.5, s: 'x' }), { type: 'tank', perk: 0, skin: 0, commander: 0, alt: 0 });
   assert.equal(parseChoice({ v: 'boat' }), null);
 });
 
@@ -262,13 +262,14 @@ test('progression: XP curve, one unlock per level, stored loadouts are re-checke
   assert.equal(levelOf(levelCost(1)).level, 2);
   assert.equal(levelOf(1e9).level, MAX_LEVEL);
   assert.equal(new Set(UNLOCKS.map((u) => u.level)).size, UNLOCKS.length, 'one unlock per level');
-  assert.equal(UNLOCKS.length, 4 * (3 + 2), 'every perk and alternate shape is on the track');
-  for (const t of ['tank', 'apc', 'heli', 'aa']) assert.equal(unlockLevel(t, 'perk', 0), 1);
+  assert.equal(UNLOCKS.length, 4 * (3 + 2 + 1), 'every perk, alternate shape and sidegrade weapon is on the track');
+  for (const t of ['tank', 'apc', 'heli', 'aa']) { assert.equal(unlockLevel(t, 'perk', 0), 1); assert.equal(unlockLevel(t, 'alt', 0), 1); assert.ok(Number.isFinite(unlockLevel(t, 'alt', 1))); }
   // A saved pick above the player's level falls back to standard; junk is ignored.
-  const p = parseProgress({ xp: 0, loadouts: { tank: { perk: 3, skin: 2 }, heli: 'x' } });
-  assert.deepEqual(p.loadouts.tank, { perk: 0, skin: 0 });
-  const q = parseProgress({ xp: 1e9, loadouts: { tank: { perk: 3, skin: 2 } } });
-  assert.deepEqual(q.loadouts.tank, { perk: 3, skin: 2 });
+  const p = parseProgress({ xp: 0, loadouts: { tank: { perk: 3, skin: 2, alt: 1 }, heli: 'x' } });
+  assert.deepEqual(p.loadouts.tank, { perk: 0, skin: 0, alt: 0 });
+  const q = parseProgress({ xp: 1e9, loadouts: { tank: { perk: 3, skin: 2, alt: 1 } } });
+  assert.deepEqual(q.loadouts.tank, { perk: 3, skin: 2, alt: 1 });
+  assert.equal(parseProgress({ xp: 1e9, loadouts: { tank: { alt: 5 } } }).loadouts.tank.alt, 0, 'no such weapon');
   assert.equal(parseProgress({ xp: -5 }).xp, 0);
   assert.equal(parseProgress(null).xp, 0);
 });
@@ -717,6 +718,123 @@ test('rooms: a humans-only war has no bots, and leaving never refills with them'
   w.removePlayer(b.id);
   assert.equal(w.players.size, 1, 'no bot takes the seat');
   assert.notEqual(a.side, b.side, 'humans split across sides');
+});
+
+// ---- sidegrade alternate weapons (owner, 6 Dec 2026)
+
+function armed(w, side, type, alt, x, y) {
+  const p = w.addPlayer(`S${side}${type}${alt}`, false, side);
+  p.choice = type; p.alt = alt; p.commander = COMMANDER_KEYS.indexOf('ghost');
+  for (let i = 0; i < 3 && !p.vehicle; i++) w.step();
+  const v = w.vehicles.get(p.vehicle);
+  v.x = x; v.y = y; v.speed = 0; v.vx = 0; v.vy = 0; v.heading = 0; v.turret = 0;
+  return { p, v };
+}
+
+test('sidegrades: each vehicle swaps its alternate for a sidegrade', () => {
+  const want = { tank: ['hmg', 'smoke'], apc: ['atm', 'squaddrop'], heli: ['rockets', 'aamissile'], aa: ['mines', 'sam'] };
+  const w = new World(5); w.botsOn = false; w.fillBots();
+  for (const [t, [a0, a1]] of Object.entries(want)) {
+    assert.equal(weaponOf(stats(t), 1, 0).key, a0, `${t} standard`);
+    assert.equal(weaponOf(stats(t), 1, 1).key, a1, `${t} sidegrade`);
+    const { v } = armed(w, 1, t, 1, 40, 40);
+    assert.equal(v.wpn[1].key, a1, `${t} spawns with its sidegrade`);
+    assert.equal(v.wpn[0].key, stats(t).main, 'main weapon unchanged');
+  }
+  // The heli's missile is short range, the AA's long; the heli's locks quicker.
+  assert.ok(weapon('aamissile').range < weapon('sam').range && weapon('aamissile').lockSec < weapon('sam').lockSec);
+});
+
+test('sidegrades: a lock-on missile needs a held lock, then homes on the heli', () => {
+  const w = new World(5); w.botsOn = false; w.fillBots();
+  const aa = armed(w, 1, 'aa', 1, 100, 96);
+  const heli = armed(w, 2, 'heli', 0, 140, 96).v;
+  const aim = { mx: 0, my: 0, ax: 140, ay: 96, fire: false, alt: true };
+  w.setInput(aa.p.id, aim);
+  w.events.length = 0;
+  const lockTicks = w.sec(weapon('sam').lockSec);
+  for (let i = 0; i < lockTicks - 2; i++) { heli.x = 140; heli.y = 96; w.step(); }
+  assert.ok(!w.events.some((e) => e.k === 'shot'), 'nothing launches before the lock');
+  assert.equal(aa.v.ws[1].lock, heli.id, 'locking the heli in front');
+  const hp = heli.hp;
+  for (let i = 0; i < 4; i++) { heli.x = 140; heli.y = 96; w.step(); }
+  const shot = w.events.find((e) => e.k === 'shot' && e.weapon === 'sam');
+  assert.ok(shot && shot.home === heli.id, 'launched, homing on it');
+  w.setInput(aa.p.id, { ...aim, alt: false });
+  // The heli dodges sideways; the missile turns after it.
+  // (Away from the towers just south of this lane: only towers stop a climbing missile.)
+  for (let i = 0; i < 60; i++) { heli.y -= 0.3; w.step(); }
+  assert.ok(heli.hp < hp, 'the missile hit');
+  // A heli behind the aim is not locked; ground vehicles never are.
+  const w2 = new World(5); w2.botsOn = false; w2.fillBots();
+  const h2 = armed(w2, 1, 'heli', 1, 100, 96);
+  armed(w2, 2, 'tank', 0, 115, 96);
+  const behind = armed(w2, 2, 'heli', 0, 85, 96).v;
+  w2.setInput(h2.p.id, { mx: 0, my: 0, ax: 140, ay: 96, fire: false, alt: true });
+  for (let i = 0; i < 40; i++) { behind.x = 85; behind.y = 96; w2.step(); }
+  assert.equal(h2.v.ws[1].lock, 0, 'no lock on a tank or on a heli behind the aim');
+  assert.ok(h2.v.ws[1].ammo >= weapon('aamissile').mag - 0.01, 'nothing fired');
+});
+
+test('sidegrades: tank smoke cuts damage to friendlies inside, not outside, and clears', () => {
+  const w = new World(5); w.botsOn = false; w.fillBots();
+  const t = armed(w, 1, 'tank', 1, 100, 96);
+  const out = armed(w, 1, 'tank', 0, 100, 140).v;
+  w.trigger(t.p.id, 1); w.step();
+  assert.equal(w.smokes.length, 1, 'a cloud');
+  assert.ok(w.events.some((e) => e.k === 'smoke'));
+  const inside = armed(w, 1, 'apc', 0, 103, 96).v;
+  const hit = (v) => { const h = v.hp; w.damageVehicle(v, 100, 0); return h - v.hp; };
+  assert.ok(Math.abs(hit(t.v) - 100 * TUNE.smoke.damageMult) < 1e-6, 'the tank inside takes less');
+  assert.ok(Math.abs(hit(inside) - 100 * TUNE.smoke.damageMult) < 1e-6, 'a friendly inside too');
+  assert.equal(hit(out), 100, 'outside: full damage');
+  const foe = armed(w, 2, 'tank', 101, 96).v;
+  assert.equal(hit(foe), 100, 'an enemy in your smoke gets no cover');
+  const s = decodeSnapshot(encodeSnapshot(w, t.p.id));
+  assert.equal(s.smokes.length, 1, 'smoke on the wire');
+  assert.ok(Math.abs(s.smokes[0].x - 100) < 0.02 && s.smokes[0].left > 5);
+  for (let i = 0; i < w.sec(TUNE.smoke.lifeSec) + 1; i++) w.step();
+  assert.equal(w.smokes.length, 0, 'it clears');
+});
+
+test('sidegrades: an APC drops a squad of 4 for the nearest point, one squad alive at a time', () => {
+  const w = new World(5); w.botsOn = false; w.fillBots();
+  const pt = w.map.points[2];
+  const a = armed(w, 1, 'apc', 1, pt.x - 20, pt.y);
+  w.waveIn = { 1: 1e9, 2: 1e9 };
+  w.creeps.clear();
+  w.trigger(a.p.id, 1); w.step();
+  const mine = [...w.creeps.values()].filter((k) => k.side === 1);
+  assert.equal(mine.length, TUNE.squadDrop.size, 'a squad of 4');
+  assert.ok(mine.every((k) => k.squad === a.v.squadId), 'one squad');
+  let near = 0, bd = Infinity;
+  w.map.points.forEach((p, i) => { const d = Math.hypot(p.x - a.v.x, p.y - a.v.y); if (d < bd) { bd = d; near = i; } });
+  assert.ok(mine.every((k) => k.goal === near), 'heading for the nearest point');
+  a.v.ws[1].ammo = 1;
+  w.trigger(a.p.id, 1);
+  for (let i = 0; i < 10; i++) w.step();
+  assert.equal([...w.creeps.values()].filter((k) => k.side === 1).length, TUNE.squadDrop.size, 'no second squad while the first lives');
+  for (const k of mine) w.creeps.delete(k.id);
+  w.trigger(a.p.id, 1);
+  for (let i = 0; i < w.sec(1) + 2; i++) w.step();
+  assert.equal([...w.creeps.values()].filter((k) => k.side === 1).length, TUNE.squadDrop.size, 'a new squad once it is gone');
+  assert.ok(w.events.some((e) => e.k === 'squad'));
+});
+
+test('sidegrades: bots use every sidegrade in a bot war', () => {
+  const w = new World(23);
+  w.fillBots();
+  const seen = new Set();
+  for (let i = 0; i < 20 * 300; i++) {
+    w.step();
+    for (const e of w.events) {
+      if (e.k === 'shot') seen.add(e.weapon);
+      if (e.k === 'smoke') seen.add('smoke');
+      if (e.k === 'squad') seen.add('squaddrop');
+    }
+    w.events.length = 0;
+  }
+  for (const k of ['smoke', 'squaddrop', 'aamissile', 'sam']) assert.ok(seen.has(k), `bots used ${k}`);
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

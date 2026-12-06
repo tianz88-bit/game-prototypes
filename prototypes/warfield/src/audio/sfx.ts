@@ -7,6 +7,7 @@ import { TUNE, type VehicleType, type WeaponKey } from '../../sim/tune';
 
 const SOUND_OF: Record<WeaponKey, VehicleType | null> = {
   cannon: 'tank', hmg: 'apc', autocannon: 'apc', atm: 'heli', gunpod: 'apc', rockets: 'heli', aagun: 'aa', mines: null,
+  aamissile: 'heli', sam: 'heli', smoke: null, squaddrop: null,
 };
 import type { WorldEvent } from '../../sim/world';
 
@@ -184,6 +185,22 @@ export class Sfx {
     if (cmd === 1) this.hiss(o, 0.5, { vol: 0.3, freq: 5000, q: 4, delay: 0.1 }); // welding fizz
   }
 
+  /** A smoke screen: a soft pop and a long hiss. */
+  smokePop(x: number, y: number) {
+    const o = this.out(x, y, 0.6, 1.4, 'smoke', 200);
+    if (!o) return;
+    this.tone(o, 120, 0.12, { type: 'sine', vol: 0.5, slide: 0.5 });
+    this.hiss(o, 1.2, { vol: 0.5, freq: 1200, to: 400, type: 'lowpass', attack: 0.05 });
+  }
+
+  /** A squad drop: the rear door clanks and boots hit the ground. */
+  squadDrop(x: number, y: number) {
+    const o = this.out(x, y, 0.5, 0.8, 'squad', 200);
+    if (!o) return;
+    this.tone(o, 140, 0.15, { type: 'square', vol: 0.3, slide: 0.6 });
+    for (let i = 0; i < 4; i++) this.hiss(o, 0.05, { vol: 0.35, freq: 700, q: 1, delay: 0.15 + i * 0.07 });
+  }
+
   /** A prop going down: metal crunch (car), wood snap (fence), thud (wall, sandbags). */
   crunch(x: number, y: number, kind: string) {
     const o = this.out(x, y, 0.45, 0.6, 'prop', 70);
@@ -257,6 +274,8 @@ export class Sfx {
       case 'collapse': { const b = resolve(e.id); if (b) { if (b.kind === 'building') this.collapse(b.x, b.y, b.size); else this.crunch(b.x, b.y, b.kind); } break; }
       case 'point': if (e.owner) this.point(e.owner === me.side); break;
       case 'ability': this.ability(e.c, e.x, e.y); break;
+      case 'smoke': this.smokePop(e.x, e.y); break;
+      case 'squad': this.squadDrop(e.x, e.y); break;
       case 'round': this.round(e.winner === me.side); break;
       case 'kill':
         if (e.type === 'creep') break;

@@ -62,6 +62,10 @@ const WFX: Record<WeaponKey, { from: VehicleType; color: string; scale: number; 
   rockets: { from: 'heli', color: '#ffffff', scale: 1.1, thin: 1, flash: 0.8, trail: '#e9e4da', endFlash: false, h1: 0.5 },
   aagun: { from: 'aa', color: '#ffe66b', scale: 0.6, thin: 0.7, flash: 0.7, trail: '', endFlash: true, h1: 6 },
   mines: { from: 'aa', color: '#333333', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
+  aamissile: { from: 'heli', color: '#ffffff', scale: 0.9, thin: 0.6, flash: 0.6, trail: '#e9e4da', endFlash: false, h1: 13 },
+  sam: { from: 'aa', color: '#ffffff', scale: 1.2, thin: 0.6, flash: 1, trail: '#e9e4da', endFlash: false, h1: 13 },
+  smoke: { from: 'tank', color: '#cccccc', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
+  squaddrop: { from: 'apc', color: '#cccccc', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
 };
 const MAX_MINES = 96, MAX_PIPS = 6;
 /** The aim guide while an aim stick is dragged: from your vehicle to where the shot goes. */
@@ -633,6 +637,23 @@ export class WarScene {
     }
   }
 
+  /** Smoke screens: grey puffs drifting inside each cloud, thinning out as it clears. */
+  private smokeAcc = 0;
+  private drawSmokes(snap: Snapshot, dt: number) {
+    if (!snap.smokes.length) { this.smokeAcc = 0; return; }
+    this.smokeAcc += dt;
+    const R = TUNE.smoke.radius;
+    while (this.smokeAcc >= 0.045) {
+      this.smokeAcc -= 0.045;
+      for (const m of snap.smokes) {
+        if (m.left < 0.6 && Math.random() > m.left / 0.6) continue;
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R * 0.85;
+        this.fx.puff(m.x + Math.cos(a) * r, 0.8 + Math.random() * 1.5, m.y + Math.sin(a) * r, (Math.random() - 0.5) * 0.8, 0.25, (Math.random() - 0.5) * 0.8,
+          { col: Math.random() < 0.5 ? '#d9d5cd' : '#c4c0b8', life: 1.8, s0: 2.2, s1: 4.6, drag: 1, rise: 0.25 });
+      }
+    }
+  }
+
   /** Mines: your side's always; an enemy's only within 12 m of your vehicle (you spot it close up). */
   private drawMines(snap: Snapshot, focus: { x: number; y: number }) {
     let n = 0;
@@ -756,6 +777,17 @@ export class WarScene {
         break;
       }
       case 'ability': this.abilityFx(e.v, e.c, e.x, e.y); break;
+      case 'smoke': {
+        // The canisters burst into a ring that the cloud then keeps topped up (drawSmokes).
+        const R = TUNE.smoke.radius;
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2, r = R * (0.3 + Math.random() * 0.5);
+          this.fx.puff(e.x + Math.cos(a) * r * 0.3, 1.2, e.y + Math.sin(a) * r * 0.3, Math.cos(a) * r * 1.4, 0.6, Math.sin(a) * r * 1.4,
+            { col: '#dcd8d0', life: 1.6, s0: 1.2, s1: 4.5, drag: 2.2, rise: 0.4 });
+        }
+        break;
+      }
+      case 'squad': this.fx.burst(e.x, 0.6, e.y, 5, { col: '#b9ae98', life: 0.7, s0: 0.3, s1: 1.1, speed: 3, up: 0.4, drag: 3 }); break;
       case 'bhit': {
         if (this.props?.has(e.id)) {
           this.props.hit(e.id, e.hp);
@@ -852,6 +884,7 @@ export class WarScene {
     this.drawAmmo(snap, myVehicle, ammo);
     this.drawBuildingBars();
     if (snap) this.drawMines(snap, focus);
+    if (snap) this.drawSmokes(snap, dt);
     this.time += dt;
     this.buildings?.update(dt);
     this.props?.update(dt);
@@ -1078,7 +1111,7 @@ export class WarScene {
           const want = Math.atan2(t.ly - s.y, t.lx - s.x);
           let a = Math.atan2(s.dy, s.dx);
           const d = Math.atan2(Math.sin(want - a), Math.cos(want - a));
-          const turn = TUNE.commanders.flak.missileTurn * dt;
+          const turn = (weapon(s.weapon).turn || TUNE.commanders.flak.missileTurn) * dt;
           a += Math.max(-turn, Math.min(turn, d));
           s.dx = Math.cos(a); s.dy = Math.sin(a);
           s.mesh.rotation.y = -a;

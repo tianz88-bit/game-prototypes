@@ -42,6 +42,7 @@
       "radius": 2.6,
       "main": "cannon",
       "alt": "hmg",
+      "alt2": "smoke",
       "damage": 1,
       "reloadSec": 1,
       "range": 1
@@ -55,6 +56,7 @@
       "radius": 2.3,
       "main": "autocannon",
       "alt": "atm",
+      "alt2": "squaddrop",
       "damage": 1,
       "reloadSec": 1,
       "range": 1
@@ -68,6 +70,7 @@
       "radius": 2.8,
       "main": "gunpod",
       "alt": "rockets",
+      "alt2": "aamissile",
       "damage": 1,
       "reloadSec": 1,
       "range": 1,
@@ -82,6 +85,7 @@
       "radius": 2.4,
       "main": "aagun",
       "alt": "mines",
+      "alt2": "sam",
       "damage": 1,
       "reloadSec": 1,
       "range": 1
@@ -108,7 +112,11 @@
       "toAimPoint": 1,
       "proximity": 0,
       "scatter": 0,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "hmg": {
       "name": "Heavy MG",
@@ -130,7 +138,11 @@
       "toAimPoint": 0,
       "proximity": 0,
       "scatter": 0,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "autocannon": {
       "name": "Autocannon",
@@ -152,7 +164,11 @@
       "toAimPoint": 0,
       "proximity": 0,
       "scatter": 0,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "atm": {
       "name": "AT missile",
@@ -174,7 +190,11 @@
       "toAimPoint": 0,
       "proximity": 0,
       "scatter": 0,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "gunpod": {
       "name": "Gun cannon",
@@ -196,7 +216,11 @@
       "toAimPoint": 1,
       "proximity": 0,
       "scatter": 0,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "rockets": {
       "name": "Rocket salvo",
@@ -218,7 +242,11 @@
       "toAimPoint": 1,
       "proximity": 0,
       "scatter": 0.15,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "aagun": {
       "name": "AA gun",
@@ -240,7 +268,11 @@
       "toAimPoint": 0,
       "proximity": 3,
       "scatter": 0,
-      "mine": 0
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
     },
     "mines": {
       "name": "AT mines",
@@ -262,7 +294,115 @@
       "toAimPoint": 0,
       "proximity": 0,
       "scatter": 0,
-      "mine": 1
+      "mine": 1,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 0
+    },
+    "aamissile": {
+      "name": "AA missile",
+      "damage": 260,
+      "mag": 2,
+      "refillSec": 7,
+      "pipGap": 0.6,
+      "burst": 1,
+      "burstGap": 0,
+      "pellets": 1,
+      "spread": 0,
+      "shotSpeed": 55,
+      "range": 28,
+      "splash": 0,
+      "vsGround": 0,
+      "vsAir": 4,
+      "vsCreep": 0,
+      "buildingMult": 0,
+      "toAimPoint": 0,
+      "proximity": 2,
+      "scatter": 0,
+      "mine": 0,
+      "lockSec": 0.5,
+      "turn": 4,
+      "smoke": 0,
+      "squad": 0
+    },
+    "sam": {
+      "name": "SAM",
+      "damage": 300,
+      "mag": 2,
+      "refillSec": 10,
+      "pipGap": 1,
+      "burst": 1,
+      "burstGap": 0,
+      "pellets": 1,
+      "spread": 0,
+      "shotSpeed": 48,
+      "range": 60,
+      "splash": 0,
+      "vsGround": 0,
+      "vsAir": 4,
+      "vsCreep": 0,
+      "buildingMult": 0,
+      "toAimPoint": 0,
+      "proximity": 2.5,
+      "scatter": 0,
+      "mine": 0,
+      "lockSec": 1.8,
+      "turn": 2.4,
+      "smoke": 0,
+      "squad": 0
+    },
+    "smoke": {
+      "name": "Smoke screen",
+      "damage": 0,
+      "mag": 1,
+      "refillSec": 20,
+      "pipGap": 1,
+      "burst": 1,
+      "burstGap": 0,
+      "pellets": 1,
+      "spread": 0,
+      "shotSpeed": 0,
+      "range": 0,
+      "splash": 0,
+      "vsGround": 0,
+      "vsAir": 0,
+      "vsCreep": 0,
+      "buildingMult": 0,
+      "toAimPoint": 0,
+      "proximity": 0,
+      "scatter": 0,
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 1,
+      "squad": 0
+    },
+    "squaddrop": {
+      "name": "Squad drop",
+      "damage": 0,
+      "mag": 1,
+      "refillSec": 45,
+      "pipGap": 1,
+      "burst": 1,
+      "burstGap": 0,
+      "pellets": 1,
+      "spread": 0,
+      "shotSpeed": 0,
+      "range": 0,
+      "splash": 0,
+      "vsGround": 0,
+      "vsAir": 0,
+      "vsCreep": 0,
+      "buildingMult": 0,
+      "toAimPoint": 0,
+      "proximity": 0,
+      "scatter": 0,
+      "mine": 0,
+      "lockSec": 0,
+      "turn": 0,
+      "smoke": 0,
+      "squad": 1
     }
   },
   "armor": {
@@ -283,6 +423,14 @@
     "lifeSec": 90,
     "maxPerPlayer": 4
   },
+  "smoke": {
+    "radius": 8,
+    "lifeSec": 6,
+    "damageMult": 0.6
+  },
+  "squadDrop": {
+    "size": 4
+  },
   "buildings": {
     "hpPerCubicMeter": 0.6,
     "minHp": 120,
@@ -300,7 +448,8 @@
   "aim": {
     "fireCone": 0.06,
     "tapMs": 220,
-    "deadZone": 0.3
+    "deadZone": 0.3,
+    "lockCos": 0.8
   },
   "camera": {
     "height": 96,
