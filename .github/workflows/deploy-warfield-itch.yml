@@ -84,6 +84,37 @@ jobs:
         if: steps.project.outputs.exists == 'true'
         run: npm ci
 
+      # Warfield's UI art (codex's sprite set) lives in R2 as warfield_assets.zip. The cache keys on
+      # the object's ETag, never the filename. Until the zip is uploaded the build ships without
+      # art and the HUD draws its code-drawn fallback.
+      - name: Get Warfield art ETag
+        id: art
+        if: steps.project.outputs.exists == 'true'
+        run: |
+          if head=$(curl -fsSI "https://pub-415572b047994ab8807f76b8462eda45.r2.dev/warfield_assets.zip"); then
+            etag=$(printf '%s' "$head" | grep -i '^etag:' | sed -E 's/[Ee][Tt][Aa][Gg]: *"?([^"\r]*)"?.*/\1/')
+            echo "etag=$etag" >> "$GITHUB_OUTPUT"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::warfield_assets.zip is not in R2 yet; building with the code-drawn HUD."
+          fi
+
+      - name: Cache Warfield art
+        if: steps.art.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/warfield.etag
+            prototypes/warfield/assets-src
+          key: warfield-art-${{ steps.art.outputs.etag }}
+
+      - name: Fetch and pack Warfield art
+        if: steps.art.outputs.present == 'true'
+        run: |
+          npm run fetch:assets warfield
+          npm run pack:assets warfield
+
       - name: Typecheck
         if: steps.project.outputs.exists == 'true'
         run: npm run typecheck

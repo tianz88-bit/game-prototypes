@@ -17,6 +17,7 @@ import { PropsView } from './props';
 import { streetMeshes } from './streets';
 import { FurnitureView } from './furniture';
 import { shapePath } from './shapes';
+import { onUiArt, uiTexture } from './uiArt';
 import { Fx } from './fx';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
@@ -203,6 +204,7 @@ export class WarScene {
     this.gunLine = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), guide('#ffffff'));
     (this.gunLine.material as THREE.MeshBasicMaterial).opacity *= 0.45;
     for (const m of [this.aimLine, this.aimRing, this.gunLine]) { m.renderOrder = 9; m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+    onUiArt(() => this.applyUiArt());
     for (let i = 0; i < MAX_PIPS; i++) {
       const bg = new THREE.Mesh(this.barGeo, this.barBg), fill = new THREE.Mesh(this.barGeo, this.barMat('#ffffff'));
       bg.renderOrder = 30; fill.renderOrder = 31;
@@ -424,6 +426,35 @@ export class WarScene {
       group.add(ring, fill, base, flag, badge);
       this.pointMarks.push({ ring, fill, flag, owner: -1, badge, tex, cv, key: '', name: p.name });
     }
+    this.applyUiArt();
+  }
+
+  /** Swaps codex's UI sprites onto the world-space guides once they load (health bars, aim line,
+   *  splash ring, capture-point floor rings). Until then, and without art, the flat shapes stay. */
+  private applyUiArt() {
+    const frame = uiTexture('unit-health-frame'), fill = uiTexture('unit-health-fill');
+    if (frame && !this.barBg.map) { this.barBg.map = frame; this.barBg.color.set('#ffffff'); this.barBg.opacity = 0.95; this.barBg.needsUpdate = true; }
+    if (fill) for (const m of this.barMats.values()) if (!m.map) { m.map = fill; m.needsUpdate = true; }
+    const line = uiTexture('aim-line-normal'), am = this.aimLine.material as THREE.MeshBasicMaterial;
+    if (line && !am.map) {
+      const t = line.clone();
+      t.wrapS = THREE.RepeatWrapping;
+      t.needsUpdate = true;
+      am.map = t; am.opacity = 0.85; am.needsUpdate = true;
+    }
+    const splash = uiTexture('tank-splash'), rm = this.aimRing.material as THREE.MeshBasicMaterial;
+    if (splash && !rm.map) {
+      this.aimRing.geometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+      rm.map = splash; rm.opacity = 0.9; rm.needsUpdate = true;
+    }
+    const floor = uiTexture('point-floor');
+    if (floor) for (const pm of this.pointMarks) {
+      const m = pm.ring.material as THREE.MeshBasicMaterial;
+      if (m.map) continue;
+      const r = (pm.ring.geometry as THREE.RingGeometry).parameters.outerRadius;
+      pm.ring.geometry = new THREE.PlaneGeometry(r * 2, r * 2);
+      m.map = floor; m.depthWrite = false; m.needsUpdate = true;
+    }
   }
 
   // ------------------------------------------------------------------ units
@@ -524,6 +555,8 @@ export class WarScene {
     this.aimLine.position.set((a.x0 + a.x1) / 2, 0.15, (a.y0 + a.y1) / 2);
     this.aimLine.rotation.y = -Math.atan2(dy, dx);
     this.aimLine.scale.set(Math.max(0.1, len - (a.splash || 0)), 1, 0.5);
+    const lineMap = (this.aimLine.material as THREE.MeshBasicMaterial).map;
+    if (lineMap) lineMap.repeat.x = Math.max(0.1, len - (a.splash || 0)) / 6;
     (this.aimLine.material as THREE.MeshBasicMaterial).color.set(col);
     this.aimRing.visible = a.splash > 0;
     this.aimRing.position.set(a.x1, 0.15, a.y1);
@@ -612,7 +645,7 @@ export class WarScene {
 
   private barMat(color: string): THREE.MeshBasicMaterial {
     let m = this.barMats.get(color);
-    if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false }); this.barMats.set(color, m); }
+    if (!m) { m = new THREE.MeshBasicMaterial({ color, map: uiTexture('unit-health-fill'), transparent: true, depthTest: false, depthWrite: false }); this.barMats.set(color, m); }
     return m;
   }
 
