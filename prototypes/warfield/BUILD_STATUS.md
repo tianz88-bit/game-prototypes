@@ -1,5 +1,8 @@
 ## Current milestone
 
+Latest (6 Dec 2026, owner: limit mines per player, oldest despawns): the mine cap now counts per
+player across lives instead of per vehicle.
+
 Latest (6 Dec 2026, owner: balance the other vehicles like Battlefield too, align roads and bridges,
 raise regen so a tactical retreat makes sense): every vehicle weapon now kills in Battlefield-like
 hit counts with Battlefield-like reloads, regen is 4x faster, and Riverside's cross streets run
@@ -50,6 +53,12 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Mines capped per player (6 Dec 2026): each player keeps at most `mines.maxPerPlayer` (6, the
+  old per-vehicle value, renamed from `maxPerVehicle`) across all their lives; laying one more
+  removes that player's oldest. Before, the cap was per vehicle, so every respawn started a fresh
+  6 while the old mines (90 s life) stayed out. Mines now record the laying player; kill credit
+  still goes to the laying vehicle. Sim test covers the cap across a respawn and that other
+  players' mines are untouched.
 - Battlefield balance for every vehicle (6 Dec 2026, owner chose "Battlefield hits + Battlefield
   reloads"). Direct hits to kill, front armour unless noted (tune.json `vsGround` / `vsAir`, which
   change vehicle damage only; buildings and infantry are unchanged):
@@ -421,6 +430,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- The mine cap stays at 6 per player (unchanged number). Lower it if minefields still dominate;
+  mines were the top killer in bot wars before the Battlefield balance.
 - Bots never retreat, so they get little from the faster regen. Teach them to pull back when low
   (and to avoid enemy mines)? BRIEF.md does not cover bot tactics at this level.
 - BRIEF.md may need to record the Battlefield-reference balance and the retreat-and-regen loop as
