@@ -1,5 +1,9 @@
 ## Current milestone
 
+Latest (6 Dec 2026, owner playtest: tank shells weak, vehicles always point at 0 degrees, river
+and bridge look the same, buildings on roads): Battlefield-style tank cannon damage and three
+bug fixes (idle turret, hidden water, buildings on streets).
+
 Scope step 3 (BRIEF.md v5/v6) is built: destructible environment and level design on all 8
 districts, perks and alternate shapes, XP progression, and the 8 commanders, plus a polish pass.
 Earlier this session: a mobile performance pass and the switch to 8v8 (PR #688). Then, after a
@@ -41,6 +45,23 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Playtest fixes (6 Dec 2026):
+  - Tank cannon vs vehicles now kills a tank in 5 hits from the front, 4 from the side and 3 from
+    the rear (owner: "reference Battlefield"). Only the cannon's `vsGround` changed (1 to 6);
+    its damage to buildings and infantry is unchanged.
+  - Idle turret: on touch, with no aim and no move input, the aim point defaulted to 20 m due
+    east, so turrets (and a heli's whole body) swung to 0 degrees whenever the sticks were let
+    go. It now holds its current bearing.
+  - Water was never visible: it was drawn at 0.06 m, under the district floor and embankment
+    ground (tops up to 0.24 m), so Riverside's river and Harbor's sea showed as stone. Water now
+    sits at 0.26 m and is a clearer, still muted blue. Riverside's bridges have a dark asphalt
+    deck with light railings so they read against the stone embankments.
+  - Buildings on streets: Harbor (11, containers and a crane on the x=90 street), Riverside (4
+    east-bank buildings across the cross streets), Suburbs (3 slivers). The map builder now
+    trims a building that clips a street back to the kerb and drops one that stands on it;
+    Riverside's east bank is laid out per block and Harbor's crane moved off the street. The
+    Civic Plaza obelisk is exempt (it splits the Ceremonial Axis on purpose).
+  - Sim tests: no building on any district's streets; tank kill counts 5 / 4 / 3.
 - Dense-area frame rate (6 Dec 2026): building chunks are now drawn highest first, so the tall
   storeys nearest the top-down camera fill the depth buffer before the storeys and streets they
   hide, and the GPU skips shading those hidden pixels. Measured in the headless browser (best of
@@ -318,6 +339,10 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Battlefield damage through `vsGround`, not `damage`: the cannon's per-shell damage also drives
+  building and infantry damage, which were not part of the request.
+- Streets are kept clear by one rule in the map builder rather than hand-moving each building, so
+  future district edits cannot put a building on a road (and a test guards it).
 - Dense views are fill-rate bound (the phone not heating up and the drops tracking building
   density point there; buildings were 50 to 63% of a dense view's cost). Cheapest fix first:
   draw order, which changes no pixels. Building outlines stay on Low for now because they carry
@@ -361,6 +386,13 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
+- Riverside's bridges (y 42 to 54 and 138 to 150) do not line up with the cross streets (y 40 and
+  120), so roads meet the river beside the bridges. Align them? That moves the chokepoints, a
+  level-design change. BRIEF.md may need to say how bridges relate to the street grid.
+- Cannon splash on vehicles is still half a direct hit (now about 405 front-armour damage from a
+  near miss). Battlefield splash on armour is smaller; lower it if near misses feel too strong.
+- The AT missile (320 damage, vsGround 1) is still about 17 front hits on a tank. Rebalance it
+  to Battlefield numbers too?
 - Turn building outlines off on Low quality for more frame rate in dense areas (about 14% in
   the headless measurement), at the cost of a flatter look on Low? Owner's call.
 - The frame-rate readout is on for everyone in every build, not just debug (owner request). Hide
@@ -468,6 +500,8 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
+- Owner playtests: tank fights (5 front hits), the idle turret holding its aim, Riverside and
+  Harbor water. Report fps and scale in dense areas with the readout.
 - Owner plays the dense areas (Downtown core) on the phone on Low and reports the readout,
   including the `scale` value during drops. If it is still low, decide on building outlines on
   Low.

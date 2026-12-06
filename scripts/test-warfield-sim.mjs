@@ -555,5 +555,37 @@ test('tick rate: the 60 Hz offline world moves, reloads and times like the 20 Hz
   assert.equal(a.respawn, b.respawn);
 });
 
+test('streets: no building stands on a street (the Civic Plaza obelisk is the one placed there on purpose)', () => {
+  const ov = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+  for (let d = 0; d < DISTRICTS.length; d++) {
+    const map = buildMap(d, (d + 1) % DISTRICTS.length);
+    map.buildings.forEach((b, i) => assert.equal(b.id, i, 'ids stay dense'));
+    for (const b of map.buildings) {
+      if (b.kind !== 'building') continue;
+      const hits = map.layout.streets.filter((s) => ov(b, s) > 0.01);
+      const obelisk = DISTRICTS[b.district] === 'Civic Plaza' && b.x1 - b.x0 === 4 && b.y1 - b.y0 === 4 && b.h === 18;
+      assert.ok(hits.length === 0 || obelisk, `${DISTRICTS[b.district]}: building ${b.id} [${b.x0},${b.y0}-${b.x1},${b.y1}] on a street`);
+    }
+  }
+});
+
+test('tank cannon kills a tank like Battlefield: 5 hits front, 4 side, 3 rear', () => {
+  const hits = (dir) => {
+    const w = new World(31);
+    const a = w.addPlayer('A', false, 1), b = w.addPlayer('B', false, 2);
+    for (let i = 0; i < 5 && !(a.vehicle && b.vehicle); i++) w.step();
+    const shooter = w.vehicles.get(a.vehicle), v = w.vehicles.get(b.vehicle);
+    assert.equal(v.type, 'tank');
+    v.heading = 0;
+    const W = weapon('cannon');
+    let n = 0;
+    while (w.vehicles.has(v.id) && n < 50) { w.damageVehicle(v, W.damage * W.vsGround, shooter.id, ...dir); n++; }
+    return n;
+  };
+  assert.equal(hits([-1, 0]), 5, 'front');
+  assert.equal(hits([0, 1]), 4, 'side');
+  assert.equal(hits([1, 0]), 3, 'rear');
+});
+
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }
 console.log('Warfield sim: all tests passed');
