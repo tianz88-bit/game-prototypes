@@ -66,3 +66,12 @@ export function loadCommander(): number {
 export function saveCommander(k: number) {
   write({ commander: k });
 }
+
+/** Whether the controls hint has been shown once (it shows in the first game only). */
+export function loadHinted(): boolean {
+  return read().hinted === true;
+}
+
+export function saveHinted() {
+  write({ hinted: true });
+}

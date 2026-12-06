@@ -12,7 +12,7 @@ import { bindDevices, drainActions, intents } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, serverUrl } from './net/client';
 import { mountDebugPanel, type PerfStats } from './debug/panel';
-import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings } from './save';
+import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings, loadHinted, saveHinted } from './save';
 import { COMMANDER_COUNT, loadoutStats } from '../sim/commanders';
 import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { sfx } from './audio/sfx';
@@ -48,6 +48,7 @@ bakeRubble(renderer);
 
 const scene = new WarScene();
 const hud = new Hud();
+if (!loadHinted()) { hud.showHint(); saveHinted(); }
 const params = new URLSearchParams(location.search);
 let choice = loadChoice();
 const progress = loadProgress();
@@ -224,7 +225,6 @@ function perfTick(now: number, frameMs: number) {
   perf.worstMs = Math.round(perfWorst);
   perf.hitchesPerSec = Math.round((perfHitches / sec) * 10) / 10;
   perfWorst = 0; perfHitches = 0;
-  hud.setPerf(`${perf.fps} fps · worst ${perf.worstMs} ms · ${perf.hitchesPerSec} hitches/s · scale ${worldScale.toFixed(1)}`);
   perf.renderScale = worldScale;
   perf.hudRedrawsPerSec = Math.round((hud.redraws - perfRedraws) / sec);
   perf.drawCalls = renderer.info.render.calls;
@@ -262,8 +262,8 @@ function adaptResolution(frameMs: number, dt: number, now: number) {
 const fireQueue: string[] = [];
 /** After a trigger, the turret keeps aiming at the released point until the shot can leave. */
 let aimLock: { x: number; y: number; until: number } | null = null;
-/** The world point the dragged aim stick points at (what a release fires at); `locked` when aim
- *  assist snapped it onto a target. */
+/** The world point the dragged aim stick points at (what a release fires at). `locked` is always
+ *  false now that aim snapping is gone (owner, 6 Dec 2026); the scene still accepts it. */
 let stickAim: { x: number; y: number; locked: boolean } | null = null;
 let myStats: { key: string; st: VehicleStats } | null = null;
 
@@ -279,24 +279,6 @@ function myWeapons(me: VVehicle): [WeaponStats & { key: WeaponKey }, WeaponStats
 function stickReach(W: WeaponStats, mag: number): number {
   const dz = TUNE.aim.deadZone;
   return W.toAimPoint ? Math.max(6, W.range * Math.min(1, Math.max(0.1, (mag - dz) / (1 - dz)))) : W.range;
-}
-
-/** Light aim assist: the enemy the weapon can hurt nearest the stick's line (within
- *  TUNE.aim.assistRad, in range; aimed weapons only when it is within TUNE.aim.assistReach of the
- *  stick's throw). Infantry count as a little further off the line than vehicles. */
-function assistTarget(me: VVehicle, W: WeaponStats, ang: number, reach: number, st: GameState | null, snap: Snapshot | null): { x: number; y: number } | null {
-  if (!st || !snap || W.mine) return null;
-  let best: { x: number; y: number } | null = null, bc = TUNE.aim.assistRad;
-  const consider = (x: number, y: number, penalty: number) => {
-    const d = Math.hypot(x - me.x, y - me.y);
-    if (d > W.range || d < 3) return;
-    if (W.toAimPoint && Math.abs(d - reach) > TUNE.aim.assistReach) return;
-    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(y - me.y, x - me.x) - ang), Math.cos(Math.atan2(y - me.y, x - me.x) - ang))) * penalty;
-    if (off < bc) { bc = off; best = { x, y }; }
-  };
-  for (const v of snap.vehicles) if (v.side !== st.me.side && (v.type === 'heli' ? W.vsAir : W.vsGround) > 0) consider(v.x, v.y, 1);
-  if (W.vsCreep > 0) for (const c of snap.creeps) if (c.side !== st.me.side) consider(c.x, c.y, 1.5);
-  return best;
 }
 
 /** A tap: the nearest enemy infantry the weapon can hurt in range, else the nearest enemy vehicle it can hurt. */
@@ -342,9 +324,7 @@ function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: n
       const W = myWeapons(me)[intents.aimSlot];
       const reach = stickReach(W, intents.aimMag);
       ax = meX + d.x * reach; ay = meY + d.y * reach;
-      const lock = assistTarget(me, W, Math.atan2(d.y, d.x), reach, st, snap);
-      if (lock) { ax = lock.x; ay = lock.y; }
-      stickAim = { x: ax, y: ay, locked: !!lock };
+      stickAim = { x: ax, y: ay, locked: false };
     } else if (aimLock && now < aimLock.until) { ax = aimLock.x; ay = aimLock.y; }
     else if (Math.hypot(mv.x, mv.y) > 0.1) { ax = meX + mv.x * 20; ay = meY + mv.y * 20; }
   } else if (intents.aimScreen) {

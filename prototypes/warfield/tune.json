@@ -300,8 +300,6 @@
   },
   "aim": {
     "fireCone": 0.06,
-    "assistRad": 0.12,
-    "assistReach": 10,
     "tapMs": 220,
     "deadZone": 0.3
   },

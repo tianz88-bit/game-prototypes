@@ -67,6 +67,8 @@ export class Hud {
   private buttons: { r: Rect; a: string }[] = [];
   private panel: Rect | null = null;
   private hintUntil = 0;
+  /** Shows the controls hint for 10 s (only in the player's first game). */
+  showHint() { this.hintUntil = performance.now() + 10000; }
   private introUntil = 0;
   private feed: FeedLine[] = [];
   private toasts: Toast[] = [];
@@ -80,8 +82,6 @@ export class Hud {
   private fallen = new Set<number>();
   status = '';
   /** Frame-rate readout, always shown next to the version stamp (owner request, 6 Dec 2026). */
-  private perfText = '';
-  setPerf(t: string) { if (t !== this.perfText) { this.perfText = t; this.dirty = true; } }
   menuOpen = false;
   helpOpen = false;
   settings: HudSettings = { sound: true, quality: 'high' };
@@ -163,7 +163,6 @@ export class Hud {
     this.deadParts = [new THREE.Mesh(deadRing, flat('#ffffff', 0.3)), new THREE.Mesh(deadRing, flat('#ffffff', 0.3))];
     for (const m of [...this.stickParts, ...this.deadParts]) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
     this.scene.add(this.dots, ...this.stickParts, ...this.deadParts);
-    this.hintUntil = performance.now() + 10000;
     // Codex's UI sprites, when the art is present; until each loads the code-drawn HUD shows.
     onUiArt(() => { this.dirty = true; this.stickArt(); });
     loadUiArt();
@@ -254,7 +253,7 @@ export class Hud {
     this.dirty = true;
     if (e.killer === st.me.player) this.killMarks.push({ x: e.x, y: e.y, h: e.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 2, at: now });
     this.feed.push({ born: now, y: -1, parts: [{ t: e.killer === st.me.player ? 'You' : killer, c: SIDE_COL[ks] }, { t: ' destroyed ', c: 'rgba(255,255,255,0.75)' }, { t: e.victim === st.me.player ? 'you' : victim, c: SIDE_COL[e.side] }], until: now + 6000, mine });
-    if (this.feed.length > 5) this.feed.shift();
+    if (this.feed.length > 3) this.feed.shift();
     if (e.victim === st.me.player) this.killedBy = killerV ? `${SIDE_SHORT[ks]} ${VEHICLE_NAMES[killerV.type]}` : `${SIDE_SHORT[ks]} infantry`;
     else if (e.killer === st.me.player) this.toast(`You destroyed a ${victim}`, '#ffe14d');
   }
@@ -304,13 +303,6 @@ export class Hud {
     c.textAlign = 'left';
     c.textBaseline = 'top';
     c.fillText(VERSION_STAMP, 4, 3);
-    if (this.perfText) {
-      const x = 4 + c.measureText(VERSION_STAMP).width + 8;
-      c.lineWidth = 2.5; c.strokeStyle = 'rgba(0,0,0,0.55)';
-      c.strokeText(this.perfText, x, 3);
-      c.fillStyle = 'rgba(255,255,255,0.85)';
-      c.fillText(this.perfText, x, 3);
-    }
 
     const top = small ? 16 : 8, mid = W / 2;
     const menuBtn = small ? { x: W - 44, y: top + 86, w: 36, h: 28 } : { x: W - 44, y: top, w: 36, h: 30 };
@@ -378,9 +370,6 @@ export class Hud {
       this.badge(mid + (i - 2) * 34, top + 14, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', 12, ps.contested, ps.progress);
       this.captureRing(i, mid + (i - 2) * 34, top + 14, 12, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
     }
-    const youSide = `You: ${SIDE_NAMES[st.me.side]}`;
-    this.macro(st, map, small ? 8 : 12, top + (small ? 86 : 40), small);
-    this.xpBar(small ? 8 : 12, top + (small ? 86 : 40) + 30);
     const vs = `${districtName(map.districts[0])} vs ${districtName(map.districts[1])}`;
     if (hasUi('district-plate')) {
       c.font = '600 12px system-ui, sans-serif';
@@ -388,7 +377,6 @@ export class Hud {
       nine(c, 'district-plate', mid - pw / 2, top + 31, pw, 20);
     }
     this.label(mid, top + 34, vs, 12, '#ffe9a8', 'center');
-    this.label(mid, small ? H - 14 : top + 50, `${youSide} · ${st.online ? `online · ${st.humans[1] + st.humans[2]} ${st.humans[1] + st.humans[2] === 1 ? 'player' : 'players'}` : 'offline (bots)'}`, 11, 'rgba(255,255,255,0.75)', 'center');
 
     // Menu button.
     this.iconButton(menuBtn, this.menuOpen);
@@ -404,7 +392,7 @@ export class Hud {
     // Lines slide in from the right, glide up as older ones leave, and fade out.
     let fy = fy0;
     this.feed = this.feed.filter((f) => f.until > now);
-    for (const f of this.feed.slice(small ? -3 : -5)) {
+    for (const f of this.feed.slice(-3)) {
       if (now - f.born < 240) this.busy = true; // slide-in only; the glide and fade run at the idle rate
       f.y = f.y < 0 ? fy : f.y + (fy - f.y) * follow(this.dt, 14);
       const ain = easeOut((now - f.born) / 240);
@@ -552,7 +540,6 @@ export class Hud {
         this.card(r, SHORT[t], '', t === st.me.choice, true, `class-${t}`);
         this.buttons.push({ r, a: `choose:${i}` });
       });
-      this.label(W - 8, y + bh + 4, 'next spawn', 10, 'rgba(255,255,255,0.6)', 'right');
     }
 
     // Battle intro: names the fight and the goal, fades out; play continues underneath.
@@ -683,7 +670,7 @@ export class Hud {
     this.helpOpen = this.ov.kind === 'help';
     if (this.ov.kind === 'commander') this.drawCommanders(st, small);
     else if (this.ov.kind === 'loadout') this.drawLoadout(st, small);
-    else this.drawMenu(touch, small);
+    else this.drawMenu(st, touch, small);
     this.helpOpen = help;
     if (!open) { this.buttons.length = n; this.panel = null; }
     c.restore();
@@ -836,7 +823,7 @@ export class Hud {
     this.buttons.push({ r: { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, a: 'altstick' });
   }
 
-  private drawMenu(touch: boolean, small: boolean) {
+  private drawMenu(st: GameState, touch: boolean, small: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
     const pw = Math.min(340, W - 32);
     const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help'];
@@ -850,7 +837,9 @@ export class Hud {
       'Tank beats ground · Heli beats tanks · AA beats helis',
       'APC shreds infantry. Shoot buildings to open lanes.',
     ];
-    const ph = this.helpOpen ? 84 + (helpLines.length + rules.length) * 18 + 58 : 84 + rows.length * 50;
+    // The campaign map and your level live here rather than on the battle screen (owner, 6 Dec 2026).
+    const extra = this.helpOpen ? 0 : 58;
+    const ph = this.helpOpen ? 84 + (helpLines.length + rules.length) * 18 + 58 : 84 + extra + rows.length * 50;
     const p = { x: (W - pw) / 2, y: Math.max(8, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
     this.panelBg(p, 0.92);
@@ -866,6 +855,12 @@ export class Hud {
       this.buttons.push({ r, a: 'help' });
       return;
     }
+    if (this.map) {
+      const tw = TERRITORIES * 20 + (TERRITORIES - 1) * 2; // the tiles at 20 px with 2 px gaps
+      this.macro(st, this.map, p.x + Math.max(16, (p.w - tw) / 2), y - 4, false);
+    }
+    this.xpBar(p.x + Math.max(16, (p.w - 120) / 2), y + 26);
+    y += extra;
     const text: Record<string, string> = {
       resume: 'Resume',
       loadout: 'Loadout: perks and shapes',

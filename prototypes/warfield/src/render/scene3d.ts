@@ -66,7 +66,7 @@ const WFX: Record<WeaponKey, { from: VehicleType; color: string; scale: number; 
 const MAX_MINES = 96, MAX_PIPS = 6;
 /** The aim guide while an aim stick is dragged: from your vehicle to where the shot goes. */
 /** A dragged aim stick: from (x0, y0) to the aim point; `turret` the angle the gun points now (a
- *  fainter line shows it catching up); `locked` when aim assist snapped onto a target. */
+ *  fainter line shows it catching up). */
 export interface Aiming { x0: number; y0: number; x1: number; y1: number; slot: 0 | 1; splash: number; turret: number; locked: boolean }
 
 interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
@@ -125,7 +125,8 @@ export class WarScene {
   private readonly tmpC = new THREE.Color();
   private revealTex: THREE.CanvasTexture | null = null;
   private water: THREE.ShaderMaterial | null = null;
-  private meRing: THREE.Mesh;
+  /** The vehicle currently wearing the player-yellow outline. */
+  private outlined = -1;
   private camPos = new THREE.Vector3(160, 60, 126);
   private camLook = new THREE.Vector3(160, 0, 96);
   private shake = 0;
@@ -135,6 +136,8 @@ export class WarScene {
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly unitMat = toonMat({ vertexColors: true });
   private readonly unitLine = outlineMat('#121418', 0.15);
+  /** Your own vehicle's outline: player yellow and a little thicker, in place of the old ground ring. */
+  private readonly meLine = outlineMat('#ffe14d', 0.24);
   /** Soft contact shadow under every vehicle (also the only shadow on Low graphics). */
   private readonly blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.55 });
@@ -191,9 +194,6 @@ export class WarScene {
     this.tracerLines.frustumCulled = false;
     this.scene.add(this.tracerLines);
 
-    // Drawn over everything, so your vehicle stays findable behind tall buildings.
-    this.meRing = new THREE.Mesh(new THREE.RingGeometry(3.7, 4.4, 40), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.9, depthTest: false }));
-    this.meRing.renderOrder = 10;
     this.mineMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 0.8, 0.3, 12), new THREE.MeshBasicMaterial({ color: '#ffffff' }), MAX_MINES);
     this.mineMesh.count = 0;
     this.mineMesh.frustumCulled = false;
@@ -213,9 +213,6 @@ export class WarScene {
     }
     this.ammoBar.visible = false;
     this.scene.add(this.ammoBar);
-    this.meRing.rotation.x = -Math.PI / 2;
-    this.meRing.visible = false;
-    this.scene.add(this.meRing);
   }
 
   /** Build every vehicle model and compile every shader now, so nothing is built mid-fight. */
@@ -250,7 +247,7 @@ export class WarScene {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
         const mat = o.material as THREE.Material;
-        if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.water) mat.dispose();
+        if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.meLine && mat !== this.water) mat.dispose();
       });
       this.buildings?.dispose();
       this.props?.dispose();
@@ -847,9 +844,22 @@ export class WarScene {
     this.moveCamera(dt, focus, aim);
   }
 
+  /** Gives your vehicle the yellow outline and returns any other to the dark one. A vehicle that
+   *  is rebuilt (respawn, new type) gets the dark outline, so check it again each frame. */
+  private setOutlined(id: number) {
+    const paint = (vid: number, mat: THREE.Material) => {
+      this.vehicles.get(vid)?.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && (m.material === this.unitLine || m.material === this.meLine)) m.material = mat;
+      });
+    };
+    if (this.outlined !== id) { paint(this.outlined, this.unitLine); this.outlined = id; }
+    paint(id, this.meLine);
+  }
+
   private drawUnits(snap: Snapshot, myVehicle: number, dt: number, focus: { x: number; y: number }) {
     const seen = new Set<number>();
-    this.meRing.visible = false;
+    this.setOutlined(myVehicle);
     const near = (x: number, y: number) => Math.abs(x - focus.x) < 80 && Math.abs(y - focus.y) < 60;
     for (const v of snap.vehicles) {
       seen.add(v.id);
@@ -916,11 +926,6 @@ export class WarScene {
         m.boost = 0.05;
         const back = stats(v.type).radius;
         this.fx.puff(v.x - Math.cos(v.heading) * back, air ? (stats('heli').altitude ?? 14) : 1.2, v.y - Math.sin(v.heading) * back, 0, 0.5, 0, { col: '#ff9a3c', life: 0.4, s0: 0.5, s1: 1, drag: 1, heat: 1 });
-      }
-      if (v.id === myVehicle) {
-        this.meRing.visible = true;
-        this.meRing.position.set(v.x, 0.3, v.y);
-        this.meRing.scale.setScalar(UNIT_SCALE * (1 + Math.sin(this.time * 5) * 0.05));
       }
     }
     for (const id of [...this.vehicles.keys()]) if (!seen.has(id)) this.dropVehicle(id);
