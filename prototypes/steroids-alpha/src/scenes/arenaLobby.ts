@@ -31,6 +31,8 @@ export class ArenaLobbyScene extends Phaser.Scene {
   private texts: Phaser.GameObjects.Text[] = [];
   private used = 0;
   private buttons: Button[] = [];
+  /** Tonight's results (server GET /arena/results): the last match and the 24-hour leaderboard. */
+  private results: { latest: { winner: number; kills_crimson: number; kills_azure: number; mvp: string }[]; leaders: { name: string; wins: number; kills: number; matches: number }[] } | null = null;
 
   constructor() {
     super('arena-lobby');
@@ -47,7 +49,13 @@ export class ArenaLobbyScene extends Phaser.Scene {
       this.disconnect();
     });
     this.connect();
+    this.loadResults();
     intents.drainTaps();
+  }
+
+  private loadResults(): void {
+    this.results = null;
+    void fetch(`${serverOrigin().replace(/^ws/, 'http')}/arena/results`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && Array.isArray(j.latest) && Array.isArray(j.leaders)) this.results = j; }).catch(() => {});
   }
 
   private build(): void {
@@ -143,7 +151,7 @@ export class ArenaLobbyScene extends Phaser.Scene {
 
   private drawLobby(v: LobbyView, w: number, _h: number, left: number, top: number, pw: number, _ph: number, small: boolean, bottom: number): void {
     const g = this.g, me = v.pilots.find((p) => p.id === v.you), host = v.host === v.you;
-    const colTop = top + (small ? 52 : 78), rowH = small ? 21 : 30, gap = 16, colW = (pw - 40 - gap) / 2;
+    const colTop = top + (small ? 50 : 78), rowH = small ? 19 : 30, gap = 16, colW = (pw - 40 - gap) / 2;
     SIDES.forEach((s, i) => {
       const x = left + 20 + i * (colW + gap), cx = x + colW / 2;
       const members = v.pilots.filter((p) => p.side === s.side);
@@ -160,7 +168,7 @@ export class ArenaLobbyScene extends Phaser.Scene {
       else this.label(cx, yb, 'FULL', small ? 11 : 13, metal.muted);
     });
     // Host's choice: bots fill the empty seats on the smaller side.
-    const rowY = colTop + (small ? 22 : 30) + rowH * v.size + (small ? 50 : 70);
+    const rowY = colTop + (small ? 22 : 30) + rowH * v.size + (small ? 44 : 70);
     const boxX = left + 26, box = small ? 16 : 20;
     g.lineStyle(2, host ? metal.light : metal.seam, 1).strokeRect(boxX, rowY - box / 2, box, box);
     if (v.bots) { g.fillStyle(host ? 0x7dffb0 : 0x4e8a6a, 1).fillRect(boxX + 4, rowY - box / 2 + 4, box - 8, box - 8); }
@@ -168,7 +176,17 @@ export class ArenaLobbyScene extends Phaser.Scene {
     if (host && !v.starting) this.buttons.push({ id: 'bots', x: boxX + 150, y: rowY, w: 320, h: Math.max(34, box + 12) });
     // Countdown or what is missing.
     const status = v.starting ? 'Starting the match…' : v.left >= 0 ? `Match starts in ${v.left}s` : v.bots ? 'Waiting…' : 'Waiting: each side needs a pilot (or the host turns bots on)';
-    this.label(w / 2, Math.min(bottom - (small ? 14 : 22), rowY + (small ? 26 : 40)), v.notice || status, small ? 13 : 17, v.left >= 0 && v.left <= 5 ? '#ff8a80' : '#ffd98a');
+    const statusY = Math.min(bottom - (small ? 34 : 56), rowY + (small ? 26 : 40));
+    this.label(w / 2, statusY, v.notice || status, small ? 13 : 17, v.left >= 0 && v.left <= 5 ? '#ff8a80' : '#ffd98a');
+    // Tonight (last 24 hours): the latest result and the top pilots by wins, then kills.
+    const res = this.results;
+    if (res && (res.latest.length || res.leaders.length)) {
+      const last = res.latest[0];
+      const lastLine = last ? `Last match: ${last.winner === 1 ? 'Crimson won' : last.winner === 2 ? 'Azure won' : 'Draw'} ${last.kills_crimson}-${last.kills_azure}${last.mvp ? ` · MVP ${last.mvp}` : ''}` : '';
+      const top = res.leaders.slice(0, small ? 3 : 5).map((p, i) => `${i + 1}. ${p.name} ${p.wins}W ${p.kills}K`).join('   ');
+      this.label(w / 2, statusY + (small ? 17 : 28), lastLine, small ? 10 : 12, metal.muted);
+      if (top) this.label(w / 2, statusY + (small ? 30 : 46), `TONIGHT  ${top}`, small ? 10 : 12, '#c9d6e2');
+    }
   }
 
   private handleInput(): void {

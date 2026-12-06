@@ -12,6 +12,8 @@ export interface Save {
   mobileSteer?: 'marker' | 'craft';
   /** Sound effects off (owner, 4 December 2026: sound is on by default; Settings or M toggles it). */
   muted?: boolean;
+  /** The "what's new" card last shown (owner, 6 December 2026): shown once per update. */
+  newsSeen?: string;
   /** Phone FIRE button (owner, 6 December 2026): hold (default), toggle on/off, or auto when aim help has a target. */
   fireMode?: 'hold' | 'toggle' | 'auto';
   /** PC key hints in the bottom-left corner during flight (default on). */

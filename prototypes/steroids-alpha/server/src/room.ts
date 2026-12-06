@@ -392,6 +392,9 @@ export class Room {
   /** Progression a destroyed Arena pilot keeps for the respawn (level, cards, chassis). */
   private arenaKeep = new Map<number, Partial<ShipState>>();
 
+  /** Called once when a match ends (the Durable Object saves it). */
+  onArenaResult: ((r: { match: string; seconds: number; winner: number; kills: number[]; mvp: string; pilots: { name: string; side: number; kills: number; deaths: number; damage: number; bot: boolean }[] }) => void) | null = null;
+
   get isArena(): boolean {
     return !!this.arena;
   }
@@ -480,6 +483,8 @@ export class Room {
     this.arenaSeconds = this.tune.arena.roundSeconds;
     this.holdArenaFire(true);
     this.setArenaPhase('over', this.tune.arena.overSeconds);
+    const f = this.arenaFrame();
+    this.onArenaResult?.({ match: this.arena?.match ?? '', seconds: f.seconds, winner: f.winner, kills: f.kills, mvp: f.pilots.find((p) => p.id === f.mvp)?.name ?? '', pilots: f.pilots.map(({ name, side, kills, deaths, damage, bot }) => ({ name, side, kills, deaths, damage, bot })) });
   }
 
   /** The match is done: everyone back to the lobby, the room closes and takes no one else. */
