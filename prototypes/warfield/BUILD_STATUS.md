@@ -1,6 +1,10 @@
 ## Current milestone
 
-Latest (6 Dec 2026, owner: limit mines per player, oldest despawns): the mine cap now counts per
+Latest (6 Dec 2026, owner: set the mine cap to 4, and give codex a UI asset list): each player
+keeps at most 4 mines across lives (was 6). A 32-item UI asset list went to codex in the Warfield
+art thread; nothing is implemented until Tian approves an asset set.
+
+Earlier (6 Dec 2026, owner: limit mines per player, oldest despawns): the mine cap now counts per
 player across lives instead of per vehicle.
 
 Latest (6 Dec 2026, owner: balance the other vehicles like Battlefield too, align roads and bridges,
@@ -53,6 +57,13 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Mine cap 4 (6 Dec 2026, owner request): `mines.maxPerPlayer` 6 to 4 in `tune.json`. No code
+  change; the per-player cap test reads the tuned value.
+- UI asset list for codex (6 Dec 2026): sent in the Warfield art thread. Covers the top bar,
+  vehicle and weapon HUD, right-side buttons, touch sticks, minimap, feeds and banners, menus and
+  screens, the 8 commander portraits and in-world markers. Delivery contract: 2x PNG with alpha,
+  9-slice insets stated, neutral art tinted to team colours, uploaded by Tian to R2 under
+  `loose/ui/`, never committed.
 - Mines capped per player (6 Dec 2026): each player keeps at most `mines.maxPerPlayer` (6, the
   old per-vehicle value, renamed from `maxPerVehicle`) across all their lives; laying one more
   removes that player's oldest. Before, the cap was per vehicle, so every respawn started a fresh
@@ -430,8 +441,8 @@ Brief history kept from the owner's notes:
 
 ## Open questions
 
-- The mine cap stays at 6 per player (unchanged number). Lower it if minefields still dominate;
-  mines were the top killer in bot wars before the Battlefield balance.
+- Which UI assets should codex concept first? Waiting on Tian; the HUD keeps its code-drawn
+  placeholders until an asset set is approved. BRIEF.md does not cover UI art.
 - Bots never retreat, so they get little from the faster regen. Teach them to pull back when low
   (and to avoid enemy mines)? BRIEF.md does not cover bot tactics at this level.
 - BRIEF.md may need to record the Battlefield-reference balance and the retreat-and-regen loop as
