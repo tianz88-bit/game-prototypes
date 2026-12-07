@@ -47,13 +47,13 @@ function parts(scene:Phaser.Scene):boolean{
     for(const y of [14,76]){c.fillStyle='#17242d';c.fillRect(35,y-5,52,10);bolts([[41,y],[80,y]]);}
   });
   paint('crate',2,()=>{
-    c.fillStyle='#0d161c';c.fillRect(9,25,110,65);
-    metal(10,20,108,63,'#596064','#293840');
-    c.fillStyle='#687178';c.fillRect(13,20,102,5);
-    c.fillStyle='#212c33';c.fillRect(19,33,90,43);
-    for(const x of [24,55,86]){metal(x,36,18,34,'#43565f','#2b3d48');}
-    bolts([[16,28],[112,28],[16,78],[112,78]]);
-    c.fillStyle='#899e9d';c.fillRect(50,57,27,3);
+    c.fillStyle='#0d161c';c.fillRect(10,16,110,67);
+    metal(9,14,109,63,'#59666b','#36454d');
+    c.fillStyle='#78888c';c.fillRect(12,15,103,3);c.fillRect(10,18,3,54);
+    c.fillStyle='#203039';c.fillRect(18,22,91,46);
+    for(const x of [23,53,83])metal(x,25,20,40,'#50626b','#3d4f57');
+    bolts([[17,22],[110,22],[17,68],[110,68]]);
+    c.fillStyle='#a4aaa1';c.fillRect(51,39,25,3);
   });
   paint('grate',3,()=>{
     metal(0,0,128,96,'#4b5a61','#37444c');
@@ -68,27 +68,36 @@ function parts(scene:Phaser.Scene):boolean{
   return true;
 }
 
-export function hangarStructure(scene:Phaser.Scene,w:number,h:number,x:number,roof:number,floor:number):void{
+export function hangarStructure(scene:Phaser.Scene,w:number,h:number,x:number,y:number,padW:number,padH:number):void{
   if(!parts(scene))return;
-  const wallH=Math.max(80,floor-roof),wallW=Math.max(98,wallH*.70);
-  const wallTop=Math.max(0,roof-wallH*.43),bottom=Math.min(h,floor+wallH*.10);
-  for(let px=wallW/2;px<w+wallW/2;px+=wallW){
-    scene.add.image(px,(wallTop+bottom)/2,key,'wall').setDisplaySize(wallW,bottom-wallTop).setTint(0x728794).setDepth(-3.7);
+  const gutter=Math.max(25,Math.min(56,w*.059));
+  const rail=scene.add.graphics().setDepth(-3.75);
+  rail.fillStyle(0x121f28,1).fillRect(0,0,gutter,h).fillRect(w-gutter,0,gutter,h);
+  rail.fillStyle(0x16232d,1).fillRect(0,0,w,gutter*.52).fillRect(0,h-gutter*.52,w,gutter*.52);
+  const laneX=Math.min(w-gutter-10,Math.max(x+padW/2+23,w*.55));
+  rail.fillStyle(0x1b2930,.78).fillRect(laneX-8,0,16,h);
+  rail.lineStyle(1,0x82929a,.44).lineBetween(laneX-8,0,laneX-8,h).lineBetween(laneX+8,0,laneX+8,h);
+  for(let py=gutter;py<h;py+=25){
+    rail.fillStyle(0x778d98,.40).fillRect(laneX-1,py,2,10);
   }
-  const braceW=Math.min(143,Math.max(56,w*.095));
+
+  const wallW=gutter*.88,wallH=Math.max(62,gutter*2);
   for(const edge of [0,w]){
-    const side=edge===0?1:-1,px=edge+side*braceW*.33;
-    scene.add.image(px,(floor+roof)*.5,key,'brace').setDisplaySize(braceW,Math.max(190,floor+24))
-      .setRotation(side*-.11).setDepth(-2.1).setTint(0x89989f);
-    const crateW=Math.min(braceW*.76,89);
+    const side=edge===0?1:-1;
+    for(let py=wallH/2;py<h;py+=wallH){
+      scene.add.image(edge+side*wallW/2,py,key,'wall').setDisplaySize(wallW,wallH-2).setDepth(-3.6).setTint(0x879aa4);
+    }
+    const crateW=Math.min(68,gutter*1.45);
     for(let i=0;i<2;i++){
-      const crateX=edge+side*(crateW*.7+i*crateW*.65),cy=floor+crateW*(i?.65:.44);
-      if(Math.abs(crateX-x)<80)continue;
-      scene.add.image(crateX,cy,key,'crate').setDisplaySize(crateW,crateW*.78).setDepth(-2.2).setTint(i?0x778d99:0x9aabb2);
+      const px=edge+side*(gutter+crateW*.55+i*crateW*.47),py=h*.79-i*crateW*.77;
+      if(Math.abs(px-x)<padW/2+crateW*.4&&Math.abs(py-y)<padH/2+crateW*.35)continue;
+      scene.add.image(px,py,key,'crate').setDisplaySize(crateW,crateW*.77).setDepth(-3).setTint(i?0x8ea5ad:0xb1c1c2);
     }
   }
-  const grateW=Math.min(w*.23,220);
-  for(const at of [Math.max(grateW/2,x-w*.29),Math.min(w-grateW/2,x+w*.38)]){
-    scene.add.image(at,floor+(h-floor)*.34,key,'grate').setDisplaySize(grateW,Math.max(12,(h-floor)*.18)).setDepth(-2.5).setTint(0x8c9ba7);
+  for(const at of [x-padW/2-gutter*.59,x+padW/2+gutter*.59]){
+    if(at<gutter||at>w-gutter)continue;
+    scene.add.image(at,y,key,'grate').setDisplaySize(gutter*.58,padH*.81).setDepth(-3.25).setTint(0x85969e);
   }
+  const braceY=Math.max(gutter*.42,y-padH/2-gutter*.48);
+  scene.add.image(x,braceY,key,'brace').setDisplaySize(gutter*.38,padW*.64).setAngle(90).setDepth(-3.15).setTint(0x899ba4);
 }

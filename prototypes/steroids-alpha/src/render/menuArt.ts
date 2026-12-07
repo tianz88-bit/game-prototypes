@@ -6,103 +6,65 @@ const hangarLightKey = 'menu-hangar-light';
 export const menuIce = 0xa5ddeb;
 const graphite = 0x101820;
 
-/** Steel maintenance bay with a shared pool of overhead light. */
+/** Overhead service deck. Raised pieces share a short, downward-facing edge. */
 export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: MenuRect): void {
-  const bay=scene.add.graphics().setDepth(-3);
-  const x=hero.x, deck=hero.y+hero.h*.28;
-  const half=Math.max(hero.h*.86,Math.min(hero.w*.41,260));
-  const wallLeft=x-half,wallRight=x+half,beam=Math.min(18,half*.13);
-  const roof=Math.max(26,hero.y-hero.h*.68),floor=Math.min(h-12,deck+Math.max(13,hero.h*.14));
-  scene.add.rectangle(w/2,h/2,w,h,0x111921).setDepth(-4);
-  hangarStructure(scene,w,h,x,roof,floor);
-  const duct=scene.add.graphics().setDepth(-2.7);
-  const cornice=Math.max(28,h*.13);
-  const truss=[{x:0,y:0},{x:w,y:0},{x:w,y:cornice*1.22},{x:x+half*.52,y:cornice*.65},{x:x-half*.52,y:cornice*.65},{x:0,y:cornice*1.22}];
-  duct.fillStyle(0x101921,.97).fillPoints(truss,true);
-  duct.lineStyle(2,0x485f70,.58).strokePoints(truss,true);
-  for(const side of [-1,1]){
-    const edge=side<0?0:w,joint=x+side*half*.54,elbow=x+side*half*1.12;
-    if(side<0?elbow<=edge:elbow>=edge)continue;
-    duct.lineStyle(Math.max(5,h*.018),0x26343f,1).beginPath().moveTo(edge,cornice*.35).lineTo(elbow,cornice*.35).lineTo(joint,cornice*.72).strokePath();
-    duct.lineStyle(2,0x617984,.56).beginPath().moveTo(edge,cornice*.32).lineTo(elbow,cornice*.32).lineTo(joint,cornice*.67).strokePath();
-    duct.lineStyle(2,0x758e9a,.48).lineBetween(edge,cornice*1.2,elbow,cornice*.83);
-  }
-  for(const px of [w*.18,w*.49,w*.79]){
-    const width=Math.min(w*.12,126),y=cornice*.58;
-    duct.fillStyle(0x080f17,.95).fillRoundedRect(px-width/2-5,y-5,width+10,12,3);
-    duct.fillStyle(0xa2bfca,.72).fillRoundedRect(px-width/2,y,width,2,1);
-  }
-  bay.fillStyle(0x202932,1).fillRect(0,floor,w,h-floor);
-  bay.lineStyle(4,0x111a22,.9).lineBetween(0,floor,w,floor);
-  bay.fillStyle(0x26323c,1).fillRect(wallLeft,roof,half*2,floor-roof);
-  const panel=[{x:wallLeft,y:roof},{x:wallRight,y:roof},{x:wallRight-beam,y:floor},{x:wallLeft+beam,y:floor}];
-  bay.fillStyle(0x313e48,1).fillPoints(panel,true);
-  bay.lineStyle(1,0x58707c,.55).strokePoints(panel,true);
-
-  const doorW=half*.96,doorTop=roof+beam*1.6,doorH=Math.max(24,floor-doorTop-10),doorX=x-doorW/2;
-  bay.fillStyle(0x141e27,1).fillRect(doorX-beam,doorTop-5,doorW+beam*2,doorH+11);
-  bay.fillStyle(0x2e3b46,1).fillRect(doorX,doorTop,doorW,doorH);
-  bay.fillStyle(0x1b2933,.65).fillRect(doorX,doorTop+doorH*.52,doorW,doorH*.48);
-  // A segmented blast door, with recessed service intakes in the wall on either side.
-  bay.lineStyle(2,0x101921,.95).lineBetween(x,doorTop,x,floor-4);
-  for(const row of [.28,.51,.74]){
-    const y=doorTop+doorH*row;
-    bay.lineStyle(2,0x1a2630,.9).lineBetween(doorX,y,doorX+doorW,y);
-    bay.lineStyle(1,0x6b7d88,.28).lineBetween(doorX+4,y+2,doorX+doorW-4,y+2);
-  }
-  for(const side of [-1,1]){
-    const serviceX=x+side*half*.72;
-    bay.fillStyle(0x131f28,1).fillRoundedRect(serviceX-beam*.78,doorTop+8,beam*1.56,doorH*.66,3);
-    for(let i=0;i<5;i++){
-      const y=doorTop+12+i*doorH*.09;
-      bay.lineStyle(1,0x637783,.55).lineBetween(serviceX-beam*.6,y,serviceX+beam*.6,y);
+  const deck=scene.add.graphics().setDepth(-4);
+  const tile=Math.max(56,Math.min(120,hero.h*.57));
+  deck.fillStyle(0x27333c,1).fillRect(0,0,w,h);
+  for(let y=-tile*.35,row=0;y<h;y+=tile,row++){
+    for(let x=(row%2-.7)*tile,col=0;x<w;x+=tile*1.6,col++){
+      const shade=[0x2c3942,0x29353e,0x303d45][(row*3+col)%3];
+      deck.fillStyle(shade,1).fillRect(x+1,y+1,tile*1.6-2,tile-2);
+      deck.lineStyle(1,0x56636b,.24).lineBetween(x+2,y+2,x+tile*1.6-2,y+2);
+      deck.fillStyle(0x15232a,.65).fillRect(x+tile*1.6-9,y+tile-9,3,3);
     }
-    const edge=x+side*half;
-    const beamShape=[{x:edge,y:roof},{x:edge+side*beam,y:0},{x:edge+side*beam*2.1,y:0},{x:edge+side*beam*.72,y:floor},{x:edge,y:floor}];
-    bay.fillStyle(0x0e161e,1).fillPoints(beamShape,true);
-    bay.lineStyle(2,0x687d89,.44).lineBetween(edge,roof,edge,floor);
-    bay.lineStyle(1,0x8999a2,.33).lineBetween(edge,roof,edge+side*beam,0);
   }
 
-  // Floor seams converge under the ship. Near panels are broader than the back panels.
-  for(const side of [-1,1])for(const lane of [.4,.78,1.2]){
-    bay.lineStyle(1,0x68808f,.33).lineBetween(x+side*half*lane,floor,x+side*w*lane*.94,h);
-  }
-  for(const row of [.12,.32,.66]){
-    const y=floor+(h-floor)*row;
-    bay.lineStyle(2,0x101820,.75).lineBetween(0,y,w,y);
-    bay.lineStyle(1,0x5e7581,.25).lineBetween(0,y+2,w,y+2);
+  const padW=Math.min(hero.w*.84,hero.h*1.32),padH=hero.h*1.13;
+  const edge=Math.min(28,Math.max(10,padW*.12));
+  hangarStructure(scene,w,h,hero.x,hero.y,padW,padH);
+
+  const left=hero.x-padW/2,right=hero.x+padW/2,top=hero.y-padH/2,bottom=hero.y+padH/2;
+  const pad=[{x:left+edge,y:top},{x:right-edge,y:top},{x:right,y:top+edge},
+    {x:right,y:bottom-edge},{x:right-edge,y:bottom},{x:left+edge,y:bottom},
+    {x:left,y:bottom-edge},{x:left,y:top+edge}];
+  const lift=scene.add.graphics().setDepth(-2.7);
+  lift.fillStyle(0x101b22,.95).fillPoints(pad.map(p=>({x:p.x,y:p.y+5})),true);
+  lift.fillStyle(0x3b4c55,1).fillPoints(pad,true);
+  lift.lineStyle(1.5,0x81929a,.62).strokePoints(pad,true);
+  const innerW=padW-edge*1.64,innerH=padH-edge*1.64;
+  lift.fillStyle(0x293942,1).fillRoundedRect(hero.x-innerW/2,hero.y-innerH/2,innerW,innerH,edge*.55);
+  lift.lineStyle(1,0x152630,.9).strokeRoundedRect(hero.x-innerW/2,hero.y-innerH/2,innerW,innerH,edge*.55);
+  lift.lineStyle(1,0x95aab1,.31).strokeCircle(hero.x,hero.y,Math.min(innerW,innerH)*.43);
+  if(padW>80){
+    for(const side of [-1,1]){
+      const x=hero.x+side*(padW/2-6);
+      lift.fillStyle(0x1a2b33,1).fillRect(x-3,hero.y-innerH*.31,6,innerH*.62);
+      for(const offset of [-.24,0,.24]){
+        lift.fillStyle(menuIce,.75).fillRect(x-1.5,hero.y+innerH*offset-3,3,6);
+      }
+    }
   }
 
-  bay.fillStyle(0x141d26,1).fillRect(wallLeft,roof-beam*.72,half*2,beam);
-  const lampW=half*.94;
-  bay.fillStyle(0xccd8d5,1).fillRoundedRect(x-lampW/2,roof-beam*.38,lampW,Math.max(2,beam*.21),2);
-  bay.lineStyle(1,0x8ca2ad,.5).lineBetween(wallLeft+beam,roof-beam,wallRight-beam,roof-beam);
   if(!scene.textures.exists(hangarLightKey)){
-    const light=scene.textures.createCanvas(hangarLightKey,256,256);
+    const light=scene.textures.createCanvas(hangarLightKey,192,192);
     if(light){
-      const c=light.getContext(),glow=c.createRadialGradient(128,111,12,128,128,126);
-      glow.addColorStop(0,'rgba(179,215,226,.19)');glow.addColorStop(.5,'rgba(139,189,210,.10)');glow.addColorStop(1,'rgba(139,189,210,0)');
-      c.fillStyle=glow;c.fillRect(0,0,256,256);light.refresh();
+      const c=light.getContext(),glow=c.createRadialGradient(96,96,6,96,96,94);
+      glow.addColorStop(0,'rgba(191,219,226,.18)');glow.addColorStop(.56,'rgba(134,177,193,.08)');glow.addColorStop(1,'rgba(134,177,193,0)');
+      c.fillStyle=glow;c.fillRect(0,0,192,192);light.refresh();
     }
   }
   if(scene.textures.exists(hangarLightKey)){
-    scene.add.image(x,roof+(floor-roof)*.45,hangarLightKey).setDisplaySize(half*2.1,Math.max(140,(floor-roof)*2)).setDepth(-2);
+    const span=Math.max(90,hero.h*1.3);
+    scene.add.image(hero.x,hero.y,hangarLightKey).setDisplaySize(span,span).setDepth(-2.6);
   }
+  // A small contact shadow offsets the ship vertically in the same direction as the cargo edges.
+  const shadow=scene.add.graphics().setDepth(-2.5);
+  shadow.fillStyle(0x071017,.18).fillEllipse(hero.x,hero.y+hero.h*.12,padW*.55,padH*.38);
+  shadow.fillStyle(0x071017,.11).fillEllipse(hero.x,hero.y+hero.h*.14,padW*.63,padH*.46);
 }
 
-export function drawMenuStage(g: Phaser.GameObjects.Graphics, hero: MenuRect, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {
-  const y=hero.y+hero.h*.29, rx=Math.min(hero.w*.42,hero.h*.63), ry=Math.max(6,rx*.22);
-  const pad=[{x:hero.x-rx*.72,y:y-ry},{x:hero.x+rx*.72,y:y-ry},{x:hero.x+rx,y:y+ry},{x:hero.x-rx,y:y+ry}];
-  g.fillStyle(0x0e171f,1).fillPoints(pad.map(point=>({x:point.x,y:point.y+5})),true);
-  g.fillStyle(0x2d404a,1).fillPoints(pad,true);
-  g.lineStyle(1,0x7c96a1,.68).strokePoints(pad,true);
-  g.fillStyle(0x0e1922,.55).fillEllipse(hero.x,y-1,rx*1.30,ry*1.0);
-  for(const side of [-1,1]){
-    const x=hero.x+side*rx*.7;
-    g.lineStyle(2,menuIce,.72).lineBetween(x-4,y+ry-3,x+4,y+ry-3);
-    g.lineStyle(1,0x879597,.56).lineBetween(x+side*7,y-ry+2,x+side*12,y-ry+6);
-  }
+export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {
   const panelX=warp.x-warp.w/2-9, panelW=warp.w+18, panelBottom=footer-6;
   if(panelBottom>formTop){
     const panelH=Math.min(panelBottom-formTop,warp.y+warp.h/2+65-formTop);

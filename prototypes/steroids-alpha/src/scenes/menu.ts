@@ -192,7 +192,7 @@ export class MenuScene extends Phaser.Scene {
     const hero=l.hero,footer=Math.min(...l.utilities.map(item=>item.y-item.h/2))-5;
     const formTop=l.name?l.name.y-41:l.warp.y-l.warp.h/2-9;
     menuHangar(this,w,h,hero);
-    drawMenuStage(g,hero,l.warp,formTop,footer,w,h);
+    drawMenuStage(g,l.warp,formTop,footer,w,h);
     if(this.textures.exists(combatKey('title-portals'))){
       this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
     }else{
