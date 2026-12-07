@@ -13,7 +13,7 @@ import type { Look } from './unlocks';
 //   BUY       u8 type, u8 item, u8 tier. With run levels (shop.levelUp): item is the level card picked (sim/levels.ts:
 //             0-4 an upgrade track, 10 + build an evolution) and tier is the pick count it answers, so a repeated tap cannot pick twice.
 //             Text frame {type:'cards', cards:number[], picks:number} tells the pilot its current card offer.
-//   PING      u8 type, f64 clientTimeMs
+//   PING      u8 type, f64 clientTimeMs [, u16 viewLagMs: how far behind other ships are drawn]
 // Server -> client
 //   WELCOME   u8 type, u16 yourId, u32 tick
 //   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, one full SHIP (the receiver's own), then count-1 compact
@@ -130,7 +130,7 @@ export interface OrdnanceView {
 
 export type ClientMessage =
   | { type: typeof MSG.INPUT; input: ShipInput }
-  | { type: typeof MSG.PING; clientTime: number }
+  | { type: typeof MSG.PING; clientTime: number; viewLagMs?: number }
   | { type: typeof MSG.BUY; item: number; tier: number };
 
 
@@ -146,6 +146,8 @@ export function encodeBuy(item: number, tier: number): ArrayBuffer {
 /** The only client frame sizes the server accepts: ping, input, buy. */
 export const INPUT_BYTES = 22;
 export const PING_BYTES = 9;
+/** A PING that also carries the pilot's view lag (servers that announce lagComp in the config message). */
+export const PING_LAG_BYTES = 11;
 export const BUY_BYTES = 3;
 const SHIP_BYTES = 2 + 2 + 4 * 10 + 1 + 2 + 4 + 1 + 3 + 8 + 4 + 8 + 4 + 9 + 4 + 1 + 4 + 4 + 4 + 4 + 5;
 const ASTEROID_BYTES = 2 + 1 + 4 * 4 + 4 + 4 + 1;
@@ -166,11 +168,12 @@ export function encodeInput(input: ShipInput): ArrayBuffer {
   return buf;
 }
 
-export function encodePing(type: typeof MSG.PING | typeof MSG.PONG, clientTime: number): ArrayBuffer {
-  const buf = new ArrayBuffer(9);
+export function encodePing(type: typeof MSG.PING | typeof MSG.PONG, clientTime: number, viewLagMs?: number): ArrayBuffer {
+  const buf = new ArrayBuffer(viewLagMs === undefined ? 9 : 11);
   const v = new DataView(buf);
   v.setUint8(0, type);
   v.setFloat64(1, clientTime, true);
+  if (viewLagMs !== undefined) v.setUint16(9, Math.max(0, Math.min(65535, Math.round(viewLagMs))), true);
   return buf;
 }
 
@@ -389,6 +392,8 @@ export function decodeClient(buf: ArrayBuffer): ClientMessage | null {
   }
   if (type === MSG.BUY && v.byteLength === 3) return { type, item: v.getUint8(1), tier: v.getUint8(2) };
   if (type === MSG.PING && v.byteLength === 9) return { type, clientTime: v.getFloat64(1, true) };
+  // Clients since 7 December 2026 add their view lag; older ones send the short form.
+  if (type === MSG.PING && v.byteLength === 11) return { type, clientTime: v.getFloat64(1, true), viewLagMs: v.getUint16(9, true) };
   return null;
 }
 

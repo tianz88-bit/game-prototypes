@@ -34,6 +34,8 @@ export class PartFFD {
     return true;
   }
 
+  /** White silhouette while a hit flash lasts. */
+  setFlash(on: boolean): void { if (this.mesh) this.mesh.tintFill = on; }
   show(active: boolean): void { this.image.setVisible(!active); this.mesh?.setVisible(active); }
 
   destroy(): void { this.mesh?.destroy(); this.mesh = null; this.links = []; this.samples = []; }

@@ -639,7 +639,9 @@ export class FlightScene extends Phaser.Scene {
   }
 
   // --- Dogfight aids (owner, 6 December 2026): readability only, no rule changes ---
-  private hitMarks: { x: number; y: number; at: number; id: number; kill: boolean }[] = [];
+  private hitMarks: { x: number; y: number; at: number; id: number; kill: boolean; hull?: boolean }[] = [];
+  /** When each ship last took one of our shots: it flashes white for dogfight.hitFlashMs. */
+  private shipFlash = new Map<number, number>();
   private hitFrom: { angle: number; at: number; shield: boolean }[] = [];
   private killConfirm: { name: string; at: number } | null = null;
   private killText: Phaser.GameObjects.Text | null = null;
@@ -650,13 +652,14 @@ export class FlightScene extends Phaser.Scene {
   private noteCombat(fx: NetFx[]): void {
     const now = performance.now(), me = this.net.myId, own = this.net.predicted;
     for (const f of fx) {
-      if (f.kind === 'landed') this.hitMarks.push({ x: f.x, y: f.y, at: now, id: f.id, kill: false });
+      if (f.kind === 'landed') { this.hitMarks.push({ x: f.x, y: f.y, at: now, id: f.id, kill: false, hull: f.hull }); this.shipFlash.set(f.id, now); }
       else if (f.kind === 'explosion' && f.killer === me && f.id !== me) {
         this.hitMarks.push({ x: f.x, y: f.y, at: now, id: f.id, kill: true });
         this.killConfirm = { name: this.net.roster.get(f.id)?.name ?? '', at: now };
       } else if ((f.kind === 'hull' || f.kind === 'shield') && f.id === me && own) this.hitFrom.push({ angle: Math.atan2(wrapDelta(f.y, own.y, H), wrapDelta(f.x, own.x, W)), at: now, shield: f.kind === 'shield' });
     }
-    this.hitMarks = this.hitMarks.filter((m) => now - m.at < (m.kill ? 600 : 320)).slice(-24);
+    this.hitMarks = this.hitMarks.filter((m) => now - m.at < (m.kill ? 600 : Math.max(320, clientTune.dogfight.hitMarkMs))).slice(-24);
+    for (const [id, at] of this.shipFlash) if (now - at > clientTune.dogfight.hitFlashMs) this.shipFlash.delete(id);
     this.hitFrom = this.hitFrom.filter((x) => now - x.at < clientTune.dogfight.hitFromMs).slice(-6);
   }
 
@@ -702,19 +705,25 @@ export class FlightScene extends Phaser.Scene {
         if (!best || dist < best.dist) best = { s: r.s, id: r.id, dist };
       }
       if (best) {
-        // Lead from where the enemy is now (as our shot will meet it), not where it is drawn.
-        const v = shipVelocity(best.s), now0 = this.net.present(best.s);
-        let px = now0.x, py = now0.y;
-        for (let i = 0; i < 2; i++) { const t = Math.hypot(wrapDelta(px, own.x, W), wrapDelta(py, own.y, H)) / TUNE.weapon.bulletSpeed; px = now0.x + v.vx * t; py = now0.y + v.vy * t; }
+        // Lead from where the enemy is drawn: the server checks our shots against what we saw.
+        const v = shipVelocity(best.s);
+        let px = best.s.x, py = best.s.y;
+        for (let i = 0; i < 2; i++) { const t = Math.hypot(wrapDelta(px, own.x, W), wrapDelta(py, own.y, H)) / TUNE.weapon.bulletSpeed; px = best.s.x + v.vx * t; py = best.s.y + v.vy * t; }
         const pip = this.toScreen(px, py), at = this.toScreen(best.s.x, best.s.y);
         if (pip.visible && at.visible && !classicCombatHud) {
           leadId=best.id;
-          const hit=this.hitMarks.some(m=>!m.kill && m.id===leadId && now-m.at<220);
-          const r=hit?10:7;
+          // A hit on this target pops the diamond: bigger, filled, red-hot when it reached the hull.
+          const last=this.hitMarks.slice().reverse().find(m=>!m.kill && m.id===leadId && now-m.at<d.hitMarkMs);
+          const pop=last?1-(now-last.at)/d.hitMarkMs:0,hot=last?.hull?0xff6a4a:0xffffff;
+          const r=7+6*pop;
           const points=[{x:pip.x,y:pip.y-r},{x:pip.x+r,y:pip.y},{x:pip.x,y:pip.y+r},{x:pip.x-r,y:pip.y}];
-          g.lineStyle(4,0x080e16,.94).strokePoints(points,true);
-          g.lineStyle(1.6,hit?0xffffff:0xc9eeff,.98).strokePoints(points,true);
-          if(hit)for(const sign of [-1,1])g.lineBetween(pip.x+sign*(r+3),pip.y,pip.x+sign*(r+7),pip.y);
+          if(last)g.fillStyle(hot,.45*pop).fillPoints(points,true);
+          g.lineStyle(last?5:4,0x080e16,.94).strokePoints(points,true);
+          g.lineStyle(last?2.4:1.6,last?hot:0xc9eeff,.98).strokePoints(points,true);
+          if(last)for(const [sx,sy] of [[-1,0],[1,0],[0,-1],[0,1]]){
+            g.lineStyle(4,0x080e16,.9*pop).lineBetween(pip.x+sx*(r+3),pip.y+sy*(r+3),pip.x+sx*(r+8),pip.y+sy*(r+8));
+            g.lineStyle(2,hot,pop).lineBetween(pip.x+sx*(r+3),pip.y+sy*(r+3),pip.x+sx*(r+8),pip.y+sy*(r+8));
+          }
         } else if (pip.visible && at.visible) {
           g.lineStyle(1, 0xffd27a, 0.35).lineBetween(at.x, at.y, pip.x, pip.y);
           g.lineStyle(2, 0xffd27a, 0.9).strokeCircle(pip.x, pip.y, 7);
@@ -723,15 +732,17 @@ export class FlightScene extends Phaser.Scene {
       }
     }
     if(!classicCombatHud){
-      const impact=this.hitMarks.slice().reverse().find(m=>!m.kill&&m.id!==leadId);
-      if(impact){
-        const at=this.toScreen(impact.x,impact.y),alpha=Math.max(0,1-(now-impact.at)/210);
-        if(at.visible&&alpha>0){
-          for(const [width,colour] of [[4,0x080e16],[1.5,0xffffff]]){
-            g.lineStyle(width,colour,alpha);
-            for(const sign of [-1,1])g.lineBetween(at.x+sign*4,at.y-2,at.x+sign*7,at.y-5);
-          }
+      // Every shot of ours that lands: a cel burst where it struck, popping outward. Shield hits are
+      // white and small; hull hits are bigger, red-hot, with a bright core.
+      for(const impact of this.hitMarks.filter(m=>!m.kill&&now-m.at<d.hitMarkMs).slice(-6)){
+        const at=this.toScreen(impact.x,impact.y),age=(now-impact.at)/d.hitMarkMs,alpha=1-age*age;
+        if(!at.visible||alpha<=0)continue;
+        const hull=!!impact.hull,inner=(hull?5:3)+(hull?8:5)*age,outer=inner+(hull?9:6)*(1-age*.5),colour=hull?0xff6a4a:0xeaf9ff;
+        for(const [width,c] of [[hull?6:5,0x080e16],[hull?3:2,colour]] as const){
+          g.lineStyle(width,c,alpha);
+          for(const [sx,sy] of [[1,1],[1,-1],[-1,1],[-1,-1]])g.lineBetween(at.x+sx*inner*.7,at.y+sy*inner*.7,at.x+sx*outer*.7,at.y+sy*outer*.7);
         }
+        if(hull&&age<.45)g.fillStyle(0xfff3d6,1-age/.45).fillCircle(at.x,at.y,4*(1-age));
       }
     }
     // Enemies just off screen: red arrows on the edge, brighter when closer.
@@ -796,11 +807,11 @@ export class FlightScene extends Phaser.Scene {
     const at = (x: number, y: number) => { const s = this.toScreen(x, y); return spatial(s.x, s.y, w, h, s.visible); };
     for (const f of fx) {
       if (f.kind === 'shot') { if (f.id === me) play('shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
-      else if (f.kind === 'landed') play('landed');
+      else if (f.kind === 'landed') play(f.hull ? 'hitHull' : 'hitShield');
       else if (f.kind === 'hull') { if (f.id === me) play('hurt'); }
       else if (f.kind === 'shield') { if (f.id === me) play('hurt', { volume: 0.45 }); }
       else if (f.kind === 'shieldBreak') play('shieldBreak', f.id === me ? {} : at(f.x, f.y));
-      else if (f.kind === 'explosion') play('explosion', f.id === me ? {} : at(f.x, f.y));
+      else if (f.kind === 'explosion') { play('explosion', f.id === me ? {} : at(f.x, f.y)); if (f.killer === me && f.id !== me) play('kill'); }
       else if (f.kind === 'burst') play('rock', at(f.x, f.y));
       else if (f.kind === 'blast') { if (!f.shot) play('blast', at(f.x, f.y)); }
       else if (f.kind === 'ram') play('ram', at(f.x, f.y));
@@ -1188,7 +1199,7 @@ export class FlightScene extends Phaser.Scene {
     const was = this.landedLevel.get(id) ?? 0;
     const landed = was + ((docked ? 1 : 0) - was) * Math.min(1, this.game.loop.delta / 250);
     this.landedLevel.set(id, landed);
-    ship.update({ ...at, brightness: orbital?1:this.objectLight(clientTune.render.nightShipDim), shadowX: shadow.x, shadowY: shadow.y, shadowAlpha: shadow.visible ? this.frame.daylight : 0, landed,opacity,warpForeground:orbital,
+    ship.update({ ...at, brightness: orbital?1:this.objectLight(clientTune.render.nightShipDim), shadowX: shadow.x, shadowY: shadow.y, shadowAlpha: shadow.visible ? this.frame.daylight : 0, landed,opacity,warpForeground:orbital,flash:!mine&&this.shipFlash.has(id),
       orbitalLift:0,orbitalGroundAlpha:orbital?this.orbit.groundAlpha:opacity }, orbital?{...s,speed:topSpeed(s.hullMax,TUNE,s.chassis)}:s, this.time.now, orbital?{thrust:1,turn:0,aim:s.heading}:control);
     if(orbital || (s.arrival??0)>0)return;
     if(s.dashTime>0&&at.visible){

@@ -16,7 +16,7 @@ import { TURRET_SIDE } from '../../sim/turrets';
 import { BOT_NAMES, botThink, newBrain, tutorialBotThink } from '../../sim/bots';
 import type { TutorialBotKind } from '../../sim/bots';
 import type { BotBrain } from '../../sim/bots';
-import { BUY_BYTES, INPUT_BYTES, PING_BYTES, CLOSE, MSG, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
+import { BUY_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
 import type { OrdnanceView } from '../../sim/protocol';
 import type { SnapshotShip } from '../../sim/protocol';
 import { wrapDist2 } from '../../sim/wrap';
@@ -142,7 +142,7 @@ export class Room {
     for(const p of this.players.values()){
       p.ship.speed=Math.max(this.tune.ship.minSpeed,Math.min(this.tune.ship.maxSpeed,p.ship.speed));
       if(p.queue.length)p.last=p.queue[p.queue.length-1];p.queue=[];p.deficit=0;p.deficitTicks=0;p.owedDash=false;p.owedMissile=false;p.owedMine=false;p.owedWarp=false;p.started=false;
-      this.send(p,JSON.stringify({type:'config',record}));this.send(p,this.snapshotFor(p));
+      this.send(p,JSON.stringify({type:'config',record,lagComp:1}));this.send(p,this.snapshotFor(p));
     }
   }
 
@@ -813,7 +813,7 @@ export class Room {
     ws.addEventListener('close', () => this.dropped(player, ws));
     ws.addEventListener('error', () => this.dropped(player, ws));
 
-    this.send(player,JSON.stringify({type:'config',record:this.config}));
+    this.send(player,JSON.stringify({type:'config',record:this.config,lagComp:1}));
     this.send(player, encodeWelcome(player.id, this.tick));
     this.send(player, encodeAsteroids([...this.world.asteroids.values()]));
     this.send(player, JSON.stringify({ type: 'pickups', add: [...this.world.pickups.values()].map(({ id, x, y, kind, value, mined }) => ({ id, x, y, kind, value, mined })), remove: [] }));
@@ -919,7 +919,7 @@ export class Room {
     }
     player.loadoutOpen=false;
     const bytes=data instanceof ArrayBuffer?data.byteLength:data instanceof Blob?data.size:0;
-    if(bytes!==PING_BYTES&&bytes!==INPUT_BYTES&&bytes!==BUY_BYTES){player.ws.close(CLOSE.BAD_PROTOCOL,'invalid input size');return;}
+    if(bytes!==PING_BYTES&&bytes!==PING_LAG_BYTES&&bytes!==INPUT_BYTES&&bytes!==BUY_BYTES){player.ws.close(CLOSE.BAD_PROTOCOL,'invalid input size');return;}
     if (typeof data === 'string' || data === null || typeof data !== 'object') {
       player.ws.close(CLOSE.BAD_PROTOCOL, 'binary only');
       return;
@@ -943,6 +943,7 @@ export class Room {
     }
     if (!msg) return;
     if (msg.type === MSG.PING) {
+      if (msg.viewLagMs !== undefined) this.world.viewLagTicks.set(player.id, Math.round(Math.min(msg.viewLagMs, this.tune.net.lagCompMaxMs) / 1000 * this.tune.net.tickHz));
       this.send(player, encodePing(MSG.PONG, msg.clientTime));
       return;
     }

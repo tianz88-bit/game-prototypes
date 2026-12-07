@@ -29,6 +29,8 @@ interface Bullet {
   life: number;
   /** Damage to missiles and mines, when it differs from damage (drone and CIWS shots). */
   ordnanceDamage?: number;
+  /** A pilot's own gun shot: checked against ships where that pilot saw them (lag compensation). */
+  aimed?: boolean;
 }
 
 export interface ShotEvent {
@@ -398,9 +400,33 @@ export class World {
   }
 
   /** What a ship's aim assist may pick: other living ships, and asteroids where they are now. */
+  /**
+   * Hits count where you saw them (owner, 7 December 2026): each pilot draws other ships a little in the
+   * past (interpolation delay, round trip, input buffer). The room sets that lag per pilot, in ticks and
+   * capped at tune.net.lagCompMaxMs; a pilot's own gun shots and aim help use ship positions from that
+   * many ticks ago. Damage still lands on the ship as it is now.
+   */
+  readonly viewLagTicks = new Map<number, number>();
+  private trail: { tick: number; pos: Map<number, { x: number; y: number }> }[] = [];
+  /** Where pilot `viewer` saw ship `id` (whose state now is s). */
+  seenAt(viewer: number, id: number, s: { x: number; y: number }): { x: number; y: number } {
+    const lag = this.viewLagTicks.get(viewer) ?? 0;
+    if (lag <= 0) return s;
+    const t = this.tick - lag;
+    const at = this.trail.find((e) => e.tick === t);
+    return at?.pos.get(id) ?? s;
+  }
+  private recordTrail(): void {
+    const pos = new Map<number, { x: number; y: number }>();
+    for (const [id, s] of this.ships) pos.set(id, { x: s.x, y: s.y });
+    this.trail.push({ tick: this.tick, pos });
+    const keep = Math.ceil(this.tune.net.lagCompMaxMs / 1000 * this.tune.net.tickHz) + 2;
+    while (this.trail.length > keep) this.trail.shift();
+  }
+
   assistTargets(id: number): AssistTarget[] {
     const out: AssistTarget[] = [];
-    for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !(o.arrival ?? 0) && !this.allies(id, oid)) out.push({ x: o.x, y: o.y, ship: true, ...shipVelocity(o) });
+    for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !(o.arrival ?? 0) && !this.allies(id, oid)) out.push({ ...this.seenAt(id, oid, o), ship: true, ...shipVelocity(o) });
     for (const a of this.asteroids.values()) {
       const p = asteroidPos(a, this.tick, this.tune);
       out.push({ x: p.x, y: p.y, ship: false, vx: a.vx, vy: a.vy });
@@ -455,6 +481,7 @@ export class World {
 
   removeShip(id: number): void {
     this.ships.delete(id);
+    this.viewLagTicks.delete(id);
     this.grace.delete(id);
     this.spawnedAt.delete(id);
     this.botIds.delete(id);
@@ -491,7 +518,7 @@ export class World {
     if (s.shots !== before) {
       // Bots aim for themselves (sim/bots.ts); the guns' lock-on assist is a pilot aid (owner).
       const shot = muzzleShot(s, this.tune, this.botIds.has(id) ? [] : this.assistTargets(id));
-      this.bullets.push({ owner: id, damage: this.tune.weapon.damage * primaryDamageScale(s, this.tune), x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: this.tune.weapon.bulletLifeSteps });
+      this.bullets.push({ owner: id, damage: this.tune.weapon.damage * primaryDamageScale(s, this.tune), x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: this.tune.weapon.bulletLifeSteps, aimed: true });
       this.events.shots.push({ owner: id, ...shot });
     }
   }
@@ -560,7 +587,8 @@ export class World {
         for (const [id, s] of this.ships) {
           if (id === b.owner || s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(b.owner, id)) continue;
           if (base && b.owner === BASE_OWNER && (this.clanOf.get(id) ?? 0) === base.clan) continue;
-          if (!hits(b.x, b.y, s.x, s.y, shipRadius(s.hullMax, t, s.chassis) + t.weapon.bulletRadius)) continue;
+          const seen = b.aimed ? this.seenAt(b.owner, id, s) : s;
+          if (!hits(b.x, b.y, seen.x, seen.y, shipRadius(s.hullMax, t, s.chassis) + t.weapon.bulletRadius)) continue;
           this.damageShip(id, s, b.damage, b.owner, b.x, b.y);
           spent = true;
           break;
@@ -730,6 +758,7 @@ export class World {
       this.populate();
       this.keepRichRocks();
     }
+    this.recordTrail();
   }
 
   /**

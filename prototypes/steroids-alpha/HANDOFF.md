@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-07 claude hit feel: lag compensation, hit feedback, punchier sounds
+DID: Owner 7 Dec ("my bullets are hitting but nothing happens"; approved A+B+C). A: the server checks a pilot's own gun bullets against where that pilot saw each ship (lag compensation), rewinding at most tune.net.lagCompMaxMs (200 ms = 6 ticks); aim assist uses the same seen positions. Drones, turrets, missiles and mines are not rewound. Clients send their view lag (draw delay + smoothed RTT + input buffer) in PING. The lead marker and predicted-shot assist went back to drawn positions (the #723 present-time aim is removed, since the server now judges against what you saw). B: every landed shot draws a cel burst at the impact point (white for shields, bigger and red-hot for hull), the hit ship flashes white for 70 ms, and the lead diamond pops bigger and filled with four spokes. C: new synthesized recipes: hitShield ting, hitHull thud, kill sting on our kills, a glassier shield break and a heavier gunshot ('landed' sound removed).
+FILES: sim/world.ts (aimed bullets, viewLagTicks, trail, seenAt), sim/protocol.ts (PING_LAG_BYTES 11, viewLagMs), server/src/room.ts (PING lag, size check, config lagComp:1), src/net/client.ts (serverLagComp, view-lag ping, landed hull/broke), src/scenes/flight.ts (noteCombat, drawDogfightAids, shipFlash, playSounds), src/render/shipView.ts + partFFD.ts (flash), src/audio/sfx.ts, tune.json net.lagCompMaxMs, client.tune.json dogfight.hitMarkMs/hitFlashMs and audio.sounds, sim/liveConfig.ts (bounds), scripts/test-steroids-lagcomp.mjs (new).
+SEAM: PING may be 11 bytes; clients only send it after the server's config message carries lagComp:1, so a new client never trips an old Worker's size check. NetFx landed gains hull/broke. audio.sounds: landed replaced by hitShield, hitHull, kill.
+CROSS: Codex HUD code in drawDogfightAids (impact tick and lead diamond hit state) rewritten in the same cel style; shipView gains a flash placement flag.
+FOR codex: please restyle the impact burst, diamond pop and ship flash if they clash with the cel look; numbers are in clientTune.dogfight.
+
 ## 2026-12-07 claude netcode smoothing: adaptive delay, extrapolation, present-time aim, 30 Hz
 DID: Owner 6 Dec ("lag and visual discrepancy obvious even fighting bots"; approved A+B+C). Telemetry showed low ping (15-42 ms in Singapore) but 5% of snapshots more than 100 ms apart, while other ships were drawn only 100 ms back, so they froze and jumped. (A) Other ships are drawn at an adaptive delay: one snapshot interval + 95th percentile lateness of the last 90 snapshots + 12 ms, between clientTune.net.interpDelayMs 60 and interpDelayMaxMs 220; rises fast, falls slowly. An overdue ship keeps moving along its velocity for up to extrapolateMs 100. (B) The lead marker and the predicted own shot's aim help use where enemies are now (moved forward by delay + RTT + input buffer), matching the server. (C) Snapshots 15 to 30 Hz (tune.net.snapshotHz); about 48 kbps per player instead of 27 in the local test.
 FILES: tune.json, client.tune.json, src/net/client.ts (adaptDelay, viewLagMs, present, extrapolation), src/scenes/flight.ts (lead marker), src/main.ts (stats interpDelayMs, debug netTune), sim/liveConfig.ts (withDeployedNet), server/src/configStore.ts, scripts/test-steroids-live-config.mjs.
@@ -112,10 +119,3 @@ DID: Main menu, Hangar and planet chart share graphite surfaces and steel edges.
 FILES: Menu, Hangar, StellarMap, shared UI and ship preview rendering.
 CROSS: Added a Warp In hit region that sends the same action as selecting the same globe again. Warzone join and auto-join rules are preserved.
 FOR claude: Local preview for owner approval.
-
-## 2026-11-20 codex neutral upgrade UI and foldable layout
-DID: Graphite upgrade cards use faction-neutral equipment symbols, four tier pips and gold evolution faces. Flight buttons use the same palette, and the hold has one mineral total plus haul bonus and banking context. Open foldables can reflow upright during a run.
-FILES: viewport/base/input resize, landing/HUD/card art, Flight and landing layout regression.
-SEAM: LevelCardArt only draws. Existing card IDs, text effects, on-offer tap zones, multiplayer state and sim contracts stay intact.
-CROSS: Flight UI/input reset and resize only. Full sim/config/rig and desktop/touch headless accept card picks; fold/open in one room at 344x848, 514x882, 673x881 and 740x670.
-FOR claude: Owner approved release. Integrated PR604 before release so the new header and warp styling preserve the haul bonus and countdown.
