@@ -1,5 +1,8 @@
 ## Current milestone
 
+Latest (7 Dec 2026): Old Town redesigned as a fortress hub (owner moved it ahead of batch 2):
+Old Town wins 50% over 40 bot rounds (was 25%). Protocol v9. Next: Industrial + Suburbs.
+
 Latest (7 Dec 2026): district archetype rollout, batch 1 of 4: Harbor and Riverside redesigned
 and balanced with the measure script (Harbor 40% over 20 rounds, Riverside 50% over 20).
 Protocol v8. Next: batch 2, Industrial + Suburbs (or Old Town first, see Known issues).
@@ -92,6 +95,12 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+
+- Old Town, "fortress hub": the Citadel, a walled square near the border holding B. Its walls
+  are low buildings (they stop vehicles and can be blown open) with corner towers, the west gate
+  on Castle Street from the base, north and south gates off the ring road, and a breach already
+  fallen in the east wall facing C. Dense old houses round it, some starting as ruins. A sits in
+  the Old Market outside the south gate; Cathedral Square opens from the breach to C.
 
 - Archetype rollout, batch 1 (owner approved the table, 6 Dec 2026):
   - Harbor, "split by water, few crossings": two dock basins cut in from the sea and make three
@@ -627,6 +636,10 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Old Town's A was placed by sweep: with both points sheltered (A in the west market) Old Town
+  won 83%; A in Cathedral Square-side positions swung from 62% (x 130) to 33% (x 142);
+  x 139 by the south gate gave 20 of 40.
+
 - Points first, then the layout. Riverside's B was placed by sweeping positions with bot rounds:
   near bank behind the river won every round from both sides; deep on the far bank lost most;
   the far bridgehead of the rail bridge is even. The river guarding a point is decisive, so on
@@ -836,6 +849,9 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- The Citadel walls draw as plain low buildings with windows; a stone wall look would sell the
+  fortress (art follow-up, needs a render style).
+
 - Balance after batch 1 (10 rounds a pair, Harbor re-run at 20): Harbor 40%, Industrial 65%,
   Old Town 25%, Downtown 80%, Civic Plaza 50%, Riverside 50%, Suburbs 40%, Airfield 50%.
   Old Town | Downtown went 1-9; it was 3-3 before the autocannon buff and the yards. Old Town
@@ -901,8 +917,8 @@ Brief history kept from the owner's notes:
 ## Next proposed step
 
 - The archetype rollout:
-  Riverside + Harbor done (batch 1); next Industrial + Suburbs, then Old Town + Airfield, then
-  Downtown's south point (consider Old Town first: 25% now). Each batch gated by `scripts/measure-warfield-maps.mjs`.
+  Riverside + Harbor done (batch 1), Old Town done; next Industrial + Suburbs, then Airfield, then
+  Downtown's south point. Each batch gated by `scripts/measure-warfield-maps.mjs`.
 - Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
   the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.
