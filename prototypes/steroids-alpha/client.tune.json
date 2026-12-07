@@ -3,7 +3,10 @@
     "max": 2
   },
   "net": {
-    "interpDelayMs": 100,
+    "interpDelayMs": 60,
+    "interpDelayMaxMs": 220,
+    "interpMarginMs": 12,
+    "extrapolateMs": 100,
     "pingIntervalMs": 1000,
     "correctionDecay": 0.12,
     "snapCorrectionAbove": 250,

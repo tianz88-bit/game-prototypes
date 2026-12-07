@@ -10,7 +10,7 @@
   },
   "net": {
     "tickHz": 30,
-    "snapshotHz": 15,
+    "snapshotHz": 30,
     "interestRadius": 1400,
     "maxPlayersPerRoom": 12,
     "inputBufferSteps": 2,
