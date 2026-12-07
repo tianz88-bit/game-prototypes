@@ -254,33 +254,74 @@ function borderCover(g: Gen, kind: 'sandbag' | 'wall', style = 0) {
 }
 
 export const DISTRICT_DEFS: DistrictDef[] = [
-  // 1 Harbor: docks, containers, cranes, water edge.
+  // 1 Harbor (archetype: split by water, few crossings; owner, 6 Dec 2026). Two dock basins cut
+  // in from the sea and split the district into three piers:
+  //   west pier   the base side; a long jetty runs out into the sea with the outer point at its
+  //               end: easy by heli, one narrow road for everything else;
+  //   middle pier the container pier, stacks of destructible containers round the inner point;
+  //   east pier   cranes and open quay, leading to C.
+  // Crossings: the swing bridge (west basin), the causeway (east basin), and the dock road along
+  // the basin heads. Warehouses fill the land side to the south.
   {
-    points: [[60, 140], [112, 70]],
+    points: [[46, 9], [100, 78]],
     ground: '#6f6a5e',
     build(g) {
-      g.water(BASE_CLEAR, 0, LHALF, 22);
-      g.decor(BASE_CLEAR, 22, BORDER_CLEAR, 28, '#9a8f78'); // quay
-      for (const x of [52, 104, 132]) g.add(x - 2, 23, x + 2, 27, 24, { tall: true }); // cranes (clear of the x=90 street)
-      for (let y = 34; y < 96; y += 6.5) {
-        for (let x = 36; x < 146; x += 8.5) {
-          if (g.rng() < 0.28) continue;
-          g.add(x, y, x + 7, y + 2.8, g.rng() < 0.4 ? 5.6 : 2.8); // containers
+      const QUAY = '#9a8f78', DECK = '#5f625f', RAIL = '#e4dfd0';
+      const W = [70, 84], E = [116, 130]; // basins (x)
+      const swing = [56, 66], cause = [84, 94]; // crossings (y)
+      // Sea, with the jetty (x 40-52, three nav cells wide) running out to the outer point.
+      g.water(BASE_CLEAR, 0, 40, 20);
+      g.water(52, 0, LHALF, 20);
+      g.water(40, 0, 52, 1);
+      g.decor(40, 1, 52, 20, QUAY);
+      g.water(W[0], 20, W[1], swing[0]);
+      g.water(W[0], swing[1], W[1], 118);
+      g.water(E[0], 20, E[1], cause[0]);
+      g.water(E[0], cause[1], E[1], 106);
+      for (const [x0, x1, y0, y1] of [[W[0], W[1], swing[0], swing[1]], [E[0], E[1], cause[0], cause[1]]]) {
+        g.decor(x0, y0, x1, y1, DECK);
+        g.decor(x0, y0, x1, y0 + 0.8, RAIL);
+        g.decor(x0, y1 - 0.8, x1, y1, RAIL);
+      }
+      g.decor(BASE_CLEAR, 20, W[0], 118, QUAY);
+      g.decor(W[1], 20, E[0], 118, QUAY);
+      g.decor(E[1], 20, LHALF, 118, QUAY);
+      // Roads.
+      g.street(BASE_CLEAR, 118, LHALF, 128); // dock road along the basin heads
+      g.street(BASE_CLEAR, swing[0], W[0], swing[1]); // to the swing bridge
+      g.street(W[1], swing[0], 92, swing[1]);
+      g.street(108, cause[0], E[0], cause[1]); // causeway approach
+      g.street(E[1], cause[0], LHALF, cause[1]); // causeway to C
+      g.street(56, 20, 64, 56); // west pier road up to the jetty
+      g.street(BASE_CLEAR, LANES.south[0], LHALF, LANES.south[1]);
+      g.street(62, 128, 70, LANES.south[0]);
+      g.street(104, 128, 112, LANES.south[0]);
+      // West pier: a shed by the base, the quay in front of the jetty kept open.
+      fill(g, BASE_CLEAR, 30, 38, 52, 1, 2, 7, 9);
+      fill(g, BASE_CLEAR, 70, 66, 114, 2, 2, 7, 10);
+      // Middle pier: container stacks in rows with gaps (one or two high).
+      for (let y = 24; y < 116; y += 6) {
+        for (let x = 86; x < 114; x += 8.5) {
+          if (g.rng() < 0.3) continue;
+          g.add(x, y, x + 7, y + 2.8, g.rng() < 0.4 ? 5.6 : 2.8);
         }
       }
-      for (const b of blocks([90], [128], 10)) {
-        if (b.y0 < 100) continue;
-        for (const l of lots(b, 1, 2, 6)) g.add(l.x0 + 1, l.y0 + 1, l.x1 - 1, l.y1 - 1, 8 + Math.round(g.rng() * 3)); // warehouses
-      }
-      // Props: bollard barriers on the quay, fuel trucks by the cranes, barricades at the points.
-      for (let x = 36; x < 146; x += 12) if (g.rng() < 0.6) g.prop('wall', x, 28.3, x + 4, 29.1, PROP_STYLE.wall.concrete);
-      for (const x of [44, 84, 124]) if (g.rng() < 0.7) g.prop('car', x, 23.5, x + 5.4, 25.5, PROP_STYLE.car.fuel);
-      carsAlongX(g, 90, 10, 100, MAP_H, 0.55);
-      carsAlongY(g, 128, 10, BASE_CLEAR, BORDER_CLEAR, 0.4, PROP_STYLE.car.truck);
-      g.prop('fence', 30, 98, 84, 98.5, PROP_STYLE.fence.mesh);
-      g.prop('fence', 96, 98, 150, 98.5, PROP_STYLE.fence.mesh);
-      cornerCover(g, 60, 140, 9.5, 'sandbag');
-      cornerCover(g, 112, 70, 9.5, 'wall', PROP_STYLE.wall.concrete);
+      // East pier: cranes on the quay edge, a few container stacks.
+      for (const y of [30, 52, 104]) g.add(E[1] + 2, y, E[1] + 6, y + 4, 24, { tall: true });
+      for (let y = 26; y < 116; y += 7) if (g.rng() < 0.45 && (y < 74 || y > 100)) g.add(138, y, 146, y + 3, g.rng() < 0.4 ? 5.6 : 2.8);
+      // Land side: warehouses between the dock road and the south lane, and below it.
+      fill(g, BASE_CLEAR, 128, 62, LANES.south[0], 2, 1, 8, 11);
+      fill(g, 70, 128, 104, LANES.south[0], 2, 1, 8, 11);
+      fill(g, 112, 128, 150, LANES.south[0], 2, 1, 8, 11);
+      fill(g, BASE_CLEAR, LANES.south[1], 150, MAP_H, 5, 1, 7, 10);
+      // Props: bollards along the basin edges, trucks on the dock road, cover at the points.
+      for (let y = 24; y < 112; y += 12) if (g.rng() < 0.6) { g.prop('wall', W[0] - 1.6, y, W[0] - 0.8, y + 4, PROP_STYLE.wall.concrete); g.prop('wall', E[1] + 0.8, y, E[1] + 1.6, y + 4, PROP_STYLE.wall.concrete); }
+      carsAlongY(g, 123, 10, BASE_CLEAR, 150, 0.35, PROP_STYLE.car.truck);
+      carsAlongY(g, 158, 12, BASE_CLEAR + 6, 150, 0.3);
+      // The jetty itself stays clear (it is only three nav cells wide); cover sits at its root.
+      g.prop('sandbag', 34, 24, 38, 25);
+      g.prop('sandbag', 54, 24, 58, 25);
+      cornerCover(g, 100, 78, 8, 'wall', PROP_STYLE.wall.concrete);
       borderCover(g, 'sandbag');
     },
   },
@@ -432,48 +473,76 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       borderCover(g, 'sandbag');
     },
   },
-  // 6 Riverside: river and bridges, natural chokepoints.
+  // 6 Riverside (archetype: split by a river, three crossings; owner, 6 Dec 2026). The river runs
+  // north-south between the old town (base side) and the east bank:
+  //   north  the ford, a low causeway (north lane band);
+  //   centre the road bridge onto Mill Island, where the inner point sits; the island joins the
+  //          far bank by a wide land neck;
+  //   south  the rail bridge (south lane band).
+  // Points: A on Mill Island, B on the far bridgehead of the rail bridge. Placed by measurement
+  // (scripts/measure-warfield-maps.mjs, 6-7 Dec 2026): a point on the near bank (river-guarded)
+  // won every round from both sides, one deep on the far bank lost most, the bridgehead is even.
   {
-    points: [[56, 96], [130, 96]],
+    points: [[100, 96], [118, 164]],
     ground: '#6f7a6e',
     build(g) {
-      const rx0 = 92, rx1 = 108;
-      // The two cross streets are the bridges: each 10 m street runs onto a 12 m deck at y 42-54 and
-      // 138-150, so no road ends at the river.
-      const cross = [48, 144], deck = 6;
-      g.decor(rx0 - 3, 0, rx1 + 3, MAP_H, '#8f8a7c'); // embankments
-      g.water(rx0, 0, rx1, cross[0] - deck);
-      g.water(rx0, cross[0] + deck, rx1, cross[1] - deck);
-      g.water(rx0, cross[1] + deck, rx1, MAP_H);
-      for (const c of cross) {
-        const y = c - deck;
-        g.decor(rx0 - 3, y, rx1 + 3, y + 2 * deck, '#5f625f'); // bridge deck: dark asphalt, not the embankment stone
-        g.decor(rx0 - 3, y, rx1 + 3, y + 0.8, '#e4dfd0'); // railings
-        g.decor(rx0 - 3, y + 2 * deck - 0.8, rx1 + 3, y + 2 * deck, '#e4dfd0');
+      const EMB = '#8f8a7c', DECK = '#5f625f', RAIL = '#e4dfd0', PARK = '#6e8a58';
+      const R = [84, 116], I = [90, 110, 74, 118]; // river x, island x0 x1 y0 y1
+      const ford = [24, 32], bridge = [90, 102], rail = [160, 168]; const neck = [84, 108];
+      g.decor(R[0] - 2, 0, R[1] + 2, MAP_H, EMB);
+      g.water(R[0], 0, R[1], ford[0]);
+      g.water(R[0], ford[1], R[1], I[2]);
+      g.water(R[0], I[2], I[0], bridge[0]);
+      g.water(R[0], bridge[1], I[0], I[3]);
+      // East of the island a 24 m land neck joins it to the far bank, while the near bank only has
+      // the 12 m bridge: the island leans toward the attacker (with two equal bridges the owner
+      // held it in every measured round; across the river the owner lost every round).
+      g.water(I[1], I[2], R[1], neck[0]);
+      g.water(I[1], neck[1], R[1], I[3]);
+      g.decor(I[1], neck[0], R[1] + 2, neck[1], PARK);
+      g.water(R[0], I[3], R[1], rail[0]);
+      g.water(R[0], rail[1], R[1], MAP_H);
+      g.decor(I[0], I[2], I[1], I[3], PARK); // Mill Island
+      g.decor(R[0], ford[0], R[1], ford[1], '#8a8270'); // the ford: a low stone causeway
+      for (const [y0, y1, x0, x1] of [[bridge[0], bridge[1], R[0], I[0]], [rail[0], rail[1], R[0], R[1]]]) {
+        g.decor(x0, y0, x1, y1, DECK);
+        g.decor(x0, y0, x1, y0 + 0.8, RAIL);
+        g.decor(x0, y1 - 0.8, x1, y1, RAIL);
       }
-      // Lots about 20 m deep, so the long middle blocks hold as many buildings as the old grid did.
-      const rows = (b: { y0: number; y1: number }) => Math.max(1, Math.round((b.y1 - b.y0) / 20));
-      for (const b of blocks([62], cross, 10)) {
-        const r = { ...b, x1: Math.min(b.x1, rx0 - 5) };
-        for (const l of lots(r, 1, rows(r), 3)) g.add(l.x0 + 1, l.y0 + 1, l.x1 - 1, l.y1 - 1, 7 + Math.round(g.rng() * 7));
+      for (let x = R[0]; x < R[1]; x += 2.5) g.decor(x, rail[0] + 1.5, x + 0.6, rail[1] - 1.5, '#7a6a55'); // sleepers
+      // Near bank: the embankment road and the cross streets that lead onto the crossings.
+      g.street(72, 0, 82, MAP_H);
+      for (const [y0, y1] of [ford, bridge, rail]) g.street(BASE_CLEAR, y0, 72, y1);
+      g.street(I[0], bridge[0], R[1] + 2, bridge[1]); // over the island and its neck
+      fill(g, BASE_CLEAR, 0, 72, ford[0], 3, 1, 6, 10);
+      fill(g, BASE_CLEAR, ford[1], 72, 60, 2, 1, 8, 13);
+      fill(g, BASE_CLEAR, 68, 72, bridge[0], 2, 1, 8, 13);
+      g.street(BASE_CLEAR, 60, 72, 68);
+      fill(g, BASE_CLEAR, rail[1], 72, MAP_H, 3, 1, 6, 10);
+      g.decor(BASE_CLEAR, bridge[1], 72, rail[0], PARK); // Mill Park
+      // Far bank: the promenade road, then low flats; the border street stays open.
+      g.street(R[1] + 2, 0, 128, MAP_H);
+      for (const [y0, y1] of [ford, bridge, rail]) g.street(128, y0, LHALF, y1);
+      fill(g, 128, 0, 150, ford[0], 1, 1, 6, 9);
+      fill(g, 128, ford[1], 150, 58, 1, 1, 7, 11);
+      fill(g, 128, 64, 150, bridge[0] - 2, 1, 1, 6, 9);
+      fill(g, 128, bridge[1] + 2, 150, 128, 1, 1, 6, 9);
+      g.decor(124, 132, 150, rail[0], '#a9a496'); // Boathouse Square
+      fill(g, 128, rail[1], 150, MAP_H, 1, 1, 6, 9);
+      // Props: sandbagged bridgeheads (crossings stay open), boats tied up are cars on the bank,
+      // park walls round the outer point, cover on the island.
+      for (const [y0, y1] of [ford, bridge, rail]) for (const x of [R[0] - 7, R[1] + 3]) {
+        g.prop('sandbag', x, y0 - 3, x + 4, y0 - 2);
+        g.prop('sandbag', x, y1 + 2, x + 4, y1 + 3);
       }
-      // East bank: one strip of lots per block, between the cross streets, some left open.
-      for (const b of blocks([62], cross, 10)) {
-        if (b.x0 < 62) continue;
-        const r = { x0: rx1 + 7, y0: b.y0 + 1, x1: rx1 + 23, y1: b.y1 - 1 };
-        for (const l of lots(r, 1, rows(r), 6)) if (g.rng() >= 0.3) g.add(l.x0, l.y0, l.x1, l.y1, 6 + Math.round(g.rng() * 6));
-      }
-      // Props: sandbagged bridgeheads on both banks (the bridge lane stays open), cars on the west streets.
-      for (const c of cross) {
-        const y = c - deck;
-        for (const x of [rx0 - 9, rx1 + 5]) {
-          g.prop('sandbag', x, y - 3, x + 4, y - 2);
-          g.prop('sandbag', x, y + 14, x + 4, y + 15);
-        }
-      }
-      for (const y of cross) carsAlongY(g, y, 10, BASE_CLEAR, rx0 - 6, 0.35);
-      cornerCover(g, 56, 96, 9.5, 'wall', PROP_STYLE.wall.stone);
-      cornerCover(g, 130, 96, 9.5, 'sandbag');
+      cornerCover(g, 100, 96, 7, 'sandbag', 0, 2.5);
+      cornerCover(g, 118, 164, 9.5, 'wall', PROP_STYLE.wall.stone);
+      for (const x of [36, 52]) g.prop('wall', x, 126, x + 6, 127, PROP_STYLE.wall.stone); // park walls
+      for (const [x0, x1] of [[34, 44], [64, 70]]) { g.prop('fence', x0, bridge[1] + 3, x1, bridge[1] + 3.6, PROP_STYLE.fence.hedge); g.prop('fence', x0, rail[0] - 3.6, x1, rail[0] - 3, PROP_STYLE.fence.hedge); }
+      // Parked cars on the embankment roads, but never across a crossing's mouth: the ford and
+      // the rail bridge are only two nav cells wide, and a car there seals them for infantry.
+      const gaps = [[4, ford[0] - 4], [ford[1] + 4, bridge[0] - 4], [bridge[1] + 4, rail[0] - 4], [rail[1] + 4, MAP_H - 4]];
+      for (const [y0, y1] of gaps) { carsAlongX(g, 77, 10, y0, y1, 0.25); carsAlongX(g, 123, 10, y0, y1, 0.2); }
       borderCover(g, 'sandbag');
     },
   },

@@ -1,5 +1,9 @@
 ## Current milestone
 
+Latest (7 Dec 2026): district archetype rollout, batch 1 of 4: Harbor and Riverside redesigned
+and balanced with the measure script (Harbor 40% over 20 rounds, Riverside 50% over 20).
+Protocol v8. Next: batch 2, Industrial + Suburbs (or Old Town first, see Known issues).
+
 Latest (6 Dec 2026): the APC's 30 mm autocannon hits vehicles 50% harder (owner: "slightly more
 effective against other ground units, not just infantry"). Next: the district archetype rollout.
 
@@ -88,6 +92,22 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+
+- Archetype rollout, batch 1 (owner approved the table, 6 Dec 2026):
+  - Harbor, "split by water, few crossings": two dock basins cut in from the sea and make three
+    piers. A (outer) at the end of a 12 m jetty on the west pier (easy by heli, one road for the
+    rest); B (inner) on the middle pier among destructible container stacks; cranes and open
+    quay on the east pier toward C. Crossings: the swing bridge (west basin), the causeway (east
+    basin) and the dock road along the basin heads; warehouses on the land side to the south.
+  - Riverside, "split by a river, three crossings": the north ford (low causeway), the centre road
+    bridge onto Mill Island and the south rail bridge (sleepers drawn). A on Mill Island, which
+    joins the far bank by a 24 m land neck; B on the far bridgehead of the rail bridge.
+  - Riverside: parked cars are kept off the crossing mouths (two nav cells wide; a car there sealed
+    the rail bridge for infantry).
+  - In-yard chips read 1 Tank / 2 APC / 3 Heli / 4 AA on desktop (the long names overflowed).
+  - Protocol v8: the server and the client must build the same map.
+  - `scripts/measure-warfield-maps.mjs`: a pair is flagged lopsided only at 75%+ (5-3 in 8 rounds
+    is chance); it now prints each district's win share over both its pairs, the real gate.
 
 - APC autocannon `vsGround` 1.5 -> 2.25 (owner, 6 Dec 2026). Infantry and air damage unchanged.
   Alone, the main gun now kills a tank side-on in about 27 s (was 40 s), an APC in 24 s (was
@@ -607,6 +627,13 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Points first, then the layout. Riverside's B was placed by sweeping positions with bot rounds:
+  near bank behind the river won every round from both sides; deep on the far bank lost most;
+  the far bridgehead of the rail bridge is even. The river guarding a point is decisive, so on
+  split maps each point needs a route that does not cross the barrier for the attacker.
+- The gate is per district (40-60% over both pairs, 10+ rounds each), since per pair 10 rounds
+  carries about +-15% of chance.
+
 - Yards are extra map width, not carved out of the districts, so every district layout and the
   border bands are unchanged; only `toWorld` shifts by `YARD`.
 - No firing from inside your own yard (my call, flagged below): with invulnerability, firing out
@@ -700,6 +727,10 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+
+- Riverside's B is on the far bank by measurement, matching the approved table's "one on the far
+  bank"; the island neck (24 m land link to the far bank) is my addition to stop the island being
+  untakeable.
 
 - Autocannon at +50% vs vehicles is my pick for "slightly more effective"; tune by play.
 
@@ -805,6 +836,12 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Balance after batch 1 (10 rounds a pair, Harbor re-run at 20): Harbor 40%, Industrial 65%,
+  Old Town 25%, Downtown 80%, Civic Plaza 50%, Riverside 50%, Suburbs 40%, Airfield 50%.
+  Old Town | Downtown went 1-9; it was 3-3 before the autocannon buff and the yards. Old Town
+  is the weakest district now, so it may be worth moving ahead of batch 2.
+- Harbor sits at the bottom edge of the gate (40%); weakest at C (holds it 27% vs 45%).
+
 - 3 front pairs are lopsided in bot play (6-0): Harbor | Industrial, Civic Plaza | Riverside,
   Riverside | Suburbs. To be fixed by the archetype rollout.
 - Yards are only checked offline and against a local `wrangler dev`.
@@ -864,8 +901,8 @@ Brief history kept from the owner's notes:
 ## Next proposed step
 
 - The archetype rollout:
-  Riverside + Harbor first, then Industrial + Suburbs, then Old Town + Airfield, then Downtown's
-  south point. Each batch gated by `scripts/measure-warfield-maps.mjs`.
+  Riverside + Harbor done (batch 1); next Industrial + Suburbs, then Old Town + Airfield, then
+  Downtown's south point (consider Old Town first: 25% now). Each batch gated by `scripts/measure-warfield-maps.mjs`.
 - Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
   the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.

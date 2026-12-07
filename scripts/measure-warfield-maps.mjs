@@ -1,6 +1,8 @@
 // Warfield map measurement: runs all-bot rounds on every front pair of the campaign and reports,
 // per district, where vehicles travel and die, and per pair, which side wins. Use it as the
-// balance gate for map changes: a pair should be won 40-60% by each side over 6+ rounds.
+// balance gate for map changes: each district should win 40-60% of its rounds over both of its
+// pairs (8+ rounds a pair). A single pair is flagged lopsided at 75%+ for one side; with 8 rounds
+// a 5-3 split is within chance.
 //
 //   node scripts/measure-warfield-maps.mjs <out-dir> [rounds-per-pair=6] [max-minutes=12]
 //
@@ -76,7 +78,7 @@ for (let f = 0; f < DISTRICTS.length - 1; f++) {
   }
   pairs.push(pair);
   const wins = [1, 2].map((sd) => pair.rounds.filter((r) => r.winner === sd).length), done = wins[0] + wins[1];
-  pair.balance = { cobalt: wins[0], crimson: wins[1], unfinished: pair.rounds.length - done, lopsided: done > 0 && Math.max(...wins) / done > 0.6 };
+  pair.balance = { cobalt: wins[0], crimson: wins[1], unfinished: pair.rounds.length - done, lopsided: done > 0 && Math.max(...wins) / done >= 0.75 };
   process.stderr.write(`${pair.left} | ${pair.right}: ${pair.kills.length} deaths, Cobalt ${wins[0]} - Crimson ${wins[1]}${pair.balance.lopsided ? '  LOPSIDED' : ''}\n`);
 }
 
@@ -101,10 +103,20 @@ for (const [d, s] of [...per.entries()].sort((a, b) => a[0] - b[0])) {
     cellsFor80pctKills: `${Math.round((100 * n80) / halfCells)}%`, flipsPerMin: +(s.flips / s.min).toFixed(2), killers: kt.replace(/creep\/other/g, 'infantry'),
   });
 }
-writeFileSync(path.join(outDir, 'measure.json'), JSON.stringify({ seeds: SEEDS, capMin: CAP_MIN, rows, pairs: pairs.map((p) => ({ pair: `${p.left} | ${p.right}`, balance: p.balance, rounds: p.rounds })) }, null, 2));
+// Each district's win share over the rounds it played (both its pairs, either side).
+const share = DISTRICTS.map((name, d) => {
+  let won = 0, played = 0;
+  for (const p of pairs) {
+    if (p.f === d) { won += p.balance.cobalt; played += p.balance.cobalt + p.balance.crimson; }
+    if (p.f + 1 === d) { won += p.balance.crimson; played += p.balance.cobalt + p.balance.crimson; }
+  }
+  return { district: name, won, played, pct: played ? Math.round((100 * won) / played) : null };
+});
+console.log('District win share: ' + share.map((x) => `${x.district} ${x.pct ?? '-'}%${x.pct !== null && (x.pct < 40 || x.pct > 60) ? '!' : ''}`).join(', '));
+writeFileSync(path.join(outDir, 'measure.json'), JSON.stringify({ seeds: SEEDS, capMin: CAP_MIN, rows, districts: share, pairs: pairs.map((p) => ({ pair: `${p.left} | ${p.right}`, balance: p.balance, rounds: p.rounds })) }, null, 2));
 console.table(rows);
 const bad = pairs.filter((p) => p.balance.lopsided);
-console.log(bad.length ? `Lopsided pairs (one side over 60%): ${bad.map((p) => `${p.left} | ${p.right}`).join(', ')}` : 'No lopsided pairs.');
+console.log(bad.length ? `Lopsided pairs (one side 75%+): ${bad.map((p) => `${p.left} | ${p.right}`).join(', ')}` : 'No lopsided pairs.');
 
 // Heatmap page: one panel per pair, traffic as shaded cells, kills as dots, points as rings.
 const svg = (p) => {
