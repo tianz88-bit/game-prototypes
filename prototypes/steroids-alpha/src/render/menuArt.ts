@@ -50,8 +50,9 @@ export function menuOrbit(scene: Phaser.Scene, w: number, h: number, hero: MenuR
 
 
 export function drawMenuStage(g: Phaser.GameObjects.Graphics, hero: MenuRect, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {
-  const left=Math.max(0,hero.x-hero.w/2-20),right=Math.min(w,hero.x+hero.w/2+20);
-  const y=hero.y+hero.h*.27,rx=Math.min(hero.w*.43,hero.h*.94),ry=Math.max(7,rx*.23);
+  const frameHalf=Math.min(hero.w/2,hero.h*.76+24);
+  const left=Math.max(0,hero.x-frameHalf),right=Math.min(w,hero.x+frameHalf);
+  const y=hero.y+hero.h*.27,rx=Math.min(hero.w*.43,hero.h*.64),ry=Math.max(7,rx*.23);
   g.fillStyle(0x081019,.55).fillEllipse(hero.x,y+4,rx*2,ry*2);
   g.lineStyle(1,0x93b9ca,.35).strokeEllipse(hero.x,y,rx*2,ry*2);
   g.lineStyle(1,0x93b9ca,.19).strokeEllipse(hero.x,y,rx*1.64,ry*1.58);

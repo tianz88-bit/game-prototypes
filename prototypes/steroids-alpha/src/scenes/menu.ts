@@ -1,4 +1,6 @@
 import { selectedFighter } from '../../sim/unlocks';
+import { chassisStats } from '../../sim/chassis';
+import { TUNE } from '../../sim/tune';
 import { combatKey } from '../render/combatSprites';
 import { shipPreview } from '../render/shipPreview';
 import { PALETTES } from '../render/palette';
@@ -198,7 +200,9 @@ export class MenuScene extends Phaser.Scene {
     text(this,l.creditX-10,l.creditY+3,'BANKED CREDITS',l.desktop?11:9,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
     text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?22:15,css(metal.light)).setOrigin(1,0);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
-    this.heroPreview=shipPreview(this,ship.index!,palette,hero.x,hero.y,hero.w*.93,hero.h,{spin:true});
+    const chassis=ship.index!;
+    const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
+    this.heroPreview=shipPreview(this,chassis,palette,hero.x,hero.y,fighterSize,fighterSize,{spin:true});
     text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
     if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
     this.hangarButton=l.hangar;
