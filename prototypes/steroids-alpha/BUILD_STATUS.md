@@ -1,5 +1,7 @@
 ## Current milestone
 
+Lawless bot threat (owner, 7 December 2026): Lawless bots sharpen as the strongest pilot levels up, and once that pilot evolves, 3 of the 4 bots gang up on it from different sides; they ease back to ordinary over about 15 s when that pilot is gone. See HANDOFF 2026-12-07.
+
 Approved for release (7 December 2026): top-down title hangar with animated service lights and vent shimmer, short menu transitions, and sharper primary laser visuals.
 
 Hit feel (owner, 7 December 2026): the server judges your gun shots where you saw the target (lag compensation, at most 200 ms back), every landed shot shows an impact burst, a white flash on the ship and a lead-marker pop, and hits, kills and shield breaks have punchier synthesized sounds. See HANDOFF 2026-12-07.
@@ -66,6 +68,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Bot threat lives in the World (updateBotThreat), called only by Lawless rooms. Every bot setting eases from its ordinary value at threat 0, so other planets and threat 0 behave exactly as before. All numbers are in tune.botThreat and can be published live.
+- Bot attack passes are kept at every threat (peelBelow 1). Letting bots fly straight at the target doubled the gang's lethality in the headless runs.
 - Lag compensation: the World keeps a short trail of ship positions; a pilot's own gun bullets (aimed) are tested against where that pilot saw each ship, by its reported view lag capped at tune.net.lagCompMaxMs (200 ms). Trade-off accepted by the owner: a target can still be hit up to 0.2 s after it dodged on its own screen. Drones, turrets, missiles and mines are never rewound.
 - PING carries the view lag only when the server's config message says lagComp:1, so mixed old/new client and Worker versions keep working during a deploy.
 - Net settings (tune.net, clientTune.net) are deployment-owned: stored live records take the bundled values when read (sim/liveConfig.ts withDeployedNet), so changing them in a deploy no longer makes rooms reject the whole published record.
@@ -82,6 +86,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- BRIEF.md's Lawless section does not describe bot threat scaling or the gang-up on an evolved pilot (owner decisions, 7 December 2026); the brief may need updating.
+- Gang strength needs a human playtest: in headless runs a scripted evolved pilot that never died with the threat off died about 4.4 times a minute with it on. The script pilot is weaker than a person, so the true number is unknown.
 - Replace the synthesized sounds with recorded CC0 sounds (for example Kenney packs, stored in R2)? Owner to decide.
 - BRIEF.md does not describe tutorial v2 (lesson list, five lessons, dash-ram lesson dropped); the brief may need updating.
 - Dashing and ramming are no longer taught anywhere in the tutorial (owner chose to replace the old tutorial outright). A dash mention survives only as a missile escape in lesson 4.
@@ -97,6 +103,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Bot threat was measured headless only (scripts/measure-steroids-bot-threat.mjs, 8 seeds x 2 min, sharp bot brain as the pilot): level 3 and level 10 fighters take about 15-25% more damage with it on and rarely die; an evolved level 15 pilot goes from 0 to about 4.4 deaths a minute. In the browser, the Lawless room loaded with 4 bots and no console errors; the gang-up was not watched in a browser.
 - Netcode smoothing was measured locally with emulated jitter (8% of messages 60-150 ms late): nearby other ships froze or jumped in about 1 of 9 frames with the old settings and none with the new ones, on two seeds. Real-phone feel and the new lead marker position were not checked by hand; read GET /netstats after the next playtest.
 - Hit feel was checked in a headless browser (lesson 2 drone): landed hits, hull hits, the white ship flash and the kill all registered on the client and the impact burst and diamond pop were seen in a screenshot; no console errors. Nobody has felt the lag compensation on a real phone network or listened to the new sounds on speakers yet.
 - Lesson 2 text still says "yellow lead marker"; the marker is now a white diamond (Codex HUD).
@@ -120,4 +127,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Playtest the hit feel on phones over real networks: do shots that look like hits now land, and does being hit just after dodging feel unfair? Then decide on recorded CC0 sounds. Play the five lessons by hand on desktop and a phone, and read GET /netstats after the next playtest.
+Playtest Lawless to evolution and see whether the 3-bot gang feels like a fair boss fight; if too harsh, lower botThreat.gangSize or raise aimErrorDegMin live. Also playtest the hit feel on phones and decide on recorded CC0 sounds.

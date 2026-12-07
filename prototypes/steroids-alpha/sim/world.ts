@@ -4,7 +4,7 @@ import type {PickupKind} from './pickups';
 // Pure game rules with no networking, so it runs in the Cloudflare room and in Node tests alike.
 // The room steps each ship with its input, then calls step() once per tick and sends out the events.
 import type { Tune } from './tune';
-import { walletCap, damageScale, primaryDamageScale, maxShield, mineralBalance, hullCapacity, shieldRegen, shipVelocity, muzzleShot, newShip, shipRadius, stepShip } from './ship';
+import { levelsFromXp, walletCap, damageScale, primaryDamageScale, maxShield, mineralBalance, hullCapacity, shieldRegen, shipVelocity, muzzleShot, newShip, shipRadius, stepShip } from './ship';
 import type { AssistTarget, ShipInput, ShipState } from './ship';
 import { asteroidMass, asteroidPos, asteroidRadius, splitAsteroid } from './asteroids';
 import type { Asteroid } from './asteroids';
@@ -166,6 +166,43 @@ export class World {
   readonly pickups = new Map<number, Pickup & { expires: number; from: number; lockedUntil: number }>();
   /** Ships that are bots: they never earn salvage and drop less (salvage.botDropFactor). Set by the room. */
   readonly botIds = new Set<number>();
+  /**
+   * Lawless bot threat (owner, 7 December 2026): set from the strongest human on the planet by
+   * updateBotThreat; 0 leaves every bot on its ordinary (beatable) settings. level eases toward the
+   * target (up over botThreat.riseSeconds, down over fadeSeconds); hunters maps the bots ganging up
+   * on an evolved top pilot to their flank slot.
+   */
+  readonly botThreat = { level: 0, topId: 0, topLevel: 0, hunters: new Map<number, number>() };
+
+  /** Lawless rooms call this every tick. Off (or with no live human) the threat fades to 0. */
+  updateBotThreat(dt: number, on = true): void {
+    const T = this.tune.botThreat, th = this.botThreat;
+    let top: { id: number; s: ShipState; score: number; level: number; evolved: boolean } | null = null;
+    if (on && T.enabled) for (const [id, s] of this.ships) {
+      if (this.botIds.has(id) || s.hp <= 0 || s.warping) continue;
+      const level = levelsFromXp(s.xp, this.tune), evolved = isCapital(s.chassis);
+      const score = evolved ? 1 : T.preEvolveMax * Math.min(1, level / Math.max(1, T.levelFull));
+      if (!top || score > top.score) top = { id, s, score, level, evolved };
+    }
+    const target = top?.score ?? 0;
+    const rate = target > th.level ? 1 / Math.max(.01, T.riseSeconds) : 1 / Math.max(.01, T.fadeSeconds);
+    th.level = target > th.level ? Math.min(target, th.level + rate * dt) : Math.max(target, th.level - rate * dt);
+    th.topId = top?.id ?? 0;
+    th.topLevel = top?.level ?? 0;
+    // The gang: once the top pilot has evolved, the nearest bots (botThreat.gangSize) hunt it together.
+    if (!top || !top.evolved || th.level < T.gangThreat) { th.hunters.clear(); return; }
+    for (const id of [...th.hunters.keys()]) if (!this.ships.get(id) || (this.ships.get(id)!.hp <= 0)) th.hunters.delete(id);
+    const W = this.tune.world.width, H = this.tune.world.height, t = top.s;
+    const free = [...this.botIds].filter((id) => !th.hunters.has(id) && (this.ships.get(id)?.hp ?? 0) > 0)
+      .map((id) => { const s = this.ships.get(id)!; return { id, d: Math.hypot(wrapDelta(s.x, t.x, W), wrapDelta(s.y, t.y, H)) }; })
+      .sort((a, b) => a.d - b.d);
+    for (const f of free) {
+      if (th.hunters.size >= T.gangSize) break;
+      const used = new Set(th.hunters.values());
+      let slot = 0; while (used.has(slot)) slot++;
+      th.hunters.set(f.id, slot);
+    }
+  }
   /** Tutorial practice ships whose turret drones never fire (a drone or chaser that must not shoot). */
   readonly quiet = new Set<number>();
   /** Tick each ship dropped in, for fresh-spawn kill payout tracking. */
@@ -485,6 +522,7 @@ export class World {
     this.grace.delete(id);
     this.spawnedAt.delete(id);
     this.botIds.delete(id);
+    this.botThreat.hunters.delete(id);
     this.quiet.delete(id);
     this.lastHit.delete(id);
     this.graceUntil.delete(id);

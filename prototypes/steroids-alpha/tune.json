@@ -215,6 +215,27 @@
     "behaviourVersion": 1,
     "loadedPreference": 200
   },
+  "botThreat": {
+    "enabled": 1,
+    "levelFull": 15,
+    "preEvolveMax": 0.6,
+    "riseSeconds": 3,
+    "fadeSeconds": 15,
+    "reactionSecondsMin": 0.8,
+    "aimErrorDegMin": 9,
+    "perceptionSecondsMin": 0.3,
+    "sightRangeMax": 900,
+    "attentionSecondsMax": 15,
+    "fleeHullFractionMin": 0.2,
+    "missileChanceMax": 0.08,
+    "dashChanceMax": 0.05,
+    "peelBelow": 1,
+    "gangSize": 3,
+    "gangThreat": 0.8,
+    "flankRange": 700,
+    "flankRadius": 320,
+    "spawnLevelShare": 0.5
+  },
   "warp": {
     "arrivalSeconds": 3.2,
     "departureSeconds": 2.4,
