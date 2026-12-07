@@ -325,23 +325,53 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       borderCover(g, 'sandbag');
     },
   },
-  // 2 Industrial: factories, warehouses, wide streets.
+  // 2 Industrial (archetype: dense maze, one long cut; owner, 6 Dec 2026). Warehouses packed with
+  // narrow alleys (infantry and APC country), cut by the rail yard: the one long, open sightline
+  // across the district, where tanks matter. B sits on the rail yard. A is inside the Foundry,
+  // a walled factory compound with halls on two sides and a gate in each wall.
   {
-    points: [[60, 48], [118, 150]],
+    points: [[65, 139], [122, 68]],
     ground: '#77736b',
     build(g) {
-      for (const b of blocks([90], [48, 118], 18)) {
-        const two = g.rng() < 0.5;
-        for (const l of lots(b, two ? 2 : 1, 1, 6)) g.add(l.x0 + 2, l.y0 + 2, l.x1 - 2, l.y1 - 2, 8 + Math.round(g.rng() * 5));
-        if (g.rng() < 0.7) { const cx = b.x1 - 4; g.add(cx - 3.5, b.y0 + 0.5, cx - 0.5, b.y0 + 3.5, 22, { tall: true }); } // chimney
+      const BALLAST = '#6b6458', RAIL = '#8d8a84', YARD_C = '#8a8478';
+      const R = [58, 78], F = { x0: 34, y0: 108, x1: 96, y1: 170 };
+      // The rail yard: ballast, four tracks, wagons on the outer sidings (the main tracks stay open).
+      g.decor(BASE_CLEAR, R[0], LHALF, R[1], BALLAST);
+      for (const y of [61.5, 65.5, 70.5, 74.5]) for (const d of [-0.7, 0.7]) g.decor(BASE_CLEAR, y + d - 0.15, LHALF, y + d + 0.15, RAIL);
+      for (let x = 36; x < 146; x += 16) {
+        if (g.rng() < 0.35) continue;
+        const y = g.rng() < 0.5 ? 60.4 : 73.4;
+        g.add(x, y, x + 12, y + 2.4, 3.2); // wagons
       }
-      // Props: yard walls around every factory block with gates on all sides; trucks in the yards.
-      for (const b of blocks([90], [48, 118], 18)) ring(g, 'wall', inset(b, 0.4), 0.8, 10, PROP_STYLE.wall.concrete);
-      carsAlongX(g, 90, 18, 0, MAP_H, 0.35, PROP_STYLE.car.truck);
-      carsAlongY(g, 48, 18, BASE_CLEAR, BORDER_CLEAR, 0.3, PROP_STYLE.car.truck);
-      carsAlongY(g, 118, 18, BASE_CLEAR, BORDER_CLEAR, 0.3);
-      cornerCover(g, 60, 48, 9.5, 'wall', PROP_STYLE.wall.concrete);
-      cornerCover(g, 118, 150, 9.5, 'sandbag');
+      // Roads: the north lane, Foundry Road on C's line, and two north-south streets.
+      g.street(BASE_CLEAR, LANES.north[0], LHALF, LANES.north[0] + 10);
+      g.street(BASE_CLEAR, 90, LHALF, 100); // Foundry Road
+      g.street(96, 0, 106, R[0]);
+      g.street(100, R[1], 110, MAP_H);
+      g.street(110, LANES.south[0], LHALF, LANES.south[0] + 10);
+      // The maze: big sheds with 3 m alleys between them (infantry only).
+      fill(g, BASE_CLEAR, 0, 96, LANES.north[0], 3, 1, 9, 13, { gap: 3 });
+      fill(g, 106, 0, 150, LANES.north[0], 2, 1, 9, 13, { gap: 3 });
+      fill(g, BASE_CLEAR, LANES.north[0] + 10, 96, R[0], 3, 1, 8, 12, { gap: 3 });
+      fill(g, 106, LANES.north[0] + 10, 150, R[0], 2, 1, 8, 12, { gap: 3 });
+      fill(g, BASE_CLEAR, R[1], 100, 90, 4, 1, 5, 7, { gap: 3 }); // low sheds along the tracks
+      fill(g, 110, R[1], 150, 90, 2, 1, 5, 7, { gap: 3 });
+      fill(g, 110, 100, 150, LANES.south[0], 2, 2, 9, 13, { gap: 3 });
+      fill(g, 110, LANES.south[0] + 10, 150, MAP_H, 2, 1, 8, 11, { gap: 3 });
+      fill(g, BASE_CLEAR, F.y1 + 4, 100, MAP_H, 3, 1, 7, 10, { gap: 3 });
+      // The Foundry: halls on its north and south sides, chimneys, a walled yard with four gates.
+      g.decor(F.x0, F.y0, F.x1, F.y1, YARD_C);
+      g.add(F.x0 + 2, F.y0 + 2, F.x1 - 2, F.y0 + 11, 11); // north hall
+      g.add(F.x0 + 2, F.y1 - 11, F.x1 - 2, F.y1 - 2, 11); // south hall
+      for (const x of [F.x0 + 4, F.x1 - 8]) g.add(x, F.y0 + 12, x + 3, F.y0 + 15, 22, { tall: true }); // chimneys
+      ring(g, 'wall', F, 0.8, 10, PROP_STYLE.wall.concrete);
+      g.prop('car', 52, 124, 57.4, 126, PROP_STYLE.car.truck);
+      g.prop('car', 74, 152, 79.4, 154, PROP_STYLE.car.truck);
+      // Props: trucks along the streets, cover at the points and C.
+      carsAlongY(g, 95, 10, BASE_CLEAR + 4, 96, 0.25, PROP_STYLE.car.truck);
+      carsAlongX(g, 105, 10, R[1] + 2, MAP_H - 4, 0.2, PROP_STYLE.car.truck);
+      cornerCover(g, 65, 139, 8, 'wall', PROP_STYLE.wall.concrete);
+      cornerCover(g, 122, 68, 9.5, 'sandbag');
       borderCover(g, 'wall', PROP_STYLE.wall.concrete);
     },
   },
@@ -578,27 +608,51 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       borderCover(g, 'sandbag');
     },
   },
-  // 7 Suburbs: low houses, gardens, open streets.
+  // 7 Suburbs (archetype: open, scattered low cover; owner, 6 Dec 2026). Low houses with big
+  // gardens, hedges and fences that vehicles roll through, so sightlines are long and armour and
+  // helis can flank. The one hard block is the school campus in the middle, which stops a
+  // straight run from the base to C. The points are far apart, out on the two flanks.
   {
-    points: [[60, 56], [110, 136]],
+    points: [[62, 30], [124, 160]],
     ground: '#6c8a5a',
     build(g) {
-      for (const b of blocks([80, 120], [36, 76, 116, 156], 12)) {
-        g.decor(b.x0, b.y0, b.x1, b.y1, '#7a9a63'); // gardens
-        for (const l of lots(b, 2, 2, 6)) {
-          if (g.rng() < 0.25) continue;
-          const cx = (l.x0 + l.x1) / 2 + (g.rng() - 0.5) * 2, cy = (l.y0 + l.y1) / 2 + (g.rng() - 0.5) * 2;
+      const GARDEN = '#7a9a63', FIELD = '#86a86b', PAVE = '#a9a496';
+      // Streets: the north and south flank roads, a middle road to the campus, two crossroads.
+      g.street(BASE_CLEAR, LANES.north[0], LHALF, LANES.north[0] + 10);
+      g.street(BASE_CLEAR, LANES.south[0] - 2, LHALF, LANES.south[1]);
+      g.street(BASE_CLEAR, 90, 92, 102);
+      g.street(78, 0, 90, MAP_H);
+      g.street(140, 0, 150, MAP_H);
+      // The school campus: classroom wings round a yard, the playing field beside it.
+      const S = { x0: 98, y0: 70, x1: 134, y1: 124 };
+      g.decor(S.x0, S.y0, S.x1, S.y1, PAVE);
+      g.add(S.x0, S.y0, S.x1, S.y0 + 10, 9); // north wing
+      g.add(S.x0, S.y1 - 10, S.x1, S.y1, 9); // south wing
+      g.add(S.x0, S.y0 + 14, S.x0 + 10, S.y1 - 14, 11); // hall
+      g.add(S.x1 - 8, S.y0 + 14, S.x1, S.y1 - 14, 8); // gym
+      g.decor(98, 40, 134, 66, FIELD); // playing field
+      // Houses: one per garden lot, about half the lots built on, scattered in each lot.
+      const estate = (x0: number, y0: number, x1: number, y1: number) => {
+        g.decor(x0, y0, x1, y1, GARDEN);
+        const nx = Math.max(1, Math.round((x1 - x0) / 18)), nz = Math.max(1, Math.round((y1 - y0) / 18));
+        for (const l of lots({ x0, y0, x1, y1 }, nx, nz, 2)) {
+          if (g.rng() < 0.45) continue;
+          const cx = (l.x0 + l.x1) / 2 + (g.rng() - 0.5) * 4, cy = (l.y0 + l.y1) / 2 + (g.rng() - 0.5) * 4;
           g.add(cx - 4, cy - 3.5, cx + 4, cy + 3.5, 4.5 + Math.round(g.rng() * 2));
         }
-      }
-      // Props: picket fences and hedges around the gardens (gaps on every side), cars at the kerb.
-      for (const b of blocks([80, 120], [36, 76, 116, 156], 12)) {
-        ring(g, 'fence', inset(b, 0.3), 0.5, 9, g.rng() < 0.5 ? PROP_STYLE.fence.hedge : PROP_STYLE.fence.picket);
-      }
-      for (const x of [80, 120]) carsAlongX(g, x, 12, 0, MAP_H, 0.2);
-      for (const y of [36, 76, 116, 156]) carsAlongY(g, y, 12, BASE_CLEAR, BORDER_CLEAR, 0.15);
-      cornerCover(g, 60, 56, 9.5, 'sandbag');
-      cornerCover(g, 110, 136, 9.5, 'sandbag');
+        if (x1 - x0 > 14 && y1 - y0 > 14) ring(g, 'fence', inset({ x0, y0, x1, y1 }, 0.5), 0.5, 10, g.rng() < 0.5 ? PROP_STYLE.fence.hedge : PROP_STYLE.fence.picket);
+      };
+      estate(BASE_CLEAR, 0, 78, LANES.north[0]); estate(90, 0, 140, LANES.north[0]);
+      estate(BASE_CLEAR, LANES.north[0] + 10, 78, 90); estate(BASE_CLEAR, 102, 78, LANES.south[0] - 2);
+      estate(90, 102, 98, LANES.south[0] - 2);
+      estate(BASE_CLEAR, LANES.south[1], 78, MAP_H); estate(90, LANES.south[1], 140, MAP_H);
+      estate(134, 40, 140, 140);
+      // Props: cars in driveways, sandbags at the points, a few hedges across the field.
+      for (const x of [84]) carsAlongX(g, x, 12, 4, MAP_H - 4, 0.15);
+      carsAlongY(g, LANES.north[0] + 5, 10, BASE_CLEAR + 4, 76, 0.15);
+      for (const x of [104, 118]) g.prop('fence', x, 52, x + 8, 53, PROP_STYLE.fence.hedge);
+      cornerCover(g, 62, 30, 9.5, 'sandbag');
+      cornerCover(g, 124, 160, 9.5, 'sandbag');
       borderCover(g, 'sandbag');
     },
   },

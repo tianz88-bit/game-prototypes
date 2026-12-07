@@ -1,5 +1,9 @@
 ## Current milestone
 
+Latest (7 Dec 2026): archetype rollout batch 2: Industrial and Suburbs redesigned. Over 20 bot
+rounds a pair: Industrial 42.5%, Suburbs 45%. Protocol v10. Next: Airfield (30% now), then
+Downtown's south point.
+
 Latest (7 Dec 2026): Old Town redesigned as a fortress hub (owner moved it ahead of batch 2):
 Old Town wins 50% over 40 bot rounds (was 25%). Protocol v9. Next: Industrial + Suburbs.
 
@@ -95,6 +99,15 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+
+- Industrial, "dense maze, one long cut": sheds packed with 3 m alleys (infantry only), cut by a
+  20 m rail yard right across the district (four tracks, wagons on the outer sidings, main tracks
+  open): the one long sightline. B on the rail yard; A inside the Foundry, a walled compound
+  with halls on its north and south sides, chimneys, and a gate in each wall.
+- Suburbs, "open, scattered low cover": low houses on big garden lots (about half built on),
+  hedges and fences vehicles roll through, flank roads north and south. The school campus
+  (classroom wings round a yard, a hall and a gym, the playing field beside it) is the one hard
+  block and stops a straight run from the base to C. A on the north flank, B on the south.
 
 - Old Town, "fortress hub": the Citadel, a walled square near the border holding B. Its walls
   are low buildings (they stop vehicles and can be blown open) with corner towers, the west gate
@@ -849,6 +862,9 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Balance after batch 2 (20 rounds a pair for the changed pairs): Harbor 45%, Industrial 42.5%,
+  Old Town 62.5%, Suburbs 45%, Airfield 30% (one pair only, 6 of 20). Airfield is next.
+
 - The Citadel walls draw as plain low buildings with windows; a stone wall look would sell the
   fortress (art follow-up, needs a render style).
 
@@ -917,7 +933,7 @@ Brief history kept from the owner's notes:
 ## Next proposed step
 
 - The archetype rollout:
-  Riverside + Harbor done (batch 1), Old Town done; next Industrial + Suburbs, then Airfield, then
+  Riverside + Harbor, Old Town, Industrial + Suburbs done; next Airfield (30% now), then
   Downtown's south point. Each batch gated by `scripts/measure-warfield-maps.mjs`.
 - Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
