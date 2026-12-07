@@ -218,9 +218,21 @@ export function validateConfig(input: unknown): ConfigData {
   if (![0,1].includes(r.ffdEnabled) || r.ffdAccelPitch>30 || r.ffdBrakePitch>30 || r.ffdYawBank>30 || r.ffdResponse<=0 || r.ffdResponse>30 || r.ffdAccelThreshold>200 || r.ffdYawFullDegPerSec<=0 || r.ffdYawFullDegPerSec>720 || r.ffdMinScale>1 || r.ffdSlowFrameMs<16 || r.ffdSlowFrameMs>250 || r.ffdSlowSeconds<=0 || r.ffdSlowSeconds>10 || r.ffdRecoverySeconds<=0 || r.ffdRecoverySeconds>30) fail('Ship deformation settings out of range');
   return value;
 }
+/**
+ * Net settings are deployment-owned (owner, 6 December 2026): a stored record takes the bundled ones,
+ * so a deploy that changes them never makes rooms reject the whole published record, and the settings
+ * page starts from values it may publish. Publishing an edit to them is still refused (validateConfig).
+ */
+export function withDeployedNet<T>(data: T): T {
+  const d = structuredClone(data) as unknown as Record<string, any>;
+  if (d?.tune?.net && typeof d.tune.net === 'object') d.tune.net = defaultConfig().tune.net;
+  if (d?.clientTune?.net && typeof d.clientTune.net === 'object') d.clientTune.net = defaultConfig().clientTune.net;
+  return d as unknown as T;
+}
+
 export function parseRecord(input: unknown): ConfigRecord {
   const r = input as ConfigRecord;
   if (!r || !/^(bundled|[a-f0-9]{64})$/.test(r.version) || typeof r.publishedAt!=='string' || typeof r.actor!=='string') fail('Invalid published configuration');
-  return {version:r.version,publishedAt:r.publishedAt,actor:r.actor,data:validateConfig(r.data)};
+  return {version:r.version,publishedAt:r.publishedAt,actor:r.actor,data:validateConfig(withDeployedNet(r.data))};
 }
 export const bundledRecord = (): ConfigRecord => ({version:'bundled',publishedAt:'',actor:'Bundled defaults',data:defaultConfig()});

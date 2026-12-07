@@ -6,7 +6,9 @@ import type { BaseLayout } from '../../sim/clanBase';
 //  - own ship: predicted every fixed step from local input, then reconciled against
 //    the server (rewind to the server state, replay unacknowledged inputs), with the
 //    visual error smoothed out over a few frames instead of snapping;
-//  - other ships: buffered snapshots, drawn interpDelayMs in the past and interpolated.
+//  - other ships: buffered snapshots, drawn a little in the past and interpolated. The delay adapts
+//    to how late snapshots actually arrive (owner, 6 December 2026: other ships froze and jumped when
+//    one was late), and a ship whose next snapshot is overdue keeps moving for a moment.
 import { TUNE, stepSeconds } from '../../sim/tune';
 import { copyShip, muzzleShot, stepShip, shipVelocity } from '../../sim/ship';
 import { asteroidPos, asteroidRadius } from '../../sim/asteroids';
@@ -541,6 +543,7 @@ export class NetClient {
     const sample = serverMs - now;
     if (this.clockOffset === null || sample > this.clockOffset) this.clockOffset = sample;
     else this.clockOffset += (sample - this.clockOffset) * 0.02;
+    this.adaptDelay(this.clockOffset - sample);
 
     const seen = new Set<number>();
     for (const s of msg.ships) {
@@ -573,6 +576,38 @@ export class NetClient {
       this.visualError.heading += eh;
     }
     this.predicted = replay;
+  }
+
+  /** How far in the past other ships are drawn (ms); adapts to snapshot lateness. */
+  interpDelay = clientTune.net.interpDelayMs;
+  private lateness: number[] = [];
+  /**
+   * Keep the delay just above how late snapshots arrive (95th percentile of the last 90, plus one
+   * snapshot interval and a margin), so the next snapshot is nearly always there when it is needed.
+   * Moves gradually, so other ships never visibly speed up or slow down.
+   */
+  private adaptDelay(late: number): void {
+    const n = clientTune.net;
+    this.lateness.push(Math.max(0, late));
+    if (this.lateness.length > 90) this.lateness.shift();
+    const sorted = [...this.lateness].sort((a, b) => a - b);
+    const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+    const want = Math.max(n.interpDelayMs, Math.min(n.interpDelayMaxMs, 1000 / TUNE.net.snapshotHz + p95 + n.interpMarginMs));
+    this.interpDelay += (want - this.interpDelay) * (want > this.interpDelay ? 0.2 : 0.02);
+  }
+
+  /**
+   * How far behind the present other ships are drawn, as our shots see it (ms): the interpolation
+   * delay, plus the round trip and the server's input buffer before a shot fired now exists.
+   */
+  viewLagMs(): number {
+    return Math.min(400, this.interpDelay + this.rttSmooth + TUNE.net.inputBufferSteps * STEP_MS);
+  }
+
+  /** Where a remote ship drawn at s is now, when our shot lands on the server (moved forward by viewLagMs). */
+  present(s: ShipState): { x: number; y: number } {
+    const v = shipVelocity(s), dt = this.viewLagMs() / 1000;
+    return { x: wrap(s.x + v.vx * dt, W), y: wrap(s.y + v.vy * dt, H) };
   }
 
   private bufferRemote(s: SnapshotShip, serverMs: number, now: number): void {
@@ -620,8 +655,9 @@ export class NetClient {
         if (this.predicted.shots !== shots) {
           // Our own bullet appears at once; the server fires its real one when this input arrives.
           // Same aim assist as the server, against where this client sees the targets.
+          // Ships where the server will have them, so the predicted shot matches the real one.
           const targets = [
-            ...this.remoteRender().map((r) => ({ x: r.s.x, y: r.s.y, ship: true, ...shipVelocity(r.s) })),
+            ...this.remoteRender().map((r) => ({ ...this.present(r.s), ship: true, ...shipVelocity(r.s) })),
             ...this.asteroidRender().map((r) => ({ x: r.x, y: r.y, ship: false, vx: r.a.vx, vy: r.a.vy })),
           ];
           const shot = muzzleShot(this.predicted, TUNE, targets);
@@ -733,12 +769,19 @@ export class NetClient {
   /** Other ships interpolated at (server now - interpolation delay). */
   remoteRender(): { id: number; s: ShipState }[] {
     if (this.clockOffset === null) return [];
-    const t = performance.now() + this.clockOffset - clientTune.net.interpDelayMs;
+    const t = performance.now() + this.clockOffset - this.interpDelay;
     const out: { id: number; s: ShipState }[] = [];
     for (const [id, r] of this.remotes) {
       const b = r.buf;
       if (!b.length) continue;
       while (b.length >= 3 && b[1].t <= t) b.shift();
+      const last = b[b.length - 1];
+      if (t >= last.t) {
+        // The next snapshot is late: keep the ship moving along its velocity for a moment.
+        const dt = Math.min(t - last.t, clientTune.net.extrapolateMs) / 1000, v = shipVelocity(last.s);
+        out.push({ id, s: dt > 0 ? { ...last.s, x: wrap(last.s.x + v.vx * dt, W), y: wrap(last.s.y + v.vy * dt, H) } : last.s });
+        continue;
+      }
       const a = b[0];
       const c = b[1];
       if (!c || t <= a.t) {

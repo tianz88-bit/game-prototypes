@@ -1,5 +1,9 @@
 ## Current milestone
 
+Netcode smoothing (owner, 6 December 2026): other ships drawn at an adaptive delay with short extrapolation, lead marker and predicted shots aimed at where enemies are now, snapshots at 30 Hz. See HANDOFF 2026-12-07.
+
+Approved for release (7 December 2026): cel combat VFX, high-contrast lead and damage cues, a concise kill confirmation, a compact Arena score strip, and in-button phone fire-mode labels. The local comparison replays the same Arena fight against bright terrain and dark space at desktop and folded-phone sizes.
+
 Tutorial v2 (owner, 6 December 2026): "Learn to fly" opens a lesson list with five short replayable lessons (Turning, Fighting, Levelling, Threats, Banking), ticked when done, with Play all. Failing restarts only that moment; each success shows one line on why it works. Replaces the old 4-step tutorial including the dash-ram lesson. See HANDOFF 2026-12-06 tutorial v2.
 
 Playtest instrumentation (owner, 6 December 2026): automatic error reports (GET /errors), saved Arena results with a 24-hour leaderboard in the lobby, and a once-per-update "What's new" card. See HANDOFF 2026-12-06.
@@ -58,6 +62,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Net settings (tune.net, clientTune.net) are deployment-owned: stored live records take the bundled values when read (sim/liveConfig.ts withDeployedNet), so changing them in a deploy no longer makes rooms reject the whole published record.
+- Other ships' draw delay adapts to measured snapshot lateness (60 to 220 ms); a check can compare it with the old fixed delay through the debug-only __steroids.netTune().
+
 - Arena rooms reuse the PlanetRoom Durable Object class: the lobby is the object named arena-lobby, each match is arena-<random id>. The lobby seats pilots in the match room through an internal /arena/setup call, so no new Durable Object class or migration was needed.
 
 - Three.js 0.187.0 (pinned) shares Phaser's WebGL2 context; main.ts creates the context and passes it to Phaser. Three renders inside an Extern's render(), between pipelines.clear() and pipelines.rebind(), with resetState() on both sides. No WebGL2, ?rocks3d=0 or clientTune.render.rocks3d 0 keeps painted rocks.
@@ -83,6 +90,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Netcode smoothing was measured locally with emulated jitter (8% of messages 60-150 ms late): nearby other ships froze or jumped in about 1 of 9 frames with the old settings and none with the new ones, on two seeds. Real-phone feel and the new lead marker position were not checked by hand; read GET /netstats after the next playtest.
+- Hits are still decided where the server has the target, not where the shooter saw it (no rewind); "hit but no damage" can still happen at higher ping.
+
 - Tutorial v2 was checked in headless browsers by scripted success for each lesson (teleports and forced kills), plus real key input for the mine counter and card pick. Nobody has played the lessons by hand yet, so difficulty (ring angle, missile distance 560) is unproven.
 - Tutorial pilots never die (the local room keeps hull at 1); lesson 5 restarts the moment below 25% hull.
 
@@ -102,4 +112,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Play the five lessons by hand on desktop and a phone and adjust ring angle or missile distance if they feel too easy or hard. Then the netcode review the owner asked for (6 December 2026). Dry run on 2 or 3 real phones before the playtest party (frame rate with 3D rocks, sound levels, Leave and kill feed). Then pick real sounds to replace the placeholders.
+Play the five lessons by hand on desktop and a phone and adjust ring angle or missile distance if they feel too easy or hard. After the next playtest, read GET /netstats (gaps and corrections) and decide on server-side rewind for hits. Dry run on 2 or 3 real phones before the playtest party (frame rate with 3D rocks, sound levels, Leave and kill feed). Then pick real sounds to replace the placeholders.
