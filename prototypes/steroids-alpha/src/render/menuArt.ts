@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { MenuRect } from './landingLayout';
+import { hangarStructure } from './hangarParts';
 
 const hangarLightKey = 'menu-hangar-light';
 export const menuIce = 0xa5ddeb;
@@ -12,8 +13,27 @@ export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: Menu
   const half=Math.max(hero.h*.86,Math.min(hero.w*.41,260));
   const wallLeft=x-half,wallRight=x+half,beam=Math.min(18,half*.13);
   const roof=Math.max(26,hero.y-hero.h*.68),floor=Math.min(h-12,deck+Math.max(13,hero.h*.14));
-  bay.fillStyle(0x111921,1).fillRect(0,0,w,h);
+  scene.add.rectangle(w/2,h/2,w,h,0x111921).setDepth(-4);
+  hangarStructure(scene,w,h,x,roof,floor);
+  const duct=scene.add.graphics().setDepth(-2.7);
+  const cornice=Math.max(28,h*.13);
+  const truss=[{x:0,y:0},{x:w,y:0},{x:w,y:cornice*1.22},{x:x+half*.52,y:cornice*.65},{x:x-half*.52,y:cornice*.65},{x:0,y:cornice*1.22}];
+  duct.fillStyle(0x101921,.97).fillPoints(truss,true);
+  duct.lineStyle(2,0x485f70,.58).strokePoints(truss,true);
+  for(const side of [-1,1]){
+    const edge=side<0?0:w,joint=x+side*half*.54,elbow=x+side*half*1.12;
+    if(side<0?elbow<=edge:elbow>=edge)continue;
+    duct.lineStyle(Math.max(5,h*.018),0x26343f,1).beginPath().moveTo(edge,cornice*.35).lineTo(elbow,cornice*.35).lineTo(joint,cornice*.72).strokePath();
+    duct.lineStyle(2,0x617984,.56).beginPath().moveTo(edge,cornice*.32).lineTo(elbow,cornice*.32).lineTo(joint,cornice*.67).strokePath();
+    duct.lineStyle(2,0x758e9a,.48).lineBetween(edge,cornice*1.2,elbow,cornice*.83);
+  }
+  for(const px of [w*.18,w*.49,w*.79]){
+    const width=Math.min(w*.12,126),y=cornice*.58;
+    duct.fillStyle(0x080f17,.95).fillRoundedRect(px-width/2-5,y-5,width+10,12,3);
+    duct.fillStyle(0xa2bfca,.72).fillRoundedRect(px-width/2,y,width,2,1);
+  }
   bay.fillStyle(0x202932,1).fillRect(0,floor,w,h-floor);
+  bay.lineStyle(4,0x111a22,.9).lineBetween(0,floor,w,floor);
   bay.fillStyle(0x26323c,1).fillRect(wallLeft,roof,half*2,floor-roof);
   const panel=[{x:wallLeft,y:roof},{x:wallRight,y:roof},{x:wallRight-beam,y:floor},{x:wallLeft+beam,y:floor}];
   bay.fillStyle(0x313e48,1).fillPoints(panel,true);
