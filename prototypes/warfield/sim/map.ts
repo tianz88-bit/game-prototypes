@@ -380,10 +380,10 @@ export const DISTRICT_DEFS: DistrictDef[] = [
   // be blown open; three gates (west toward the base, north and south from the ring road) and a
   // breach already fallen in the east wall facing C. Dense old houses with alleys round it, some
   // already in ruins (rubble cover). The outer point is in the Old Market by the south gate,
-  // outside the walls (placed by measurement: Old Town wins 50% over 40 bot rounds; with both
-  // points sheltered it won 83%).
+  // outside the walls (placed by measurement: with both points sheltered Old Town won 83%; x 143
+  // balances it against the redesigned Industrial and Downtown, 7 Dec 2026).
   {
-    points: [[139, 150], [110, 96]],
+    points: [[143, 150], [110, 96]],
     ground: '#7d7466',
     build(g) {
       const SQ = '#b3a78f';
@@ -429,7 +429,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       for (const [x, y] of [[C.x0 - 6, gy - 9], [C.x0 - 6, gy + 8]]) g.prop('wall', x, y, x + 3, y + 1, PROP_STYLE.wall.stone);
       for (const [x, y] of [[gx - 9, C.y0 - 7], [gx + 6, C.y0 - 7], [gx - 9, C.y1 + 6], [gx + 6, C.y1 + 6]]) g.prop('wall', x, y, x + 3, y + 1, PROP_STYLE.wall.stone);
       cornerCover(g, gx, gy, 9.5, 'wall', PROP_STYLE.wall.stone);
-      cornerCover(g, 139, 150, 9.5, 'sandbag');
+      cornerCover(g, 143, 150, 9.5, 'sandbag');
       carsAlongY(g, LANES.north[0] + 4.5, 9, 60, 146, 0.15);
       borderCover(g, 'wall', PROP_STYLE.wall.stone);
     },
@@ -440,11 +440,13 @@ export const DISTRICT_DEFS: DistrictDef[] = [
   //          It runs through Exchange Square, where B sits.
   //   centre the Core, a narrow street that kinks through the Midtown crossing (a small plaza
   //          fight) so there is no straight shot from the base to C.
-  //   south  Market Street, through the Transit Plaza, where A sits.
+  //   south  Market Street past the Transit Plaza; A sits on Market Street at x 96 (moved in
+  //          from the plaza, 7 Dec 2026: the south lane saw 2% of deaths, and by bot rounds
+  //          Downtown 56%, Civic Plaza 44% in their pair, against 75 / 25 before).
   // Lanes meet only at a few narrow connectors (V1, the square's south alley, V2, V3): those are
   // the chokes. Slots between buildings let infantry cut through where vehicles cannot.
   {
-    points: [[64, 150], [112, 42]],
+    points: [[96, 158], [112, 42]],
     ground: '#70757d',
     build(g) {
       const PLAZA = '#a9aaa4';
@@ -484,8 +486,10 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.prop('sandbag', 84, 106, 88, 107);
       g.prop('sandbag', 94, 92, 98, 93);
       carsAlongY(g, 91, 10, 106, 138, 0.3);
-      // Transit Plaza (A): a row of buses with gaps and corner cover.
+      // Transit Plaza: a row of buses with gaps; A is just east of it on Market Street.
       for (const x of [49, 74]) g.prop('car', x, 134, x + 5.4, 136, PROP_STYLE.car.truck);
+      // Sandbag cover stays in the plaza, west of A: cover on the point itself helped attackers as
+      // much as defenders and cut Downtown to 31% in bot rounds.
       cornerCover(g, 64, 150, 9.5, 'sandbag');
       carsAlongY(g, 158, 12, 90, LHALF - 6, 0.35);
       borderCover(g, 'sandbag');
@@ -656,30 +660,45 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       borderCover(g, 'sandbag');
     },
   },
-  // 8 Airfield: runways, hangars, wide open, heli-friendly.
+  // 8 Airfield (archetype: open field; owner, 6 Dec 2026). The runway crosses the whole district
+  // into C: one huge sightline. Hangars on the north and south aprons are the only cover, so air
+  // and AA rule here. The points are far apart: A at the fuel farm (south-west), B at the control
+  // tower (north-east), which is taller than the flight height and blocks helis.
   {
-    points: [[56, 150], [116, 60]],
+    points: [[58, 160], [122, 34]],
     ground: '#6e7d5f',
     build(g) {
-      g.decor(BASE_CLEAR - 4, 84, BORDER_CLEAR + 6, 108, '#3e4248'); // runway
-      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 14) g.decor(x, 95, x + 7, 97, '#e9e4d0');
-      g.decor(60, 108, 70, 130, '#4a4e55'); // taxiway
-      for (const x of [36, 74, 112]) g.add(x, 134, x + 28, 158, 9); // hangars
-      g.add(126, 30, 133, 37, 20, { tall: true }); // control tower
-      for (const x of [40, 64, 88]) g.add(x, 22, x + 16, 32, 5);
-      // Props: earth revetments (open toward the runway), fuel trucks, perimeter mesh fence with
-      // gaps, sandbags at the tower.
-      for (const x of [40, 70, 100, 130]) {
-        if (x + 14 > BORDER_CLEAR) continue;
-        g.prop('wall', x, 60, x + 12, 61.5, PROP_STYLE.wall.revetment);
-        g.prop('wall', x, 61.5, x + 1.5, 72, PROP_STYLE.wall.revetment);
-        g.prop('wall', x + 10.5, 61.5, x + 12, 72, PROP_STYLE.wall.revetment);
+      const TARMAC = '#3e4248', APRON = '#5a5e64', PAINT = '#e9e4d0';
+      // Runway with centre-line dashes and threshold bars, and taxiways to both aprons.
+      g.decor(BASE_CLEAR - 4, 82, LHALF, 110, TARMAC);
+      for (let x = BASE_CLEAR + 6; x < LHALF - 6; x += 14) g.decor(x, 95.2, x + 7, 96.8, PAINT);
+      for (let y = 85; y < 108; y += 4) g.decor(BASE_CLEAR, y, BASE_CLEAR + 8, y + 2, PAINT);
+      g.decor(40, 44, 116, 66, APRON); // north apron
+      g.decor(70, 128, 150, 150, APRON); // south apron
+      for (const x of [52, 100]) g.decor(x, 66, x + 8, 82, TARMAC);
+      for (const x of [84, 132]) g.decor(x, 110, x + 8, 128, TARMAC);
+      // Hangars: the only real cover, with gaps between them.
+      for (const x of [42, 68, 94]) g.add(x, 44, x + 20, 58, 9);
+      for (const x of [72, 98, 124]) g.add(x, 136, x + 20, 150, 9);
+      // Control tower (B) and its low ops building.
+      // (just outside the point's clear zone, which keeps buildings 15 m off a point)
+      g.add(136, 16, 143, 23, 20, { tall: true });
+      g.add(144, 24, 150, 38, 5);
+      // Fuel farm (A): round tanks drawn as squat blocks, in bunded pairs.
+      g.decor(36, 146, 82, 176, '#8f8a7c');
+      for (const [x, y] of [[38, 148], [74, 148], [38, 168], [74, 168]]) g.add(x, y, x + 7, y + 7, 6);
+      // Props: earth revetments on the aprons, fuel trucks, the perimeter fence with gaps.
+      for (const x of [44, 76]) {
+        g.prop('wall', x, 30, x + 12, 31.5, PROP_STYLE.wall.revetment);
+        g.prop('wall', x, 31.5, x + 1.5, 40, PROP_STYLE.wall.revetment);
+        g.prop('wall', x + 10.5, 31.5, x + 12, 40, PROP_STYLE.wall.revetment);
       }
-      for (const x of [48, 86, 124]) g.prop('car', x, 128.5, x + 5.4, 130.5, PROP_STYLE.car.fuel);
-      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 20) g.prop('fence', x, 12, x + 14, 12.5, PROP_STYLE.fence.mesh);
-      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 20) g.prop('fence', x, 176, x + 14, 176.5, PROP_STYLE.fence.mesh);
-      cornerCover(g, 129.5, 33.5, 7, 'sandbag');
-      cornerCover(g, 56, 150, 9.5, 'sandbag');
+      for (const x of [76, 102, 128]) g.prop('car', x, 128.5, x + 5.4, 130.5, PROP_STYLE.car.fuel);
+      for (const x of [50, 62]) g.prop('car', x, 157, x + 5.4, 159, PROP_STYLE.car.fuel);
+      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 20) g.prop('fence', x, 8, x + 14, 8.5, PROP_STYLE.fence.mesh);
+      for (let x = BASE_CLEAR; x < BORDER_CLEAR; x += 20) g.prop('fence', x, 184, x + 14, 184.5, PROP_STYLE.fence.mesh);
+      cornerCover(g, 122, 34, 8, 'sandbag');
+      cornerCover(g, 58, 160, 9.5, 'sandbag');
       borderCover(g, 'sandbag');
     },
   },

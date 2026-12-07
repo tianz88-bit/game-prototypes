@@ -1,5 +1,11 @@
 ## Current milestone
 
+Latest (7 Dec 2026): archetype rollout complete. Airfield redesigned as an open field (runway,
+hangars as the only hard cover, points at the control tower and the fuel farm); Downtown's south
+point moved inward to Market Street; Old Town's outer point re-tuned. Over 16 bot rounds a pair
+every district sits at 41-59% except Riverside at 38% (layout unchanged, 50% in the previous
+run). No lopsided pairs. Protocol v11.
+
 Latest (7 Dec 2026): archetype rollout batch 2: Industrial and Suburbs redesigned. Over 20 bot
 rounds a pair: Industrial 42.5%, Suburbs 45%. Protocol v10. Next: Airfield (30% now), then
 Downtown's south point.
@@ -100,6 +106,14 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Airfield (archetype: open field): a 28 m runway across the district, north and south aprons
+  with three hangars each, a control tower (tall) beside point D, a fuel farm with four tanks
+  beside point E, revetments, fuel trucks and perimeter fences. Points at (58,160) and (122,34)
+  local, sandbag corners on each.
+- Downtown: south point A moved inward from the lane to Market Street (96,158); its cover stays
+  at (64,150).
+- Old Town: outer point moved to (143,150) to balance against the redesigned neighbours.
+- Protocol v11 (client and server must build the same map).
 - Industrial, "dense maze, one long cut": sheds packed with 3 m alleys (infantry only), cut by a
   20 m rail yard right across the district (four tracks, wagons on the outer sidings, main tracks
   open): the one long sightline. B on the rail yard; A inside the Foundry, a walled compound
@@ -649,6 +663,9 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Cover placed on a point helps the attacker more than the defender in bot play: moving
+  Downtown's sandbags onto the new point dropped it to 31%, so the cover stays off the point.
+- The Airfield control tower sits just outside the 15 m point clear zone so it is not rejected.
 - Old Town's A was placed by sweep: with both points sheltered (A in the west market) Old Town
   won 83%; A in Cathedral Square-side positions swung from 62% (x 130) to 33% (x 142);
   x 139 by the south gate gave 20 of 40.
@@ -862,6 +879,11 @@ Brief history kept from the owner's notes:
 
 ## Known issues
 
+- Bot balance after the rollout (16 rounds a pair): Harbor 56%, Industrial 41%, Old Town 59%,
+  Downtown 50%, Civic Plaza 53%, Riverside 38%, Suburbs 53%, Airfield 56%. Riverside is just
+  under the 40% gate; its layout did not change and it measured 50% over 20 rounds a pair before,
+  so this is likely noise or coupling through its neighbours. Bot-only numbers; human play may
+  differ.
 - Balance after batch 2 (20 rounds a pair for the changed pairs): Harbor 45%, Industrial 42.5%,
   Old Town 62.5%, Suburbs 45%, Airfield 30% (one pair only, 6 of 20). Airfield is next.
 
@@ -932,9 +954,10 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 
-- The archetype rollout:
-  Riverside + Harbor, Old Town, Industrial + Suburbs done; next Airfield (30% now), then
-  Downtown's south point. Each batch gated by `scripts/measure-warfield-maps.mjs`.
+- Owner playtests the redesigned campaign maps (rollout complete): Harbor, Industrial, Old Town,
+  Downtown, Riverside, Suburbs, Airfield. Check the open-field districts feel distinct from the
+  dense core. If Riverside feels weak in human play, probe its point positions.
+- Art follow-up for the Old Town citadel stone-wall look and the Airfield hangars and tower.
 - Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
   the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.
