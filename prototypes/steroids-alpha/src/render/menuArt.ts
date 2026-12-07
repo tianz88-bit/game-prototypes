@@ -7,7 +7,7 @@ export const menuIce = 0xa5ddeb;
 const graphite = 0x101820;
 
 /** Overhead service deck. Raised pieces share a short, downward-facing edge. */
-export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: MenuRect): void {
+export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: MenuRect): (time:number)=>void {
   const deck=scene.add.graphics().setDepth(-4);
   const tile=Math.max(56,Math.min(120,hero.h*.57));
   deck.fillStyle(0x27333c,1).fillRect(0,0,w,h);
@@ -22,7 +22,7 @@ export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: Menu
 
   const padW=Math.min(hero.w*.84,hero.h*1.32),padH=hero.h*1.13;
   const edge=Math.min(28,Math.max(10,padW*.12));
-  hangarStructure(scene,w,h,hero.x,hero.y,padW,padH);
+  const updateStructure=hangarStructure(scene,w,h,hero.x,hero.y,padW,padH);
 
   const left=hero.x-padW/2,right=hero.x+padW/2,top=hero.y-padH/2,bottom=hero.y+padH/2;
   const pad=[{x:left+edge,y:top},{x:right-edge,y:top},{x:right,y:top+edge},
@@ -54,14 +54,27 @@ export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: Menu
       c.fillStyle=glow;c.fillRect(0,0,192,192);light.refresh();
     }
   }
-  if(scene.textures.exists(hangarLightKey)){
-    const span=Math.max(90,hero.h*1.3);
-    scene.add.image(hero.x,hero.y,hangarLightKey).setDisplaySize(span,span).setDepth(-2.6);
-  }
+  const span=Math.max(90,hero.h*1.3);
+  const glow=scene.textures.exists(hangarLightKey)
+    ? scene.add.image(hero.x,hero.y,hangarLightKey).setDisplaySize(span,span).setDepth(-2.6)
+    : undefined;
   // A small contact shadow offsets the ship vertically in the same direction as the cargo edges.
   const shadow=scene.add.graphics().setDepth(-2.5);
   shadow.fillStyle(0x071017,.18).fillEllipse(hero.x,hero.y+hero.h*.12,padW*.55,padH*.38);
   shadow.fillStyle(0x071017,.11).fillEllipse(hero.x,hero.y+hero.h*.14,padW*.63,padH*.46);
+  const signals=scene.add.graphics().setDepth(-2.45);
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return time=>{
+    updateStructure?.(time);
+    const wave=reduced?0:Math.sin(time/920);
+    glow?.setAlpha(.78+wave*.12);
+    signals.clear();
+    for(const side of [-1,1]){
+      const x=hero.x+side*(padW/2-6),y=hero.y-innerH*.24;
+      signals.fillStyle(menuIce,.10+wave*.04).fillCircle(x,y,8);
+      signals.fillStyle(0xb7f5fb,.56+wave*.27).fillRect(x-1,y-2,2,4);
+    }
+  };
 }
 
 export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {

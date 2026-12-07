@@ -1,3 +1,4 @@
+import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { drawUnlockEmblem } from '../render/flightIndicators';
 import { shipPreview } from '../render/shipPreview';
 import {shipStatBars,shipCardLayout} from '../render/hangarStats';
@@ -58,6 +59,7 @@ export class HangarScene extends Phaser.Scene {
   }
 
   create(data: { credits?: number | null; unlocks?: string[]; tab?: 'evolution' }): void {
+    revealMenuScreen(this);
     this.credits = data?.credits ?? null;
     this.unlocks = data?.unlocks ?? [];
     if (data?.tab === 'evolution') openTab = TABS.findIndex(t => t.label === 'EVOLVE');
@@ -288,8 +290,9 @@ export class HangarScene extends Phaser.Scene {
   }
 
   update(): void {
+    if(menuScreenLeaving(this)){intents.drainTaps();return;}
     if (intents.consume('pause')) {
-      this.scene.start('menu');
+      leaveMenuScreen(this,()=>this.scene.start('menu'));
       return;
     }
     for (const t of intents.drainTaps()) {
@@ -312,7 +315,7 @@ export class HangarScene extends Phaser.Scene {
       }
       const b = this.backButton;
       if (Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2) {
-        this.scene.start('menu');
+        leaveMenuScreen(this,()=>this.scene.start('menu'));
         return;
       }
       if(this.busy)continue;

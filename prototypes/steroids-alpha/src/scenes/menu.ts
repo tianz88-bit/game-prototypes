@@ -1,3 +1,4 @@
+import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { selectedFighter } from '../../sim/unlocks';
 import { chassisStats } from '../../sim/chassis';
 import { TUNE } from '../../sim/tune';
@@ -97,6 +98,7 @@ export class MenuScene extends Phaser.Scene {
   settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
   private warpPulse!: Phaser.GameObjects.Graphics;
+  private updateHangar: (time:number)=>void = ()=>{};
   private pressGraphic!: Phaser.GameObjects.Graphics;
   private landingPress: { button: MenuRect; started: number; action: () => void } | null = null;
   shareBox:{x:number;y:number;size:number}|null=null;
@@ -115,6 +117,7 @@ export class MenuScene extends Phaser.Scene {
     this.selectedPlanet = null;
     this.landingPress = null;
     this.layout();
+    revealMenuScreen(this);
     this.game.events.on('dpr', this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off('dpr', this.layout, this);
@@ -191,7 +194,8 @@ export class MenuScene extends Phaser.Scene {
 
     const hero=l.hero,footer=Math.min(...l.utilities.map(item=>item.y-item.h/2))-5;
     const formTop=l.name?l.name.y-41:l.warp.y-l.warp.h/2-9;
-    menuHangar(this,w,h,hero);
+    this.updateHangar=menuHangar(this,w,h,hero);
+    this.updateHangar(this.time.now);
     drawMenuStage(g,l.warp,formTop,footer,w,h);
     if(this.textures.exists(combatKey('title-portals'))){
       this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
@@ -344,11 +348,13 @@ export class MenuScene extends Phaser.Scene {
 
   private openUtility(next:'settings'|'account'|'share'|'news'|null):void{
     if(!this.codeMode)writeSave({name:cleanName(nameField().value)});
-    nameField().blur();this.utility=next;this.codeMode=false;this.accountNote='';nameField().value=loadSave().name??'';this.layout();
+    nameField().blur();this.utility=next;this.codeMode=false;this.accountNote='';nameField().value=loadSave().name??'';this.layout();revealMenuScreen(this);
   }
 
   update(time: number): void {
     intents.consume('shop');intents.consume('board');
+    if(menuScreenLeaving(this)){intents.drainTaps();return;}
+    if(!this.utility&&!this.mapOpen)this.updateHangar(time);
     if(this.landingPress){
       const {button,started,action}=this.landingPress;
       const progress=(time-started)/115;
@@ -368,7 +374,7 @@ export class MenuScene extends Phaser.Scene {
       this.warpPulse.lineBetween(x+5,y+8,x+5,y+b.h-8);
     }
     const closeMap = intents.consume('pause');
-    if (this.mapOpen && closeMap) {if(this.stellarMap?.dismissInfo())return;this.mapOpen = false;this.notifyWar=false; this.layout(); return; }
+    if (this.mapOpen && closeMap) {if(this.stellarMap?.dismissInfo())return;this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
     if(this.utility&&closeMap){this.openUtility(null);return;}
     const copied = intents.consume('copied');
     const failed = intents.consume('copyFailed');
@@ -398,7 +404,7 @@ export class MenuScene extends Phaser.Scene {
     for (const t of intents.drainTaps()) {
       if (this.stellarMap) {
         const action = this.stellarMap.tap(t.x, t.y);
-        if (action?.kind === 'close') { this.mapOpen = false;this.notifyWar=false; this.layout(); return; }
+        if (action?.kind === 'close') { this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
         if (action?.kind === 'select'){this.selectedPlanet=action.planet;if(action.planet!=='warzone'){this.notifyWar=false;this.stellarMap.notify=false;}}
         if(action?.kind==='chooseSide'){writeSave({name,clan:action.clan});this.layout();return;}
         if (action?.kind === 'joinAs') {
@@ -439,19 +445,19 @@ export class MenuScene extends Phaser.Scene {
       const hb = this.hangarButton;
       if (hb && !this.codeMode && Math.abs(t.x - hb.x) <= hb.w / 2 && Math.abs(t.y - hb.y) <= hb.h / 2) {
         writeSave({ name });
-        this.activateLanding(hb,()=>this.scene.start('hangar',{credits:this.credits,unlocks:this.unlocks}));
+        this.activateLanding(hb,()=>leaveMenuScreen(this,()=>this.scene.start('hangar',{credits:this.credits,unlocks:this.unlocks})));
         return;
       }
       const tb = this.tutorialButton;
       if (tb && !this.codeMode && Math.abs(t.x - tb.x) <= tb.w / 2 && Math.abs(t.y - tb.y) <= tb.h / 2) {
         writeSave({ name });
-        this.activateLanding(tb,()=>this.scene.start('lessons'));
+        this.activateLanding(tb,()=>leaveMenuScreen(this,()=>this.scene.start('lessons')));
         return;
       }
       const b = this.warpButton;
       if (b && !this.codeMode && Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2) {
         writeSave({ name });
-        this.activateLanding(b,()=>{this.mapOpen=true;this.selectedPlanet=null;this.layout();});
+        this.activateLanding(b,()=>{this.mapOpen=true;this.selectedPlanet=null;this.layout();revealMenuScreen(this);});
         return;
       }
     }

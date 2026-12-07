@@ -68,8 +68,8 @@ function parts(scene:Phaser.Scene):boolean{
   return true;
 }
 
-export function hangarStructure(scene:Phaser.Scene,w:number,h:number,x:number,y:number,padW:number,padH:number):void{
-  if(!parts(scene))return;
+export function hangarStructure(scene:Phaser.Scene,w:number,h:number,x:number,y:number,padW:number,padH:number): ((time:number)=>void)|undefined {
+  if(!parts(scene))return undefined;
   const gutter=Math.max(25,Math.min(56,w*.059));
   const rail=scene.add.graphics().setDepth(-3.75);
   rail.fillStyle(0x121f28,1).fillRect(0,0,gutter,h).fillRect(w-gutter,0,gutter,h);
@@ -94,10 +94,36 @@ export function hangarStructure(scene:Phaser.Scene,w:number,h:number,x:number,y:
       scene.add.image(px,py,key,'crate').setDisplaySize(crateW,crateW*.77).setDepth(-3).setTint(i?0x8ea5ad:0xb1c1c2);
     }
   }
+  const exhaust: {x:number; band:number; sprite:Phaser.GameObjects.Image}[]=[];
   for(const at of [x-padW/2-gutter*.59,x+padW/2+gutter*.59]){
     if(at<gutter||at>w-gutter)continue;
-    scene.add.image(at,y,key,'grate').setDisplaySize(gutter*.58,padH*.81).setDepth(-3.25).setTint(0x85969e);
+    const grateWidth=gutter*.58,grateHeight=padH*.81;
+    scene.add.image(at,y,key,'grate').setDisplaySize(grateWidth,grateHeight).setDepth(-3.25).setTint(0x85969e);
+    // Offset narrow strips of the grate a fraction of a pixel to refract its actual slats.
+    for(let band=0;band<6;band++){
+      const sprite=scene.add.image(at,y,key,'grate').setDisplaySize(grateWidth,grateHeight)
+        .setCrop(0,band*16,128,16).setDepth(-3.24).setTint(0x85969e).setAlpha(0);
+      exhaust.push({x:at,band,sprite});
+    }
   }
   const braceY=Math.max(gutter*.42,y-padH/2-gutter*.48);
   scene.add.image(x,braceY,key,'brace').setDisplaySize(gutter*.38,padW*.64).setAngle(90).setDepth(-3.15).setTint(0x899ba4);
+
+  const trolley=scene.add.image(laneX,y,key,'crate').setDisplaySize(20,15).setDepth(-3.12).setTint(0x91a8ae);
+  const service=scene.add.graphics().setDepth(-3.10);
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const update=(time:number)=>{
+    const t=reduced?0:time/1000;
+    for(const {x,band,sprite} of exhaust){
+      const heat=Math.sin(t*3.4-band*.96);
+      sprite.setX(x+(reduced?0:heat*1.45)).setAlpha(reduced?0:.22+heat*.13);
+    }
+    const serviceY=y+Math.sin(t*.19)*Math.min(80,h*.135);
+    trolley.setY(serviceY);
+    service.clear();
+    service.fillStyle(0x8cc9d8,.12+.09*Math.sin(t*1.4)).fillEllipse(laneX,serviceY,30,22);
+    service.fillStyle(0xc7f1f4,.64+.2*Math.sin(t*1.4)).fillRect(laneX-5,serviceY-4,10,2);
+  };
+  update(0);
+  return update;
 }
