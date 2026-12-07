@@ -345,30 +345,62 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       borderCover(g, 'wall', PROP_STYLE.wall.concrete);
     },
   },
-  // 3 Old Town: dense alleys, low buildings, rubble cover.
+  // 3 Old Town (archetype: fortress hub; owner, 6 Dec 2026). The Citadel, a walled square near
+  // the border, holds the inner point. Its walls are low buildings, so they stop vehicles and can
+  // be blown open; three gates (west toward the base, north and south from the ring road) and a
+  // breach already fallen in the east wall facing C. Dense old houses with alleys round it, some
+  // already in ruins (rubble cover). The outer point is in the Old Market by the south gate,
+  // outside the walls (placed by measurement: Old Town wins 50% over 40 bot rounds; with both
+  // points sheltered it won 83%).
   {
-    points: [[60, 84], [114, 140]],
+    points: [[139, 150], [110, 96]],
     ground: '#7d7466',
     build(g) {
-      const ys: number[] = [];
-      for (let y = 26; y < MAP_H - 10; y += 28) ys.push(y);
-      for (const b of blocks([58, 86, 114], ys, 9)) {
-        for (const l of lots(b, 2, 2, 1.5)) {
-          if (g.rng() < 0.12) continue;
+      const SQ = '#b3a78f';
+      const C = { x0: 84, y0: 64, x1: 136, y1: 128 }, t = 4, gate = 12, gy = 96, gx = 110;
+      // Roads: the approach from the base to the west gate, the ring road, the lane bands.
+      g.street(BASE_CLEAR, gy - 6, C.x0, gy + 6); // Castle Street
+      g.street(C.x0 - 12, C.y0 - 12, C.x1 + 12, C.y0); // north ring
+      g.street(C.x0 - 12, C.y1, C.x1 + 12, C.y1 + 12); // south ring
+      g.street(C.x0 - 12, C.y0 - 12, C.x0, C.y1 + 12); // west ring
+      g.street(BASE_CLEAR, LANES.north[0], LHALF, LANES.north[0] + 9);
+      g.street(BASE_CLEAR, LANES.south[0] + 2, LHALF, LANES.south[1] + 2);
+      g.street(50, 0, 58, MAP_H); // Old Lane, by the base
+      g.street(gx - 5, LANES.north[0] + 9, gx + 5, C.y0 - 12); // north gate street
+      g.street(gx - 5, C.y1 + 12, gx + 5, LANES.south[0] + 2); // south gate street
+      g.decor(C.x0 + t, C.y0 + t, C.x1 - t, C.y1 - t, SQ); // Citadel courtyard
+      g.decor(C.x1 + 12, 70, LHALF, 122, SQ); // Cathedral Square, before C
+      g.decor(124, C.y1 + 12, 150, LANES.south[1] + 2, SQ); // Old Market, round the outer point
+      // The Citadel walls: low buildings in segments, the gates left open.
+      const wall = (x0: number, y0: number, x1: number, y1: number, ruin = false) => g.add(x0, y0, x1, y1, 7, { ruin });
+      wall(C.x0, C.y0, C.x0 + t, gy - gate / 2); wall(C.x0, gy + gate / 2, C.x0 + t, C.y1); // west, gate at Castle Street
+      wall(C.x0 + t, C.y0, gx - gate / 2, C.y0 + t); wall(gx + gate / 2, C.y0, C.x1, C.y0 + t); // north gate
+      wall(C.x0 + t, C.y1 - t, gx - gate / 2, C.y1); wall(gx + gate / 2, C.y1 - t, C.x1, C.y1); // south gate
+      wall(C.x1 - t, C.y0 + t, C.x1, 86); wall(C.x1 - t, 86, C.x1, 106, true); wall(C.x1 - t, 106, C.x1, C.y1 - t); // east, the breach
+      for (const [x, y] of [[C.x0, C.y0], [C.x1 - 6, C.y0], [C.x0, C.y1 - 6], [C.x1 - 6, C.y1 - 6]]) g.add(x, y, x + 6, y + 6, 10); // towers
+      // Old houses: blocks split into small lots, some already ruins.
+      const houses = (x0: number, y0: number, x1: number, y1: number) => {
+        if (x1 - x0 < 6 || y1 - y0 < 6) return;
+        g.block(x0, y0, x1, y1);
+        const nx = Math.max(1, Math.round((x1 - x0) / 10)), nz = Math.max(1, Math.round((y1 - y0) / 12));
+        for (const l of lots(inset({ x0, y0, x1, y1 }, 1), nx, nz, 1.5)) {
+          if (g.rng() < 0.1) continue;
           g.add(l.x0, l.y0, l.x1, l.y1, 5 + Math.round(g.rng() * 5), { ruin: g.rng() < 0.18 });
         }
-      }
-      // Props: stone half-walls narrowing the alleys (chicanes), and stone cover at the points.
-      for (const x of [58, 86, 114]) {
-        for (let y = 10, k = 0; y < MAP_H - 10; y += 14, k++) {
-          if (g.rng() < 0.45) continue;
-          const side = k % 2 ? 1 : -1;
-          g.prop('wall', x + side * 4.5, y, x + side * 2.5, y + 1, PROP_STYLE.wall.stone);
-        }
-      }
-      for (const y of ys) carsAlongY(g, y, 9, BASE_CLEAR, BORDER_CLEAR, 0.15);
-      cornerCover(g, 60, 84, 9.5, 'wall', PROP_STYLE.wall.stone);
-      cornerCover(g, 114, 140, 9.5, 'wall', PROP_STYLE.wall.stone);
+      };
+      houses(BASE_CLEAR, 0, 50, LANES.north[0]); houses(58, 0, 150, LANES.north[0]);
+      houses(BASE_CLEAR, LANES.north[0] + 9, 50, gy - 6); houses(58, LANES.north[0] + 9, gx - 5, C.y0 - 12);
+      houses(gx + 5, LANES.north[0] + 9, 150, C.y0 - 12);
+      houses(58, C.y0, C.x0 - 12, gy - 6);
+      houses(BASE_CLEAR, gy + 6, 50, LANES.south[0] + 2); houses(58, gy + 6, C.x0 - 12, 136);
+      houses(gx + 5, C.y1 + 12, 150, LANES.south[0] + 2);
+      houses(BASE_CLEAR, LANES.south[1] + 2, 150, MAP_H);
+      // Props: stone cover at the gates and the points, carts in the market, rubble chicanes.
+      for (const [x, y] of [[C.x0 - 6, gy - 9], [C.x0 - 6, gy + 8]]) g.prop('wall', x, y, x + 3, y + 1, PROP_STYLE.wall.stone);
+      for (const [x, y] of [[gx - 9, C.y0 - 7], [gx + 6, C.y0 - 7], [gx - 9, C.y1 + 6], [gx + 6, C.y1 + 6]]) g.prop('wall', x, y, x + 3, y + 1, PROP_STYLE.wall.stone);
+      cornerCover(g, gx, gy, 9.5, 'wall', PROP_STYLE.wall.stone);
+      cornerCover(g, 139, 150, 9.5, 'sandbag');
+      carsAlongY(g, LANES.north[0] + 4.5, 9, 60, 146, 0.15);
       borderCover(g, 'wall', PROP_STYLE.wall.stone);
     },
   },
