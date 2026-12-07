@@ -17,6 +17,7 @@ import { clientTune } from '../clientTune';
 import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
+import { drawMenuStage, menuIce, menuOrbit, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
 import { isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
@@ -181,32 +182,52 @@ export class MenuScene extends Phaser.Scene {
     this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
-    this.add.rectangle(w/2,h/2,w,h,metal.backdrop).setDepth(-1);
-    g.lineStyle(1,metal.seam,.8).lineBetween(16,h-58,w-16,h-58);
-    if(this.textures.exists(combatKey('title-portals')))this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
-    else text(this,16,12,'STEROIDS–α',Math.min(30,w/13),css(metal.light));
-    if(!l.compact)text(this,l.desktop?l.logo.x-l.logo.w/2:16,l.pitchY,'Mine. Level up. Fight. Warp out with minerals.',l.desktop?14:11,'#9fb5c7');
-    text(this,l.creditX,l.creditY,'BANKED CREDITS',l.desktop?12:10,'#9fb5c7').setOrigin(1,0);
-    text(this,l.creditX,l.creditY+18,this.credits===null?'—':String(this.credits),l.desktop?24:18,css(metal.light)).setOrigin(1,0);
-    const hero=l.hero,wellW=Math.min(hero.w,hero.h*1.9);
-    metalPanel(g,hero.x-wellW/2,hero.y-hero.h/2,wellW,hero.h,'recess');
-    g.lineStyle(1,metal.steel,.24).strokeEllipse(hero.x,hero.y+hero.h*.22,wellW*.77,hero.h*.30);
-    g.lineStyle(1,metal.steel,.13).strokeEllipse(hero.x,hero.y+hero.h*.22,wellW*.89,hero.h*.37);
+
+    const hero=l.hero,footer=Math.min(...l.utilities.map(item=>item.y-item.h/2))-5;
+    const formTop=l.name?l.name.y-41:l.warp.y-l.warp.h/2-9;
+    menuOrbit(this,w,h,hero);
+    drawMenuStage(g,hero,l.warp,formTop,footer,w,h);
+    if(this.textures.exists(combatKey('title-portals'))){
+      this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
+    }else{
+      text(this,l.logo.x-l.logo.w/2,l.logo.y,'STEROIDS–α',Math.min(30,w/13),css(metal.light)).setOrigin(0,.5);
+    }
+    if(l.desktop)text(this,l.logo.x-l.logo.w/2,l.pitchY,'Mine, upgrade and fight across the system.',14,'#bacbd5');
+    const creditW=l.desktop?162:120, creditH=l.desktop?52:39;
+    metalPanel(g,l.creditX-creditW,l.creditY-3,creditW,creditH,'recess');
+    text(this,l.creditX-10,l.creditY+3,'BANKED CREDITS',l.desktop?11:9,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
+    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?22:15,css(metal.light)).setOrigin(1,0);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
-    this.heroPreview=shipPreview(this,ship.index!,palette,l.hero.x,l.hero.y,l.hero.w*.9,l.hero.h,{spin:true});
-    text(this,l.hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?22:l.compact?12:18,css(metal.light)).setOrigin(.5);
-    if(!l.compact)text(this,l.hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?13:11,'#b5ccdc').setOrigin(.5);
-    this.hangarButton=l.hangar;metalPanel(g,l.hangar.x-l.hangar.w/2,l.hangar.y-22,l.hangar.w,44);
-    text(this,l.hangar.x,l.hangar.y,'Hangar · Ship & palette',l.desktop?14:l.hero.w<180?10:12,css(metal.light)).setOrigin(.5);
-    // A compact layout may move the editable pilot field into Account; it never removes access.
+    this.heroPreview=shipPreview(this,ship.index!,palette,hero.x,hero.y,hero.w*.93,hero.h,{spin:true});
+    text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
+    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
+    this.hangarButton=l.hangar;
+    metalPanel(g,l.hangar.x-l.hangar.w/2,l.hangar.y-l.hangar.h/2,l.hangar.w,l.hangar.h,'standard');
+    text(this,l.hangar.x,l.hangar.y,'Hangar',l.desktop?15:13,css(metal.light)).setOrigin(.5);
+
     this.nameBox={x:-1000,y:-1000,w:0,h:0};
-    this.nameFrame=this.add.rectangle(-1000,-1000,1,1,0,0);this.nameText=text(this,-1000,-1000,'',16).setVisible(false);
+    this.nameFrame=this.add.rectangle(-1000,-1000,1,1,0,0);
+    this.nameText=text(this,-1000,-1000,'',16).setVisible(false);
     if(l.name)this.drawName(l.name.x,l.name.y,l.name.w,'PILOT');
-    this.warpButton=l.warp;metalPanel(g,l.warp.x-l.warp.w/2,l.warp.y-l.warp.h/2,l.warp.w,l.warp.h,'primary');
-    this.warpPulse=this.add.graphics();text(this,l.warp.x,l.warp.y-7,'WARP',l.desktop?32:24,css(metal.light)).setOrigin(.5);text(this,l.warp.x,l.warp.y+(l.desktop?21:15),'Choose a planet',l.desktop?13:11,'#c7d4de').setOrigin(.5);
-    this.tutorialButton=l.tutorial;metalPanel(g,l.tutorial.x-l.tutorial.w/2,l.tutorial.y-22,l.tutorial.w,44,'recess');text(this,l.tutorial.x,l.tutorial.y,'Learn to fly',l.desktop?16:13,metal.muted).setOrigin(.5);
+    this.warpButton=l.warp;
+    warpFace(g,l.warp);
+    this.warpPulse=this.add.graphics();
+    const warpX=l.warp.x-l.warp.w/2+16;
+    text(this,warpX,l.warp.y-(l.desktop?10:8),'WARP',l.desktop?31:22,'#f0f9ff').setOrigin(0,.5).setLetterSpacing(l.desktop?3:1.8);
+    if(l.warp.w>=132)text(this,warpX,l.warp.y+(l.desktop?17:13),'Choose a planet',l.desktop?12:10,'#cee2ec').setOrigin(0,.5);
+    this.tutorialButton=l.tutorial;
+    const lesson=this.tutorialButton;
+    g.lineStyle(1,0x687d8c,.55).lineBetween(lesson.x-lesson.w/2+10,lesson.y+lesson.h/2-4,lesson.x+lesson.w/2-10,lesson.y+lesson.h/2-4);
+    text(this,lesson.x,lesson.y,'Learn to fly',l.desktop?14:12,'#d0dee8').setOrigin(.5);
     this.utilityButtons=l.utilities;
-    for(const b of l.utilities){metalPanel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,'recess');text(this,b.x,b.y,b.id.toUpperCase(),l.desktop?13:11,metal.muted).setOrigin(.5);if(b.id==='account')this.accountButton=b;}
+    for(const b of l.utilities){
+      const x=b.x-b.w/2,y=b.y-b.h/2;
+      g.lineStyle(1,0x637888,.5).strokeRoundedRect(x+.5,y+.5,b.w-1,b.h-1,4);
+      utilityIcon(g,b.id,b.x-b.w*.30,b.y);
+      const label=b.id[0].toUpperCase()+b.id.slice(1);
+      text(this,b.x+7,b.y,label,l.desktop?13:11,'#d4e1e8').setOrigin(.5);
+      if(b.id==='account')this.accountButton=b;
+    }
     versionStamp(this);this.showCounts();
     if(this.utility)this.drawUtility(w,h);
     if(this.mapOpen){nameField().blur();nameField().style.display='none';intents.textBox=null;intents.copyZone=null;this.stellarMap=new StellarMap(this,w,h,loadSave().clan??0,this.selectedPlanet,this.counts,this.war,this.notifyWar);this.buttons=this.stellarMap.planets.map(({id,x,y,w,h})=>({id,x,y,w,h}));}
@@ -314,9 +335,10 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.update(time);
     if (!this.mapOpen && !this.utility && this.warpButton) {
       const b = this.warpButton, pulse = .5 + .5 * Math.sin(time / 330);
-      this.warpPulse.clear().lineStyle(1.5, metal.light, .12 + pulse * .45);
-      this.warpPulse.strokeRoundedRect(b.x - b.w / 2 - 3 - pulse * 3, b.y - b.h / 2 - 3 - pulse * 3,
-        b.w + 6 + pulse * 6, b.h + 6 + pulse * 6, 7);
+      const x=b.x-b.w/2,y=b.y-b.h/2;
+      this.warpPulse.clear().lineStyle(2,menuIce,.35+pulse*.55);
+      this.warpPulse.lineBetween(x+2,y+2,x+b.w-20,y+2);
+      this.warpPulse.lineBetween(x+5,y+8,x+5,y+b.h-8);
     }
     const closeMap = intents.consume('pause');
     if (this.mapOpen && closeMap) {if(this.stellarMap?.dismissInfo())return;this.mapOpen = false;this.notifyWar=false; this.layout(); return; }
