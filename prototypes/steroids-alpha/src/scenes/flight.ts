@@ -702,9 +702,10 @@ export class FlightScene extends Phaser.Scene {
         if (!best || dist < best.dist) best = { s: r.s, id: r.id, dist };
       }
       if (best) {
-        const v = shipVelocity(best.s);
-        let px = best.s.x, py = best.s.y;
-        for (let i = 0; i < 2; i++) { const t = Math.hypot(wrapDelta(px, own.x, W), wrapDelta(py, own.y, H)) / TUNE.weapon.bulletSpeed; px = best.s.x + v.vx * t; py = best.s.y + v.vy * t; }
+        // Lead from where the enemy is now (as our shot will meet it), not where it is drawn.
+        const v = shipVelocity(best.s), now0 = this.net.present(best.s);
+        let px = now0.x, py = now0.y;
+        for (let i = 0; i < 2; i++) { const t = Math.hypot(wrapDelta(px, own.x, W), wrapDelta(py, own.y, H)) / TUNE.weapon.bulletSpeed; px = now0.x + v.vx * t; py = now0.y + v.vy * t; }
         const pip = this.toScreen(px, py), at = this.toScreen(best.s.x, best.s.y);
         if (pip.visible && at.visible && !classicCombatHud) {
           leadId=best.id;

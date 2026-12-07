@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-07 claude netcode smoothing: adaptive delay, extrapolation, present-time aim, 30 Hz
+DID: Owner 6 Dec ("lag and visual discrepancy obvious even fighting bots"; approved A+B+C). Telemetry showed low ping (15-42 ms in Singapore) but 5% of snapshots more than 100 ms apart, while other ships were drawn only 100 ms back, so they froze and jumped. (A) Other ships are drawn at an adaptive delay: one snapshot interval + 95th percentile lateness of the last 90 snapshots + 12 ms, between clientTune.net.interpDelayMs 60 and interpDelayMaxMs 220; rises fast, falls slowly. An overdue ship keeps moving along its velocity for up to extrapolateMs 100. (B) The lead marker and the predicted own shot's aim help use where enemies are now (moved forward by delay + RTT + input buffer), matching the server. (C) Snapshots 15 to 30 Hz (tune.net.snapshotHz); about 48 kbps per player instead of 27 in the local test.
+FILES: tune.json, client.tune.json, src/net/client.ts (adaptDelay, viewLagMs, present, extrapolation), src/scenes/flight.ts (lead marker), src/main.ts (stats interpDelayMs, debug netTune), sim/liveConfig.ts (withDeployedNet), server/src/configStore.ts, scripts/test-steroids-live-config.mjs.
+SEAM: tune.net and clientTune.net are now taken from the deployment whenever a stored live record is read (rooms and the settings page); publishing an edit to them is still refused. No protocol change.
+CROSS: flight.ts lead marker only.
+FOR codex: nothing.
+
 ## 2026-12-07 codex codex/steroids-cel-fx
 DID: Owner approved the cel VFX and combat HUD after the desktop and folded-phone Arena comparison. Brighter shot cores and hit silhouettes, quieter glow, bordered lead and damage cues, compact Arena strip and phone Fire labels.
 FILES: src/render/{celFx,energyFx,combatHud,shipView}.ts, src/scenes/flight.ts.
@@ -112,10 +119,3 @@ FILES: viewport/base/input resize, landing/HUD/card art, Flight and landing layo
 SEAM: LevelCardArt only draws. Existing card IDs, text effects, on-offer tap zones, multiplayer state and sim contracts stay intact.
 CROSS: Flight UI/input reset and resize only. Full sim/config/rig and desktop/touch headless accept card picks; fold/open in one room at 344x848, 514x882, 673x881 and 740x670.
 FOR claude: Owner approved release. Integrated PR604 before release so the new header and warp styling preserve the haul bonus and countdown.
-
-## 2026-11-20 claude run economy, level cards and stick throttle (release PR)
-DID: Owner approved going live 20 Nov. Minerals are the only run currency: salvage cargo is gone off home planets. Minerals carried out on warp bank at salvage.bankRate (home 0). Collected minerals are XP (never spent); each level offers 3 cards in a non-blocking top-left strip (tap or 1-3). Owned evolutions are guaranteed cards once ready, and evolving is free. Hold 50+40/level, weight slows up to 30%. Death drops the whole wallet; no kill payout; bots prefer loaded ships. Warp lock 90 s. Hangar prices unchanged. Mobile speed is back on the stick: centre brakes, middle cruises, edge accelerates; the +/- buttons are removed.
-FILES: sim/levels.ts, world/ship/bots/protocol/liveConfig, server/src/room.ts, src/net/client.ts, src/scenes/flight.ts (card strip, nav, hints, results), src/render/combatHud.ts, src/input/intents.ts, src/tutorial/*, tune.json, client.tune.json, test gates.
-SEAM: Protocol 35: ship records add f32 xp and u8 picks. Text frame {type:'cards',cards,picks} goes to the pilot. BUY(card, picks) is a pick (0-4 tracks, 10+build evolution). The room sets World.evolutionsOwned from bank unlocks. Economy epoch 5 migrates live records on parse. The pre-mission equip slot no longer gates evolutions (owned is enough).
-CROSS: Typecheck/build; sim (incl. pickups/progression/capital/bot suites), bank, live-config and rig gates pass. Local Worker + preview browser check: DPR1 desktop and 844x390 phone layouts, a real card pick sent, stick speeds edge 350 / centre 140 / middle and release 260. Local console errors only for R2 art not fetched in the container.
-FOR codex: Card art and a proper level-up flourish would help (the strip is plain panels now). The menu/hangar evolution equip slot is now redundant; owner to decide whether to remove it.

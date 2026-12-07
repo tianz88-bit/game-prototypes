@@ -95,6 +95,7 @@ function stats(): Record<string, unknown> {
     pending: n?.pendingCount ?? 0,
     correction: Number((n?.lastCorrection ?? 0).toFixed(2)),
     remotes: n?.remoteCount ?? 0,
+    interpDelayMs: Math.round(n?.interpDelay ?? 0),
     snapshots: n?.snapshots ?? 0,
     kBytesIn: Number(((n?.bytesIn ?? 0) / 1024).toFixed(1)),
     inputSeq: n?.inputSeq ?? 0,
@@ -114,6 +115,8 @@ if (DEBUG) {
       shipArt: () => shipArtStatus,
       /** Debug-only visual compatibility switch; server gameplay remains authoritative. */
       renderTune: () => clientTune.render,
+      /** Debug only: net smoothing settings, so a check can compare the old fixed delay with the adaptive one. */
+      netTune: () => clientTune.net,
       scheme: () => intents.scheme,
       light: () => flight()?.lighting() ?? null,
       arena: () => flight()?.net.arena ?? null,

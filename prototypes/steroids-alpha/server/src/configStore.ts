@@ -1,4 +1,4 @@
-import { bundledRecord, validateConfig } from '../../sim/liveConfig';
+import { bundledRecord, validateConfig, withDeployedNet } from '../../sim/liveConfig';
 import type { ConfigRecord } from '../../sim/liveConfig';
 export interface ConfigStorage {
   get<T>(key:string):Promise<T|undefined>;
@@ -21,7 +21,7 @@ export async function publishConfig(storage:ConfigStorage,expected:string,input:
 export class PlanetConfig {
   constructor(private state:{storage:ConfigStorage}){}
   async fetch(request:Request):Promise<Response>{
-    if(request.method==='GET')return Response.json((await this.state.storage.get<Saved>('settings'))?.active??bundledRecord());
+    if(request.method==='GET'){const active=(await this.state.storage.get<Saved>('settings'))?.active??bundledRecord();return Response.json({...active,data:withDeployedNet(active.data)});}
     if(request.method!=='POST')return new Response('Not found',{status:404});
     try{
       const p=await request.json() as {expectedVersion:string;data:unknown;actor:string};
