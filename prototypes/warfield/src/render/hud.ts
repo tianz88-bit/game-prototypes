@@ -1502,7 +1502,7 @@ export class Hud {
     this.label(mid, y0 - 18, 'Home yard: safe · pick a vehicle to swap', 12, '#A6F03A', 'center');
     VEHICLE_TYPES.forEach((t, i) => {
       const r = { x: x + i * (cw + gap), y: y0, w: cw, h: ch };
-      const short = small ? SHORT_NAME[t] : `${touch ? '' : `${i + 1} `}${VEHICLE_NAMES[t]}`;
+      const short = `${touch ? '' : `${i + 1} `}${SHORT_NAME[t]}`;
       this.card(r, short, '', t === st.me.choice, true, `class-${t}`);
       this.buttons.push({ r, a: `choose:${i}` });
     });

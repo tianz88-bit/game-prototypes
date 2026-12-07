@@ -29,7 +29,7 @@ import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_T
 import { COMMANDER_COUNT } from './commanders';
 import type { Phase, PlayerInput, PointState, Vehicle, World } from './world';
 
-export const PROTOCOL_VERSION = 7; // v7: home yards (map 368 m wide) and the swap event
+export const PROTOCOL_VERSION = 8; // v8: Harbor and Riverside redesigned (client and server must build the same map)
 export const SNAPSHOT = 1;
 /** One human per seat: both sides full. */
 export const MAX_HUMANS = TUNE.bots.vehiclesPerSide * 2;
