@@ -49,6 +49,8 @@ export interface ShipPlacement {
   destroying?:boolean;
   /** Keep the pilot above the temporary hyperspace background, below the existing UI. */
   warpForeground?: boolean;
+  /** Draw the ship as a white silhouette this frame: one of our shots just hit it. */
+  flash?: boolean;
 }
 
 export class ShipView {
@@ -96,6 +98,7 @@ export class ShipView {
   private lastTime = 0;
   /** Bought cosmetics (sim/unlocks.ts): hull tint (multiplies the art) and the shield's colours. */
   private tint = 0xffffff;
+  private flashing = false;
   private shield = { body: 0x0b2a6a, rim: 0x3a8cff, flash: 0xc9f7ff, cell: 0x6fd0ff, edge: 0x5aa8ff, edgeHot: 0xd6f4ff };
   private lookKey = '';
 
@@ -177,7 +180,13 @@ export class ShipView {
       .setDisplaySize(light.hoverLightWidth*groundScale*this.sizeRatio,light.hoverLightHeight*groundScale*this.sizeRatio)
       .setAlpha(light.hoverLightOpacity*(.7+.3*night)*(1-landed)*groundAlpha);
     // Sunlight scales every layer's 3% step shade together; retint only when it changes visibly.
-    if (Math.abs(at.brightness - this.lastBrightness) > 0.004) {
+    const flash = !!at.flash && !at.destroying;
+    if (flash !== this.flashing) {
+      this.flashing = flash;
+      for (const p of this.parts) { if (flash) p.img.setTintFill(0xffffff); else p.img.clearTint(); p.ffd?.setFlash(flash); }
+      this.lastBrightness = -1;
+    }
+    if (!flash && Math.abs(at.brightness - this.lastBrightness) > 0.004) {
       this.lastBrightness = at.brightness;
       for (const p of this.parts) {
         const k = p.shade * at.brightness;

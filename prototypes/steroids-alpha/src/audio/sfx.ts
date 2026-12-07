@@ -7,7 +7,7 @@ import { clientTune } from '../clientTune';
 import { loadSave, writeSave } from '../save';
 
 export type SoundName =
-  | 'shot' | 'landed' | 'hurt' | 'shieldBreak' | 'explosion' | 'rock' | 'blast' | 'ram'
+  | 'shot' | 'hitShield' | 'hitHull' | 'kill' | 'hurt' | 'shieldBreak' | 'explosion' | 'rock' | 'blast' | 'ram'
   | 'pickup' | 'levelUp' | 'dash' | 'missile' | 'mine'
   | 'beep' | 'beepHigh' | 'fight' | 'victory' | 'defeat' | 'draw' | 'tap';
 
@@ -101,10 +101,17 @@ function hiss(c: AudioContext, out: AudioNode, at: number, filter: BiquadFilterT
 
 /** Each recipe schedules its sound from `at` and returns how long it lasts (s). r: pitch jitter. */
 const RECIPES: Record<SoundName, (c: AudioContext, out: AudioNode, at: number, r: number) => number> = {
-  shot: (c, o, t, r) => tone(c, o, t, 'square', 1400 * r, 420 * r, 0.18, 0.07),
-  landed: (c, o, t, r) => tone(c, o, t, 'triangle', 2200 * r, 1700 * r, 0.22, 0.045),
+  // Gunshot: a bright snap, a short crack of noise and a low thump underneath, so it has weight.
+  shot: (c, o, t, r) => Math.max(tone(c, o, t, 'square', 1150 * r, 320 * r, 0.15, 0.08), hiss(c, o, t, 'bandpass', 4200 * r, 1400, 0.16, 0.045, 0.002, 1.2), tone(c, o, t, 'sine', 190 * r, 70, 0.3, 0.07, 0.002)),
+  // Our shot hit a shield: a clear metallic ting that rings briefly.
+  hitShield: (c, o, t, r) => Math.max(tone(c, o, t, 'sine', 2650 * r, 2450 * r, 0.3, 0.16, 0.002), tone(c, o, t, 'triangle', 3950 * r, 3700 * r, 0.12, 0.07, 0.002), hiss(c, o, t, 'highpass', 6500, 5000, 0.14, 0.03, 0.001)),
+  // Our shot hit the hull: a heavy thud with a crunch on top.
+  hitHull: (c, o, t, r) => Math.max(tone(c, o, t, 'sine', 150 * r, 50, 0.7, 0.16, 0.002), hiss(c, o, t, 'lowpass', 3200 * r, 280, 0.5, 0.1, 0.001), tone(c, o, t, 'square', 560 * r, 170, 0.12, 0.05, 0.001)),
+  // We destroyed a ship: a rising two-note sting over the explosion.
+  kill: (c, o, t) => { tone(c, o, t, 'triangle', 784, 784, 0.32, 0.1); tone(c, o, t + 0.08, 'triangle', 1175, 1175, 0.34, 0.32); return tone(c, o, t + 0.08, 'sawtooth', 587, 587, 0.08, 0.3, 0.01) + 0.08; },
   hurt: (c, o, t, r) => Math.max(tone(c, o, t, 'sawtooth', 160 * r, 60, 0.45, 0.18), hiss(c, o, t, 'lowpass', 1800, 300, 0.35, 0.14)),
-  shieldBreak: (c, o, t, r) => Math.max(hiss(c, o, t, 'bandpass', 5200 * r, 900, 0.5, 0.35, 0.003, 3), tone(c, o, t, 'sine', 1300 * r, 260, 0.3, 0.3)),
+  // A shield breaking: a glassy shatter, a falling three-note chime and a dropping tone.
+  shieldBreak: (c, o, t, r) => { [1760, 1319, 988].forEach((f, i) => tone(c, o, t + i * 0.045, 'triangle', f * r, f * r * 0.97, 0.2, 0.14, 0.002)); return Math.max(hiss(c, o, t, 'bandpass', 7200 * r, 1100, 0.55, 0.4, 0.002, 3), tone(c, o, t, 'sine', 1500 * r, 220, 0.32, 0.38), 0.25); },
   explosion: (c, o, t, r) => Math.max(hiss(c, o, t, 'lowpass', 2400 * r, 90, 0.9, 0.75, 0.004), tone(c, o, t, 'sine', 110 * r, 34, 0.8, 0.6)),
   rock: (c, o, t, r) => Math.max(hiss(c, o, t, 'lowpass', 1500 * r, 160, 0.45, 0.3), tone(c, o, t, 'triangle', 180 * r, 70, 0.25, 0.2)),
   blast: (c, o, t, r) => Math.max(hiss(c, o, t, 'lowpass', 3000 * r, 140, 0.7, 0.45, 0.003), tone(c, o, t, 'sine', 150 * r, 45, 0.5, 0.35)),

@@ -39,7 +39,9 @@
     "offscreenRange": 1600,
     "offscreenMax": 6,
     "hitFromMs": 700,
-    "killConfirmMs": 1600
+    "killConfirmMs": 1600,
+    "hitMarkMs": 300,
+    "hitFlashMs": 70
   },
   "audio": {
     "master": 0.6,
@@ -49,7 +51,9 @@
     "pitchJitter": 0.05,
     "sounds": {
       "shot": 0.5,
-      "landed": 0.8,
+      "hitShield": 0.8,
+      "hitHull": 0.9,
+      "kill": 0.9,
       "hurt": 1,
       "shieldBreak": 0.9,
       "explosion": 1,

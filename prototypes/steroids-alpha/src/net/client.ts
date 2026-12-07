@@ -130,7 +130,8 @@ export type NetFx =
   | { kind: 'shieldBreak'; id: number; x: number; y: number }
   | { kind: 'hull'; id: number; x: number; y: number }
   /** Sound only: one of our shots hit another ship / we picked something up. */
-  | { kind: 'landed'; id: number; x: number; y: number }
+  /** One of our shots hit ship `id`; hull: it got through to the hull; broke: it broke the shield. */
+  | { kind: 'landed'; id: number; x: number; y: number; hull: boolean; broke: boolean }
   | { kind: 'collected' };
 
 interface Timed {
@@ -164,6 +165,8 @@ export class NetClient {
   private accumulator = 0;
   private remotes = new Map<number, Remote>();
   /** Estimated (server time - local time) in ms. */
+  /** The server checks our shots where we saw targets and accepts the view lag in PING (it says so in its config message). */
+  private serverLagComp = false;
   private clockOffset: number | null = null;
   private ws: WebSocket | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -307,7 +310,7 @@ export class NetClient {
       const data=e.data;
       const receive=():void=>{
         if(typeof data==='string'){
-          try{const msg=JSON.parse(data);if(msg.type==='config'&&applyServerConfig(msg.record)){this.pending=[];this.accumulator=0;this.visualError={x:0,y:0,heading:0};}else this.handleText(msg);}
+          try{const msg=JSON.parse(data);if(msg.type==='config')this.serverLagComp=msg.lagComp===1;if(msg.type==='config'&&applyServerConfig(msg.record)){this.pending=[];this.accumulator=0;this.visualError={x:0,y:0,heading:0};}else this.handleText(msg);}
           catch{ws.close(CLOSE.BAD_PROTOCOL,'invalid server settings');}return;
         }
         if(data instanceof ArrayBuffer)this.receive(data);
@@ -360,7 +363,8 @@ export class NetClient {
   }
 
   private ping(): void {
-    this.send(encodePing(MSG.PING, performance.now()));
+    // The view lag lets the server check our shots where we saw the targets (lag compensation).
+    this.send(encodePing(MSG.PING, performance.now(), this.clockOffset === null || !this.serverLagComp ? undefined : this.viewLagMs()));
   }
 
   /** Roster, deaths and pickups arrive as JSON text frames. */
@@ -439,7 +443,7 @@ export class NetClient {
       }
     } else if (msg.type === 'hits' && Array.isArray(msg.hits)) {
       for (const h of msg.hits) {
-        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed', id: h.id, x: h.x, y: h.y }); }
+        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed', id: h.id, x: h.x, y: h.y, hull: h.hull === true || (h.hull === undefined && !h.shielded), broke: !!h.broke }); }
         if (h.shielded) this.fx.push({ kind: 'shield', id: h.id, x: h.x, y: h.y });
         if (h.broke) this.fx.push({ kind: 'shieldBreak', id: h.id, x: h.x, y: h.y });
         if (h.hull===true || (h.hull===undefined && !h.shielded)) this.fx.push({ kind: 'hull', id: h.id, x: h.x, y: h.y });
@@ -598,16 +602,11 @@ export class NetClient {
 
   /**
    * How far behind the present other ships are drawn, as our shots see it (ms): the interpolation
-   * delay, plus the round trip and the server's input buffer before a shot fired now exists.
+   * delay, plus the round trip and the server's input buffer before a shot fired now exists. Sent
+   * with each ping; the server checks our gun shots against ships that many ms ago (capped).
    */
   viewLagMs(): number {
     return Math.min(400, this.interpDelay + this.rttSmooth + TUNE.net.inputBufferSteps * STEP_MS);
-  }
-
-  /** Where a remote ship drawn at s is now, when our shot lands on the server (moved forward by viewLagMs). */
-  present(s: ShipState): { x: number; y: number } {
-    const v = shipVelocity(s), dt = this.viewLagMs() / 1000;
-    return { x: wrap(s.x + v.vx * dt, W), y: wrap(s.y + v.vy * dt, H) };
   }
 
   private bufferRemote(s: SnapshotShip, serverMs: number, now: number): void {
@@ -655,9 +654,9 @@ export class NetClient {
         if (this.predicted.shots !== shots) {
           // Our own bullet appears at once; the server fires its real one when this input arrives.
           // Same aim assist as the server, against where this client sees the targets.
-          // Ships where the server will have them, so the predicted shot matches the real one.
+          // Ships where we see them: the server checks our shots there too (lag compensation).
           const targets = [
-            ...this.remoteRender().map((r) => ({ ...this.present(r.s), ship: true, ...shipVelocity(r.s) })),
+            ...this.remoteRender().map((r) => ({ x: r.s.x, y: r.s.y, ship: true, ...shipVelocity(r.s) })),
             ...this.asteroidRender().map((r) => ({ x: r.x, y: r.y, ship: false, vx: r.a.vx, vy: r.a.vy })),
           ];
           const shot = muzzleShot(this.predicted, TUNE, targets);
