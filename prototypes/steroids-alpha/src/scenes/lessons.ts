@@ -1,3 +1,4 @@
+import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 // Lesson list (owner, 6 December 2026): "Learn to fly" opens five short lessons. Finished ones are
 // ticked; any lesson can be replayed on its own, Play all runs them in order, Back returns to the menu.
 import Phaser from 'phaser';
@@ -25,6 +26,7 @@ export class LessonsScene extends Phaser.Scene {
   }
 
   create(): void {
+    revealMenuScreen(this);
     this.build();
     this.game.events.on('dpr', this.build, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off('dpr', this.build, this));
@@ -48,6 +50,7 @@ export class LessonsScene extends Phaser.Scene {
   }
 
   update(): void {
+    if(menuScreenLeaving(this)){intents.drainTaps();return;}
     const { w, h } = logicalSize();
     const g = this.g;
     g.clear();
@@ -81,12 +84,12 @@ export class LessonsScene extends Phaser.Scene {
   }
 
   private handleInput(): void {
-    if (intents.consume('pause')) { this.scene.start('menu'); return; }
+    if (intents.consume('pause')) { leaveMenuScreen(this,()=>this.scene.start('menu')); return; }
     for (const t of intents.drainTaps()) {
       const b = this.buttons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       if (!b) continue;
       play('tap');
-      if (b.id === 'back') { this.scene.start('menu'); return; }
+      if (b.id === 'back') { leaveMenuScreen(this,()=>this.scene.start('menu')); return; }
       this.begin(b.id === 'all' ? 0 : Number(b.id.slice(6)), b.id === 'all');
       return;
     }

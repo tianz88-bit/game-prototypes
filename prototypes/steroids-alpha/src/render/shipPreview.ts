@@ -40,16 +40,18 @@ export function shipPreview(scene: Phaser.Scene, chassis: number, palette: numbe
   }
   if(!Number.isFinite(left))return box;
   const cx=(left+right)/2,cy=(top+bottom)/2;
+  // Never stretch a painted part past one logical pixel per runtime texture texel.
+  const nativeFit=1/Math.max(...parts.map(({img})=>img.scaleX));
   for(const {img} of parts){img.x-=cx;img.y-=cy;}
   if(!opts.spin && !opts.relative){
-    box.setScale(Math.min(w/(right-left),h/(bottom-top)));
+    box.setScale(Math.min(w/(right-left),h/(bottom-top),nativeFit));
     return box;
   }
   // Turning or sized against other ships: fit a circle that holds the ship at any heading.
   const reach=Math.max(...parts.map(({img})=>Math.hypot(Math.abs(img.x)+img.displayWidth/2,Math.abs(img.y)+img.displayHeight/2)));
   const radius=(c:number)=>chassisStats(c,TUNE).radius;
   const share=opts.relative?Math.max(opts.relativeFloor??0,radius(chassis)/Math.max(radius(0),radius(1),radius(2))):1;
-  box.setScale((Math.min(w,h)/2)*share/reach);
+  box.setScale(Math.min((Math.min(w,h)/2)*share/reach,nativeFit));
   if(opts.spin){
     const turn=(time:number)=>{
       if(!box.active)return;

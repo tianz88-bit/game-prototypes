@@ -1,3 +1,4 @@
+import { classicLaser, drawLaserPulse, drawPulseContact } from '../render/laserArt';
 import { missileRefillSeconds } from '../../sim/ship';
 import {resourceGlyph} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
@@ -2123,7 +2124,9 @@ export class FlightScene extends Phaser.Scene {
         const hero=this.celFx.enabled && e.ownHullHit;
         if(hero)this.celFx.draw('hull',at.x,at.y,66*at.scale,47*at.scale,e.sparkAngle,k);
         const size=this.celFx.enabled&&!hero?.73:1;
-        drawHitSpark(g,{...at,scale:at.scale*clientTune.render.hitSparkScale*size},k,e.sparkAngle,e.x+e.y);continue;
+        drawHitSpark(g,{...at,scale:at.scale*clientTune.render.hitSparkScale*size},k,e.sparkAngle,e.x+e.y);
+        if(!classicLaser)drawPulseContact(g,at.x,at.y,at.scale,e.sparkAngle,k);
+        continue;
       }
       g.lineStyle(3, e.colour, (1 - k) * (e.chips ? .4 : 1));
       g.strokeCircle(at.x, at.y, e.r * (0.4 + k) * at.scale);
@@ -2164,8 +2167,13 @@ export class FlightScene extends Phaser.Scene {
       }
       const bolt={...head,scale:head.scale*size};
       const light=b.mine?(b.look===1?0xa7a0ff:0x54cdff):(b.tower?0xffae6d:0xff745d);
-      this.energyFx.bolt(bolt,tail,light,!!b.small,!!b.tower,this.celFx.enabled?.42:1);
-      drawBullet(g,bolt,tail,b.mine,!!b.small,b.look??0,!!b.tower);
+      if(!classicLaser && !b.small && !b.tower){
+        this.energyFx.bolt(bolt,tail,light,false,false,.24);
+        drawLaserPulse(g,bolt,tail,b.mine,b.look??0);
+      }else{
+        this.energyFx.bolt(bolt,tail,light,!!b.small,!!b.tower,this.celFx.enabled?.42:1);
+        drawBullet(g,bolt,tail,b.mine,!!b.small,b.look??0,!!b.tower);
+      }
     }
     // Missiles and mines. Missiles are carried forward from the last snapshot so they fly smoothly.
     const tNow = performance.now();

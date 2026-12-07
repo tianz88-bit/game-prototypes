@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-07 codex codex/steroids-menu-overhaul
+DID: Owner asked to ship the top-down title hangar, with a slow utility trolley, breathing service lights, vent refraction and short menu transitions. Includes the tighter laser pulse, muzzle flash and contact spark from the prior preview.
+FILES: src/render/{hangarParts,landingLayout,laserArt,menuArt,menuTransition,shipPreview,shipView}.ts, src/scenes/{flight,hangar,lessons,menu}.ts, GFX_BRIEF.md, landing layout check.
+SEAM: none. Uses established menu actions and existing combat events; rendering and scene presentation only.
+CROSS: shared flight.ts effects path, plus presentation-only menu scene fades.
+FOR claude: Ship art sizing rules are in GFX_BRIEF. The title uses overhead modular parts and respects reduced motion.
+
 ## 2026-12-07 claude hit feel: lag compensation, hit feedback, punchier sounds
 DID: Owner 7 Dec ("my bullets are hitting but nothing happens"; approved A+B+C). A: the server checks a pilot's own gun bullets against where that pilot saw each ship (lag compensation), rewinding at most tune.net.lagCompMaxMs (200 ms = 6 ticks); aim assist uses the same seen positions. Drones, turrets, missiles and mines are not rewound. Clients send their view lag (draw delay + smoothed RTT + input buffer) in PING. The lead marker and predicted-shot assist went back to drawn positions (the #723 present-time aim is removed, since the server now judges against what you saw). B: every landed shot draws a cel burst at the impact point (white for shields, bigger and red-hot for hull), the hit ship flashes white for 70 ms, and the lead diamond pops bigger and filled with four spokes. C: new synthesized recipes: hitShield ting, hitHull thud, kill sting on our kills, a glassier shield break and a heavier gunshot ('landed' sound removed).
 FILES: sim/world.ts (aimed bullets, viewLagTicks, trail, seenAt), sim/protocol.ts (PING_LAG_BYTES 11, viewLagMs), server/src/room.ts (PING lag, size check, config lagComp:1), src/net/client.ts (serverLagComp, view-lag ping, landed hull/broke), src/scenes/flight.ts (noteCombat, drawDogfightAids, shipFlash, playSounds), src/render/shipView.ts + partFFD.ts (flash), src/audio/sfx.ts, tune.json net.lagCompMaxMs, client.tune.json dogfight.hitMarkMs/hitFlashMs and audio.sounds, sim/liveConfig.ts (bounds), scripts/test-steroids-lagcomp.mjs (new).
@@ -113,9 +120,3 @@ FILES: sim/ship.ts (levelsFromXp, passive shield, refill helpers), sim/levels.ts
 SEAM: Protocol 36 (no layout change; forces refresh). shop.balanceVersion 6 migrates live records. missileCruiser.missileDamageFactor is new and separate from the gun damageFactor.
 CROSS: All gates pass; a phone browser check of cards and HUD passed with no errors. The Warzone ally ring and names are untested in a browser (needs a live war); friendly fire and disconnects are covered by tests.
 FOR codex: the ally ring is a plain green circle. Restyle freely, but keep green = ally and red = enemy.
-
-## 2026-11-20 codex graphite menu preview
-DID: Main menu, Hangar and planet chart share graphite surfaces and steel edges. Ship and Warp lead the landing screen. Hangar holds gold for evolutions and enlarges fighter previews in short cards.
-FILES: Menu, Hangar, StellarMap, shared UI and ship preview rendering.
-CROSS: Added a Warp In hit region that sends the same action as selecting the same globe again. Warzone join and auto-join rules are preserved.
-FOR claude: Local preview for owner approval.

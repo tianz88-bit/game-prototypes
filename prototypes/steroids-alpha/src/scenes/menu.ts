@@ -1,4 +1,7 @@
+import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { selectedFighter } from '../../sim/unlocks';
+import { chassisStats } from '../../sim/chassis';
+import { TUNE } from '../../sim/tune';
 import { combatKey } from '../render/combatSprites';
 import { shipPreview } from '../render/shipPreview';
 import { PALETTES } from '../render/palette';
@@ -17,6 +20,8 @@ import { clientTune } from '../clientTune';
 import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
+import type { MenuRect } from '../render/landingLayout';
+import { drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
 import { isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
@@ -93,6 +98,9 @@ export class MenuScene extends Phaser.Scene {
   settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
   private warpPulse!: Phaser.GameObjects.Graphics;
+  private updateHangar: (time:number)=>void = ()=>{};
+  private pressGraphic!: Phaser.GameObjects.Graphics;
+  private landingPress: { button: MenuRect; started: number; action: () => void } | null = null;
   shareBox:{x:number;y:number;size:number}|null=null;
   private shareHint!:Phaser.GameObjects.Text;
   private shareHintUntil=0;
@@ -107,7 +115,9 @@ export class MenuScene extends Phaser.Scene {
     if(this.utility==='news')writeSave({newsSeen:NEWS_ID});
     this.mapOpen = false;
     this.selectedPlanet = null;
+    this.landingPress = null;
     this.layout();
+    revealMenuScreen(this);
     this.game.events.on('dpr', this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off('dpr', this.layout, this);
@@ -181,35 +191,67 @@ export class MenuScene extends Phaser.Scene {
     this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
-    this.add.rectangle(w/2,h/2,w,h,metal.backdrop).setDepth(-1);
-    g.lineStyle(1,metal.seam,.8).lineBetween(16,h-58,w-16,h-58);
-    if(this.textures.exists(combatKey('title-portals')))this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
-    else text(this,16,12,'STEROIDS–α',Math.min(30,w/13),css(metal.light));
-    if(!l.compact)text(this,l.desktop?l.logo.x-l.logo.w/2:16,l.pitchY,'Mine. Level up. Fight. Warp out with minerals.',l.desktop?14:11,'#9fb5c7');
-    text(this,l.creditX,l.creditY,'BANKED CREDITS',l.desktop?12:10,'#9fb5c7').setOrigin(1,0);
-    text(this,l.creditX,l.creditY+18,this.credits===null?'—':String(this.credits),l.desktop?24:18,css(metal.light)).setOrigin(1,0);
-    const hero=l.hero,wellW=Math.min(hero.w,hero.h*1.9);
-    metalPanel(g,hero.x-wellW/2,hero.y-hero.h/2,wellW,hero.h,'recess');
-    g.lineStyle(1,metal.steel,.24).strokeEllipse(hero.x,hero.y+hero.h*.22,wellW*.77,hero.h*.30);
-    g.lineStyle(1,metal.steel,.13).strokeEllipse(hero.x,hero.y+hero.h*.22,wellW*.89,hero.h*.37);
+
+    const hero=l.hero,footer=Math.min(...l.utilities.map(item=>item.y-item.h/2))-5;
+    const formTop=l.name?l.name.y-41:l.warp.y-l.warp.h/2-9;
+    this.updateHangar=menuHangar(this,w,h,hero);
+    this.updateHangar(this.time.now);
+    drawMenuStage(g,l.warp,formTop,footer,w,h);
+    if(this.textures.exists(combatKey('title-portals'))){
+      this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
+    }else{
+      text(this,l.logo.x-l.logo.w/2,l.logo.y,'STEROIDS–α',Math.min(30,w/13),css(metal.light)).setOrigin(0,.5);
+    }
+    if(l.desktop)text(this,l.logo.x-l.logo.w/2,l.pitchY,'Mine, upgrade and fight across the system.',14,'#bacbd5');
+    const creditW=l.desktop?162:120, creditH=l.desktop?52:39;
+    metalPanel(g,l.creditX-creditW,l.creditY-3,creditW,creditH,'recess');
+    text(this,l.creditX-10,l.creditY+3,'BANKED CREDITS',l.desktop?11:9,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
+    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?22:15,css(metal.light)).setOrigin(1,0);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
-    this.heroPreview=shipPreview(this,ship.index!,palette,l.hero.x,l.hero.y,l.hero.w*.9,l.hero.h,{spin:true});
-    text(this,l.hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?22:l.compact?12:18,css(metal.light)).setOrigin(.5);
-    if(!l.compact)text(this,l.hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?13:11,'#b5ccdc').setOrigin(.5);
-    this.hangarButton=l.hangar;metalPanel(g,l.hangar.x-l.hangar.w/2,l.hangar.y-22,l.hangar.w,44);
-    text(this,l.hangar.x,l.hangar.y,'Hangar · Ship & palette',l.desktop?14:l.hero.w<180?10:12,css(metal.light)).setOrigin(.5);
-    // A compact layout may move the editable pilot field into Account; it never removes access.
+    const chassis=ship.index!;
+    const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
+    this.heroPreview=shipPreview(this,chassis,palette,hero.x,hero.y,fighterSize,fighterSize,{spin:true});
+    text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
+    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
+    this.hangarButton=l.hangar;
+    this.drawLandingButton(g,l.hangar,'hangar','Hangar',l.desktop?15:13);
+
     this.nameBox={x:-1000,y:-1000,w:0,h:0};
-    this.nameFrame=this.add.rectangle(-1000,-1000,1,1,0,0);this.nameText=text(this,-1000,-1000,'',16).setVisible(false);
+    this.nameFrame=this.add.rectangle(-1000,-1000,1,1,0,0);
+    this.nameText=text(this,-1000,-1000,'',16).setVisible(false);
     if(l.name)this.drawName(l.name.x,l.name.y,l.name.w,'PILOT');
-    this.warpButton=l.warp;metalPanel(g,l.warp.x-l.warp.w/2,l.warp.y-l.warp.h/2,l.warp.w,l.warp.h,'primary');
-    this.warpPulse=this.add.graphics();text(this,l.warp.x,l.warp.y-7,'WARP',l.desktop?32:24,css(metal.light)).setOrigin(.5);text(this,l.warp.x,l.warp.y+(l.desktop?21:15),'Choose a planet',l.desktop?13:11,'#c7d4de').setOrigin(.5);
-    this.tutorialButton=l.tutorial;metalPanel(g,l.tutorial.x-l.tutorial.w/2,l.tutorial.y-22,l.tutorial.w,44,'recess');text(this,l.tutorial.x,l.tutorial.y,'Learn to fly',l.desktop?16:13,metal.muted).setOrigin(.5);
+    this.warpButton=l.warp;
+    warpFace(g,l.warp);
+    this.warpPulse=this.add.graphics();
+    const warpX=l.warp.x-l.warp.w/2+16;
+    text(this,warpX,l.warp.y-(l.desktop?10:8),'WARP',l.desktop?31:22,'#f0f9ff').setOrigin(0,.5).setLetterSpacing(l.desktop?3:1.8);
+    if(l.warp.w>=132)text(this,warpX,l.warp.y+(l.desktop?17:13),'Choose a planet',l.desktop?12:10,'#cee2ec').setOrigin(0,.5);
+    this.tutorialButton=l.tutorial;
+    const lesson=this.tutorialButton;
+    this.drawLandingButton(g,lesson,'learn','Learn to fly',l.desktop?14:12);
     this.utilityButtons=l.utilities;
-    for(const b of l.utilities){metalPanel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,'recess');text(this,b.x,b.y,b.id.toUpperCase(),l.desktop?13:11,metal.muted).setOrigin(.5);if(b.id==='account')this.accountButton=b;}
+    for(const b of l.utilities){
+
+      const label=b.id[0].toUpperCase()+b.id.slice(1);
+      this.drawLandingButton(g,b,b.id,label,l.desktop?13:11,true);
+      if(b.id==='account')this.accountButton=b;
+    }
+    this.pressGraphic=this.add.graphics().setDepth(1);
     versionStamp(this);this.showCounts();
     if(this.utility)this.drawUtility(w,h);
     if(this.mapOpen){nameField().blur();nameField().style.display='none';intents.textBox=null;intents.copyZone=null;this.stellarMap=new StellarMap(this,w,h,loadSave().clan??0,this.selectedPlanet,this.counts,this.war,this.notifyWar);this.buttons=this.stellarMap.planets.map(({id,x,y,w,h})=>({id,x,y,w,h}));}
+  }
+
+  private drawLandingButton(g: Phaser.GameObjects.Graphics, b: MenuRect, icon: string, label: string, size: number, utility = false): void {
+    menuButtonFace(g,b,utility?'utility':'secondary');
+    const title=text(this,b.x+(b.w>=100?7:0),b.y,label,size,'#e0ecf2').setOrigin(.5);
+    if(title.width+34<=b.w)utilityIcon(g,icon,b.x-title.width/2-8,b.y);
+  }
+
+  private activateLanding(button: MenuRect, action: () => void): void {
+    play('tap');
+    this.landingPress={button,started:this.time.now,action};
+    menuPressFace(this.pressGraphic,button,0);
   }
 
   private drawUtility(w:number,h:number):void{
@@ -218,7 +260,7 @@ export class MenuScene extends Phaser.Scene {
     g.fillStyle(0x080b10,.88).fillRect(0,0,w,h);metalPanel(g,left,top,b.w,b.h,'recess');
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
     const label=(x:number,y:number,s:string,size=12,c='#dfe8ff')=>text(this,x,y,s,size,c).setOrigin(.5).setDepth(102);
-    const button=(x:number,y:number,w:number,s:string,on=false)=>{metalPanel(g,x-w/2,y-22,w,44,on?'selected':'standard');label(x,y,s,11);return{x,y,w,h:44};};
+    const button=(x:number,y:number,w:number,s:string,on=false)=>{const box={x,y,w,h:44};menuButtonFace(g,box,on?'selected':'secondary');label(x,y,s,11);return box;};
     label(left+18,top+23,this.utility==='news'?"What's new":this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18).setOrigin(0,.5);
     if(this.utility==='news'){
       const small=b.h<380,size=small?10:12,gap=small?15:20;let y=top+(small?50:60);
@@ -306,20 +348,33 @@ export class MenuScene extends Phaser.Scene {
 
   private openUtility(next:'settings'|'account'|'share'|'news'|null):void{
     if(!this.codeMode)writeSave({name:cleanName(nameField().value)});
-    nameField().blur();this.utility=next;this.codeMode=false;this.accountNote='';nameField().value=loadSave().name??'';this.layout();
+    nameField().blur();this.utility=next;this.codeMode=false;this.accountNote='';nameField().value=loadSave().name??'';this.layout();revealMenuScreen(this);
   }
 
   update(time: number): void {
     intents.consume('shop');intents.consume('board');
+    if(menuScreenLeaving(this)){intents.drainTaps();return;}
+    if(!this.utility&&!this.mapOpen)this.updateHangar(time);
+    if(this.landingPress){
+      const {button,started,action}=this.landingPress;
+      const progress=(time-started)/115;
+      intents.drainTaps();
+      if(progress<1){menuPressFace(this.pressGraphic,button,Math.max(0,progress));return;}
+      this.landingPress=null;
+      this.pressGraphic.clear();
+      action();
+      return;
+    }
     this.stellarMap?.update(time);
     if (!this.mapOpen && !this.utility && this.warpButton) {
       const b = this.warpButton, pulse = .5 + .5 * Math.sin(time / 330);
-      this.warpPulse.clear().lineStyle(1.5, metal.light, .12 + pulse * .45);
-      this.warpPulse.strokeRoundedRect(b.x - b.w / 2 - 3 - pulse * 3, b.y - b.h / 2 - 3 - pulse * 3,
-        b.w + 6 + pulse * 6, b.h + 6 + pulse * 6, 7);
+      const x=b.x-b.w/2,y=b.y-b.h/2;
+      this.warpPulse.clear().lineStyle(2,menuIce,.35+pulse*.55);
+      this.warpPulse.lineBetween(x+2,y+2,x+b.w-20,y+2);
+      this.warpPulse.lineBetween(x+5,y+8,x+5,y+b.h-8);
     }
     const closeMap = intents.consume('pause');
-    if (this.mapOpen && closeMap) {if(this.stellarMap?.dismissInfo())return;this.mapOpen = false;this.notifyWar=false; this.layout(); return; }
+    if (this.mapOpen && closeMap) {if(this.stellarMap?.dismissInfo())return;this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
     if(this.utility&&closeMap){this.openUtility(null);return;}
     const copied = intents.consume('copied');
     const failed = intents.consume('copyFailed');
@@ -349,7 +404,7 @@ export class MenuScene extends Phaser.Scene {
     for (const t of intents.drainTaps()) {
       if (this.stellarMap) {
         const action = this.stellarMap.tap(t.x, t.y);
-        if (action?.kind === 'close') { this.mapOpen = false;this.notifyWar=false; this.layout(); return; }
+        if (action?.kind === 'close') { this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
         if (action?.kind === 'select'){this.selectedPlanet=action.planet;if(action.planet!=='warzone'){this.notifyWar=false;this.stellarMap.notify=false;}}
         if(action?.kind==='chooseSide'){writeSave({name,clan:action.clan});this.layout();return;}
         if (action?.kind === 'joinAs') {
@@ -382,26 +437,27 @@ export class MenuScene extends Phaser.Scene {
         if(hit(this.restoreButton)){if(this.codeMode)void this.submitCode();else{writeSave({name});this.codeMode=true;this.accountNote='';input.value='';this.layout();}return;}
         continue;
       }
-      const utility=this.utilityButtons.find(hit);if(utility){this.openUtility(utility.id as 'settings'|'account'|'share');return;}
+      const utility=this.utilityButtons.find(hit);
+      if(utility){this.activateLanding(utility,()=>this.openUtility(utility.id as 'settings'|'account'|'share'));return;}
       const n = this.nameBox;
       // Taps on the name box belong to the text field over it.
       if (Math.abs(t.x - n.x) <= n.w / 2 && Math.abs(t.y - n.y) <= n.h / 2) continue;
       const hb = this.hangarButton;
       if (hb && !this.codeMode && Math.abs(t.x - hb.x) <= hb.w / 2 && Math.abs(t.y - hb.y) <= hb.h / 2) {
         writeSave({ name });
-        this.scene.start('hangar', { credits: this.credits, unlocks: this.unlocks });
+        this.activateLanding(hb,()=>leaveMenuScreen(this,()=>this.scene.start('hangar',{credits:this.credits,unlocks:this.unlocks})));
         return;
       }
       const tb = this.tutorialButton;
       if (tb && !this.codeMode && Math.abs(t.x - tb.x) <= tb.w / 2 && Math.abs(t.y - tb.y) <= tb.h / 2) {
         writeSave({ name });
-        this.scene.start('lessons');
+        this.activateLanding(tb,()=>leaveMenuScreen(this,()=>this.scene.start('lessons')));
         return;
       }
       const b = this.warpButton;
       if (b && !this.codeMode && Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2) {
         writeSave({ name });
-        this.mapOpen = true; this.selectedPlanet = null; this.layout();
+        this.activateLanding(b,()=>{this.mapOpen=true;this.selectedPlanet=null;this.layout();revealMenuScreen(this);});
         return;
       }
     }

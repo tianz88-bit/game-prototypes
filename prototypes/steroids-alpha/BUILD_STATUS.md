@@ -1,5 +1,7 @@
 ## Current milestone
 
+Approved for release (7 December 2026): top-down title hangar with animated service lights and vent shimmer, short menu transitions, and sharper primary laser visuals.
+
 Hit feel (owner, 7 December 2026): the server judges your gun shots where you saw the target (lag compensation, at most 200 ms back), every landed shot shows an impact burst, a white flash on the ship and a lead-marker pop, and hits, kills and shield breaks have punchier synthesized sounds. See HANDOFF 2026-12-07.
 
 Netcode smoothing (owner, 6 December 2026): other ships drawn at an adaptive delay with short extrapolation, snapshots at 30 Hz (the present-time lead marker from that change was replaced by lag compensation on 7 December). See HANDOFF 2026-12-07.

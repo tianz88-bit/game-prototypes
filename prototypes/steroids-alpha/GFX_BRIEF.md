@@ -20,6 +20,13 @@ Lane: codex (render). Claude keeps the rules. Read COLLAB.md first. Log every pu
 - Touch zones are logic: `intents.*Button` / `shopZones` positions are set in flight.ts. Restyle the
   drawing freely; if you move a button, move its zone in the same place and say so (SEAM).
 
+## Asset scale
+
+- Measure the assembled silhouette in logical screen pixels. Backing resolution and transparent padding do not define its apparent size.
+- For the landing menu, fit a standard fighter into a 220 px rotation envelope at most, further limited to one third of the viewport height and the available space. Size smaller fighters relative to the standard fighter's rig footprint. Check a full turn, including side views, at desktop and folded-phone sizes.
+- For ship previews, use at most one logical pixel per runtime texture texel on any part. A larger presentation needs a dedicated asset or a higher-resolution approved rig texture. Palette variants share the same rule.
+- In a match, use world sizes and the approved rig projection. Compare assets against Sparrow at the same depth and zoom. Ships, rocks, and structures should read at their gameplay footprint. Check projectiles and pickups at their smallest normal view before adding detail. Review glow and shadows separately from the solid footprint.
+
 ## Work list (priority order)
 
 1. Planet surface (`src/render/planetGround.ts`, `planet.ts`): more detail on the ground

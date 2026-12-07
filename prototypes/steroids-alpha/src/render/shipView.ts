@@ -1,3 +1,4 @@
+import { classicLaser, drawLaserMuzzle } from './laserArt';
 // One ship on screen, drawn with the approved Human Nomad rig: twelve parts in fixed Z order with
 // the kit's 3% per-layer shading, parent-accumulated facing offsets, engine rattle, canopy lean on turns,
 // hover lift and a hard ground shadow cast away from the planet's sun. CombatHud draws the pilot's instruments.
@@ -266,13 +267,14 @@ export class ShipView {
     this.container.setPosition(x, y).setScale(scale);
     this.updateExhaust(dt / 1000, at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
     const cel = !at.destroying && !at.warpForeground ? celFxFor(this.scene) : undefined;
-    if (cel) for (const { m, img } of this.parts) {
+    if (!at.destroying && !at.warpForeground) for (const { m, img } of this.parts) {
       if (m.asset !== 'gun') continue;
       const age = timeMs - (this.firedAt[m.side ?? 1] ?? -1e9);
       if (age < 0 || age >= 94) continue;
       const a = img.rotation - Math.PI / 2, reach = img.displayHeight * .46;
       const px = x + (img.x + Math.cos(a) * reach) * scale, py = y + (img.y + Math.sin(a) * reach) * scale;
-      cel.draw('muzzle', px, py, 45 * at.scale, 26 * at.scale, a, age / 94, alpha);
+      if(classicLaser)cel?.draw('muzzle',px,py,45*at.scale,26*at.scale,a,age/94,alpha);
+      else drawLaserMuzzle(this.exhaustGfx,px,py,at.scale,a,age,alpha);
     }
     // Short square muzzle glints share the existing exhaust Graphics and its transit opacity.
     for (const {m,img} of this.parts) if (!at.destroying&&m.asset === 'turret-head' && Number(m.id.slice(-1)) < this.activeTurrets) {
