@@ -170,11 +170,16 @@ export class Fx {
   }
 
   armorHit(x: number, y: number, z: number, angle: number) {
-    this.flash(x, y, z, 1.2, '#fffcdf');
-    const sparks = THREE.MathUtils.randInt(4, 7);
+    this.flash(x, y, z, 2.4, '#fffcdf');
+    // Two unequal blades make a readable angular contact star at phone scale.
+    for (const side of [-1, 1]) {
+      this.streak(x, y, z, angle + side * rand(0.52, 0.85), rand(0.2, 0.6),
+        rand(1.65, 2.45), 0.38, 0.3, rand(0.10, 0.16), '#fff6c9');
+    }
+    const sparks = THREE.MathUtils.randInt(7, 10);
     for (let i = 0; i < sparks; i++) {
       this.streak(x, y, z, angle + rand(-1.18, 1.18), rand(0.12, 0.75),
-        rand(0.55, 1.05), rand(0.095, 0.18), rand(2.1, 4.2), rand(0.13, 0.25), '#fff1b2');
+        rand(0.85, 1.55), rand(0.16, 0.25), rand(3.3, 6.5), rand(0.18, 0.34), '#fff1b2');
     }
     this.puff(x, y, z, Math.cos(angle) * 1.3, 1.4, Math.sin(angle) * 1.3,
       { col: '#938b7e', life: 0.32, s0: 0.25, s1: 0.74, drag: 2 });

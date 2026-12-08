@@ -19,6 +19,7 @@ import { FurnitureView } from './furniture';
 import { shapePath } from './shapes';
 import { onUiArt, uiTexture, UI_TINT } from './uiArt';
 import { Fx } from './fx';
+import { roundMesh, tracerFraction } from './rounds';
 import { loadTexArt } from './texArt';
 import { groundSkin } from './groundTex';
 import { DressingView } from './dressing';
@@ -66,19 +67,19 @@ const BUILDING_BAR_W = 5;
 const BADGE = 3;
 /** How each weapon's rounds look: the vehicle that fires it, colour, size, muzzle flash, smoke trail,
  *  a flash where it ends, and the height it flies from and to (h1 0 = the ground target). */
-const WFX: Record<WeaponKey, { from: VehicleType; color: string; scale: number; thin: number; flash: number; trail: string; endFlash: boolean; h1: number }> = {
-  cannon: { from: 'tank', color: '#fff3a0', scale: 1.5, thin: 1, flash: 1.6, trail: '#cfc8bb', endFlash: false, h1: 1 },
-  hmg: { from: 'tank', color: '#ffd27a', scale: 0.45, thin: 0.6, flash: 0.45, trail: '', endFlash: true, h1: 1.5 },
-  autocannon: { from: 'apc', color: '#ffbf5e', scale: 0.7, thin: 0.6, flash: 0.7, trail: '', endFlash: true, h1: 1.5 },
-  atm: { from: 'apc', color: '#ff8a5e', scale: 1.2, thin: 0.75, flash: 1, trail: '#e9e4da', endFlash: false, h1: 1 },
-  gunpod: { from: 'heli', color: '#ffe9a8', scale: 0.9, thin: 0.8, flash: 0.9, trail: '', endFlash: true, h1: 0.5 },
-  rockets: { from: 'heli', color: '#ffffff', scale: 1.1, thin: 1, flash: 0.8, trail: '#e9e4da', endFlash: false, h1: 0.5 },
-  aagun: { from: 'aa', color: '#ffe66b', scale: 0.6, thin: 0.7, flash: 0.7, trail: '', endFlash: true, h1: 6 },
-  mines: { from: 'aa', color: '#333333', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
-  aamissile: { from: 'heli', color: '#ffffff', scale: 0.9, thin: 0.6, flash: 0.6, trail: '#e9e4da', endFlash: false, h1: 13 },
-  sam: { from: 'aa', color: '#ffffff', scale: 1.2, thin: 0.6, flash: 1, trail: '#e9e4da', endFlash: false, h1: 13 },
-  smoke: { from: 'tank', color: '#cccccc', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
-  squaddrop: { from: 'apc', color: '#cccccc', scale: 1, thin: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
+const WFX: Record<WeaponKey, { from: VehicleType; scale: number; flash: number; trail: string; endFlash: boolean; h1: number }> = {
+  cannon: { from: 'tank', scale: 1.5, flash: 1.6, trail: '#cfc8bb', endFlash: false, h1: 1 },
+  hmg: { from: 'tank', scale: 0.45, flash: 0.45, trail: '', endFlash: true, h1: 1.5 },
+  autocannon: { from: 'apc', scale: 0.7, flash: 0.7, trail: '', endFlash: true, h1: 1.5 },
+  atm: { from: 'apc', scale: 1.2, flash: 1, trail: '#e9e4da', endFlash: false, h1: 1 },
+  gunpod: { from: 'heli', scale: 0.9, flash: 0.9, trail: '', endFlash: true, h1: 0.5 },
+  rockets: { from: 'heli', scale: 1.1, flash: 0.8, trail: '#e9e4da', endFlash: false, h1: 0.5 },
+  aagun: { from: 'aa', scale: 0.6, flash: 0.7, trail: '', endFlash: true, h1: 6 },
+  mines: { from: 'aa', scale: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
+  aamissile: { from: 'heli', scale: 0.9, flash: 0.6, trail: '#e9e4da', endFlash: false, h1: 13 },
+  sam: { from: 'aa', scale: 1.2, flash: 1, trail: '#e9e4da', endFlash: false, h1: 13 },
+  smoke: { from: 'tank', scale: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
+  squaddrop: { from: 'apc', scale: 1, flash: 0, trail: '', endFlash: false, h1: 0 },
 };
 const MAX_MINES = 96, MAX_PIPS = 6;
 /** The aim guide while an aim stick is dragged: from your vehicle to where the shot goes. */
@@ -99,7 +100,7 @@ const AIM_PTS = 48;
 
 interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
-interface Tracer { age: number; i: number }
+interface Tracer { age: number; x: number; z: number; dx: number; dz: number; javelin: boolean; smokeStep: number; detailed: boolean }
 interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
 
 /** Radial falloff used for the vehicles' contact shadows. */
@@ -136,8 +137,9 @@ export class WarScene {
   private wrecks: Wreck[] = [];
   private shots: ShotFx[] = [];
   private tracers: Tracer[] = [];
-  private tracerGeo: THREE.BufferGeometry;
-  private tracerLines: THREE.LineSegments;
+  private readonly tracerBatches = [roundMesh('rifle'), roundMesh('javelin')].map(
+    mesh => new THREE.InstancedMesh(mesh.geometry, mesh.material, 400));
+  private readonly tracerTransform = new THREE.Object3D();
   private pointMarks: { ring: THREE.Mesh; fill: THREE.Mesh; flag: THREE.Mesh; owner: number; badge: THREE.Sprite; tex: THREE.CanvasTexture; cv: HTMLCanvasElement; key: string; name: string }[] = [];
   private readonly barGeo = new THREE.PlaneGeometry(1, 1);
   private readonly barBg = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
@@ -200,10 +202,6 @@ export class WarScene {
   private readonly pulseGeo = new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2);
   private pulses: Pulse[] = [];
   private readonly blurGeo = new THREE.CircleGeometry(5.3, 28).rotateX(-Math.PI / 2);
-  private readonly shotGeo = new THREE.CapsuleGeometry(0.22, 1, 2, 6).rotateZ(Math.PI / 2);
-  private readonly shotMat = Object.fromEntries(
-    Object.entries(WFX).map(([k, f]) => [k, new THREE.MeshBasicMaterial({ color: f.color, toneMapped: false })]),
-  ) as Record<WeaponKey, THREE.MeshBasicMaterial>;
   /** AT mines on the ground (yours and your side's always; enemy ones only close to you). */
   private readonly mineMesh: THREE.InstancedMesh;
   /** Aim guide: a line on the ground and a ring where aimed rounds land. */
@@ -246,12 +244,12 @@ export class WarScene {
     this.creepLines.count = 0;
     this.scene.add(this.creeps, this.creepLines, this.fx.group);
 
-    this.tracerGeo = new THREE.BufferGeometry();
-    this.tracerGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(400 * 6), 3));
-    this.tracerGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(400 * 6), 3));
-    this.tracerLines = new THREE.LineSegments(this.tracerGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
-    this.tracerLines.frustumCulled = false;
-    this.scene.add(this.tracerLines);
+    for (const batch of this.tracerBatches) {
+      batch.count = 0;
+      batch.frustumCulled = false;
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.scene.add(batch);
+    }
 
     // Codex's sheet 61: a dark toy disc with one centre lamp; the lamp takes the instance colour.
     const mineGeo = mergeKit(build('mine', 1.5, 1.5, 0.28).map((q) => ({ ...q, c: q.label === 'indicator' ? '#ffffff' : '#5a5f5f' })));
@@ -417,6 +415,8 @@ export class WarScene {
     this.wrecks = [];
     for (const s of this.shots) this.scene.remove(s.mesh);
     this.shots = [];
+    this.tracers = [];
+    for (const batch of this.tracerBatches) batch.count = 0;
     this.fx.clear();
   }
 
@@ -870,8 +870,8 @@ export class WarScene {
       case 'shot': {
         const f = WFX[e.weapon], w = weapon(e.weapon);
         const alt = stats('heli').altitude ?? 14;
-        const mesh = new THREE.Mesh(this.shotGeo, this.shotMat[e.weapon]);
-        mesh.scale.set(f.scale, f.scale * f.thin, f.scale * f.thin);
+        if (e.weapon === 'mines' || e.weapon === 'squaddrop' || e.weapon === 'smoke') break;
+        const mesh = roundMesh(e.weapon);
         mesh.rotation.y = -Math.atan2(e.dy, e.dx);
         this.scene.add(mesh);
         const fromAir = f.from === 'heli';
@@ -893,25 +893,8 @@ export class WarScene {
       }
       case 'tracer': {
         if (this.tracers.length >= 400) break;
-        const i = this.tracers.length;
-        const pos = this.tracerGeo.attributes.position as THREE.BufferAttribute;
-        const col = this.tracerGeo.attributes.color as THREE.BufferAttribute;
-        pos.setXYZ(i * 2, e.x0, 1.25, e.y0);
-        pos.setXYZ(i * 2 + 1, e.x1, 1.1, e.y1);
-        this.tmpC.set(e.side === 1 ? '#bfe0ff' : '#ffd2c4');
-        col.setXYZ(i * 2, this.tmpC.r, this.tmpC.g, this.tmpC.b);
-        col.setXYZ(i * 2 + 1, this.tmpC.r, this.tmpC.g, this.tmpC.b);
-        this.tracers.push({ age: 0, i });
-        // A javelin: a smoke trail along the line and a small blast on the vehicle.
-        if (e.j && Math.hypot(e.x1 - meX, e.y1 - meY) < 70) {
-          const n = 5;
-          for (let k = 1; k <= n; k++) {
-            const f = k / (n + 1);
-            this.fx.puff(e.x0 + (e.x1 - e.x0) * f, 1.4 + f, e.y0 + (e.y1 - e.y0) * f, 0, 0.3, 0, { col: '#c9c4ba', life: 0.7, s0: 0.25, s1: 0.8, drag: 2, rise: 0.4 });
-          }
-          this.fx.flash(e.x1, 1.6, e.y1, 2.2, '#ffb35a');
-          this.fx.burst(e.x1, 1.4, e.y1, 6, { col: '#5d5852', life: 0.7, s0: 0.35, s1: 1, speed: 3, up: 1.2, drag: 2, rise: 0.6 });
-        }
+        this.tracers.push({ age: 0, x: e.x0, z: e.y0, dx: e.x1 - e.x0, dz: e.y1 - e.y0,
+          javelin: !!e.j, smokeStep: 1, detailed: !!e.j && Math.hypot(e.x1 - meX, e.y1 - meY) < 70 });
         break;
       }
       case 'boom': {
@@ -1306,27 +1289,33 @@ export class WarScene {
       keep.push(s);
     }
     this.shots = keep;
-    // Tracers: drop expired ones by compacting the buffer.
-    const pos = this.tracerGeo.attributes.position as THREE.BufferAttribute;
-    const col = this.tracerGeo.attributes.color as THREE.BufferAttribute;
-    const live: Tracer[] = [];
+    for (const batch of this.tracerBatches) batch.count = 0;
+    const obj = this.tracerTransform;
+    let live = 0;
     for (const t of this.tracers) {
+      const u = tracerFraction(t.age + dt * .5, t.javelin);
       t.age += dt;
-      if (t.age > 0.07) continue;
-      const j = live.length;
-      if (j !== t.i) {
-        for (const k of [0, 1]) {
-          pos.setXYZ(j * 2 + k, pos.getX(t.i * 2 + k), pos.getY(t.i * 2 + k), pos.getZ(t.i * 2 + k));
-          col.setXYZ(j * 2 + k, col.getX(t.i * 2 + k), col.getY(t.i * 2 + k), col.getZ(t.i * 2 + k));
+      const batch = this.tracerBatches[t.javelin ? 1 : 0];
+      obj.position.set(t.x + t.dx * u, t.javelin ? 1.4 + u : 1.25, t.z + t.dz * u);
+      obj.rotation.set(0, -Math.atan2(t.dz, t.dx), 0);
+      obj.updateMatrix();
+      batch.setMatrixAt(batch.count++, obj.matrix);
+      if (t.detailed) {
+        while (t.smokeStep <= 5 && t.smokeStep / 6 <= u) {
+          const f = t.smokeStep++ / 6;
+          this.fx.puff(t.x + t.dx * f, 1.4 + f, t.z + t.dz * f, 0, 0.3, 0,
+            { col: '#c9c4ba', life: 0.7, s0: 0.25, s1: 0.8, drag: 2, rise: 0.4 });
         }
-        t.i = j;
+        if (u === 1) {
+          this.fx.flash(t.x + t.dx, 1.6, t.z + t.dz, 2.2, '#ffb35a');
+          this.fx.burst(t.x + t.dx, 1.4, t.z + t.dz, 6,
+            { col: '#5d5852', life: 0.7, s0: 0.35, s1: 1, speed: 3, up: 1.2, drag: 2, rise: 0.6 });
+        }
       }
-      live.push(t);
+      if (u < 1) this.tracers[live++] = t;
     }
-    this.tracers = live;
-    this.tracerGeo.setDrawRange(0, live.length * 2);
-    pos.needsUpdate = true;
-    col.needsUpdate = true;
+    this.tracers.length = live;
+    for (const batch of this.tracerBatches) if (batch.count) batch.instanceMatrix.needsUpdate = true;
   }
 
   private moveCamera(dt: number, focus: { x: number; y: number }, aim: { x: number; y: number } | null) {
