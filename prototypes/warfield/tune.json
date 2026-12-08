@@ -24,13 +24,14 @@
     "speed": 3.4,
     "radius": 0.6,
     "range": 22,
-    "damage": 6,
+    "damage": 8,
     "reloadSec": 0.8,
     "vsVehicle": 1.5,
-    "vsAir": 0.15,
+    "vsAir": 0.6,
     "rubbleCover": 0.5,
-    "javelinDamage": 300,
-    "javelinReloadSec": 6
+    "javelinDamage": 500,
+    "javelinReloadSec": 3.5,
+    "crushMinSpeed": 1.5
   },
   "vehicles": {
     "tank": {
@@ -382,7 +383,7 @@
       "name": "Squad drop",
       "damage": 0,
       "mag": 1,
-      "refillSec": 45,
+      "refillSec": 30,
       "pipGap": 1,
       "burst": 1,
       "burstGap": 0,

@@ -191,6 +191,18 @@ export class WarScene {
   })();
   /** Soft contact shadow under every vehicle (also the only shadow on Low graphics). */
   private readonly blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  // A small chevron on the ground ahead of each ground vehicle: the way it faces, where its front
+  // armour is and the direction it drives fastest. Local +X is forward; 1 unit long.
+  private readonly arrowGeo = (() => {
+    const s = new THREE.Shape();
+    s.moveTo(0.5, 0); s.lineTo(-0.5, 0.55); s.lineTo(-0.2, 0); s.lineTo(-0.5, -0.55); s.closePath();
+    return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+  })();
+  private readonly arrowMats: Record<Side, THREE.MeshBasicMaterial> = {
+    1: new THREE.MeshBasicMaterial({ color: TEAM[1].light, transparent: true, opacity: 0.9, depthWrite: false }),
+    2: new THREE.MeshBasicMaterial({ color: TEAM[2].light, transparent: true, opacity: 0.9, depthWrite: false }),
+  };
+  private readonly arrowEdge = new THREE.MeshBasicMaterial({ color: '#15191e', transparent: true, opacity: 0.7, depthWrite: false });
   private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: BLOB_LOW });
   /** The heli's ground shadow: lighter and wider the higher it flies, apart from its sun shadow. */
   private readonly airBlobMat = new THREE.MeshBasicMaterial({ map: this.blobMat.map, transparent: true, depthWrite: false, opacity: BLOB_LOW * 0.5 });
@@ -365,10 +377,23 @@ export class WarScene {
     // Ground decor covering a whole half is the district floor; on a street grid it is asphalt and
     // the blocks sit on it as raised sidewalks. Yards, plazas and runways go on top of those.
     const isFloor = (d: Rect) => d.y1 - d.y0 >= MAP_H - 0.01 && d.x1 - d.x0 >= FIELD_W / 2 - 7;
-    map.decor.forEach((d, i) => {
-      if (isFloor(d)) flat(d, d.color, 0, 0.2, d.color === ROAD_COLOR);
-      else flat(d, d.color, 0.05 + Math.min(0.09, i * 0.0006));
-    });
+    // Each layer sits one step above the highest earlier layer it overlaps. Stacking by draw index
+    // (0.0006 apart, capped) left overlapping layers such as rails on ballast within a depth-buffer
+    // step of each other at this camera distance, so they flickered.
+    const placed: { r: Rect; level: number }[] = [];
+    const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    for (const d of map.decor) {
+      if (isFloor(d)) { flat(d, d.color, 0, 0.2, d.color === ROAD_COLOR); continue; }
+      let level = 0;
+      for (const p of placed) if (p.level >= level && overlaps(p.r, d)) level = p.level + 1;
+      placed.push({ r: d, level });
+      const m = flat(d, d.color, 0.05 + Math.min(level, 4) * 0.022);
+      if (level > 4) { // deeper stacks than the height budget allows: bias the depth instead
+        const mat = m.material as THREE.Material;
+        mat.polygonOffset = true;
+        mat.polygonOffsetUnits = -6 * (level - 4);
+      }
+    }
     for (const m of streetMeshes(map.layout)) group.add(m);
     this.water = null;
     for (const w of map.water) group.add(this.waterMesh(w));
@@ -568,6 +593,20 @@ export class WarScene {
     blob.position.y = (0.08 - yOff) / UNIT_SCALE;
     blob.renderOrder = 1;
     group.add(blob);
+    if (v.type !== 'heli') {
+      // Above every ground layer (plazas and yards reach 0.34 m) so it is never buried; a dark
+      // outline underneath keeps it readable on pale paving and on asphalt alike.
+      const at = (r * 1.5 + 1.8) / UNIT_SCALE, y = (0.42 - yOff) / UNIT_SCALE;
+      const edge = new THREE.Mesh(this.arrowGeo, this.arrowEdge);
+      edge.position.set(at - 0.12 / UNIT_SCALE, y - 0.01 / UNIT_SCALE, 0);
+      edge.scale.setScalar(2.5 / UNIT_SCALE);
+      edge.renderOrder = 2;
+      const arrow = new THREE.Mesh(this.arrowGeo, this.arrowMats[v.side]);
+      arrow.position.set(at, y, 0);
+      arrow.scale.setScalar(2 / UNIT_SCALE);
+      arrow.renderOrder = 3;
+      group.add(edge, arrow);
+    }
     const add = (geo: THREE.BufferGeometry, parent: THREE.Object3D) => {
       const m = new THREE.Mesh(geo, this.unitMat);
       m.castShadow = true;
