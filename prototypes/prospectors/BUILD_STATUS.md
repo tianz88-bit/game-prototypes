@@ -1,10 +1,47 @@
 ## Current milestone
 
-Backend build 1 (BRIEF.md phase 1 plus the raid path the acceptance criteria and staging test paths need).
-Live on staging: https://prospectors-server-staging.tianz-88.workers.dev (console at `/`, first deploy
-081226r0001, merged in #732). Production not deployed yet (manual: Run workflow, target = production).
+Client build 1 (CLIENT_BRIEF.md phase 1) on top of the backend build 1. The Phaser client is at
+`prototypes/prospectors/` (hub entry "Prospectors"), talking to the staging Worker
+https://prospectors-server-staging.tianz-88.workers.dev. Production Worker not deployed yet (manual:
+Run workflow, target = production).
 
 ## What was implemented
+
+### Client (`prototypes/prospectors/src/`, Phaser 3, canvas only)
+
+- **API client** (`net/store.ts`): guest account on first launch, silent access refresh (before expiry
+  and once on 401, then replay), every write carries `request_id` + `expected_version`, unanswered writes
+  stay queued in localStorage (`prospectors:save:v1`) and retry with the same `request_id`, 409 adopts the
+  server's fresh state, `has_unread`, `config_version` (refetch public config) and the client version
+  gate are read from every response's `meta`, server clock skew for countdowns.
+- **Boot / login**: guest, public config, login tick, idle summary modal ("while you were away"), offline
+  start shows the last saved server state and retries.
+- **HUD**: version stamp, handle and level, currencies with caps, mail badge, offline / sending banner,
+  soft-update banner, forced-update modal (Reload), toasts, modals, bottom navigation.
+- **Dig**: board via a swappable skin interface (`render/board.ts`, dig-kit pillow skin), tool picker,
+  roll, dice faces and tile damage animated in the server's order, shake and sound on Critical / Wild /
+  Lucky, treasure tap-to-collect, tokens and next grant, pity meter, XP / level, board clear.
+- **Base**: 8x8 map from config, unlock with the server's rising cost (types gated by `tile_features`
+  flags), upgrade with the server's cost, per-tile timers counting down from `ends_at`, Claim enabled only
+  after `ends_at` and done through `/timers/claim`, haste / instant / dispel potions, chest list, guard
+  posting, idle rates and Vault caps from state, label from `meta_form`.
+- **Mail**: inbox with paging, read, announcements, welcome template, raid reports rendered field by
+  field with a Revenge button that opens the raid against the attacker.
+- **Shop**: daily rotation and buy; cash items only when the server sends them (`feature.monetisation`).
+- **Raid**: targets, cooldown and shield, snapshot map with guarded tiles, pick up to `max_actions`,
+  resolve, server outcome, history. Shows `disabled_message` when `feature.raiding` is off.
+- **Account**: change name (prompt), save guest with email link (staging completes the link with
+  `dev_link_token`) or a staging test identity, sign in from another device, export save as JSON, log out
+  and delete (confirm, then a new guest). Google / Apple shown as not in this build.
+- **Kill switches**: every screen shows its feature's `disabled_message` when switched off.
+- **Debug**: Tweakpane staging tools (seed, log in as `test_l1/5/10`, `test_def_*`, `test_admin`,
+  fast-forward timers, grant, tokens / pity, offline hours, clear cooldowns, spawn target, get raided,
+  reset). On a staging / dev API, long-press the version stamp to show them. `?debug=1` also shows
+  `tune.json` values with Copy JSON.
+- **Deploy**: built into the GitHub Pages site; `deploy.yml` bumps `prospectors/version.json` (shared
+  with the Worker workflow) and records it after a successful deploy.
+
+### Backend (`prototypes/prospectors/server/`, unchanged in this build apart from #741)
 
 All in `prototypes/prospectors/server/` (Cloudflare Worker + D1, REST + JSON, Bearer JWT):
 
@@ -49,44 +86,46 @@ All in `prototypes/prospectors/server/` (Cloudflare Worker + D1, REST + JSON, Be
 
 ## Key technical decisions
 
-- Backend only: the brief specifies no game client, so the human test target is the staging console
-  page, not a Phaser client. CLAUDE.md's client rules (tune.json + Tweakpane, intent layer, phone
-  play, DPR) have nothing to apply to yet; tuning lives in the D1 `config` table as the brief requires.
-- Version stamp: `version.json` counter, bumped by the deploy workflow; the stamp is passed to the
-  Worker as `DEPLOY_VERSION` and shown top-left on the console and in `/health` and `/status`.
-- All numbers in `src/defaults.ts` are placeholders (the design PDF is not in the repo). They are only
-  seed values; the live values are in D1 and are retuned there.
-- Interpretations of the brief, all parameterised: tool `dice_min`/`dice_max` is the number of dice
-  thrown; `hardness` stops a tool damaging harder rock; board layers are rows, Strike/Critical hit the
-  top unbroken layer, Wild any cell, Lucky the cell above a hidden treasure.
-- JWT signing key: `JWT_SECRET` Worker secret if set, otherwise generated once and kept in D1.
-- Optimistic concurrency via `UPDATE ... CASE WHEN state_version = ? ... ELSE -1` + CHECK, so a stale
-  write aborts its whole batch. Writes to another player (raid defender, admin, cron) bump that
-  player's version so their in-flight prediction gets a 409.
+- No outcome math in the client: no RNG (grep for `Math.random` / `getRandomValues` in
+  `src/` finds none), no costs, earnings or raid odds. Costs, rates and next-unlock price come from
+  state fields added in #741.
+- Input goes through `input/intents.ts` only (Phaser input off): tap = primary, long press = secondary,
+  drag = move, Escape = pause. Controls register hit zones in logical coordinates.
+- Logical 390x844 portrait, buffer = logical x PIXEL_RATIO (dig-kit), every camera zoomed and centred,
+  text at that resolution. Landscape desktop shows the portrait canvas centred (Scale.FIT).
+- Text entry (name, email, test identity) uses `window.prompt`, so no DOM UI overlay exists.
+- `tune.json` holds display values only (layout, animation timings, polling, sound). Game tuning stays
+  in the server config table.
+- API base: `?api=` override, else `VITE_PROSPECTORS_API` at build time, else staging. Staging tools
+  appear only for a staging / dev API.
+- Backend decisions from build 1 stand (dice count interpretation, row layers, optimistic concurrency,
+  placeholders in `src/defaults.ts`).
 
 ## Open questions
 
-- BRIEF.md may need updating: it is backend-only but asks for "a playable, human-testable build".
-  Should a Phaser client be briefed separately?
-- BRIEF.md may need updating: `prospectors-design-notes.pdf` is referenced but not in the repo; all
-  tuning values are placeholders until it (or the numbers) arrive.
-- BRIEF.md may need updating: raiding is phase 2 but section 11 and 13 require an end-to-end raid on
-  staging. Built behind `feature.raiding` (off in prod, on in staging). Confirm.
-- Dice tool interpretation (dice count vs damage range) and the board layer model need design sign-off.
+- CLIENT_BRIEF.md may need updating: it asks for the staging debug panel to be "visible" on staging. It
+  is hidden behind a long press on the version stamp so it never covers the game on a phone. Confirm
+  that is acceptable.
+- CLIENT_BRIEF.md may need updating: the hub/Pages build points at staging. When production opens,
+  which API should the public build use (set `VITE_PROSPECTORS_API` in the Pages build)?
+- BRIEF.md may need updating: `prospectors-design-notes.pdf` is still not in the repo; all tuning values
+  are placeholders.
+- Dice tool interpretation and the board layer model still need design sign-off (server decides,
+  client follows).
 
 ## Known issues
 
-- Smoke-tested on real staging D1 (roll, replay, 409 race, 0-token rejection, raid start/resolve,
-  raid report mail, v1 save migration, 12h offline capped at 8h): all as expected, no server errors.
-  Production D1 is created on the first production run.
-- Staging raid targets accumulate `test_tgt_` / `test_atk_` accounts from the spawn tools; reseed
-  (Run workflow with reseed) clears only the fixed test accounts.
-- Email sign-in has no sender: on staging the link token is returned in the response; on prod it
-  answers 501. Google/Apple need `GOOGLE_CLIENT_ID` / `APPLE_CLIENT_ID` set on the Worker (501 until then).
-- `/staging/seed` is open to anyone who knows the staging URL (staging only, refuses prod).
-- Markets, relics/pedestals, flooding, guild chat, leaderboards, payments: hooks and flags only.
+- Verified locally against the Worker on Node (`scripts/serve-prospectors-local.mjs`) with Playwright on
+  an iPhone 13 profile and a 1280x800 desktop: every screen renders, and a seeded `test_l5` completes
+  roll -> collect -> upgrade -> raid -> raid-report mail with no script errors. A 0-token roll shows the
+  server's "No refresh tokens left" (the browser logs that 409 response as a network line).
+- Not yet checked on a real phone or against the live staging Worker from the Pages build.
+- A raid started and then abandoned by reloading cannot be resumed (there is no endpoint for the pending
+  snapshot); the server expires it after 30 minutes and Raid shows "raid_in_progress" until then.
+- Mail and raid lists page with buttons rather than drag scrolling.
+- Placeholder art only (coloured shapes and the dig-kit pillow skin).
 
 ## Next proposed step
 
-Owner runs the BRIEF 13 manual test paths on the staging console and retunes the placeholder config.
-In parallel, brief the game client (Phaser) that will call this API.
+Playtest the full loop on a phone against staging with `test_l5` (long-press the version stamp for the
+staging tools), then deploy the production Worker and decide which API the public build uses.
