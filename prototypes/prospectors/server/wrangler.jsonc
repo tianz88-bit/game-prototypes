@@ -1,0 +1,35 @@
+// Prospectors backend (BRIEF.md): one Worker + one D1 database per environment, same code.
+//   dev:        wrangler dev (local D1)            ENVIRONMENT=dev
+//   staging:    --env staging, auto-deployed on every push to main
+//   production: --env production, manual deploy only (workflow_dispatch)
+// The *_DATABASE_ID placeholders are filled in by .github/workflows/deploy-prospectors-worker.yml,
+// which creates the D1 databases on first run. Local dev does not need a real id.
+{
+  "name": "prospectors-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": true,
+  "vars": { "ENVIRONMENT": "dev" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "prospectors-dev", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "env": {
+    "staging": {
+      "name": "prospectors-server-staging",
+      "vars": { "ENVIRONMENT": "staging" },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "prospectors-staging", "database_id": "STAGING_DATABASE_ID", "migrations_dir": "migrations" }
+      ],
+      "triggers": { "crons": ["*/15 * * * *"] }
+    },
+    "production": {
+      "name": "prospectors-server",
+      "vars": { "ENVIRONMENT": "prod" },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "prospectors-prod", "database_id": "PRODUCTION_DATABASE_ID", "migrations_dir": "migrations" }
+      ],
+      "triggers": { "crons": ["*/15 * * * *"] }
+    }
+  }
+}
