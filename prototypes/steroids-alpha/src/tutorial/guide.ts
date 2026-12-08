@@ -267,7 +267,7 @@ export class TutorialGuide {
  private prompt(s: ShipState): string {
   const k = controls(), L = this.lesson;
   if (L === 0) return `${k.steer} into the ring. Turning hard? ${k.brake[0].toUpperCase() + k.brake.slice(1)} to turn tighter.`;
-  if (L === 1) return s.overheated || (this.overheatSeen && s.heat > .5) ? 'Overheated! Let go of fire to cool the gun.' : `Aim at the yellow lead marker. ${k.fire} in short bursts.`;
+  if (L === 1) return s.overheated || (this.overheatSeen && s.heat > .5) ? 'Overheated! Let go of fire to cool the gun.' : `Aim at the white diamond ahead of the enemy. ${k.fire} in short bursts.`;
   if (L === 2) return this.cardsReady() ? `Level up! ${k.buy}.` : 'Fly through the gold minerals to collect them.';
   if (L === 3) return this.missile ? `Missile! Shoot it, ${k.mine}, or ${k.dash} aside.` : `A missile is coming from behind. Get ready: ${k.mine}, shoot it, or ${k.dash}.`;
   if (s.warping) return 'Keep flying until the warp completes.';
