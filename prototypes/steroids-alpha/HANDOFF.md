@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-08 claude hangar crane and lit hangar are the default title
+DID: Owner 8 Dec ("Make it the default title and drop the flags"). The crane, the hangar set and the title lighting now show for everyone on WebGL2, with no URL flags (?crane, ?lit and ?tilt are gone; tilt is fixed at 0.5). The non-lit crane palette and the flat 2D girder fallback were removed. On WebGL1 the title gets the lighting without the 3D set. The Canvas recovery renderer keeps the plain title, because the light layers' blend modes washed the deck out to white there.
+FILES: src/render/hangarCrane3d.ts, src/render/menuLight.ts, src/scenes/menu.ts.
+SEAM: none.
+CROSS: Menu presentation is Codex's lane; owner decision.
+FOR codex: the title now always has the hangar set; the palette is in Agent Comms thread 13a28b26.
+
 ## 2026-12-08 claude hangar crane and lit hangar set (preview, behind flags)
 DID: Owner 8 Dec (crane study from Codex handoff 47792823, then "Size can be bigger", the composition/colour critique against GalakZ and Breachway, "You can build it now", tilts and more 3D, the gantry/lift/track/gate set with lore props, placement by purpose, "Set tilt 0.5 as default and take it to main", and "an endless cycle of plausible movements, not a pingpong"). ?crane=1 adds a Three.js crane beside the title Sparrow. It runs an endless job list: two cassettes (cobalt, and a steel fuel one) share three slots (a bay lift and two cradles in the pad's lower corners); each job moves one cassette into the empty slot, never undoing the last move, with seeded random inspection passes over the ship or rests at the park spot in between. ?lit=1 adds the lit hangar set: a warm key light from the upper left and navy screen edges (menuLight), a long ship shadow, dust in the beam, a muted background palette, and three areas around the pad. Launch: corner lift towers, clamps, a track with chase lights and a deck launch hatch. Cargo: a gantry from a wall pillar to the crane mast, plus a painted loading bay with fuel canisters, a gold mineral bin and crates. Ore intake: a rail from a left-wall hatch with an asteroid cart and salvage cases. Small screens drop the extra props and push the pillar off-screen. Default tilt is 0.5; ?tilt= overrides it. With no flags the title is unchanged.
 FILES: src/render/hangarCrane3d.ts (new), src/render/menuLight.ts (new), src/render/rocks3d.ts (threeFor exported), src/scenes/menu.ts (crane and light hooks).
@@ -97,10 +104,3 @@ FILES: server/src/arenaLobby.ts (new), server/src/room.ts (setupArena, stepArena
 SEAM: new text frames lobby/match (lobby socket) and arena/arenaEnd (match room); hits events carry dmg. No binary protocol change.
 CROSS: stellarMap.ts six-planet layout and Arena tint (codex lane). Gates and new Arena test pass; two-browser lobby to match run and a solo bot match with no console errors.
 FOR codex: Arena lobby and HUD are plain panels/text; art polish welcome (lobby frame, crown glyph, summary panel).
-
-## 2026-11-29 claude rock hit flash, two-ram dash lesson
-DID: Owner 29 Nov. 3D rocks flash white for 160 ms with a small size pop when hit (was a 90 ms tint that did not read). Tutorial step 3 (Dash & Ram) has no rings: ram the target ship twice (counter 0/2) to destroy it; the first ram leaves it at half a ram of hull, and each landed ram refunds the dash cooldown and repairs the pilot so the ram's self-damage never kills a learner.
-FILES: src/render/rocks3d.ts, src/tutorial/guide.ts.
-SEAM: none.
-CROSS: rocks3d.ts is codex lane (flash only). Typecheck, build and tutorial test pass; browser check of the flash and the first ram; a sim run confirms two rams kill and the pilot survives.
-FOR codex: nothing.

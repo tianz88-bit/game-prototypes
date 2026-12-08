@@ -4,7 +4,7 @@ import { chassisStats } from '../../sim/chassis';
 import { TUNE } from '../../sim/tune';
 import { combatKey } from '../render/combatSprites';
 import { shipPreview } from '../render/shipPreview';
-import { menuLight, menuLightAvailable } from '../render/menuLight';
+import { menuLight } from '../render/menuLight';
 import { PALETTES } from '../render/palette';
 // Main menu: name, clan, loadout and a two-step destination choice through the Warp stellar map.
 import Phaser from 'phaser';
@@ -218,8 +218,10 @@ export class MenuScene extends Phaser.Scene {
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
     this.heroPreview=shipPreview(this,chassis,palette,hero.x,hero.y,fighterSize,fighterSize,{spin:true});
-    this.updateLight=menuLightAvailable()?menuLight(this,w,h,hero,chassis,palette,fighterSize,hangarCraneAvailable(this)):()=>{};
-    if(hangarCraneAvailable(this)){const padW=Math.min(hero.w*.84,hero.h*1.32);this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));}
+    const crane3d=hangarCraneAvailable(this);
+    // Light layers need WebGL blend modes; the Canvas recovery renderer keeps the plain title.
+    this.updateLight=this.game.renderer.type===Phaser.WEBGL?menuLight(this,w,h,hero,chassis,palette,fighterSize,crane3d):()=>{};
+    if(crane3d){const padW=Math.min(hero.w*.84,hero.h*1.32);this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));}
     text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
     if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
     this.hangarButton=l.hangar;
