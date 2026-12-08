@@ -2,6 +2,8 @@
 // primitives in code. Each vehicle is a few merged, vertex-coloured pieces (hull, turret, rotor)
 // so a vehicle costs a handful of draw calls whatever its detail. Local frame: +x forward, y up.
 import * as THREE from 'three';
+import { build as kitBuild } from './kit';
+import { mergeKit } from './kitGeo';
 import type { Side } from '../../sim/map';
 import { stats, type VehicleType } from '../../sim/tune';
 import { ball, cbox, cyl, mergeParts, tubeX, wheelZ, type Part } from './toon';
@@ -373,14 +375,8 @@ function buildAlt2(type: VehicleType, t: Colours): VehicleModel {
   return helicopter(t, { slim: 0, pods: 1, coax: true, twinFin: true });
 }
 
-/** The creep soldier: chunky toy-soldier proportions so it reads from the top-down camera. White
- *  parts take the team colour from the instance colour; dark parts stay dark. */
+/** The creep soldier, after codex's sheet 62: boots, a team-paint coat, a helmet and an abstract
+ *  carried prop, facing +x. White parts take the team colour from the instance colour. */
 export function creepModel(): THREE.BufferGeometry {
-  return mergeParts([
-    { g: cbox(0.42, 0.75, 0.62, 0.1), c: '#4a4a4a', p: [0, 0.38, 0] },
-    { g: cbox(0.55, 0.78, 0.86, 0.14), c: '#ffffff', p: [0, 1.12, 0] },
-    { g: cbox(0.36, 0.5, 0.6, 0.1), c: '#8a8a8a', p: [-0.38, 1.18, 0] },
-    { g: ball(0.34, 10, 7), c: '#ffffff', p: [0.02, 1.72, 0], s: [1, 0.8, 1] },
-    { g: cbox(1.05, 0.14, 0.14, 0.03), c: '#2a2a2a', p: [0.45, 1.25, 0.3] },
-  ]);
+  return mergeKit(kitBuild('soldier', 0.82, 0.9, 1.8).map((p) => (p.label === 'coat' ? { ...p, c: '#ffffff' } : p)));
 }

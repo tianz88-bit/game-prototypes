@@ -228,6 +228,20 @@ rules, review comments, or generated files. Phone play is not required.
 Hosting is split between its itch.io/Butler client and Cloudflare Worker
 server.
 
+## Modelling (Warfield)
+
+Owner rule, 8 December 2026. Warfield's camera looks mostly straight
+down, so model for the view from above:
+
+- Geometry carries silhouettes and anything that reads from above:
+  footprints, roofs, parapets, battlements, roof accents, columns, masts.
+- Side details on vertical faces (windows, glazing bands, doors and door
+  seams, shopfront strips, container ribs and other flat facade detail)
+  are drawn with textures, not polygons.
+- When a reference sheet models a side detail as geometry, build it as a
+  texture instead. Every such texture has a code-drawn fallback, so the
+  game still reads correctly before the art is uploaded to R2.
+
 ## Tuning
 
 All values affecting game feel (speeds, gravity, friction, durations,

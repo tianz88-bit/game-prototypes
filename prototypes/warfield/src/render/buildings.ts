@@ -13,37 +13,28 @@ import { RubbleView } from './rubble';
 import { ENV_LINE, outlineMat, toonMat, withSmoothNormals } from './toon';
 import { AWNING_CLOTH, BRICK_STACK, CONTAINER_PAINTS, GLASS_TOWER, PAL, build, clampParts, repaint, type Kind, type Part, type Shape } from './kit';
 import { rotXZ, unitGeo } from './kitGeo';
+import { FACADE, facadeAtlas, facadeShader } from './facades';
 
-/** Wall texture drawn in code: one window cell (left half) and a plain wall (right half). */
-function wallTexture(): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 128; cv.height = 64;
-  const c = cv.getContext('2d')!;
-  c.fillStyle = '#ffffff'; c.fillRect(0, 0, 128, 64);
-  c.fillStyle = '#e4e0d8'; c.fillRect(0, 56, 128, 8);
-  c.fillStyle = '#70797a'; c.fillRect(0, 20, 64, 20);
-  c.fillStyle = '#8a9394'; c.fillRect(0, 20, 64, 5);
-  c.fillStyle = '#f2efe8'; for (const x of [0, 21, 42, 62]) c.fillRect(x, 20, 2, 20);
-  c.fillStyle = '#f6f3ec'; c.fillRect(0, 40, 64, 3);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** Unit box whose side faces show the window cell and whose top and bottom show plain wall. */
-function boxGeometry(): THREE.BoxGeometry {
+/** Unit box with its own 0..1 UVs on every face, flagged per vertex: aSide (a wall face, which
+ *  takes a facade cell) and aFront (the +z face, the model's front, which may take a door). */
+function boxGeometry(): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(1, 1, 1);
-  const uv = g.attributes.uv as THREE.BufferAttribute;
-  for (let face = 0; face < 6; face++) {
-    for (let k = 0; k < 4; k++) {
-      const i = face * 4 + k;
-      if (face === 2 || face === 3) uv.setXY(i, 0.75, 0.5);
-      else uv.setXY(i, uv.getX(i) * 0.5, uv.getY(i));
-    }
-  }
+  const n = g.attributes.position.count, side = new Float32Array(n), front = new Float32Array(n);
+  // BoxGeometry faces, 4 vertices each: +x, -x, +y, -y, +z, -z.
+  for (let i = 0; i < n; i++) { const f = Math.floor(i / 4); side[i] = f === 2 || f === 3 ? 0 : 1; front[i] = f === 4 ? 1 : 0; }
+  g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+  g.setAttribute('aFront', new THREE.BufferAttribute(front, 1));
   return withSmoothNormals(g);
 }
+
+/** Flat side details the sheets model as thin parts. The camera looks down, so these are drawn
+ *  by the facade atlas instead (modelling rule, owner 8 Dec 2026). */
+const DECALS = new Set(['window band', 'glazing', 'closed loading door', 'door seam', 'rib', 'clerestory', 'entry', 'shop canopy']);
+/** Kit wall parts that wear a facade cell. */
+const SKINNED = new Set(['storey', 'wall course', 'container', 'hall']);
+type Skin = 'facade' | 'wall' | 'door' | 'ribs';
+const FACADED = new Set<Kind>(['office', 'flat', 'mid', 'ministry', 'house', 'ops', 'shop']);
+const DOORED = new Set<Kind>(['hangar', 'warehouse', 'shed']);
 
 /** The primitives buildings use, one InstancedMesh each. */
 const SHAPES: Shape[] = ['box', 'chamfer', 'cyl', 'cone', 'dome', 'ball', 'gable', 'vault', 'wedge', 'saw'];
@@ -61,11 +52,16 @@ interface Chunk {
   /** Standing yaw (the model's facing). */
   ty: number;
   base: THREE.Color;
-  plain: boolean;
+  /** Atlas cell: district row, side column, front column (null = untextured). */
+  cell: [number, number, number] | null;
 }
 
 /** A kit model placed in the world: its parts, centre (world x, z) and yaw. */
-interface Placed { parts: Part[]; cx: number; cz: number; yaw: number }
+interface Placed {
+  parts: Part[]; cx: number; cz: number; yaw: number;
+  /** Facade look of the model's wall parts; a door covers the front up to doorTop, |x| < doorHalf. */
+  skin?: Skin; doorTop?: number; doorHalf?: number;
+}
 
 /** Wall colour per district (Harbor .. Airfield): the base tones of codex's facade textures
  *  (sheet 72). Each building mixes in one of a few neighbouring tones so a block never reads as
@@ -94,8 +90,8 @@ export class BuildingsView {
   private readonly meshes: THREE.InstancedMesh[] = [];
   private readonly outlines: THREE.InstancedMesh[] = [];
   private readonly geos: THREE.BufferGeometry[] = [];
-  private readonly tex = wallTexture();
-  private readonly mat = toonMat({ map: this.tex, env: true });
+  private readonly mat = toonMat({ map: facadeAtlas(), env: true });
+  private readonly plainMat = toonMat({ env: true });
   private readonly outlineMat = outlineMat(ENV_LINE, 0.09);
   private chunks: Chunk[] = [];
   /** Rubble heaps that replace the chunks once a collapse settles. */
@@ -142,9 +138,10 @@ export class BuildingsView {
       const roofHex = b.district === 2 ? pick(WARM_ROOFS) : null;
       for (const pl of placed) {
         for (const p of pl.parts) {
+          if (DECALS.has(p.label)) continue;
           // The kit's wall role takes the district tone; Old Town's roofs are warm.
           const c = p.c === PAL[0] ? wallHex : roofHex && p.c === PAL[1] ? roofHex : p.c;
-          this.emit(b.id, { ...p, c }, pl);
+          this.emit(b.id, b.district, { ...p, c }, pl);
         }
       }
       this.wallCol.push(wall.clone().lerp(new THREE.Color('#bdb7ac'), 0.45));
@@ -156,20 +153,23 @@ export class BuildingsView {
     // looks almost straight down, so roofs and upper storeys hide what is below them before it is
     // shaded (the GPU skips pixels it has already covered).
     this.slot = new Int32Array(Math.max(1, this.chunks.length));
-    this.mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aPlain;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = mix(vMapUv, vec2(0.75, 0.5), aPlain);');
-    };
+    this.mat.onBeforeCompile = facadeShader;
     SHAPES.forEach((shape, si) => {
       const ids = this.chunks.map((_, i) => i).filter((i) => this.chunks[i].s === si);
       ids.sort((a, b) => (this.chunks[b].py + this.chunks[b].sy / 2) - (this.chunks[a].py + this.chunks[a].sy / 2));
       ids.forEach((ci, k) => { this.slot[ci] = k; });
       const geo = (shape === 'box' ? boxGeometry() : unitGeo(shape).clone()) as THREE.BufferGeometry;
-      const plainAttr = new Float32Array(Math.max(1, ids.length));
-      ids.forEach((ci, k) => { plainAttr[k] = this.chunks[ci].plain ? 1 : 0; });
-      geo.setAttribute('aPlain', new THREE.InstancedBufferAttribute(plainAttr, 1));
-      const mesh = new THREE.InstancedMesh(geo, this.mat, Math.max(1, ids.length));
+      if (shape === 'box') {
+        const plain = new Float32Array(Math.max(1, ids.length)), cell = new Float32Array(Math.max(1, ids.length) * 3);
+        ids.forEach((ci, k) => {
+          const c = this.chunks[ci].cell;
+          plain[k] = c ? 0 : 1;
+          if (c) cell.set(c, k * 3);
+        });
+        geo.setAttribute('aPlain', new THREE.InstancedBufferAttribute(plain, 1));
+        geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 3));
+      }
+      const mesh = new THREE.InstancedMesh(geo, shape === 'box' ? this.mat : this.plainMat, Math.max(1, ids.length));
       mesh.count = ids.length;
       // The outline shell shares the chunk transforms, so it falls with the rubble for free.
       const outline = new THREE.InstancedMesh(geo, this.outlineMat, Math.max(1, ids.length));
@@ -207,7 +207,8 @@ export class BuildingsView {
       const turned = Math.abs(Math.sin(yaw)) > 0.5;
       const W = turned ? d : w, D = turned ? w : d;
       const parts = build(kind, W, D, h, v);
-      return { parts: clamp ? clampParts(parts, W, D) : parts, cx, cz, yaw };
+      const skin: Skin | undefined = FACADED.has(kind) ? 'facade' : DOORED.has(kind) ? 'door' : kind === 'container' ? 'ribs' : 'wall';
+      return { parts: clamp ? clampParts(parts, W, D) : parts, cx, cz, yaw, skin, doorTop: 0.5 * h, doorHalf: 0.405 * W };
     };
     const pick = (n: number) => Math.floor(rng() * n) % n;
     const out: Placed[] = [];
@@ -251,11 +252,11 @@ export class BuildingsView {
           const p = fit('container', h > 3 ? 1 : 0, along);
           return [{ ...p, parts: repaint(p.parts, CONTAINER_PAINTS[pick(CONTAINER_PAINTS.length)]) }];
         }
-        if (long <= 10) return [fit('shed', 1, along)];
-        return [fit('warehouse', pick(2), along)];
+        if (long <= 10) return [fit('shed', 1)];
+        return [fit('warehouse', pick(2))]; // doors stay on the south face, toward the camera
       case 1: // Industrial: sawtooth halls, sheds and rail wagons
         if (short <= 3) return [fit('wagon', b.id % 3, along)];
-        if (long <= 16) return [fit('shed', pick(2), along)];
+        if (long <= 16) return [fit('shed', pick(2))];
         return [fit('factory')];
       case 2: // Old Town: narrow houses (and the ruins, which start fallen)
         if (b.ruin) return [fit('ruin')];
@@ -293,7 +294,7 @@ export class BuildingsView {
   }
 
   /** Split a part at bay and storey seams and add its chunks. */
-  private emit(id: number, p: Part, pl: Placed) {
+  private emit(id: number, district: number, p: Part, pl: Placed) {
     const si = SHAPES.indexOf(p.t);
     if (si < 0) return;
     const base = new THREE.Color(p.c);
@@ -309,13 +310,19 @@ export class BuildingsView {
       const ky = p.y - p.d / 2 + ((id2 + 0.5) * p.d) / nd;
       const kz = p.z + ((iy + 0.5) * p.h) / ny;
       const [lx, ly, lz] = rotXZ(kx, -ky, pl.yaw, kz);
+      let cell: Chunk['cell'] = null;
+      if (box && pl.skin && SKINNED.has(p.label)) {
+        const side = FACADE[pl.skin === 'door' ? 'wall' : pl.skin];
+        const door = pl.skin === 'door' && kz < (pl.doorTop ?? 0) && Math.abs(kx) < (pl.doorHalf ?? 0);
+        cell = [district, side, door ? FACADE.door : side];
+      }
       const k = 0.995;
       this.chunks.push({
         b: id, s: si,
         sx: (p.w / nx) * (nx > 1 ? k : 1), sy: (p.h / ny) * (ny > 1 ? k : 1), sz: (p.d / nd) * (nd > 1 ? k : 1),
         px: pl.cx + lx, py: ly, pz: pl.cz + lz,
         ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, ty: pl.yaw,
-        base: base.clone().multiplyScalar(iy % 2 ? 0.98 : 1), plain: true,
+        base: base.clone().multiplyScalar(iy % 2 ? 0.98 : 1), cell,
       });
     }
   }
@@ -387,7 +394,7 @@ export class BuildingsView {
     for (const o of this.outlines) o.dispose();
     for (const g of this.geos) g.dispose();
     this.mat.dispose();
-    this.tex.dispose();
+    this.plainMat.dispose();
     this.outlineMat.dispose();
     this.rubble.dispose();
   }
