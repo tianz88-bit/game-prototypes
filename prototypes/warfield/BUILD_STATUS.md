@@ -1,4 +1,13 @@
 ## Current milestone
+Latest (8 Dec 2026, diagonals, owner request "1 a d 2": angled buildings and diagonal roads):
+oriented footprints in the sim (Rect `ang`/`hw`/`hd`) and four diagonal avenues: Broadway in
+Downtown (replaces the straight V3), the Mall in Civic Plaza, Orchard Lane in Suburbs, and a
+diagonal taxiway on the Airfield, each lined with buildings turned to face it. Protocol v12.
+Bot rounds (16 a pair) put every changed district inside 40-60%: Downtown 50% (main 41%), Civic
+Plaza 53%, Suburbs 53%, Airfield 44%, Riverside 47%. Harbor, Industrial and Old Town are as on
+main (44%, 38%, 66-72%; Industrial | Old Town is lopsided on main too, after the infantry buff).
+
+
 Latest (8 Dec 2026, combat polish, owner requests): rail z-fighting fixed (ground layers now stack
 by overlap, 0.022 m apart, instead of 0.0006 m by draw index); a facing chevron ahead of every
 ground vehicle (front armour and fast direction); ground vehicles crush enemy infantry when moving
@@ -155,6 +164,19 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Diagonals (8 Dec 2026): `orientedRect`, `rectCorners`, `overlapsRect` (SAT) in sim/map.ts;
+  `inRect`, `segRect` and `pushOut` honour a turned rect; nav paints only the cells whose centres
+  fall inside one. Gen gains `angled()` (a turned building; skipped on streets and other
+  buildings) and `avenue()` (render-only diagonal road or taxiway in `layout.avenues`; buildings
+  and props added after it keep off it), plus `alongAvenue()` to line one with turned buildings.
+  Square lots give way to turned buildings placed before them; a turned building on a street is
+  dropped, never trimmed. Render: turned kit models (buildings.ts), grounding rims, rubble heaps
+  and minimap polygons follow the turn; avenues are a kerbed asphalt strip with centre dashes
+  (taxiway: tarmac with a yellow line) at 0.25 m, over every ground decor layer; lawn trees and
+  street furniture keep off them. New sim test "diagonals: turned buildings block on their real
+  footprint"; the tower test now picks a square tower.
+
+
 - Vehicle edge highlight (8 Dec 2026): toon.ts edgeRimMat(), a BackSide shell 0.12 m (about one
   CSS px at phone scale) past the dark outline, colour #d9d5ca, discarded unless the normal faces
   away from the sun and sideways. Vehicle bodies and dark outlines write stencil 2; the rim draws
@@ -765,6 +787,15 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- Turned footprints keep x0..y1 as their bounding box, so every existing AABB user (spill
+  rects, quick rejects, the renderer's centre maths) keeps working; only the four geometry
+  helpers and nav painting look at `ang`. Side 2 mirrors x, so its turn is negated.
+- Avenues are render-only, like streets: the sim sees only the buildings and props they displace.
+- Diagonals were tuned by bot rounds, not by eye: the first layout moved Suburbs to 66% and
+  Downtown to 31%. Square estates outside Orchard Lane, an 8 m Broadway and Mall, and bigger
+  turned blocks along them brought both back.
+
+
 - Colour match measured, not eyeballed: a temporary URL probe painted one material magenta to
   mask its pixels, then medians of sunlit pixels were compared with patches from the mockup.
   Result (mockup -> game): asphalt #959697 -> #959698, sidewalk #beb8b1 -> #c0bab1, roof #cac3bb
@@ -902,6 +933,10 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- BRIEF.md does not mention diagonal streets or turned buildings; the owner's "1 a d 2" answer
+  (angled buildings and diagonal roads) chose them. BRIEF.md may need updating to record it.
+
+
 - Lighting: codex's look target (city-palettes.png, capture-point-390px.png) is on Tian's PC; the
   pass matches codex's written numbers but has not been compared against the mockup.
 - Codex's revised shell impact (8762c104): bundle on Tian's PC, codex cannot push. Deferred by
@@ -1021,6 +1056,10 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Industrial | Old Town is lopsided (3-13) and Old Town wins 66-72% of its rounds; this is on
+  main as well (infantry buff), not from the diagonals. Industrial sits at 38%.
+
+
 - Edge highlight: also traces helicopter rotor blades on their shaded side (faint); judged fine.
 
 - Block sidewalks are mostly hidden under building footprints in the current maps, so the
@@ -1112,6 +1151,10 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Owner plays Downtown, Civic Plaza, Suburbs and the Airfield and says whether the diagonals read
+  well from the play camera; then decide whether to rebalance Old Town after the infantry buff.
+
+
 - Tian reviews the lighting in game; then the shell impact effect (codex bundle) next session.
 
 - Tian: upload the merged warfield_assets.zip (prepared in the session scratchpad) to R2, deploy

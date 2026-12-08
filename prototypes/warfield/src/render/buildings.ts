@@ -214,6 +214,17 @@ export class BuildingsView {
    * walls turn to lie along their rectangle.
    */
   private model(b: Building, rng: () => number, keep: { x: number; z: number }, water: Rect[]): Placed[] {
+    if (b.ang === undefined) return this.squareModel(b, rng, keep, water);
+    // A turned building: fit the model to its own (unturned) box, then turn the lot about its centre.
+    const cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, yaw = -b.ang;
+    const own: Building = { ...b, x0: cx - b.hw!, x1: cx + b.hw!, y0: cz - b.hd!, y1: cz + b.hd!, ang: undefined };
+    return this.squareModel(own, rng, keep, water).map((p) => {
+      const [ox, , oz] = rotXZ(p.cx - cx, p.cz - cz, yaw);
+      return { ...p, cx: cx + ox, cz: cz + oz, yaw: p.yaw + yaw };
+    });
+  }
+
+  private squareModel(b: Building, rng: () => number, keep: { x: number; z: number }, water: Rect[]): Placed[] {
     const w = b.x1 - b.x0, d = b.y1 - b.y0, h = b.h, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2;
     const long = Math.max(w, d), short = Math.min(w, d);
     const along = d > w ? Math.PI / 2 : 0; // turn the kit's long x axis to the rectangle's long side

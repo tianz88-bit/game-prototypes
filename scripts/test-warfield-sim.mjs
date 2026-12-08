@@ -22,7 +22,7 @@ const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats } = S;
+const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -536,7 +536,7 @@ test('weapons: bots fire their alternate weapons in a bot war, and vehicles live
 test('towers: taller than the flight height they block helis and their rounds; low blocks do not', () => {
   const { w, add } = arena();
   const alt = stats('heli').altitude;
-  const tower = w.buildings.find((b) => b.kind === 'building' && !b.collapsed && b.h > alt + 2 && b.x1 - b.x0 > 8 && b.x0 > 30 && b.x1 < 290);
+  const tower = w.buildings.find((b) => b.kind === 'building' && b.ang === undefined && !b.collapsed && b.h > alt + 2 && b.x1 - b.x0 > 8 && b.x0 > 30 && b.x1 < 290);
   const low = w.buildings.find((b) => b.kind === 'building' && !b.collapsed && b.h < alt - 4 && b.x1 - b.x0 > 8 && b.x0 > 30 && b.x1 < 290);
   assert.ok(tower && low, 'map has a tower and a low block');
   const cy = (tower.y0 + tower.y1) / 2;
@@ -554,6 +554,29 @@ test('towers: taller than the flight height they block helis and their rounds; l
   for (let i = 0; i < 10; i++) w.step();
   assert.ok(tower.hp < hp, 'a heli round hits the tower');
   for (let i = 0; i < w.map.points.length; i++) assert.ok(Number.isFinite(w.nav.dist('air', i, BASES[1].x, BASES[1].y)), `helis can reach point ${i}`);
+});
+
+test('diagonals: turned buildings block on their real footprint, not their bounding box', () => {
+  const r = orientedRect(100, 100, 20, 6, Math.PI / 4);
+  assert.ok(inRect(r, 100, 100) && inRect(r, 106, 106), 'inside along the long side');
+  assert.ok(!inRect(r, r.x0 + 1, r.y0 + 1), 'a bounding-box corner is open ground');
+  assert.ok(segRect(80, 100, 120, 100, r) > 0, 'a shot across it hits');
+  assert.ok(segRect(r.x0 - 1, r.y0 + 2, r.x0 + 2, r.y0 - 1, r) < 0, 'a shot past its corner misses');
+  const p = { x: 101, y: 99 };
+  assert.ok(pushOut(p, 1, r) && !inRect(r, p.x, p.y, 0.99), 'pushed out of it');
+  // Both sides of every front with turned buildings: the right side is mirrored, so its turn flips.
+  let turned = 0;
+  for (let f = 0; f < 7; f++) {
+    const m = buildMap(f, f + 1);
+    for (const b of m.buildings) if (b.ang !== undefined) {
+      turned++;
+      for (const q of m.points) assert.ok(!inRect(b, q.x, q.y, 6), `front ${f}: a turned building on point ${q.name}`);
+    }
+    for (const a of m.layout.avenues) for (const b of m.buildings) if (b.kind === 'building') assert.ok(!inRect(b, (a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2), `front ${f}: a building on an avenue`);
+  }
+  assert.ok(turned > 10, `turned buildings laid out (${turned})`);
+  const mirrored = buildMap(6, 3).buildings.find((b) => b.ang !== undefined && b.x0 > MAP_W / 2);
+  assert.ok(mirrored, 'the east half has turned buildings too');
 });
 
 test('buildings: HP is capped so the biggest falls to focused fire', () => {

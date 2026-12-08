@@ -28,7 +28,17 @@ export type Side = 1 | 2;
 export const SIDE_NAMES: Record<Side, string> = { 1: 'Cobalt Vanguard', 2: 'Crimson Sentinel' };
 export const SIDE_SHORT: Record<Side, string> = { 1: 'Cobalt', 2: 'Crimson' };
 
-export interface Rect { x0: number; y0: number; x1: number; y1: number }
+/** An axis-aligned rectangle, or an oriented one: with `ang` set (radians, turning +x toward +y),
+ *  x0..y1 is only its bounding box and the real footprint is a box of half extents `hw` x `hd`
+ *  about the box centre. inRect, segRect, pushOut and overlapsRect honour the rotation. */
+export interface Rect { x0: number; y0: number; x1: number; y1: number; ang?: number; hw?: number; hd?: number }
+
+/** An oriented footprint centred on (cx, cy): the long side `w` turned by `ang`. */
+export function orientedRect(cx: number, cy: number, w: number, d: number, ang: number): Rect {
+  const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
+  const ex = (w / 2) * c + (d / 2) * s, ey = (w / 2) * s + (d / 2) * c;
+  return { x0: cx - ex, y0: cy - ey, x1: cx + ex, y1: cy + ey, ang, hw: w / 2, hd: d / 2 };
+}
 
 /**
  * What a destructible thing is. 'building' collapses into chunks and spills rubble into the street;
@@ -106,7 +116,7 @@ export interface GameMap {
   decor: Decor[];
   /** Render-only street layout (the sim never reads it): city blocks drawn as raised sidewalks,
    *  and the streets between them, for lane markings and crossings. */
-  layout: { blocks: Decor[]; streets: (Rect & { vertical: boolean })[] };
+  layout: { blocks: Decor[]; streets: (Rect & { vertical: boolean })[]; avenues: (Rect & { taxiway: boolean })[] };
 }
 
 /** Asphalt for districts laid out on a street grid (their ground colour becomes the sidewalks). */
@@ -134,6 +144,14 @@ interface Gen {
    *  A building that clips a street is trimmed off it, one standing on it is dropped (see buildMap),
    *  unless `onStreet` marks it as placed there on purpose. */
   add(x0: number, y0: number, x1: number, y1: number, h: number, o?: { ruin?: boolean; tall?: boolean; border?: boolean; landmark?: boolean; onStreet?: boolean; look?: number }): void;
+  /** Add a building turned off the grid: `w` x `d` about (cx, cy), the `w` side turned by `deg`
+   *  degrees (local coords, +x toward +y). Skipped where `add` would skip it, or if it touches a
+   *  street or another building. */
+  angled(cx: number, cy: number, w: number, d: number, deg: number, h: number, o?: { ruin?: boolean }): void;
+  /** A diagonal road from (ax, ay) to (bx, by), `width` wide (render-only, see GameMap.layout).
+   *  Buildings and props added after it are kept off it, so lay it out first. A taxiway is drawn
+   *  as airfield tarmac rather than a street. */
+  avenue(ax: number, ay: number, bx: number, by: number, width: number, taxiway?: boolean): void;
   /** Render-only street layout for hand-designed districts: a city block drawn as a raised
    *  sidewalk, and a street that gets road paint (see GameMap.layout). */
   block(x0: number, y0: number, x1: number, y1: number): void;
@@ -199,6 +217,18 @@ function fill(g: Gen, x0: number, y0: number, x1: number, y1: number, nx: number
   const pad = 1.2;
   for (const l of lots({ x0: x0 + pad, y0: y0 + pad, x1: x1 - (o.border && x1 >= LHALF - 1 ? 0 : pad), y1: y1 - pad }, nx, nz, o.gap ?? 2.5)) {
     g.add(l.x0, l.y0, l.x1, l.y1, h0 + Math.round(g.rng() * (h1 - h0)), { border: o.border });
+  }
+}
+
+/** Buildings turned square to an avenue from (ax, ay) to (bx, by) of width `width`: each entry is
+ *  [fraction along it, side (+1 to its right looking from a to b, -1 to its left), length along
+ *  it, depth, height], set back 1 m from the kerb. */
+function alongAvenue(g: Gen, ax: number, ay: number, bx: number, by: number, width: number, spots: [number, 1 | -1, number, number, number][]) {
+  const len = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / len, uy = (by - ay) / len;
+  const deg = (Math.atan2(uy, ux) * 180) / Math.PI;
+  for (const [t, side, w, d, h] of spots) {
+    const off = side * (width / 2 + 1 + d / 2);
+    g.angled(ax + (bx - ax) * t - uy * off, ay + (by - ay) * t + ux * off, w, d, deg, h);
   }
 }
 
@@ -457,8 +487,10 @@ export const DISTRICT_DEFS: DistrictDef[] = [
   //   south  Market Street past the Transit Plaza; A sits on Market Street at x 96 (moved in
   //          from the plaza, 7 Dec 2026: the south lane saw 2% of deaths, and by bot rounds
   //          Downtown 56%, Civic Plaza 44% in their pair, against 75 / 25 before).
-  // Lanes meet only at a few narrow connectors (V1, the square's south alley, V2, V3): those are
-  // the chokes. Slots between buildings let infantry cut through where vehicles cannot.
+  // Lanes meet only at a few narrow connectors (V1, the square's south alley, V2, Broadway): those
+  // are the chokes. Slots between buildings let infantry cut through where vehicles cannot.
+  // Broadway (8 Dec 2026) runs diagonally from the Midtown crossing down to Market Street, with
+  // towers turned to face it, so the grid is not all right angles.
   {
     points: [[96, 158], [112, 42]],
     ground: '#70757d',
@@ -471,7 +503,9 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.street(70, 40, 78, 82); // V1: Avenue to Midtown
       g.street(126, 62, 134, 86); // Exchange Square to the Core
       g.street(BASE_CLEAR, 110, 46, 152); // V2, by the base
-      g.street(112, 118, 120, 152); // V3: Midtown to Market Street
+      g.avenue(90, 112, 124, 156, 8); // Broadway: Midtown to Market Street (was the straight V3)
+      // Towers turned square to Broadway on both sides of it (before the blocks, which give way).
+      alongAvenue(g, 90, 112, 124, 156, 8, [[0.18, 1, 12, 10, 18], [0.45, 1, 12, 9, 16], [0.3, -1, 13, 10, 22], [0.6, -1, 13, 10, 20]]);
       g.decor(92, 40, 136, 62, PLAZA); // Exchange Square (south of the Avenue)
       g.decor(78, 82, 104, 118, PLAZA); // Midtown crossing
       g.decor(46, 128, 84, 152, PLAZA); // Transit Plaza (north of Market Street)
@@ -484,7 +518,6 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       fill(g, 134, 62, LHALF, 80, 1, 1, 20, 24, { border: true });
       fill(g, 104, 96, 140, 118, 2, 1, 26, 34);
       fill(g, 120, 118, LHALF, 152, 2, 2, 18, 24, { border: true });
-      fill(g, 84, 118, 112, 152, 2, 2, 14, 20);
       fill(g, 46, 110, 78, 128, 2, 1, 7, 9); // low shopfronts between the Core and the Transit Plaza
       fill(g, BASE_CLEAR, LANES.south[1], LHALF, MAP_H, 6, 1, 14, 20, { border: true });
       // Avenue: a planter median with gaps, broken by the square.
@@ -526,6 +559,9 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.street(BASE_CLEAR, LANES.south[0], LHALF, LANES.south[1]); // Arcade Lane
       g.street(142, 40, 150, 76); // Parade gate into the square
       g.street(BASE_CLEAR, 40, 40, LANES.south[0]); // west link by the base
+      g.avenue(46, 152, 88, 112, 8); // the Mall: a diagonal boulevard from Arcade Lane into the square
+      // Ministries turned to face it, keeping the block about as solid as it was (bot rounds).
+      alongAvenue(g, 46, 152, 88, 112, 8, [[0.28, 1, 14, 10, 12], [0.6, 1, 14, 10, 12], [0.35, -1, 14, 10, 14], [0.7, -1, 14, 10, 14]]);
       g.decor(84, 76, 150, LANES.south[0], SQUARE); // Great Square
       g.decor(150, 78, LHALF, 114, SQUARE); // square opening onto C
       g.decor(40, 40, 80, 70, SQUARE); // Ministry Court
@@ -641,6 +677,7 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.street(BASE_CLEAR, 90, 92, 102);
       g.street(78, 0, 90, MAP_H);
       g.street(140, 0, 150, MAP_H);
+      g.avenue(40, 150, 80, 106, 8); // Orchard Lane: a slanted lane through the south-west estate
       // The school campus: classroom wings round a yard, the playing field beside it.
       const S = { x0: 98, y0: 70, x1: 134, y1: 124 };
       g.decor(S.x0, S.y0, S.x1, S.y1, PAVE);
@@ -650,18 +687,22 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.add(S.x1 - 8, S.y0 + 14, S.x1, S.y1 - 14, 8); // gym
       g.decor(98, 40, 134, 66, FIELD); // playing field
       // Houses: one per garden lot, about half the lots built on, scattered in each lot.
-      const estate = (x0: number, y0: number, x1: number, y1: number) => {
+      // Houses in each estate face their own way (degrees), so the streets are not a strict grid.
+      const estate = (x0: number, y0: number, x1: number, y1: number, deg = 0) => {
         g.decor(x0, y0, x1, y1, GARDEN);
         const nx = Math.max(1, Math.round((x1 - x0) / 18)), nz = Math.max(1, Math.round((y1 - y0) / 18));
         for (const l of lots({ x0, y0, x1, y1 }, nx, nz, 2)) {
           if (g.rng() < 0.45) continue;
           const cx = (l.x0 + l.x1) / 2 + (g.rng() - 0.5) * 4, cy = (l.y0 + l.y1) / 2 + (g.rng() - 0.5) * 4;
-          g.add(cx - 4, cy - 3.5, cx + 4, cy + 3.5, 4.5 + Math.round(g.rng() * 2));
+          const h = 4.5 + Math.round(g.rng() * 2);
+          if (deg) g.angled(cx, cy, 8, 7, deg, h); else g.add(cx - 4, cy - 3.5, cx + 4, cy + 3.5, h);
         }
         if (x1 - x0 > 14 && y1 - y0 > 14) ring(g, 'fence', inset({ x0, y0, x1, y1 }, 0.5), 0.5, 10, g.rng() < 0.5 ? PROP_STYLE.fence.hedge : PROP_STYLE.fence.picket);
       };
       estate(BASE_CLEAR, 0, 78, LANES.north[0]); estate(90, 0, 140, LANES.north[0]);
-      estate(BASE_CLEAR, LANES.north[0] + 10, 78, 90); estate(BASE_CLEAR, 102, 78, LANES.south[0] - 2);
+      estate(BASE_CLEAR, LANES.north[0] + 10, 78, 90);
+      alongAvenue(g, 40, 150, 80, 106, 8, [[0.2, 1, 8, 7, 5], [0.55, 1, 8, 7, 6], [0.35, -1, 8, 7, 5], [0.72, -1, 8, 7, 5]]);
+      estate(BASE_CLEAR, 102, 78, LANES.south[0] - 2, -48);
       estate(90, 102, 98, LANES.south[0] - 2);
       estate(BASE_CLEAR, LANES.south[1], 78, MAP_H); estate(90, LANES.south[1], 140, MAP_H);
       estate(134, 40, 140, 140);
@@ -689,7 +730,8 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       for (let y = 85; y < 108; y += 4) g.decor(BASE_CLEAR, y, BASE_CLEAR + 8, y + 2, PAINT);
       g.decor(40, 44, 116, 66, APRON); // north apron
       g.decor(70, 128, 150, 150, APRON); // south apron
-      for (const x of [52, 100]) g.decor(x, 66, x + 8, 82, TARMAC);
+      g.decor(52, 66, 60, 82, TARMAC);
+      g.avenue(104, 64, 128, 88, 8, true); // a diagonal taxiway from the north apron onto the runway
       for (const x of [84, 132]) g.decor(x, 110, x + 8, 128, TARMAC);
       // Hangars: the only real cover, with gaps between them.
       // Doors face the runway.
@@ -699,6 +741,10 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       // (just outside the point's clear zone, which keeps buildings 15 m off a point)
       g.add(136, 16, 143, 23, 20, { tall: true, look: BUILDING_LOOK.controlTower });
       g.add(144, 24, 150, 38, 5);
+      // Maintenance sheds turned along the diagonal taxiway, and a pair by the south apron.
+      alongAvenue(g, 104, 64, 128, 88, 8, [[0.35, -1, 12, 7, 6]]);
+      g.angled(120, 170, 14, 8, -24, 6);
+      g.angled(142, 168, 10, 7, -24, 5);
       // Fuel farm (A): round tanks (the sim keeps their square footprint), in bunded pairs.
       g.decor(36, 146, 82, 176, '#8f8a7c');
       for (const [x, y] of [[38, 148], [74, 148], [38, 168], [74, 168]]) g.add(x, y, x + 7, y + 7, 6, { look: BUILDING_LOOK.fuelTank });
@@ -728,11 +774,18 @@ const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1
 /** Build the round map for the district pair [Blue's (west), Red's (east)]. */
 export function buildMap(left: number, right: number): GameMap {
   const buildings: Building[] = [], water: Rect[] = [], decor: Decor[] = [];
-  const layout: GameMap['layout'] = { blocks: [], streets: [] };
+  const layout: GameMap['layout'] = { blocks: [], streets: [], avenues: [] };
   const half = (district: number, side: Side) => {
     const def = DISTRICT_DEFS[district];
     // Local coordinates run from the district's outer edge, which is the inside edge of its yard.
-    const toWorld = (r: Rect): Rect => (side === 1 ? { ...r, x0: r.x0 + YARD, x1: r.x1 + YARD } : { x0: MAP_W - YARD - r.x1, y0: r.y0, x1: MAP_W - YARD - r.x0, y1: r.y1 });
+    // Side 2 is mirrored in x, which turns an oriented footprint the other way.
+    const toWorld = (r: Rect): Rect => {
+      const w: Rect = side === 1 ? { x0: r.x0 + YARD, y0: r.y0, x1: r.x1 + YARD, y1: r.y1 } : { x0: MAP_W - YARD - r.x1, y0: r.y0, x1: MAP_W - YARD - r.x0, y1: r.y1 };
+      if (r.ang !== undefined) Object.assign(w, { ang: side === 1 ? r.ang : -r.ang, hw: r.hw, hd: r.hd });
+      return w;
+    };
+    const localAvenues: Rect[] = [];
+    const onAvenue = (r: Rect) => localAvenues.some((a) => overlapsRect(a, r));
     const [outer, inner] = def.points;
     const localWater: Rect[] = [];
     const localBuildings: Rect[] = [];
@@ -742,11 +795,14 @@ export function buildMap(left: number, right: number): GameMap {
     let designed = false;
     const firstBuilding = buildings.length, firstStreet = layout.streets.length;
     const onStreet = new Set<Building>();
+    const localStreets: Rect[] = [];
     gridSink = (xs, ys, street, out) => {
       const key = `${xs.join(',')}|${ys.join(',')}|${street}`;
       if (grids.has(key)) return;
       grids.add(key);
       for (const r of out) layout.blocks.push({ ...toWorld(r), color: def.ground });
+      for (const x of xs) localStreets.push({ x0: x - street / 2, y0: 0, x1: x + street / 2, y1: MAP_H });
+      for (const y of ys) localStreets.push({ x0: BASE_CLEAR, y0: y - street / 2, x1: LHALF, y1: y + street / 2 });
       for (const x of xs) layout.streets.push({ ...toWorld({ x0: x - street / 2, y0: 0, x1: x + street / 2, y1: MAP_H }), vertical: true });
       for (const y of ys) layout.streets.push({ ...toWorld({ x0: BASE_CLEAR, y0: y - street / 2, x1: LHALF, y1: y + street / 2 }), vertical: false });
     };
@@ -754,25 +810,25 @@ export function buildMap(left: number, right: number): GameMap {
     const g: Gen = {
       rng,
       add(x0, y0, x1, y1, h, o = {}) {
-        const r = { x0, y0, x1, y1 };
-        // Designed districts may build right up to the border (closing the border street) except
-        // around point C; generated ones stop at BORDER_CLEAR.
-        if (x0 < BASE_CLEAR || x1 > (o.border ? LHALF : BORDER_CLEAR) || x1 - x0 < 1.5 || y1 - y0 < 1.5) return;
-        if (intersectsCircle(r, outer[0], outer[1], POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], POINT_CLEAR)) return;
-        if (o.border && intersectsCircle(r, LHALF, BORDER_POINT.y, POINT_CLEAR)) return;
-        if (localWater.some((w) => overlaps(w, r))) return;
-        const b: Building = { id: buildings.length, kind: 'building', ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall, style: o.landmark ? BUILDING_LOOK.landmark : o.look ?? BUILDING_LOOK.plain };
-        b.maxHp = b.hp = buildingHp(b);
-        buildings.push(b);
-        localBuildings.push(r);
-        if (o.onStreet) onStreet.add(b);
+        place({ x0, y0, x1, y1 }, h, o);
+      },
+      angled(cx, cy, w, d, deg, h, o = {}) {
+        const r = orientedRect(cx, cy, w, d, (deg * Math.PI) / 180);
+        if (localStreets.some((st) => overlapsRect(st, r)) || localBuildings.some((b) => overlapsRect(b, r))) return;
+        place(r, h, o);
+      },
+      avenue(ax, ay, bx, by, width, taxiway = false) {
+        const len = Math.hypot(bx - ax, by - ay);
+        const r = orientedRect((ax + bx) / 2, (ay + by) / 2, len, width, Math.atan2(by - ay, bx - ax));
+        localAvenues.push(r);
+        layout.avenues.push({ ...toWorld(r), taxiway });
       },
       prop(kind, x0, y0, x1, y1, style = 0) {
         const r = { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
         if (r.x0 < BASE_CLEAR - 4 || r.x1 > LHALF - 1 || r.y0 < 1 || r.y1 > MAP_H - 1) return;
         if (intersectsCircle(r, outer[0], outer[1], PROP_POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], PROP_POINT_CLEAR)) return;
         if (intersectsCircle(r, LHALF, BORDER_POINT.y, PROP_POINT_CLEAR)) return;
-        if (localWater.some((w) => overlaps(w, r)) || localBuildings.some((w) => overlaps(w, r))) return;
+        if (localWater.some((w) => overlaps(w, r)) || localBuildings.some((w) => overlapsRect(w, r)) || onAvenue(r)) return;
         const w = toWorld(r);
         // Rubble from a prop stays on its own footprint; it never spills.
         const b: Building = { id: buildings.length, kind, ...w, h: KIND_RULES[kind].h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: false, ruinDir: 0, tall: false, style };
@@ -782,8 +838,24 @@ export function buildMap(left: number, right: number): GameMap {
       water(x0, y0, x1, y1) { const r = { x0, y0, x1, y1 }; localWater.push(r); water.push(toWorld(r)); },
       decor(x0, y0, x1, y1, color) { decor.push({ ...toWorld({ x0, y0, x1, y1 }), color }); },
       block(x0, y0, x1, y1) { designed = true; layout.blocks.push({ ...toWorld({ x0, y0, x1, y1 }), color: def.ground }); },
-      street(x0, y0, x1, y1) { designed = true; layout.streets.push({ ...toWorld({ x0, y0, x1, y1 }), vertical: y1 - y0 > x1 - x0 }); },
+      street(x0, y0, x1, y1) { designed = true; localStreets.push({ x0, y0, x1, y1 }); layout.streets.push({ ...toWorld({ x0, y0, x1, y1 }), vertical: y1 - y0 > x1 - x0 }); },
     };
+    function place(r: Rect, h: number, o: { ruin?: boolean; tall?: boolean; border?: boolean; landmark?: boolean; onStreet?: boolean; look?: number }) {
+      const { x0, y0, x1, y1 } = r;
+      // Designed districts may build right up to the border (closing the border street) except
+      // around point C; generated ones stop at BORDER_CLEAR.
+      if (x0 < BASE_CLEAR || x1 > (o.border ? LHALF : BORDER_CLEAR) || x1 - x0 < 1.5 || y1 - y0 < 1.5) return;
+      if (intersectsCircle(r, outer[0], outer[1], POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], POINT_CLEAR)) return;
+      if (o.border && intersectsCircle(r, LHALF, BORDER_POINT.y, POINT_CLEAR)) return;
+      if (localWater.some((w) => overlaps(w, r)) || onAvenue(r)) return;
+      // Square lots give way to turned buildings placed before them.
+      if (localBuildings.some((w) => w.ang !== undefined && overlapsRect(w, r))) return;
+      const b: Building = { id: buildings.length, kind: 'building', ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall, style: o.landmark ? BUILDING_LOOK.landmark : o.look ?? BUILDING_LOOK.plain };
+      b.maxHp = b.hp = buildingHp(b);
+      buildings.push(b);
+      localBuildings.push(r);
+      if (o.onStreet) onStreet.add(b);
+    }
     def.build(g);
     gridSink = null;
     clearStreets(buildings, firstBuilding, layout.streets.slice(firstStreet), onStreet);
@@ -812,6 +884,8 @@ function clearStreets(buildings: Building[], from: number, streets: (Rect & { ve
   for (let i = buildings.length - 1; i >= from; i--) {
     const b = buildings[i];
     if (b.kind !== 'building' || keep.has(b)) continue;
+    // A turned building cannot be trimmed square: one on a street goes.
+    if (b.ang !== undefined) { if (streets.some((s) => overlapsRect(b, s))) buildings.splice(i, 1); continue; }
     let trimmed = false, drop = false;
     for (const s of streets) {
       if (!overlaps(b, s)) continue;
@@ -837,7 +911,8 @@ export function isTower(b: Building): boolean {
 }
 
 export function buildingHp(b: Rect & { h: number }): number {
-  return Math.min(TUNE.buildings.maxHp, Math.max(TUNE.buildings.minHp, Math.round((b.x1 - b.x0) * (b.y1 - b.y0) * b.h * TUNE.buildings.hpPerCubicMeter)));
+  const area = b.ang !== undefined ? 4 * b.hw! * b.hd! : (b.x1 - b.x0) * (b.y1 - b.y0);
+  return Math.min(TUNE.buildings.maxHp, Math.max(TUNE.buildings.minHp, Math.round(area * b.h * TUNE.buildings.hpPerCubicMeter)));
 }
 
 /** Where the rubble spills when a building collapses toward `dir`. Same rule on server and client. */
@@ -861,12 +936,34 @@ export function cardinal(dx: number, dy: number): number {
   return dy >= 0 ? 1 : 3;
 }
 
+/** A point in an oriented rect's own frame (relative to its centre). */
+function toLocal(r: Rect, x: number, y: number): [number, number] {
+  const c = Math.cos(r.ang!), s = Math.sin(r.ang!);
+  const dx = x - (r.x0 + r.x1) / 2, dy = y - (r.y0 + r.y1) / 2;
+  return [dx * c + dy * s, -dx * s + dy * c];
+}
+function toWorldPt(r: Rect, lx: number, ly: number): [number, number] {
+  const c = Math.cos(r.ang!), s = Math.sin(r.ang!);
+  return [(r.x0 + r.x1) / 2 + lx * c - ly * s, (r.y0 + r.y1) / 2 + lx * s + ly * c];
+}
+/** An oriented rect's own box, in its own frame. */
+const localBox = (r: Rect): Rect => ({ x0: -r.hw!, y0: -r.hd!, x1: r.hw!, y1: r.hd! });
+
 export function inRect(r: Rect, x: number, y: number, pad = 0): boolean {
+  if (r.ang !== undefined) {
+    const [lx, ly] = toLocal(r, x, y);
+    return Math.abs(lx) <= r.hw! + pad && Math.abs(ly) <= r.hd! + pad;
+  }
   return x >= r.x0 - pad && x <= r.x1 + pad && y >= r.y0 - pad && y <= r.y1 + pad;
 }
 
 /** Segment (x0,y0)->(x1,y1) against a rect: the entry fraction 0..1, or -1 if it misses. */
 export function segRect(x0: number, y0: number, x1: number, y1: number, r: Rect): number {
+  if (r.ang !== undefined) {
+    // A rigid turn keeps the fraction along the segment, so clip in the rect's own frame.
+    const [a, b] = toLocal(r, x0, y0), [c, d] = toLocal(r, x1, y1);
+    return segRect(a, b, c, d, localBox(r));
+  }
   let t0 = 0, t1 = 1;
   const dx = x1 - x0, dy = y1 - y0;
   const clip = (p: number, q: number): boolean => {
@@ -882,6 +979,13 @@ export function segRect(x0: number, y0: number, x1: number, y1: number, r: Rect)
 
 /** Push a circle out of a rect. Returns true if it moved. */
 export function pushOut(p: { x: number; y: number }, rad: number, r: Rect): boolean {
+  if (r.ang !== undefined) {
+    const [lx, ly] = toLocal(r, p.x, p.y);
+    const q = { x: lx, y: ly };
+    if (!pushOut(q, rad, localBox(r))) return false;
+    [p.x, p.y] = toWorldPt(r, q.x, q.y);
+    return true;
+  }
   const cx = Math.max(r.x0, Math.min(p.x, r.x1));
   const cy = Math.max(r.y0, Math.min(p.y, r.y1));
   const dx = p.x - cx, dy = p.y - cy;
@@ -897,5 +1001,28 @@ export function pushOut(p: { x: number; y: number }, rad: number, r: Rect): bool
   const l = p.x - r.x0, rr = r.x1 - p.x, t = p.y - r.y0, b = r.y1 - p.y;
   const m = Math.min(l, rr, t, b);
   if (m === l) p.x = r.x0 - rad; else if (m === rr) p.x = r.x1 + rad; else if (m === t) p.y = r.y0 - rad; else p.y = r.y1 + rad;
+  return true;
+}
+
+/** The four corners of a rect (turned, for an oriented one). */
+export function rectCorners(r: Rect): [number, number][] {
+  if (r.ang === undefined) return [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
+  const h = r.hw!, d = r.hd!;
+  return [toWorldPt(r, -h, -d), toWorldPt(r, h, -d), toWorldPt(r, h, d), toWorldPt(r, -h, d)];
+}
+
+/** True if two rects (either may be oriented) overlap: a separating-axis test. */
+export function overlapsRect(a: Rect, b: Rect): boolean {
+  if (!(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0)) return false;
+  if (a.ang === undefined && b.ang === undefined) return true;
+  const ca = rectCorners(a), cb = rectCorners(b);
+  for (const ang of [a.ang ?? 0, b.ang ?? 0]) {
+    for (const [ax, ay] of [[Math.cos(ang), Math.sin(ang)], [-Math.sin(ang), Math.cos(ang)]]) {
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [x, y] of ca) { const v = x * ax + y * ay; a0 = Math.min(a0, v); a1 = Math.max(a1, v); }
+      for (const [x, y] of cb) { const v = x * ax + y * ay; b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+      if (a1 <= b0 || b1 <= a0) return false;
+    }
+  }
   return true;
 }
