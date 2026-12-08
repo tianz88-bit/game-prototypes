@@ -90,7 +90,7 @@ async function accountRoute(request: Request, env: Env, path: string): Promise<R
         if (effectiveOwned(owned).has(u.id)) return 'owned';
         const legacy = u.slot === 'palette' ? unclaimedLegacy(owned) : null;
         if (legacy) return { price: 0, grant: claimMarker(legacy) };
-        const price = unlockPrice(u, TUNE);
+        const price = unlockPrice(u, TUNE, owned);
         return price === null ? null : { price };
       });
       return json(r, r.ok ? 200 : r.error === 'unknown account' ? 401 : 409);

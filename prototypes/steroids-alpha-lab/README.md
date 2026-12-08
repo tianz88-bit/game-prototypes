@@ -8,7 +8,7 @@ Import settings accepts both Export all settings and Export calibration files. A
 
 Use the Ship / building selector above the stage. Falcon draft calibration keeps the existing editor. Sparrow, Bat, Battlecruiser, Nexus and Tower turrets open the production game renderer in an isolated review scene; Falcon live rig is available too. Rotation, cardinal headings, firing, palette/clan, control-driven tilt and capital turret count are available inside the preview. Gold crosses show simulation main-gun origins. Nexus has no weapons. The review reads live settings once and never connects a game room, buys/grants equipment or publishes a draft. Switching back preserves the draft, stops the review frame and wakes the calibration loop. While reviewing, the calibration loop sleeps and its editor is hidden. The frame is reused when changing subjects.
 
-Direct example: append `?review=sparrow` to this lab route. The same review is available from the live game's Hangar → Rig Review. The production route uses `?rigReview=1&asset=sparrow`. Internal treasury wire/storage names are retained; player-facing name is Nexus.
+Direct example: append `?review=sparrow` to this lab route. The Hangar no longer links to it (owner, 8 December 2026); the production route remains `?rigReview=1&asset=sparrow`. Internal treasury wire/storage names are retained; player-facing name is Nexus.
 
 ## Hosted owner publishing
 

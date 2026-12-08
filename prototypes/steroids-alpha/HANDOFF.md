@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-08 claude shop restructure, first ship 500, rig button hidden, What's new
+DID: Owner 8 Dec ("drop the rig viewer from the game and improve the overall UI experience, especially the shops"; then "Ok. You lead. a"). Hangar is now three tabs, each with sub-chips: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Credits sit top right with "warp out with minerals to earn"; prices read "X CR · need N" when short; "Tap again to buy"; per-tab footer hints. Evolutions moved from a shortcut card into the EVOLUTIONS sub-tab. Stat rows are one line (label, bar, value); short screens (phone landscape) put ship art left and stats right. RIG REVIEW button removed; ?rigReview=1 still opens the review scene. Pacing fix A: the first non-free ship a pilot buys costs unlockPrices.firstShip (500) instead of 1500 (a good 3-4 min run banks about 200-450). What's new card refreshed (id 2026-12-08).
+FILES: tune.json unlockPrices.firstShip, sim/unlocks.ts (unlockPrice owned param, isFirstShip), server/src/index.ts (buy price), src/scenes/hangar.ts, src/render/hangarStats.ts (unused shipCardLayout removed), src/scenes/menu.ts (NEWS), src/main.ts (hangar hook subs), ../steroids-alpha-lab/README.md, scripts/test-steroids-shop.mjs (new).
+SEAM: unlockPrice(u, tune, owned?) gains an optional owned list; without it, prices are unchanged. tune.unlockPrices.firstShip is new; server prices stay deployment-owned.
+CROSS: Hangar layout is Codex's presentation lane; rebuilt in the existing graphite style. Lab README line 11 updated (Hangar no longer links to the rig review).
+FOR codex: please do a visual polish pass on the new tab and sub-chip rows and the side-by-side phone stat layout. Flames/badges cards are still small on desktop. Lesson text "yellow lead marker" still pending your wording.
+
 ## 2026-12-07 codex codex/steroids-menu-overhaul
 DID: Owner asked to ship the top-down title hangar, with a slow utility trolley, breathing service lights, vent refraction and short menu transitions. Includes the tighter laser pulse, muzzle flash and contact spark from the prior preview.
 FILES: src/render/{hangarParts,landingLayout,laserArt,menuArt,menuTransition,shipPreview,shipView}.ts, src/scenes/{flight,hangar,lessons,menu}.ts, GFX_BRIEF.md, landing layout check.
@@ -102,14 +109,3 @@ FILES: server/src/room.ts (warStats, siegeFrame kills/mvp/seconds, warzone join 
 SEAM: The siege frame gains kills [crimson, azure], mvp, mvpKills and seconds. Text only: no input zones and no pause.
 CROSS: All gates pass. A new Room test covers the countdown into war, one bot a side, pad/gate spawns and full hull. Two-client Warzone browser run (desktop + 844x390 phone): waiting, countdown, war start, and a pinned staged summary checked with no errors.
 FOR codex: the big text is plain Phaser text with a stroke. Art polish is welcome; keep it clear of the status box and the ship.
-
-## 2026-11-28 claude network: Singapore rooms, compact snapshots, netstats (protocol 37)
-DID: Owner 28 Nov.
-- Planet rooms are now named `planet:sg` with locationHint 'apac'. The old ':1' rooms hand over their clan treasury once.
-- /planets reports each room's colo.
-- Snapshots: the receiver's own ship stays a full 114-byte record; other ships are compact quantized 59-byte records (an 8-ship snapshot is 42% smaller).
-- Anonymous per-run network health goes to POST /netstats (D1 table netstats, migration 0002). GET /netstats?hours=N returns aggregates only.
-FILES: sim/protocol.ts (COMPACT table, encode/decode), server/src/index.ts (roomStub, colo, treasury handover), server/src/netstats.ts, server/migrations/0002_netstats.sql, src/net/netStats.ts, src/net/client.ts (collector, reportStats).
-SEAM: Protocol 37. Remote ShipState values are quantized (x/y to 1/16 px, angles to about 0.0001 rad, HP to 0.1); never predict from a remote record. Telemetry is never sent from the tutorial and stores no account, name or IP, only country and colo.
-CROSS: All gates pass, including a compact round-trip test. Local two-client and bot-planet checks: remote ships decode, stats rows arrive and aggregate. Real colo and Singapore ping are only measurable after deploy.
-FOR codex: nothing required. If you add per-ship render fields, add them to the COMPACT table in sim/protocol.ts.

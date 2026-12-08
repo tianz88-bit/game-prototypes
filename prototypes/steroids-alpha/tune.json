@@ -342,6 +342,7 @@
   },
   "unlockPrices": {
     "ship": 1500,
+    "firstShip": 500,
     "palette": 400,
     "tint": 300,
     "flame": 400,

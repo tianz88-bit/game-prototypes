@@ -151,7 +151,7 @@ if (DEBUG) {
       reviewScene: () => game.scene.isActive('rig-review') ? game.scene.getScene('rig-review') as RigReviewScene : null,
       menuCredits: () => (game.scene.getScene('menu') as MenuScene).credits,
       hangarButton: () => (game.scene.getScene('menu') as MenuScene).hangarButton,
-      hangar: () => { const h = game.scene.getScene('hangar') as HangarScene; return game.scene.isActive('hangar') ? { credits: h.credits, unlocks: h.unlocks, cards: h.cards.map((c) => ({ id: c.u.id, x: c.x, y: c.y })), tabs: h.tabs, back: h.backButton } : null; },
+      hangar: () => { const h = game.scene.getScene('hangar') as HangarScene; return game.scene.isActive('hangar') ? { credits: h.credits, unlocks: h.unlocks, cards: h.cards.map((c) => ({ id: c.u.id, x: c.x, y: c.y })), tabs: h.tabs, subs: h.subTabs, back: h.backButton } : null; },
       accountButton: () => (game.scene.getScene('menu') as MenuScene).accountButton,
       sideways: () => sideways(),
       docked: () => flight()?.net.docked ?? false,

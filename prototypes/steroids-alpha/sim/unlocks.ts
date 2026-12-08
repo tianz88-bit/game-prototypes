@@ -62,10 +62,15 @@ export const UNLOCKS: readonly Unlock[] = [
 
 export const unlockById = (id: unknown): Unlock | undefined => UNLOCKS.find((u) => u.id === id);
 
-/** Price in credits, by slot (tune.json unlockPrices); null for items not sold (free or legacy). */
-export function unlockPrice(u: Unlock, tune: Tune): number | null {
+/**
+ * Price in credits, by slot (tune.json unlockPrices); null for items not sold (free or legacy).
+ * The first ship an account buys costs unlockPrices.firstShip (owner, 8 December 2026), so a new
+ * pilot can afford a second ship after a run or two; pass the account's unlocks to apply it.
+ */
+export function unlockPrice(u: Unlock, tune: Tune, owned?: readonly string[]): number | null {
   if (u.free || u.legacy) return null;
   const p = tune.unlockPrices;
+  if (u.slot === 'ship' && owned && isFirstShip(owned)) return p.firstShip;
   return u.id === 'runlog' ? p.runlog : p[u.slot as Exclude<LookSlot, 'tint'>];
 }
 
@@ -76,6 +81,11 @@ export function unlockPrice(u: Unlock, tune: Tune): number | null {
 const TINT_TO_PALETTE: Record<string, string> = { 'tint.crimson': 'palette.2', 'tint.emerald': 'palette.1', 'tint.violet': 'palette.3' };
 export const LEGACY_CLAIMS = ['tint.gold', 'tint.ice'] as const;
 export const claimMarker = (tint: string): string => `claimed.${tint}`;
+
+/** True while an account has bought no ship yet (the free Sparrow does not count). */
+export function isFirstShip(owned: readonly string[]): boolean {
+  return !UNLOCKS.some((u) => u.slot === 'ship' && !u.free && owned.includes(u.id));
+}
 
 /** What an account effectively owns: its unlocks, the free items and palettes converted from tints. */
 export function effectiveOwned(owned: Iterable<string>): Set<string> {
