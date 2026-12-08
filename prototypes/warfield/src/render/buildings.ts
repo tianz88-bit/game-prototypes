@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { BUILDING_LOOK, spillRect, type Building, type Rect } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
 import { RubbleView } from './rubble';
-import { ENV_LINE, outlineMat, toonMat, withSmoothNormals } from './toon';
+import { ENV_LINE, outlineMat, toonMat, wallBounce, withSmoothNormals } from './toon';
 import { AWNING_CLOTH, BRICK_STACK, CONTAINER_PAINTS, GLASS_TOWER, PAL, build, clampParts, repaint, type Kind, type Part, type Shape } from './kit';
 import { rotXZ, unitGeo } from './kitGeo';
 import { FACADE, facadeAtlas, facadeShader } from './facades';
@@ -153,7 +153,8 @@ export class BuildingsView {
     // looks almost straight down, so roofs and upper storeys hide what is below them before it is
     // shaded (the GPU skips pixels it has already covered).
     this.slot = new Int32Array(Math.max(1, this.chunks.length));
-    this.mat.onBeforeCompile = facadeShader;
+    this.mat.onBeforeCompile = (sh) => { facadeShader(sh); wallBounce(sh); };
+    this.mat.customProgramCacheKey = () => 'facade-bounce';
     SHAPES.forEach((shape, si) => {
       const ids = this.chunks.map((_, i) => i).filter((i) => this.chunks[i].s === si);
       ids.sort((a, b) => (this.chunks[b].py + this.chunks[b].sy / 2) - (this.chunks[a].py + this.chunks[a].sy / 2));

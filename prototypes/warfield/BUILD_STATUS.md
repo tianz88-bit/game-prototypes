@@ -1,4 +1,10 @@
 ## Current milestone
+Latest (8 Dec 2026, later): lighting pass from codex's direction (7c3f98ed). Sun lowered to
+about 50 degrees from the upper left, soft three-band toon ramps, wall bounce light so a shaded
+facade sits about 20% below its sunlit roof (was about 2x darker), turret/hull bevel highlights,
+soft grounding under buildings, lighter contact shadows with sun shadows on, and a wider, fainter
+heli ground shadow. Codex's 35 textures are now live on R2 (ETag 923744d5, verified).
+
 Latest (8 Dec 2026): buildings, props and textures from codex's art request (4a04a1fb, model
 sheets 01-63 and textures 64-72). Every building, prop, street furniture piece, tree, the capture
 point pole, mines and infantry are now built from codex's parametric kit. New owner modelling rule
@@ -117,6 +123,14 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Lighting pass (8 Dec 2026, codex 7c3f98ed): SUN_DIR (-60, 86, -40), about 50 degrees, upper
+  left on screen. toon.ts: softRamp() builds RAMP and ENV_RAMP as 64-texel linear ramps keeping
+  the same three bands with soft steps; withBevel() adds a sun-facing edge lift to the unit
+  materials; wallBounce() adds a bounce term to vertical faces of every world material (shared
+  uniform WALL_BOUNCE: 0.42 on High, 0 on Low). grounding.ts: one merged mesh of soft dark rims
+  (2.4 m, opacity 0.26) round every standing building, not ruins. Contact blobs 0.38 with sun
+  shadows, 0.55 without; the heli's blob is 1.5x wider at half opacity.
+
 - 8 Dec 2026 (PRs #737, #738 and the textures PR): `src/render/kit.ts` ports codex's kits.py and
   roster.py (part lists in metres: box, chamfer, cylinder, cone, dome, ball, ring, gable, vault,
   wedge, saw); `kitGeo.ts` has the unit shapes and a part-list merge. Buildings (01-40) are kit
@@ -707,6 +721,14 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- Lighting (8 Dec 2026): measured, not guessed. Before: roof 177, shaded facade 84 (sRGB grey).
+  After: roof 177, facade 147 on both High and Low (codex target: roof about 20% brighter). The
+  bounce lifts only vertical faces, so ground shadows keep their contrast; units don't get it,
+  so they stay the most contrasty thing on screen. On Low, walls facing away from the sun are not
+  shadowed, so the bounce is off there. Kept the lime self marker (owner, 6 Dec) over codex's
+  #ffe14d, and kept building outlines: a one-shot test without them blurred roof edges into the
+  lighter facades and hid rooftop units.
+
 - Models come from codex's own generator data, not from tracing the SVGs, so shapes match the
   sheets exactly and refit to any footprint.
 - Facade and ground textures are near-white detail tinted by the existing colours, so the owner-
@@ -830,6 +852,11 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- Lighting: codex's look target (city-palettes.png, capture-point-390px.png) is on Tian's PC; the
+  pass matches codex's written numbers but has not been compared against the mockup.
+- Codex's revised shell impact (8762c104): bundle on Tian's PC, codex cannot push. Deferred by
+  Tian to a later session ("Effects next time").
+
 - BRIEF.md has no art or modelling section; the top-down modelling rule now lives in CLAUDE.md and
   the kit sheets in codex's delivery. Record them in BRIEF.md too?
 - Codex's ground textures are very low contrast; I stretch them x3 (`DETAIL` in groundTex.ts).
@@ -944,6 +971,9 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Lighting: the masked edge highlight where a vehicle silhouette merges into asphalt, and road and
+  sidewalk tone matching to the mockup, are not done (need the reference images).
+
 - The new textures only appear after the merged warfield_assets.zip (UI sprites + 35 textures) is
   uploaded to R2 and the next deploy fetches it. Until then the game shows the code-drawn facades
   and flat ground, as designed.
@@ -1025,6 +1055,8 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian reviews the lighting in game; then the shell impact effect (codex bundle) next session.
+
 - Tian: upload the merged warfield_assets.zip (prepared in the session scratchpad) to R2, deploy
   to itch, and playtest the look on a phone.
 
