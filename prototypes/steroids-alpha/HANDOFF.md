@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-08 codex codex/steroids-hangar-polish
+DID: Polish #735 Hangar tabs and touch chips, make compact ship stats easier to scan, and enlarge desktop Flame/Badge previews. Lesson 2 now points to the white diamond.
+FILES: src/scenes/hangar.ts, src/tutorial/guide.ts.
+SEAM: none. Existing tab routes, purchase guards, prices and progression preserved.
+CROSS: tutorial prompt copy only.
+FOR claude: Review draft with owner before release.
+
 ## 2026-12-08 claude shop restructure, first ship 500, rig button hidden, What's new
 DID: Owner 8 Dec ("drop the rig viewer from the game and improve the overall UI experience, especially the shops"; then "Ok. You lead. a"). Hangar is now three tabs, each with sub-chips: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Credits sit top right with "warp out with minerals to earn"; prices read "X CR · need N" when short; "Tap again to buy"; per-tab footer hints. Evolutions moved from a shortcut card into the EVOLUTIONS sub-tab. Stat rows are one line (label, bar, value); short screens (phone landscape) put ship art left and stats right. RIG REVIEW button removed; ?rigReview=1 still opens the review scene. Pacing fix A: the first non-free ship a pilot buys costs unlockPrices.firstShip (500) instead of 1500 (a good 3-4 min run banks about 200-450). What's new card refreshed (id 2026-12-08).
 FILES: tune.json unlockPrices.firstShip, sim/unlocks.ts (unlockPrice owned param, isFirstShip), server/src/index.ts (buy price), src/scenes/hangar.ts, src/render/hangarStats.ts (unused shipCardLayout removed), src/scenes/menu.ts (NEWS), src/main.ts (hangar hook subs), ../steroids-alpha-lab/README.md, scripts/test-steroids-shop.mjs (new).
@@ -97,15 +104,3 @@ FILES: src/render/rocks3d.ts (new), src/main.ts (WebGL2 context), src/scenes/fli
 SEAM: rock renderer contract unchanged (begin/draw/end). New live switch clientTune.render.rocks3d (0/1); ?rocks3d=0 forces painted rocks. Without WebGL2, painted rocks as before.
 CROSS: src/render/rocks3d.ts and flight rock wiring are codex lane. Gates pass; tutorial browser check desktop + phone (3D and ?rocks3d=0) with no console errors.
 FOR codex: rock look now lives in rocks3d.ts (colours, bands, outline px, geode sizes). Painted rock art remains the fallback; please keep it loading.
-
-## 2026-11-28 claude Warzone round flow and readability
-DID: Owner 28 Nov.
-- Big centred moments: a pre-war "WARZONE · waiting for pilots" status, a countdown number (red for the last 5 s), a "WAR!" banner with your role and goal plus a red flash for 3 s, a release warning, and an outcome summary.
-- The summary shows the winner in side colour, VICTORY or DEFEAT with the reason, round time, kills per side, towers destroyed, shield and Nexus state, top pilot and the reset countdown.
-- The status box reads "⏱ m:ss · ATTACKER TICKETS n", turning orange under 30 s or 3 tickets.
-- One bot a side; overSeconds 12 so the summary can be read.
-- Joining and the war start put defenders on a pad and attackers at the gate; war start refills hull and shield.
-FILES: server/src/room.ts (warStats, siegeFrame kills/mvp/seconds, warzone join spawn, fair start), src/net/client.ts (SiegeView fields), src/scenes/flight.ts (drawWarMoments; status box hidden during the summary), tune.json siege, sim/liveConfig.ts (epoch 7 takes siege botsPerSide and overSeconds).
-SEAM: The siege frame gains kills [crimson, azure], mvp, mvpKills and seconds. Text only: no input zones and no pause.
-CROSS: All gates pass. A new Room test covers the countdown into war, one bot a side, pad/gate spawns and full hull. Two-client Warzone browser run (desktop + 844x390 phone): waiting, countdown, war start, and a pinned staged summary checked with no errors.
-FOR codex: the big text is plain Phaser text with a stroke. Art polish is welcome; keep it clear of the status box and the ship.
