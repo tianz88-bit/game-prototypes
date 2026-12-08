@@ -19,7 +19,52 @@ import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, pe
 import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, unaimed, weaponOf, type WeaponStats } from '../../sim/tune';
 import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
 import { shapePath } from './shapes';
-import { fill, hasUi, loadUiArt, nine, onUiArt, sprite, spriteAt, sweep, uiTexture, UI_TINT, type UiName } from './uiArt';
+import { fill, hasUi, loadUiArt, nine, onUiArt, sprite, spriteAt, sweep, uiTexture, UI_SPEC, UI_TINT, type UiName } from './uiArt';
+
+/** The title intro's overlay state (intro.ts TitleIntro.overlay). */
+export interface TitleOverlay { logo: number; flash: number; black: number; bars: number }
+/** The game fading in from black after the title intro. */
+const FADE_IN_MS = 450;
+
+/**
+ * Code-drawn WARFIELD logo, centred on (0, 0) and `w` wide: heavy slanted capitals with a gold
+ * gradient, a dark outline and drop shadow, between two chevron wings. Codex's PNG
+ * (loose/ui-title-logo.png) replaces it once uploaded.
+ */
+function drawLogo(c: CanvasRenderingContext2D, w: number) {
+  const text = 'WARFIELD';
+  let size = w / 5.2;
+  c.font = `italic 900 ${size}px "Arial Black", Impact, system-ui, sans-serif`;
+  const tw = c.measureText(text).width;
+  size *= Math.min(1, (w * 0.8) / tw);
+  c.font = `italic 900 ${size}px "Arial Black", Impact, system-ui, sans-serif`;
+  const half = c.measureText(text).width / 2;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  // Wings: three chevron bars each side.
+  c.fillStyle = '#e8b54a';
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const x = s * (half + 14 + i * size * 0.2), h = size * (0.5 - i * 0.1);
+    c.beginPath();
+    c.moveTo(x, -h / 2); c.lineTo(x + s * size * 0.12, 0); c.lineTo(x, h / 2);
+    c.lineTo(x + s * size * 0.07, h / 2); c.lineTo(x + s * size * 0.19, 0); c.lineTo(x + s * size * 0.07, -h / 2);
+    c.closePath(); c.fill();
+  }
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,0.65)'; c.shadowBlur = size * 0.18; c.shadowOffsetY = size * 0.06;
+  c.lineJoin = 'round';
+  c.lineWidth = size * 0.14;
+  c.strokeStyle = '#17120c';
+  c.strokeText(text, 0, 0);
+  c.restore();
+  const g = c.createLinearGradient(0, -size / 2, 0, size / 2);
+  g.addColorStop(0, '#fff7dd'); g.addColorStop(0.45, '#ffd76e'); g.addColorStop(0.55, '#e0a032'); g.addColorStop(1, '#b8741c');
+  c.fillStyle = g;
+  c.fillText(text, 0, 0);
+  // A thin rule under the word.
+  c.fillStyle = '#e8b54a';
+  c.fillRect(-half * 0.7, size * 0.58, half * 1.4, Math.max(2, size * 0.05));
+}
 
 const SHAPE: Record<number, 'square' | 'circle' | 'diamond'> = { 0: 'diamond', 1: 'square', 2: 'circle' };
 
@@ -74,6 +119,10 @@ export class Hud {
   /** Shows the controls hint for 10 s (only in the player's first game). */
   showHint() { this.hintUntil = performance.now() + 10000; }
   private introUntil = 0;
+  /** The title intro's overlay while it plays (main.ts sets it each frame), else null. */
+  title: TitleOverlay | null = null;
+  private titleWas = false;
+  private fadeInUntil = 0;
   private feed: FeedLine[] = [];
   private toasts: Toast[] = [];
   private killedBy = '';
@@ -282,6 +331,14 @@ export class Hud {
   draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean, pointer: { x: number; y: number } | null = null) {
     const c = this.ctx, W = this.w, H = this.h;
     const now = performance.now();
+    if (this.title) { this.drawGpuLayer(null, null); this.drawTitle(this.title, touch); return; }
+    if (this.titleWas) {
+      // The game fades in; the round's battle banner starts over so it is not lost under the intro.
+      this.titleWas = false;
+      this.fadeInUntil = now + FADE_IN_MS;
+      if (this.map && now < this.introUntil) this.introUntil = now + 5500;
+    }
+    if (now < this.fadeInUntil) this.dirty = true;
     this.drawGpuLayer(st, snap);
     // Redraw the canvas only when due (see IDLE_HZ).
     const kind = this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
@@ -1421,6 +1478,69 @@ export class Hud {
   }
 
   private flush() {
+    // The game fading in from black after the title intro.
+    const k = (this.fadeInUntil - performance.now()) / FADE_IN_MS;
+    if (k > 0) {
+      const c = this.ctx;
+      c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      c.globalAlpha = 1;
+      c.fillStyle = `rgba(0,0,0,${Math.min(1, k).toFixed(3)})`;
+      c.fillRect(0, 0, this.w, this.h);
+    }
+    this.tex.needsUpdate = true;
+  }
+
+  /**
+   * The title intro's overlay: letterbox bars, the WARFIELD logo landing with a white hit, a skip
+   * hint, and the fades. The whole screen is one button (intro:skip), and any key skips too.
+   */
+  private drawTitle(o: TitleOverlay, touch: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    this.titleWas = true;
+    c.globalAlpha = 1;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    this.buttons = [{ r: { x: 0, y: 0, w: W, h: H }, a: 'intro:skip' }];
+    this.panel = null;
+    const bar = Math.round(H * 0.085 * o.bars);
+    c.fillStyle = '#000';
+    c.fillRect(0, 0, W, bar);
+    c.fillRect(0, H - bar, W, bar);
+    if (o.logo > 0) {
+      // Lands from big and blurred-fast to its size with a small overshoot, then a camera-hit shake.
+      const e = o.logo, back = 1 + 2.2 * Math.pow(1 - e, 3) - 0.06 * Math.sin(e * Math.PI);
+      const shake = o.flash * 6;
+      c.save();
+      c.translate(W / 2 + (Math.random() - 0.5) * shake, H * 0.44 + (Math.random() - 0.5) * shake);
+      c.scale(back, back);
+      c.globalAlpha = Math.min(1, e * 1.6);
+      // A dark band behind the logo keeps it readable over the vehicles.
+      const band = c.createLinearGradient(0, -70, 0, 70);
+      band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(0.5, 'rgba(0,0,0,0.5)'); band.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = band;
+      c.fillRect(-W, -70, W * 2, 140);
+      const fit = Math.min(2, (W * 0.88) / UI_SPEC['title-logo'].w);
+      if (!spriteAt(c, 'title-logo', 0, 0, fit)) drawLogo(c, Math.min(W * 0.88, 760));
+      c.restore();
+    }
+    if (o.flash > 0) {
+      c.globalAlpha = 1;
+      c.fillStyle = `rgba(255,248,230,${(o.flash * 0.7).toFixed(3)})`;
+      c.fillRect(0, 0, W, H);
+    }
+    c.globalAlpha = 1;
+    this.ga = 1;
+    this.label(W / 2, H - bar + Math.max(4, bar / 2 - 8), touch ? 'Tap to skip' : 'Press any key to skip', 12, 'rgba(255,255,255,0.7)', 'center');
+    if (o.black > 0) {
+      c.fillStyle = `rgba(0,0,0,${Math.min(1, o.black).toFixed(3)})`;
+      c.fillRect(0, 0, W, H);
+    }
+    // Version stamp stays on (repo rule): tiny, low contrast, top-left.
+    c.font = '10px system-ui, sans-serif';
+    c.fillStyle = 'rgba(255,255,255,0.35)';
+    c.textAlign = 'left';
+    c.textBaseline = 'top';
+    c.fillText(VERSION_STAMP, 4, 3);
     this.tex.needsUpdate = true;
   }
 

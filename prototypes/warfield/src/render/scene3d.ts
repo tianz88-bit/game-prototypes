@@ -6,6 +6,7 @@
 // Draw-call budget: each vehicle is 2-3 merged meshes plus their outlines; creeps, buildings,
 // trees and every effect type are one InstancedMesh each. Low quality drops shadows (and fewer
 // puffs, no outlines on props and trees); units and buildings keep outlines, which make the style read.
+import { bankMeshes, holeTest, WATER_Y } from './riverbanks';
 import * as THREE from 'three';
 import { BASES, FIELD_W, MAP_H, MAP_W, ROAD_COLOR, YARD, YARDS, inRect, inYard, type GameMap, type Rect, type Side } from '../../sim/map';
 import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, weapon, type VehicleType, type WeaponKey } from '../../sim/tune';
@@ -172,7 +173,7 @@ export class WarScene {
     // Drawn after every vehicle (renderOrder) and only where none drew (stencil still 0), so the
     // shells of overlapping parts never show as light lines across a hull.
     const m = edgeRimMat(EDGE_RIM, 0.15 + EDGE_RIM_PX, SUN_DIR);
-    m.stencilWrite = true; m.stencilRef = 0; m.stencilFunc = THREE.EqualStencilFunc;
+    m.stencilWrite = true; m.stencilRef = 0; m.stencilFunc = THREE.EqualStencilFunc; m.stencilFuncMask = 3; // bit 4 marks water openings
     m.stencilZPass = THREE.KeepStencilOp; m.stencilFail = THREE.KeepStencilOp; m.stencilZFail = THREE.KeepStencilOp;
     return m;
   })();
@@ -185,7 +186,7 @@ export class WarScene {
   private readonly meDark = stencilWrite(this.unitLine.clone());
   private readonly meLime = (() => {
     const m = outlineMat(UI_TINT.self, 0.34);
-    m.stencilWrite = true; m.stencilRef = 1; m.stencilFunc = THREE.NotEqualStencilFunc;
+    m.stencilWrite = true; m.stencilRef = 1; m.stencilFunc = THREE.NotEqualStencilFunc; m.stencilFuncMask = 3;
     m.stencilZPass = THREE.KeepStencilOp; m.stencilFail = THREE.KeepStencilOp; m.stencilZFail = THREE.KeepStencilOp;
     return m;
   })();
@@ -397,6 +398,7 @@ export class WarScene {
     for (const m of streetMeshes(map.layout)) group.add(m);
     this.water = null;
     for (const w of map.water) group.add(this.waterMesh(w));
+    for (const m of bankMeshes(map.water, map.districts, SUN_DIR)) group.add(m);
     // Home yards (owner, 6 Dec 2026): a team-coloured apron behind each map edge, with a bold
     // stripe on the line the enemy cannot cross, and a deploy pad at the base.
     for (const s of [1, 2] as Side[]) {
@@ -414,6 +416,8 @@ export class WarScene {
     }
     // District border: a dashed yellow line.
     for (let y = 2; y < MAP_H; y += 8) flat({ x0: MAP_W / 2 - 0.35, y0: y, x1: MAP_W / 2 + 0.35, y1: y + 4.5 }, '#d9d2bd', 0.12);
+    // Every ground layer so far skips the water openings, so the sunk water and bank walls show.
+    if (map.water.length) group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.pit) holeTest(o.material as THREE.Material); });
 
     this.buildings = new BuildingsView(map.buildings.map((b) => ({ ...b })), map.water);
     this.buildings.onDust = (x, y, size) => this.collapseDust(x, y, size);
@@ -461,8 +465,9 @@ export class WarScene {
       });
     }
     const m = new THREE.Mesh(new THREE.PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0).rotateX(-Math.PI / 2), this.water);
-    // Above every ground layer (district floor, embankments, plazas: tops up to 0.24) so it is never hidden.
-    m.position.set((r.x0 + r.x1) / 2, 0.26, (r.y0 + r.y1) / 2);
+    // Sunk below the land behind bank walls (riverbanks.ts); the ground skips the opening above it.
+    m.position.set((r.x0 + r.x1) / 2, WATER_Y, (r.y0 + r.y1) / 2);
+    m.userData.pit = true;
     return m;
   }
 

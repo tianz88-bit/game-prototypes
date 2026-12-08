@@ -28,7 +28,7 @@ export const UI_SPEC = {
   'minimap-frame': S(200, 120, 6), 'map-own': S(12, 12), 'map-friendly': S(8, 8, 0, true), 'map-enemy': S(8, 8, 0, true),
   'map-point-square': S(8, 8, 0, true), 'map-point-circle': S(8, 8, 0, true), 'map-point-diamond': S(8, 8, 0, true),
   'feed-line': S(260, 16, 3), toast: S(220, 30, 4), 'toast-big': S(280, 44, 8), 'battle-banner': S(320, 58, 8),
-  'damage-vignette': S(180, 180), 'warfield-logo': S(280, 60),
+  'damage-vignette': S(180, 180), 'warfield-logo': S(280, 60), 'title-logo': S(320, 120),
   'pause-panel': S(270, 310, 10), 'pause-row-normal': S(218, 34, 6), 'pause-row-hover': S(218, 34, 6), 'pause-row-selected': S(218, 34, 6),
   'deploy-normal': S(104, 76, 6), 'deploy-selected': S(104, 76, 6), 'deploy-locked': S(104, 76, 6),
   'loadout-normal': S(110, 56, 6), 'loadout-selected': S(110, 56, 6), 'loadout-locked': S(110, 56, 6),

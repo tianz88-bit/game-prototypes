@@ -48,7 +48,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   watch(page, 'desktop');
-  await page.goto(`${base}?offline=1&debug=1`);
+  await page.goto(`${base}?offline=1&debug=1&intro=0`);
   await waitFor(page, (s) => s.state?.me.vehicle > 0, 'desktop spawn');
   await page.waitForTimeout(400);
   await page.mouse.move(W / 2, H / 2 - 100);
@@ -270,7 +270,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   watch(page, 'phone');
-  await page.goto(`${base}?offline=1`);
+  await page.goto(`${base}?offline=1&intro=0`);
   await waitFor(page, (s) => s.state?.me.vehicle > 0, 'phone spawn');
   await page.waitForTimeout(400);
   const cdp = await ctx.newCDPSession(page);
@@ -368,6 +368,25 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     const s = await state(page);
     assert.ok(s.state.phase && !s.menuOpen);
     await shot(page, 'warfield-phone-landscape.png');
+  });
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ title intro
+// The other checks load with ?intro=0; these load as a player does: the intro plays, and any tap
+// or key skips it without firing, opening the menu or doing anything else.
+for (const kind of ['phone', 'desktop']) {
+  const phone = kind === 'phone';
+  const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  watch(page, `${kind} intro`);
+  await page.goto(`${base}?offline=1`);
+  await check(`${kind}: the title intro plays on load and ${phone ? 'a tap' : 'any key'} skips it, doing nothing else`, async () => {
+    await waitFor(page, (s) => s.intro && s.state && s.state.me.vehicle > 0, 'the intro over a running war');
+    if (phone) await page.touchscreen.tap(300, 500); else await page.keyboard.press('Enter');
+    const s = await waitFor(page, (q) => !q.intro, 'the intro to end', 80);
+    assert.equal(s.myShots, 0);
+    assert.ok(!s.menuOpen && !s.loadoutOpen && !s.commanderOpen);
   });
   await ctx.close();
 }

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { GameMap, Rect } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
 import { build, type Part } from './kit';
+import { WATER_Y } from './riverbanks';
 import { rotXZ, unitGeo } from './kitGeo';
 import { ENV_LINE, mergeParts, outlineMat, toonMat, type Part as MergePart } from './toon';
 
@@ -40,7 +41,7 @@ export class DressingView {
         const side = rng() < 0.5 ? 0 : 1;
         const cx = alongX ? wr.x0 + u * w : side ? wr.x1 - 1.6 : wr.x0 + 1.6;
         const cz = alongX ? (side ? wr.y1 - 1.6 : wr.y0 + 1.6) : wr.y0 + u * h;
-        this.add(build('boat', L, 2, 1.4, v).map((p) => ({ ...p, z: p.z + 0.15 })), cx, cz, alongX ? 0 : Math.PI / 2);
+        this.add(build('boat', L, 2, 1.4, v).map((p) => ({ ...p, z: p.z + WATER_Y - 0.1 })), cx, cz, alongX ? 0 : Math.PI / 2);
       }
     }
     if (!this.out.length) return;
