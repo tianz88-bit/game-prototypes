@@ -916,12 +916,17 @@ export class WarScene {
       case 'boom': {
         const alt = e.air ? stats('heli').altitude ?? 14 : 0.8;
         const big = e.size >= 4;
-        this.fx.flash(e.x, alt + 0.5, e.y, e.size * 0.9, '#fff6c4');
-        this.fx.burst(e.x, alt, e.y, big ? 10 : 5, { col: '#ff8a2a', heat: 1, life: 0.55, s0: e.size * 0.25, s1: e.size * 0.6, speed: e.size * 2.2, up: 0.7, drag: 4, rise: 1.5 });
-        this.fx.burst(e.x, alt + 0.5, e.y, big ? 6 : 3, { col: '#4a4440', life: 1.3, s0: e.size * 0.15, s1: e.size * 0.42, speed: e.size * 1.2, up: 0.9, drag: 2.5, rise: 2.2 });
-        if (!e.air) {
-          this.fx.burst(e.x, 0.5, e.y, big ? 6 : 3, { col: '#a99f8e', life: 0.9, s0: 0.3, s1: e.size * 0.45, speed: e.size * 2.5, up: 0.25, drag: 3.5, rise: 0.4 });
+        if (e.cannon && !e.air && this.fx.shellImpacts.ready) {
+          this.fx.shellImpacts.spawn(e.x, e.y, e.size);
           this.fx.scorchAt(e.x, e.y, Math.max(1.4, e.size * 0.7));
+        } else {
+          this.fx.flash(e.x, alt + 0.5, e.y, e.size * 0.9, '#fff6c4');
+          this.fx.burst(e.x, alt, e.y, big ? 10 : 5, { col: '#ff8a2a', heat: 1, life: 0.55, s0: e.size * 0.25, s1: e.size * 0.6, speed: e.size * 2.2, up: 0.7, drag: 4, rise: 1.5 });
+          this.fx.burst(e.x, alt + 0.5, e.y, big ? 6 : 3, { col: '#4a4440', life: 1.3, s0: e.size * 0.15, s1: e.size * 0.42, speed: e.size * 1.2, up: 0.9, drag: 2.5, rise: 2.2 });
+          if (!e.air) {
+            this.fx.burst(e.x, 0.5, e.y, big ? 6 : 3, { col: '#a99f8e', life: 0.9, s0: 0.3, s1: e.size * 0.45, speed: e.size * 2.5, up: 0.25, drag: 3.5, rise: 0.4 });
+            this.fx.scorchAt(e.x, e.y, Math.max(1.4, e.size * 0.7));
+          }
         }
         const d = Math.hypot(e.x - meX, e.y - meY);
         if (d < 30) this.shake = Math.max(this.shake, (e.size / 5) * (1 - d / 30) * 0.8);

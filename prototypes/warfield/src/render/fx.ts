@@ -1,7 +1,9 @@
 // Effects, batched for a busy battlefield: every smoke / fire / dust puff is one instance of a
 // single InstancedMesh (Chimera Reels' dissolving toon puffs, made instanced), muzzle flashes are
-// another, and scorch marks a third. So effects cost three draw calls however many are alive.
+// another, and scorch marks a third. Cannon impact cards and flying chips have their own batches.
 import * as THREE from 'three';
+
+import { ShellImpacts } from './shellImpacts';
 
 const NOISE = `
 float hash3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
@@ -51,6 +53,7 @@ const MAX_FLASH = 64;
 const MAX_SCORCH = 96;
 
 export class Fx {
+  readonly shellImpacts = new ShellImpacts();
   readonly group = new THREE.Group();
   private readonly puffs: THREE.InstancedMesh;
   private readonly aCol: THREE.InstancedBufferAttribute;
@@ -104,7 +107,7 @@ export class Fx {
     this.scorch.frustumCulled = false;
     this.scorch.count = 0;
     this.scorch.renderOrder = 1;
-    this.group.add(this.scorch, this.puffs, this.flashes);
+    this.group.add(this.shellImpacts.group, this.scorch, this.puffs, this.flashes);
   }
 
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, o: PuffOpts) {
@@ -146,6 +149,7 @@ export class Fx {
   }
 
   clear() {
+    this.shellImpacts.clear();
     this.n = 0;
     this.flashList = [];
     this.scorch.count = 0;
@@ -155,6 +159,7 @@ export class Fx {
   get puffCount() { return this.n; }
 
   update(dt: number) {
+    this.shellImpacts.update(dt);
     // Age, move and compact puffs, then write the live ones to the instance buffers.
     let w = 0;
     const col = this.aCol.array as Float32Array, prm = this.aP.array as Float32Array;

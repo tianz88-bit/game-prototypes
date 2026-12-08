@@ -1,4 +1,11 @@
 ## Current milestone
+Latest (8 Dec 2026, newest): codex's shell impact effect (5293e48a). Ground cannon hits now play
+a painted flash-and-smoke card (fx-shell-impact.png from R2), a short expanding pressure ring,
+7 sparks and 3 chips, plus a scorch mark. Air bursts and other weapons keep the old puff
+explosion, and so does everything when the art is missing. The sim's boom event gains an
+optional `cannon: true` flag (rendering only; no damage or balance change). Checked in a
+running offline battle on High and Low and with the art removed: no console errors.
+
 Latest (8 Dec 2026, last): vehicle edge highlight (codex d5c1cbca item 2): a light hairline on
 each vehicle's shaded side, so dark hulls don't merge into the asphalt.
 
