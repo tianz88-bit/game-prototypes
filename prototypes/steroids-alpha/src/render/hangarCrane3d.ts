@@ -35,9 +35,16 @@ export function hangarCraneAvailable(scene: Phaser.Scene): boolean {
   return scene.game.renderer.type === Phaser.WEBGL && typeof WebGL2RenderingContext !== 'undefined' && r.gl instanceof WebGL2RenderingContext;
 }
 
-const bands = new THREE.DataTexture(new Uint8Array([95, 175, 255]), 3, 1, THREE.RedFormat);
-bands.minFilter = bands.magFilter = THREE.NearestFilter;
-bands.needsUpdate = true;
+function bandTexture(levels: number[]): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array(levels), levels.length, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+}
+const bands = bandTexture([95, 175, 255]);
+/** Lighting study (?lit=1): deeper shadow band, warm housings, longer shadows from an upper-left key. */
+const litBands = bandTexture([70, 160, 255]);
+const LIT = { housing: '#a9461f', housingDark: '#3b2b2a', arm: '#f29a2e', shadow: { x: .5, y: .62 }, shadowAlpha: .42 };
 
 type Phase = { at: number; from: number };
 const ease = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -74,6 +81,10 @@ export class HangarCrane3D {
   private readonly beacons: THREE.MeshBasicMaterial[] = [];
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly start = performance.now();
+  private readonly lit = new URLSearchParams(location.search).get('lit') === '1';
+  private readonly housing = this.lit ? LIT.housing : COBALT;
+  private readonly housingDark = this.lit ? LIT.housingDark : COBALT_DARK;
+  private readonly arm = this.lit ? LIT.arm : ORANGE;
 
   constructor(private scene: Phaser.Scene, hero: MenuRect, padW: number, padH: number, gutter: number) {
     const renderer = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
@@ -81,10 +92,17 @@ export class HangarCrane3D {
     this.cam.position.z = 2000;
     this.ink = this.own(new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide }));
     this.shade = this.own(new THREE.MeshBasicMaterial({
-      color: '#050b10', transparent: true, opacity: .3, depthWrite: false,
+      color: '#050b10', transparent: true, opacity: this.lit ? LIT.shadowAlpha : .3, depthWrite: false,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
     }));
     for (const layer of [this.scene3, this.deck]) {
+      if (this.lit) {
+        const key = new THREE.DirectionalLight('#ffd29a', 3.2), rim = new THREE.DirectionalLight(CYAN, 1.2);
+        key.position.set(-.6, .6, .8).multiplyScalar(100);
+        rim.position.set(.7, -.6, .3).multiplyScalar(100);
+        layer.add(key, rim, new THREE.AmbientLight('#37476e', .9));
+        continue;
+      }
       const sun = new THREE.DirectionalLight('#fff1db', 2.6);
       sun.position.set(-.45, .55, 1).multiplyScalar(100);
       layer.add(sun, new THREE.AmbientLight('#9aa8d4', 1.15));
@@ -96,13 +114,15 @@ export class HangarCrane3D {
     this.base = new THREE.Vector2(grateX, hero.y - padH / 2 + 2 * s);
     this.slots = [
       new THREE.Vector2(grateX, hero.y + padH / 2 + 8 * s),
-      new THREE.Vector2(hero.x + innerW * .37, hero.y + innerH * .36),
+      // Lit study: the cradle sits in the pad's far (lower-left) corner, so the arm reaches across the ship.
+      new THREE.Vector2(hero.x + innerW * .37 * (this.lit ? -1 : 1), hero.y + innerH * .36),
     ];
     this.park = new THREE.Vector2(this.base.x - 30 * s, this.base.y + 40 * s);
     const reach = Math.max(...this.slots.map(p => p.distanceTo(this.base)));
     this.L1 = reach * .56; this.L2 = reach * .52;
     this.lean.set(1, 0, 0, 0, 0, 1, LEAN, 2000 * LEAN, 0, 0, 1, 0, 0, 0, 0, 1);
-    this.flatten.set(1, 0, SHADOW.x, 0, 0, 1, -SHADOW.y, 0, 0, 0, 0, .3, 0, 0, 0, 1);
+    const sh = this.lit ? LIT.shadow : SHADOW;
+    this.flatten.set(1, 0, sh.x, 0, 0, 1, -sh.y, 0, 0, 0, 0, .3, 0, 0, 0, 1);
     this.cable = this.build();
     for (const [layer, depth] of [[this.deck, DECK_DEPTH], [this.scene3, DEPTH]] as const) {
       const ext = scene.add.extern().setDepth(depth) as Phaser.GameObjects.Extern & { render: (r: Phaser.Renderer.WebGL.WebGLRenderer, c: Phaser.Cameras.Scene2D.Camera) => void };
@@ -126,7 +146,7 @@ export class HangarCrane3D {
 
   private mat(color: string): THREE.Material {
     let m = this.mats.get(color);
-    if (!m) { m = this.own(new THREE.MeshToonMaterial({ color, gradientMap: bands })); this.mats.set(color, m); }
+    if (!m) { m = this.own(new THREE.MeshToonMaterial({ color, gradientMap: this.lit ? litBands : bands })); this.mats.set(color, m); }
     return m;
   }
 
@@ -180,7 +200,7 @@ export class HangarCrane3D {
       this.box(g, 7, 1.6, .6, CREAM, sx * 12.5, sy * 11, 1.5, false);
       this.box(g, 1.6, 6, .6, CREAM, sx * 15, sy * 8.5, 1.5, false);
     }
-    if (cradle) for (const sx of [-1, 1]) this.box(g, 3, 10, 3, ORANGE, sx * 15.5, 0, 1.5);
+    if (cradle) for (const sx of [-1, 1]) this.box(g, 3, 10, 3, this.arm, sx * 15.5, 0, 1.5);
   }
 
   private build(): THREE.Mesh {
@@ -190,26 +210,26 @@ export class HangarCrane3D {
     const root = new THREE.Group();
     root.position.set(this.base.x, -this.base.y, 0);
     this.scene3.add(root);
-    this.box(root, 34, 34, 8, COBALT_DARK);
+    this.box(root, 34, 34, 8, this.housingDark);
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) this.box(root, 6, 6, .8, CREAM, sx * 13, sy * 13, 8, false);
     root.add(this.turret);
-    this.drum(this.turret, 13, 10, COBALT, 0, 0, 8);
+    this.drum(this.turret, 13, 10, this.housing, 0, 0, 8);
     this.light(this.turret, 4, 2.4, -7, 0, 18.6, true);
-    this.drum(this.turret, 5, 24, ORANGE, 0, 0, 18);
+    this.drum(this.turret, 5, 24, this.arm, 0, 0, 18);
     // Shoulder, upper link, elbow, forearm and wrist hoist.
     this.turret.add(this.link1);
     this.link1.position.z = 0;
     const s = this.s, l1 = this.L1 / s, l2 = this.L2 / s;
-    this.drum(this.link1, 8, 6, COBALT, 0, 0, 40);
-    this.box(this.link1, l1, 11, 6, ORANGE, l1 / 2, 0, 42);
+    this.drum(this.link1, 8, 6, this.housing, 0, 0, 40);
+    this.box(this.link1, l1, 11, 6, this.arm, l1 / 2, 0, 42);
     this.box(this.link1, l1 * .55, 2, .6, CREAM, l1 * .5, 0, 48, false);
     this.link1.add(this.link2);
     this.link2.position.x = this.L1;
-    this.drum(this.link2, 7, 6, COBALT, 0, 0, 45);
-    this.box(this.link2, l2, 9, 5, ORANGE, l2 / 2, 0, 46);
+    this.drum(this.link2, 7, 6, this.housing, 0, 0, 45);
+    this.box(this.link2, l2, 9, 5, this.arm, l2 / 2, 0, 46);
     this.link2.add(this.wrist);
     this.wrist.position.x = this.L2;
-    this.drum(this.wrist, 7.5, 7, COBALT, 0, 0, 44);
+    this.drum(this.wrist, 7.5, 7, this.housing, 0, 0, 44);
     this.light(this.wrist, 2.6, 2.6, 0, 0, 51.6, true);
     // Hoist cable from the wrist down to the gripper (stretched each frame).
     const cableGeo = this.own(new THREE.CylinderGeometry(1 * s, 1 * s, 1, 8));
@@ -220,13 +240,13 @@ export class HangarCrane3D {
     // Gripper: a narrow spreader bar across the cassette, with a claw at each end closing on its long sides,
     // so the load stays readable from above.
     this.wrist.add(this.gripper);
-    this.box(this.gripper, 6, 30, 5, COBALT_DARK);
+    this.box(this.gripper, 6, 30, 5, this.housingDark);
     this.box(this.gripper, 2, 14, .6, CREAM, 0, 0, 5, false);
     for (const side of [-1, 1]) {
       const claw = new THREE.Group();
       this.gripper.add(claw);
       this.claws.push(claw);
-      this.box(claw, 10, 3, 9, ORANGE, 0, 0, -7);
+      this.box(claw, 10, 3, 9, this.arm, 0, 0, -7);
       claw.userData.side = side;
     }
     // Cargo cassette: cobalt body, orange end caps, cream chevrons and a cyan status light.
