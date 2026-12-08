@@ -1,5 +1,9 @@
 ## Current milestone
 
+Latest (8 Dec 2026): landmark look pass (option 1, code-drawn, owner 8 Dec): Old Town's citadel
+walls and towers, and the Airfield's hangars, control tower and fuel tanks now have their own
+shapes. Render only: the sim, balance and protocol are unchanged (still v11).
+
 Latest (7 Dec 2026): archetype rollout complete. Airfield redesigned as an open field (runway,
 hangars as the only hard cover, points at the control tower and the fuel farm); Downtown's south
 point moved inward to Market Street; Old Town's outer point re-tuned. Over 16 bot rounds a pair
@@ -106,6 +110,16 @@ Brief history kept from the owner's notes:
 
 ## What was implemented
 
+- Landmark looks, drawn from chunks so they still fall into rubble like any block:
+  - Citadel walls: coursed stone, a wall-walk and merlons along both edges; corner towers with
+    merlons on all four sides and a darker roof.
+  - Hangars: low side walls, a vaulted metal roof in alternating sheet shades, filled gable ends,
+    and four dark door leaves under a pale header on the runway side.
+  - Control tower: a slim concrete shaft, a balcony slab, a glass cab with pale corner posts, a
+    roof and a mast.
+  - Fuel tanks: round shells with a grey band and a stepped roof.
+- `BUILDING_LOOK` in `sim/map.ts` names the look values (the library stays at 1); `Gen.add` takes
+  a `look` option.
 - Airfield (archetype: open field): a 28 m runway across the district, north and south aprons
   with three hangars each, a control tower (tall) beside point D, a fuel farm with four tanks
   beside point E, revetments, fuel trucks and perimeter fences. Points at (58,160) and (122,34)
@@ -663,6 +677,11 @@ Brief history kept from the owner's notes:
 
 ## Key technical decisions
 
+- Building looks live in the existing render-only `style` field, so the sim still treats every
+  building as its rectangle and the protocol did not change. The curved and round shapes sit
+  inside the footprint, so what blocks you is at most the drawn rectangle.
+- The renderer's colour picks for buildings after Old Town shift slightly (the special looks skip
+  some random draws). Palettes are unchanged; only which colour a block gets may differ.
 - Cover placed on a point helps the attacker more than the defender in bot play: moving
   Downtown's sandbags onto the new point dropped it to 31%, so the cover stays off the point.
 - The Airfield control tower sits just outside the 15 m point clear zone so it is not rejected.
@@ -957,7 +976,8 @@ Brief history kept from the owner's notes:
 - Owner playtests the redesigned campaign maps (rollout complete): Harbor, Industrial, Old Town,
   Downtown, Riverside, Suburbs, Airfield. Check the open-field districts feel distinct from the
   dense core. If Riverside feels weak in human play, probe its point positions.
-- Art follow-up for the Old Town citadel stone-wall look and the Airfield hangars and tower.
+- Owner looks at the landmark pass in play (Old Town citadel, Airfield hangars, tower, fuel
+  tanks) and says what to push. Final art from the owner can replace it later.
 - Owner playtests the yards on a phone: swap in the yard, try to push into the enemy yard.
 - Owner playtests the sidegrades (debug: set XP high in the save, or level up): smoke under fire,
   the squad drop on a point, heli vs heli with AA missiles, AA SAM at long range.
