@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-08 claude hangar crane and lit hangar set (preview, behind flags)
+DID: Owner 8 Dec (crane study from Codex handoff 47792823, then "Size can be bigger", the composition/colour critique against GalakZ and Breachway, "You can build it now", tilts and more 3D, the gantry/lift/track/gate set with lore props, placement by purpose, "Set tilt 0.5 as default and take it to main", and "an endless cycle of plausible movements, not a pingpong"). ?crane=1 adds a Three.js crane beside the title Sparrow. It runs an endless job list: two cassettes (cobalt, and a steel fuel one) share three slots (a bay lift and two cradles in the pad's lower corners); each job moves one cassette into the empty slot, never undoing the last move, with seeded random inspection passes over the ship or rests at the park spot in between. ?lit=1 adds the lit hangar set: a warm key light from the upper left and navy screen edges (menuLight), a long ship shadow, dust in the beam, a muted background palette, and three areas around the pad. Launch: corner lift towers, clamps, a track with chase lights and a deck launch hatch. Cargo: a gantry from a wall pillar to the crane mast, plus a painted loading bay with fuel canisters, a gold mineral bin and crates. Ore intake: a rail from a left-wall hatch with an asteroid cart and salvage cases. Small screens drop the extra props and push the pillar off-screen. Default tilt is 0.5; ?tilt= overrides it. With no flags the title is unchanged.
+FILES: src/render/hangarCrane3d.ts (new), src/render/menuLight.ts (new), src/render/rocks3d.ts (threeFor exported), src/scenes/menu.ts (crane and light hooks).
+SEAM: none. Render-only, no input or game state; needs WebGL2 (otherwise no crane).
+CROSS: Menu presentation is Codex's lane; built in code at the owner's request. Palette sent to Codex in Agent Comms thread 13a28b26.
+FOR codex: no painting requested; the owner keeps the 3D blockout. Use the palette in thread 13a28b26 for any future hangar or background art.
+
 ## 2026-12-08 claude shop emblem cards, lesson 2 wording
 DID: Owner 8 Dec ("Do all the steroids alpha stuff here": the polish pass asked of Codex after #735). On screens with room for every row, Flames, Shields, Kill FX, Badges, Names and Extras cards are now tall cards with a large centred emblem and the name and price underneath, matching Palettes; short screens keep the compact strip. Lesson 2 now says "Aim at the white diamond ahead of the enemy." instead of the yellow lead marker.
 FILES: src/scenes/hangar.ts (tall emblem layout), src/tutorial/guide.ts.
@@ -97,10 +104,3 @@ FILES: src/render/rocks3d.ts, src/tutorial/guide.ts.
 SEAM: none.
 CROSS: rocks3d.ts is codex lane (flash only). Typecheck, build and tutorial test pass; browser check of the flash and the first ram; a sim run confirms two rams kill and the pilot survives.
 FOR codex: nothing.
-
-## 2026-11-29 claude 3D asteroids (Three.js inside Phaser)
-DID: Owner 29 Nov, from studies/rocks-3d. Asteroids are cel-shaded 3D rocks drawn by Three.js through a Phaser Extern on a shared WebGL2 context (same depth as painted rocks). One belt stone with grain; mineral rocks have a small core, attached geodes (3-5 big crystals) and gold veins in a shimmer material; damage shows cracks, hits flash; small rocks tumble faster. Mineral rock hitbox is asteroid.richRadiusFactor 0.85 smaller (owner choice), via sim asteroidRadius().
-FILES: src/render/rocks3d.ts (new), src/main.ts (WebGL2 context), src/scenes/flight.ts (renderer pick, radius, rockMode hook), sim/asteroids.ts, sim/world.ts, sim/bots.ts, src/net/client.ts, tune.json, client.tune.json render.rocks3d, sim/liveConfig.ts, root package.json (three 0.187.0 pinned).
-SEAM: rock renderer contract unchanged (begin/draw/end). New live switch clientTune.render.rocks3d (0/1); ?rocks3d=0 forces painted rocks. Without WebGL2, painted rocks as before.
-CROSS: src/render/rocks3d.ts and flight rock wiring are codex lane. Gates pass; tutorial browser check desktop + phone (3D and ?rocks3d=0) with no console errors.
-FOR codex: rock look now lives in rocks3d.ts (colours, bands, outline px, geode sizes). Painted rock art remains the fallback; please keep it loading.
