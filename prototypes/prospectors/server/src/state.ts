@@ -1,6 +1,6 @@
 // Player save (BRIEF 2, 3): new-player setup, the login tick (token grant, guard upkeep, idle
 // earnings, save-schema migration), the full state view, and client-writable settings.
-import { tileView, newTileStmts } from './base';
+import { tileView, newTileStmts, unlockCost, upgradeCost } from './base';
 import { runAction, auditStmt, eventStmts, isConstraintError } from './context';
 import type { Ctx } from './context';
 import type { Config } from './config';
@@ -138,6 +138,26 @@ export async function loginTick(ctx: Ctx): Promise<{ idle_summary: IdleSummary |
   }
 }
 
+/** Cost of the tile's next level, or null at max level. A preview only: the server charges on upgrade. */
+function upgradePreview(cfg: Config, t: TileRow): { currency: string; amount: number } | null {
+  try {
+    const c = upgradeCost(cfg, t);
+    return t.level >= c.max_level ? null : { currency: c.currency, amount: c.amount };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The tile's idle output per hour at its level, before its hidden per-tile tendency (which stays
+ * secret, so the real figure can be a little higher or lower). Display only.
+ */
+function nominalRates(cfg: Config, t: TileRow): Record<string, number> {
+  if (t.type === 'market' && !cfg.feature('markets').enabled) return {};
+  const rates = cfg.get<{ rates: Record<string, Record<string, number>> }>('idle').rates[t.type] ?? {};
+  return Object.fromEntries(Object.entries(rates).map(([c, r]) => [c, r * t.level]));
+}
+
 /** The full save as the client sees it (BRIEF 8 GET /player/state). */
 export async function fullState(db: D1Like, cfg: Config, accountId: string, now: number): Promise<Record<string, unknown>> {
   const account = await db.prepare('SELECT account_id, handle, auth_provider, status, created_at FROM accounts WHERE account_id = ?').bind(accountId).first<Record<string, unknown>>();
@@ -159,7 +179,9 @@ export async function fullState(db: D1Like, cfg: Config, accountId: string, now:
     meta_form: cfg.get<string>('meta_form'),
     currencies: balances,
     caps: capsFor(cfg, tiles),
-    tiles: tiles.map(tileView),
+    tiles: tiles.map((t) => ({ ...tileView(t), upgrade_cost: upgradePreview(cfg, t), base_rate_per_hour: nominalRates(cfg, t) })),
+    next_unlock_cost: unlockCost(cfg, tiles.length),
+    idle: { max_offline_seconds: cfg.get<{ max_offline_seconds: number }>('idle').max_offline_seconds, accrued_at: player.idle_accrued_at },
     inventory,
     tools,
     boards: boards.map(boardView),
