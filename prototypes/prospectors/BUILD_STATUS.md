@@ -1,7 +1,8 @@
 ## Current milestone
 
 Backend build 1 (BRIEF.md phase 1 plus the raid path the acceptance criteria and staging test paths need).
-Code complete and tested locally. Not yet deployed: the first deploy happens when this reaches main.
+Live on staging: https://prospectors-server-staging.tianz-88.workers.dev (console at `/`, first deploy
+081226r0001, merged in #732). Production not deployed yet (manual: Run workflow, target = production).
 
 ## What was implemented
 
@@ -77,8 +78,11 @@ All in `prototypes/prospectors/server/` (Cloudflare Worker + D1, REST + JSON, Be
 
 ## Known issues
 
-- Not deployed yet: needs the repo's `CLOUDFLARE_API_TOKEN` to have D1 edit rights (it creates
-  `prospectors-staging` / `prospectors-prod`). Untested against real Cloudflare D1; tested on SQLite.
+- Smoke-tested on real staging D1 (roll, replay, 409 race, 0-token rejection, raid start/resolve,
+  raid report mail, v1 save migration, 12h offline capped at 8h): all as expected, no server errors.
+  Production D1 is created on the first production run.
+- Staging raid targets accumulate `test_tgt_` / `test_atk_` accounts from the spawn tools; reseed
+  (Run workflow with reseed) clears only the fixed test accounts.
 - Email sign-in has no sender: on staging the link token is returned in the response; on prod it
   answers 501. Google/Apple need `GOOGLE_CLIENT_ID` / `APPLE_CLIENT_ID` set on the Worker (501 until then).
 - `/staging/seed` is open to anyone who knows the staging URL (staging only, refuses prod).
@@ -86,5 +90,5 @@ All in `prototypes/prospectors/server/` (Cloudflare Worker + D1, REST + JSON, Be
 
 ## Next proposed step
 
-Merge to trigger the first staging deploy, then run the BRIEF 13 manual test paths on the staging
-console. In parallel, brief the game client (Phaser) that will call this API.
+Owner runs the BRIEF 13 manual test paths on the staging console and retunes the placeholder config.
+In parallel, brief the game client (Phaser) that will call this API.
