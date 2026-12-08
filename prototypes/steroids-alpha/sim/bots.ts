@@ -75,20 +75,32 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
   const war = (world.atWar || world.siege?.phase === 'over') && world.layout ? world.layout : null;
   const myClan = world.clanOf.get(id) ?? 0;
   const defending = !!war && myClan === war.clan;
+  // Lawless threat (owner, 7 December 2026): the stronger the top human, the sharper every bot; at
+  // threat 0 each value below is exactly the ordinary one. Siege bots keep their own rules.
+  const T = tune.botThreat, threat = war ? 0 : world.botThreat.level;
+  const ease = (from: number, to: number): number => from + (to - from) * threat;
+  const huntSlot = war ? undefined : world.botThreat.hunters.get(id);
+  const prey = huntSlot === undefined ? undefined : world.ships.get(world.botThreat.topId);
   brain.aimError = Math.max(-1, Math.min(1, brain.aimError + (rng() - 0.5) * 0.3)) ;
-  const wobble = brain.aimError * ((t.aimErrorDeg * Math.PI) / 180);
+  const wobble = brain.aimError * ((ease(t.aimErrorDeg, T.aimErrorDegMin) * Math.PI) / 180);
 
   // Who it can see: ships within a screen's worth, not already hunted by enough other bots.
   const tick = world.tick;
   const hz = tune.net.tickHz;
   const hunted = (oid: number): number => others.filter((b) => b !== brain && b.target === oid).length;
   let enemy: { id: number; s: ShipState; dx: number; dy: number; d: number; score: number } | null = null;
-  if (tick >= brain.distractedUntil) {
+  if (prey && prey.hp > 0) {
+    // Hunting the evolved top pilot with the gang: it always knows where that pilot is.
+    const r = rel(prey.x, prey.y);
+    enemy = { id: world.botThreat.topId, s: prey, ...r, score: 0 };
+    brain.distractedUntil = 0;
+  } else if (tick >= brain.distractedUntil) {
+    const sight = ease(t.sightRange, T.sightRangeMax);
     for (const [oid, o] of world.ships) {
       if (oid === id || o.hp <= 0) continue;
       if ((war || world.teamMode) && myClan && (world.clanOf.get(oid) ?? 0) === myClan) continue;
       const r = rel(o.x, o.y);
-      if (r.d > t.sightRange || (oid !== brain.target && hunted(oid) >= t.maxBotsPerTarget)) continue;
+      if (r.d > sight || (oid !== brain.target && hunted(oid) >= t.maxBotsPerTarget)) continue;
       // Stick with the current target while it stays in sight. Otherwise go for the best prize:
       // a ship carrying more minerals counts as closer (bots.loadedPreference minerals halve it).
       const score = r.d / (1 + mineralBalance(o, tune) / Math.max(1, t.loadedPreference));
@@ -101,19 +113,19 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
   } else if (enemy.id !== brain.target) {
     // A newcomer: it takes a moment to notice and react.
     brain.target = enemy.id;
-    brain.reactAt = tick + Math.round((t.reactionSeconds + (rng() * 2 - 1) * t.reactionJitterSeconds) * hz);
+    brain.reactAt = tick + Math.round(Math.max(0.1, ease(t.reactionSeconds, T.reactionSecondsMin) + (rng() * 2 - 1) * t.reactionJitterSeconds * (1 - threat / 2)) * hz);
     brain.engagedSince = brain.reactAt;
     brain.seen = null;
   }
   // Bored of a fight that goes on too long: off to do something else for a while.
-  if (!war && enemy && tick - brain.engagedSince > t.attentionSeconds * hz) {
+  if (!war && !prey && enemy && tick - brain.engagedSince > ease(t.attentionSeconds, T.attentionSecondsMax) * hz) {
     brain.distractedUntil = tick + Math.round(t.distractedSeconds * hz);
     brain.target = 0;
     brain.seen = null;
     enemy = null;
   }
   // Reading the target: a few times a second; between reads it aims at the old picture.
-  if (enemy && (!brain.seen || tick - brain.seen.at >= t.perceptionSeconds * hz)) {
+  if (enemy && (!brain.seen || tick - brain.seen.at >= ease(t.perceptionSeconds, T.perceptionSecondsMin) * hz)) {
     brain.seen = { x: enemy.s.x, y: enemy.s.y, ...shipVelocity(enemy.s), at: tick };
   }
   const reacting = !!enemy && tick < brain.reactAt;
@@ -127,7 +139,8 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
     input.thrust = 1;
     return { input, buy: null };
   }
-  const leaving = !war && s.hullMax >= t.warpPower || tick - brain.bornAt >= t.warpAfterSeconds * hz;
+  // While a threat is up, strong bots stay to fight; when it fades they warp out as before.
+  const leaving = !war && threat < 0.05 && s.hullMax >= t.warpPower || tick - brain.bornAt >= t.warpAfterSeconds * hz;
   if (leaving && s.lockdown <= 0) {
     input.warp = true;
     input.thrust = 1;
@@ -154,7 +167,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
   const mayFire = !brain.cooling && !s.overheated;
 
   // Attackers respawn at once at the gate, so they press on instead of running.
-  const hurt = !(war && !defending) && s.hp < hullCapacity(s,tune) * t.fleeHullFraction;
+  const hurt = !(war && !defending) && s.hp < hullCapacity(s,tune) * ease(t.fleeHullFraction, T.fleeHullFractionMin);
   if (enemy && hurt && !reacting) {
     // Run: straight away from the threat, flat out, dashing when possible.
     const away = Math.atan2(-enemy.dy, -enemy.dx);
@@ -168,7 +181,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
   }
 
   // Ordinary encounters use readable attack passes; siege attackers keep their existing commitment.
-  if (!war && tick < brain.peelUntil) {
+  if (!war && threat <= T.peelBelow && tick < brain.peelUntil) {
     input.aim = brain.peelHeading; input.thrust = 1;
     return { input, buy };
   }
@@ -180,7 +193,16 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
     const lx = seen.dx + brain.seen.vx * flight;
     const ly = seen.dy + brain.seen.vy * flight;
     const aim = Math.atan2(ly, lx) + wobble;
-    if (!war && enemy.d < t.preferredRange + 40) {
+    // A hunter still far off closes in on its own side of the prey (slots spread around it), so the
+    // gang arrives from several directions instead of in a line.
+    if (prey && enemy.d > T.flankRange) {
+      const side = Math.atan2(-seen.dy, -seen.dx) + ((huntSlot ?? 0) - (T.gangSize - 1) / 2) * ((Math.PI * 2) / Math.max(1, T.gangSize));
+      input.aim = Math.atan2(seen.dy + Math.sin(side) * T.flankRadius, seen.dx + Math.cos(side) * T.flankRadius);
+      input.thrust = 1;
+      if (s.dashCd <= 0 && Math.abs(angleDelta(input.aim, s.heading)) < 0.3 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;
+      return { input, buy };
+    }
+    if (!war && threat <= T.peelBelow && enemy.d < t.preferredRange + 40) {
       brain.peelHeading = aim + (id % 2 ? 1 : -1) * Math.PI * .65;
       brain.peelUntil = tick + Math.round(1.2 * hz);
       input.aim = brain.peelHeading; input.thrust = 1;
@@ -191,9 +213,9 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
     const off = Math.abs(angleDelta(aim, s.heading));
     input.fire = mayFire && off < (t.fireConeDeg * Math.PI) / 180 && enemy.d < tune.weapon.assistRange;
     // A missile when the target is in the lock cone.
-    input.missile = s.missileCharges > 0 && off < (tune.missile.lockConeDeg * Math.PI) / 360 && enemy.d < tune.missile.lockRange && rng() < 0.04;
+    input.missile = s.missileCharges > 0 && off < (tune.missile.lockConeDeg * Math.PI) / 360 && enemy.d < tune.missile.lockRange && rng() < ease(0.04, T.missileChanceMax);
     // A dash to close in (or ram) when lined up at middle range.
-    if (s.dashCd <= 0 && off < 0.3 && enemy.d > 250 && enemy.d < 600 && rng() < 0.03) input.dash = true;
+    if (s.dashCd <= 0 && off < 0.3 && enemy.d > 250 && enemy.d < 600 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;
     return { input, buy };
   }
 

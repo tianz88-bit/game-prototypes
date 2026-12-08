@@ -4,6 +4,7 @@ import type { ConfigRecord } from '../../sim/liveConfig';
 // One running planet room: the authority for every ship on that planet.
 // Players drop in and out at any time; the tick loop runs only while someone is connected.
 import { TUNE, stepSeconds } from '../../sim/tune';
+import { xpForLevel } from '../../sim/levels';
 import { bankedMinerals, copyShip, maxShield, hullCapacity, mineralBalance } from '../../sim/ship';
 import {EVOLVE_ITEM} from '../../sim/shop';
 import { SPARROW } from '../../sim/chassis';
@@ -690,6 +691,8 @@ export class Room {
       }
       return;
     }
+    // Lawless threat (owner, 7 December 2026): bots sharpen with the strongest pilot here (sim/world.ts).
+    this.world.updateBotThreat(1 / this.tune.net.tickHz, this.botsEnabled);
     const present = this.players.size > 0 || this.tick < this.lingerUntil;
     const want = this.botsEnabled && present ? Math.max(0, Math.min(this.tune.bots.count, TUNE.net.maxPlayersPerRoom - this.players.size)) : 0;
     // Too many (players joined, or the last player left): the newest go first.
@@ -713,6 +716,10 @@ export class Room {
     const used = new Set([...this.bots.values()].map((b) => b.name));
     const name = `BOT ${BOT_NAMES.find((n) => !used.has(`BOT ${n}`)) ?? id}`;
     const ship = this.world.addShip(id, true); // spread out, away from players
+    // Under a threat a fresh bot starts levelled (a share of the top pilot's level); it picks its
+    // cards at once like any bot. With no threat it starts at level 0 as before.
+    const th = this.world.botThreat, level = Math.floor(th.topLevel * this.tune.botThreat.spawnLevelShare * th.level);
+    if (level > 0) ship.xp = xpForLevel(level, this.tune);
     this.world.botIds.add(id);
     this.bots.set(id, { id, name, kills: 0, brain: { ...newBrain(Math.random), bornAt: this.tick }, ship });
     this.broadcastRoster();

@@ -7,6 +7,13 @@ SEAM: none. Uses established menu actions and existing combat events; rendering 
 CROSS: shared flight.ts effects path, plus presentation-only menu scene fades.
 FOR claude: Ship art sizing rules are in GFX_BRIEF. The title uses overhead modular parts and respects reduced motion.
 
+## 2026-12-07 claude Lawless bot threat: bots scale with the top pilot and gang up once it evolves
+DID: Owner 7 Dec ("No challenge... scale with the top player's progress... gang up on the top player once they evolve... scale back down to dumb dumb when the threat is removed"; chose a gang of 3 of 4, a ~15 s ease down, no hint and no bonus drop). World.updateBotThreat (Lawless rooms only, every tick) sets a threat 0..1 from the strongest live human: run level / botThreat.levelFull up to preEvolveMax (0.6) for fighters, 1 once evolved. It rises over riseSeconds (3) and fades over fadeSeconds (15). Each bot knob eases from its ordinary bots.* value toward a botThreat.*Min/Max as threat rises (reaction, aim error, perception, sight range, attention, flee point, missile and dash chance). Once the top pilot is evolved and threat >= gangThreat, the nearest gangSize (3) bots hunt it wherever it is, each approaching from its own side (flank slots) before attacking; the fourth keeps roaming. Fresh bots spawn at floor(top level x spawnLevelShare x threat). Strong bots no longer warp out while a threat is up. Attack passes are kept (peelBelow 1): without them the gang killed the test pilot about twice as fast.
+FILES: tune.json botThreat.*, sim/world.ts (botThreat, updateBotThreat, removeShip), sim/bots.ts (threat easing, hunters, flanking), server/src/room.ts (stepBots, addBot level), sim/liveConfig.ts (bounds), scripts/test-steroids-bot-threat.mjs (new), scripts/measure-steroids-bot-threat.mjs (new).
+SEAM: none on the wire. Threat 0 leaves every bot exactly as before; Arena, Warzone and tutorial bots never get a threat.
+CROSS: none.
+FOR codex: nothing.
+
 ## 2026-12-07 claude hit feel: lag compensation, hit feedback, punchier sounds
 DID: Owner 7 Dec ("my bullets are hitting but nothing happens"; approved A+B+C). A: the server checks a pilot's own gun bullets against where that pilot saw each ship (lag compensation), rewinding at most tune.net.lagCompMaxMs (200 ms = 6 ticks); aim assist uses the same seen positions. Drones, turrets, missiles and mines are not rewound. Clients send their view lag (draw delay + smoothed RTT + input buffer) in PING. The lead marker and predicted-shot assist went back to drawn positions (the #723 present-time aim is removed, since the server now judges against what you saw). B: every landed shot draws a cel burst at the impact point (white for shields, bigger and red-hot for hull), the hit ship flashes white for 70 ms, and the lead diamond pops bigger and filled with four spokes. C: new synthesized recipes: hitShield ting, hitHull thud, kill sting on our kills, a glassier shield break and a heavier gunshot ('landed' sound removed).
 FILES: sim/world.ts (aimed bullets, viewLagTicks, trail, seenAt), sim/protocol.ts (PING_LAG_BYTES 11, viewLagMs), server/src/room.ts (PING lag, size check, config lagComp:1), src/net/client.ts (serverLagComp, view-lag ping, landed hull/broke), src/scenes/flight.ts (noteCombat, drawDogfightAids, shipFlash, playSounds), src/render/shipView.ts + partFFD.ts (flash), src/audio/sfx.ts, tune.json net.lagCompMaxMs, client.tune.json dogfight.hitMarkMs/hitFlashMs and audio.sounds, sim/liveConfig.ts (bounds), scripts/test-steroids-lagcomp.mjs (new).
@@ -106,17 +113,3 @@ FILES: sim/protocol.ts (COMPACT table, encode/decode), server/src/index.ts (room
 SEAM: Protocol 37. Remote ShipState values are quantized (x/y to 1/16 px, angles to about 0.0001 rad, HP to 0.1); never predict from a remote record. Telemetry is never sent from the tutorial and stores no account, name or IP, only country and colo.
 CROSS: All gates pass, including a compact round-trip test. Local two-client and bot-planet checks: remote ships decode, stats rows arrive and aggregate. Real colo and Singapore ping are only measurable after deploy.
 FOR codex: nothing required. If you add per-ship render fields, add them to the COMPACT table in sim/protocol.ts.
-
-## 2026-11-28 claude perk balance, levels, cruisers, disconnects, Warzone allies (protocol 36)
-DID: Owner 21 Nov.
-- Levels: steeper curve (10 + 8 per level). All collected minerals count as XP, even past a full hold. Hold is 50 + 65 per level.
-- Shield is passive: +4 per level for the first 16 levels. The shield card is gone.
-- Weapon tiers each add about +3 DPS: guns +6.5% damage per tier, drone 1.2 damage per shot, missiles reload in refillSeconds 12 / tier, mines in 14 / tier. Live mines are capped at the mine tier, oldest removed.
-- Missile Cruiser: 45 degree alternating side launch for 0.2 s, missileDamageFactor 1.7, rangeFactor 1.7, reload 4.5 s per missile.
-- Evolutions tuned to about +50% power on evolving: Battlecruiser and Missile Cruiser shieldFactor 1.8, Battlecruiser damage 0.8, Missile Cruiser gun 1.25, CIWS 2.5.
-- Disconnects: 60 s window. A clean drop is safe at once (arrival protection); a drop with a hit in the 5 s before it stays exposed for 10 s. If the window expires after the warp lock, 50% of the cargo banks.
-- Warzone: no friendly fire (World.allies). Ally names are green with "ALLY ·", enemy names red, and allies wear a green ring.
-FILES: sim/ship.ts (levelsFromXp, passive shield, refill helpers), sim/levels.ts, sim/world.ts (allies, mine cap, side launch, xp), sim/pickups.ts, sim/liveConfig.ts (epoch 6), server/src/room.ts (disconnect rules, bot clan in roster), src/scenes/flight.ts (ally ring/names), src/render/hangarStats.ts, tune.json, scripts/measure-steroids-power-curve.mjs, tests.
-SEAM: Protocol 36 (no layout change; forces refresh). shop.balanceVersion 6 migrates live records. missileCruiser.missileDamageFactor is new and separate from the gun damageFactor.
-CROSS: All gates pass; a phone browser check of cards and HUD passed with no errors. The Warzone ally ring and names are untested in a browser (needs a live war); friendly fire and disconnects are covered by tests.
-FOR codex: the ally ring is a plain green circle. Restyle freely, but keep green = ally and red = enemy.
