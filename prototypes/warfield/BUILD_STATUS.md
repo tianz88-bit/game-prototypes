@@ -1,4 +1,7 @@
 ## Current milestone
+Latest (8 Dec 2026, last): vehicle edge highlight (codex d5c1cbca item 2): a light hairline on
+each vehicle's shaded side, so dark hulls don't merge into the asphalt.
+
 Latest (8 Dec 2026, latest): colour match to codex's city mockup (city-palettes.png, left
 intersection; brief d5c1cbca). Asphalt, embankment/sidewalk concrete, roofs and shaded facades
 now match the mockup's rendered tones within a few levels, measured on final pixels.
@@ -127,6 +130,12 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Vehicle edge highlight (8 Dec 2026): toon.ts edgeRimMat(), a BackSide shell 0.12 m (about one
+  CSS px at phone scale) past the dark outline, colour #d9d5ca, discarded unless the normal faces
+  away from the sun and sideways. Vehicle bodies and dark outlines write stencil 2; the rim draws
+  after them (renderOrder 5) only where the stencil is 0, so overlapping part shells never show
+  across a hull. Hidden on your own vehicle (the lime band covers it).
+
 - Colour match (8 Dec 2026, codex d5c1cbca): groundTex.ts TONE multiplies ground colours per
   decor colour (asphalt x(1.42, 1.46, 1.68); embankment '#8f8a7c' x(2.09, 2.19, 2.61) to sidewalk
   concrete). buildings.ts ROOF '#c7c5c4' replaces the kit's greenish roof grey (Old Town keeps its
@@ -987,11 +996,12 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Edge highlight: also traces helicopter rotor blades on their shaded side (faint); judged fine.
+
 - Block sidewalks are mostly hidden under building footprints in the current maps, so the
   mockup's wide sidewalk rings around blocks don't appear; that's a layout difference, not colour.
 - Downtown's tall towers shade most of its streets, so it reads darker than the mockup's
   low-rise intersection even with matched materials.
-- Vehicle edge highlight (second half of d5c1cbca) not done yet.
 
 - Lighting: the masked edge highlight where a vehicle silhouette merges into asphalt, and road and
   sidewalk tone matching to the mockup, are not done (need the reference images).

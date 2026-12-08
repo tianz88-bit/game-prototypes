@@ -199,3 +199,37 @@ export function withBevel<M extends THREE.MeshToonMaterial>(m: M, k = 0.4): M {
   m.customProgramCacheKey = () => `bevel${k}`;
   return m;
 }
+
+/**
+ * Masked edge highlight for vehicles (codex d5c1cbca, 8 Dec 2026): a thin light shell just outside
+ * the dark outline, kept only on the side facing away from the sun, where a shaded hull would
+ * otherwise merge into the asphalt. Thickness is the dark outline's plus about one CSS pixel at
+ * phone scale; the dark shell, drawn nearer, covers everything inside it, so only a hairline shows.
+ */
+export function edgeRimMat(color: THREE.ColorRepresentation, thick: number, sunDir: THREE.Vector3): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute vec3 smoothNormal;
+      uniform float uThick;
+      varying vec3 vN;
+      void main(){
+        mat4 m = modelMatrix;
+        vN = normalize(mat3(m) * smoothNormal);
+        vec4 w = m * vec4(position, 1.0);
+        w.xyz += vN * uThick;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec3 uSun;
+      varying vec3 vN;
+      void main(){
+        // Shadow side only, and only edges that face sideways (silhouette as seen from above).
+        vec3 n = normalize(vN);
+        if (dot(n, uSun) > -0.1 || abs(n.y) > 0.8) discard;
+        gl_FragColor = linearToOutputTexel(vec4(uColor, 1.0));
+      }`,
+    side: THREE.BackSide,
+    uniforms: { uThick: { value: thick }, uColor: { value: new THREE.Color(color) }, uSun: { value: sunDir.clone().normalize() } },
+  });
+}
