@@ -75,10 +75,23 @@ onTexArt(() => {
  * Give a ground material codex's texture for its colour, tiled in world metres (x, z). Until the
  * PNG loads, and without it, the material stays a flat colour. Returns the material.
  */
+/**
+ * Tone match to codex's city mockup (city-palettes.png, left intersection; 8 Dec 2026): a linear
+ * multiplier on the ground colour per surface (by decor colour), measured on final rendered pixels in sunlight with
+ * the lighting pass on. Reference: open asphalt #959697 (neutral), sidewalk slab #beb8b1 (warm).
+ */
+const ASPHALT_TONE = new THREE.Color(1.42, 1.46, 1.68);
+const TONE: Record<string, THREE.Color> = {
+  '#7f8280': ASPHALT_TONE, '#878a88': ASPHALT_TONE, '#5f625f': ASPHALT_TONE,
+  '#8f8a7c': new THREE.Color(2.09, 2.19, 2.61), // embankments and shoulders: sidewalk concrete
+};
+
 export function groundSkin(mat: THREE.MeshToonMaterial, colour: string, name?: string, tile?: number): THREE.MeshToonMaterial {
   const hit = name ? [name, tile ?? 8] as [string, number] : BY_COLOUR[colour.toLowerCase()];
   if (!hit) return mat;
   const [tex, metres] = hit;
+  const tone = TONE[colour.toLowerCase()];
+  if (tone) mat.color.multiply(tone);
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
       #ifdef USE_MAP

@@ -47,10 +47,10 @@ export function toonMat(o: { color?: THREE.ColorRepresentation; vertexColors?: b
 
 /** Share of the surface colour added back onto vertical faces (see wallBounce). Shared by every
  *  world material; set per graphics quality (WarScene.setQuality). */
-export const WALL_BOUNCE = { value: 0.42 };
+export const WALL_BOUNCE = { value: 0.38 };
 /** Bounce strength with sun shadows on (High) and off (Low: walls facing away from the sun are not
  *  shadowed there, so they already sit close to their roofs and need none). */
-export const WALL_BOUNCE_HIGH = 0.42, WALL_BOUNCE_LOW = 0;
+export const WALL_BOUNCE_HIGH = 0.38, WALL_BOUNCE_LOW = 0;
 
 /**
  * Bounce light for the world (lighting pass, 8 Dec 2026): vertical faces pick up light reflected off
@@ -65,7 +65,7 @@ export function wallBounce(sh: { fragmentShader: string; uniforms: Record<string
     {
       vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
       float wall = 1.0 - abs(dot(normal, upView));
-      outgoingLight += diffuseColor.rgb * wall * uWallBounce;
+      outgoingLight += diffuseColor.rgb * vec3(1.1, 1.0, 0.84) * wall * uWallBounce; // warm: off sunlit pavement
     }
     #include <opaque_fragment>`);
 }
