@@ -22,10 +22,11 @@ import { Fx } from './fx';
 import { loadTexArt } from './texArt';
 import { groundSkin } from './groundTex';
 import { DressingView } from './dressing';
+import { groundingMesh } from './grounding';
 import { build } from './kit';
 import { mergeKit } from './kitGeo';
 import { TEAM, creepModel, vehicleModel } from './models';
-import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
+import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, WALL_BOUNCE, WALL_BOUNCE_HIGH, WALL_BOUNCE_LOW, withBevel, withSmoothNormals } from './toon';
 
 export const SIDE_COL: Record<Side, string> = { 1: '#3d7fe0', 2: '#e0483d' };
 const NEUTRAL = '#ececec';
@@ -36,8 +37,12 @@ const SKY = '#26313a';
 /** Units are drawn larger than the sim body so they stand out from cars and props (looks only:
  *  hit radii, muzzles and the heli's flight height are unchanged in the world). */
 const UNIT_SCALE = 1.2;
-const SUN_DIR = new THREE.Vector3(-60, 120, -40).normalize();
+/** Warm key light from the upper left of the screen (north-west), about 50 degrees above the ground
+ *  (lighting pass, 8 Dec 2026). */
+const SUN_DIR = new THREE.Vector3(-60, 86, -40).normalize();
 const FX = TUNE.fx;
+/** Contact-shadow strength with and without sun shadows. */
+const BLOB_HIGH = 0.38, BLOB_LOW = 0.55;
 
 interface VehicleMesh {
   group: THREE.Group; body: THREE.Group; turret: THREE.Group; spin: THREE.Object3D | null; blur: THREE.Mesh | null;
@@ -154,14 +159,14 @@ export class WarScene {
   private high = true;
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private readonly unitMat = toonMat({ vertexColors: true });
+  private readonly unitMat = withBevel(toonMat({ vertexColors: true }));
   private readonly unitLine = outlineMat('#121418', 0.15);
   /**
    * Your own vehicle: a lime band around its outer silhouette only (owner, 6 Dec 2026). Your
    * vehicle's body and dark outlines write 1 to the stencil buffer; the lime shell, thicker and drawn
    * after them, shows only where the stencil is still 0, so no lime crosses the vehicle itself.
    */
-  private readonly meBody = stencilWrite(this.unitMat.clone());
+  private readonly meBody = stencilWrite(withBevel(toonMat({ vertexColors: true })));
   private readonly meDark = stencilWrite(this.unitLine.clone());
   private readonly meLime = (() => {
     const m = outlineMat(UI_TINT.self, 0.34);
@@ -171,7 +176,9 @@ export class WarScene {
   })();
   /** Soft contact shadow under every vehicle (also the only shadow on Low graphics). */
   private readonly blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.55 });
+  private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: BLOB_LOW });
+  /** The heli's ground shadow: lighter and wider the higher it flies, apart from its sun shadow. */
+  private readonly airBlobMat = new THREE.MeshBasicMaterial({ map: this.blobMat.map, transparent: true, depthWrite: false, opacity: BLOB_LOW * 0.5 });
   private readonly wreckMat = toonMat({ color: '#3a3430' });
   private readonly blurMat = new THREE.MeshBasicMaterial({ color: '#1d2026', transparent: true, opacity: 0.16, depthWrite: false });
   // Commander ability effects: Rush's shield bubble and Ghost's spotting pulse ring.
@@ -297,6 +304,11 @@ export class WarScene {
     if (this.treeLines) this.treeLines.visible = high;
     this.furniture?.setOutlines(high);
     this.sun.castShadow = high;
+    // With sun shadows on, the contact blob only grounds the tracks, so the two never stack into one
+    // dark patch; on Low it is the only shadow, so it carries more.
+    this.blobMat.opacity = high ? BLOB_HIGH : BLOB_LOW;
+    WALL_BOUNCE.value = high ? WALL_BOUNCE_HIGH : WALL_BOUNCE_LOW;
+    this.airBlobMat.opacity = (high ? BLOB_HIGH : BLOB_LOW) * 0.5;
     this.fx.budget = high ? 1 : 0.45;
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) { const m = o.material as THREE.Material; m.needsUpdate = true; } });
   }
@@ -372,6 +384,7 @@ export class WarScene {
     this.buildings.reset(hp, dir);
     this.buildings.mesh.castShadow = true;
     group.add(this.buildings.mesh);
+    group.add(groundingMesh(map.buildings));
     this.props = new PropsView(map.buildings);
     this.props.setOutlines(this.high);
     this.props.onDebris = (x, y, kind) => this.propDebris(x, y, kind);
@@ -533,7 +546,12 @@ export class WarScene {
     const yOff = -model.lift * (UNIT_SCALE - 1);
     const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
     const r = stats(v.type).radius;
-    blob.scale.set(r * 2.6, 1, r * 1.9);
+    if (v.type === 'heli') {
+      // Altitude-dependent: at flight height the footprint spreads and fades.
+      const k = (stats('heli').altitude ?? 14) / 14;
+      blob.material = this.airBlobMat;
+      blob.scale.set(r * 2.6 * (1 + 0.5 * k), 1, r * 2.6 * (1 + 0.5 * k));
+    } else blob.scale.set(r * 2.6, 1, r * 1.9);
     blob.position.y = (0.08 - yOff) / UNIT_SCALE;
     blob.renderOrder = 1;
     group.add(blob);

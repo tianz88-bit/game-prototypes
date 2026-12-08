@@ -7,32 +7,67 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-/** Three-step light ramp shared by every toon material. */
-export const RAMP = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([96, 96, 96, 255, 176, 176, 176, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
-  t.minFilter = THREE.NearestFilter;
-  t.magFilter = THREE.NearestFilter;
+/**
+ * A three-band light ramp with soft steps (lighting pass, 8 Dec 2026): the bands stay where the old
+ * three-texel ramps put them (thirds of three.js's dot(N,L)*0.5+0.5), but each step blends over a
+ * short width with linear filtering, so curved parts shade in bands without hard pixel stairs.
+ */
+function softRamp(levels: [number, number, number], soft = 0.035): THREE.DataTexture {
+  const N = 64, px = new Uint8Array(N * 4);
+  const step = (x: number, e: number) => Math.min(1, Math.max(0, (x - e + soft) / (2 * soft)));
+  for (let i = 0; i < N; i++) {
+    const x = (i + 0.5) / N;
+    const a = step(x, 1 / 3), b = step(x, 2 / 3);
+    const v = Math.round(levels[0] + (levels[1] - levels[0]) * a + (levels[2] - levels[1]) * b);
+    px.set([v, v, v, 255], i * 4);
+  }
+  const t = new THREE.DataTexture(px, N, 1, THREE.RGBAFormat);
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
   t.needsUpdate = true;
   return t;
-})();
+}
+
+/** Unit ramp: distinct undercarriage, side and roof values. */
+export const RAMP = softRamp([96, 176, 255]);
 
 /** Flatter ramp for the world (ground, buildings, props, trees): less light-to-shadow contrast,
  *  so the units, lit with the full RAMP, are the punchiest things on screen. */
-export const ENV_RAMP = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([150, 150, 150, 255, 200, 200, 200, 255, 238, 238, 238, 255]), 3, 1, THREE.RGBAFormat);
-  t.minFilter = THREE.NearestFilter;
-  t.magFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  t.needsUpdate = true;
-  return t;
-})();
+export const ENV_RAMP = softRamp([150, 200, 238]);
 
 export function toonMat(o: { color?: THREE.ColorRepresentation; vertexColors?: boolean; map?: THREE.Texture; transparent?: boolean; opacity?: number; env?: boolean } = {}) {
-  return new THREE.MeshToonMaterial({
+  const m = new THREE.MeshToonMaterial({
     color: o.color ?? '#ffffff', vertexColors: o.vertexColors ?? false, map: o.map ?? null, gradientMap: o.env ? ENV_RAMP : RAMP,
     transparent: o.transparent ?? false, opacity: o.opacity ?? 1,
   });
+  if (o.env) { m.onBeforeCompile = wallBounce; m.customProgramCacheKey = () => 'bounce'; }
+  return m;
+}
+
+/** Share of the surface colour added back onto vertical faces (see wallBounce). Shared by every
+ *  world material; set per graphics quality (WarScene.setQuality). */
+export const WALL_BOUNCE = { value: 0.42 };
+/** Bounce strength with sun shadows on (High) and off (Low: walls facing away from the sun are not
+ *  shadowed there, so they already sit close to their roofs and need none). */
+export const WALL_BOUNCE_HIGH = 0.42, WALL_BOUNCE_LOW = 0;
+
+/**
+ * Bounce light for the world (lighting pass, 8 Dec 2026): vertical faces pick up light reflected off
+ * the pale streets, so a shaded facade sits close to its sunlit roof (codex's direction: roof about
+ * 20% brighter on screen than its shaded facade) instead of dropping to near-black. Roofs, ground
+ * and cast shadows on the ground are unchanged, so shadows still read; units don't get it, so they
+ * keep their stronger roof, side and undercarriage separation. Chain it after any other hook.
+ */
+export function wallBounce(sh: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) {
+  sh.uniforms.uWallBounce = WALL_BOUNCE;
+  sh.fragmentShader = 'uniform float uWallBounce;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+    {
+      vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+      float wall = 1.0 - abs(dot(normal, upView));
+      outgoingLight += diffuseColor.rgb * wall * uWallBounce;
+    }
+    #include <opaque_fragment>`);
 }
 
 // Muted-diorama palette: the world sits in a narrow, low-saturation, mid-to-light range, and only
@@ -145,3 +180,22 @@ export const ball = (r: number, ws = 10, hs = 7) => new THREE.SphereGeometry(r, 
 export const tubeX = (r: number, len: number, seg = 8): THREE.BufferGeometry => cyl(r, r, len, seg).rotateZ(Math.PI / 2);
 /** Cylinder lying along z (wheels). */
 export const wheelZ = (r: number, w: number, seg = 10): THREE.BufferGeometry => cyl(r, r, w, seg).rotateX(Math.PI / 2);
+
+/**
+ * Broad bevel highlight for units (lighting pass, 8 Dec 2026): faces turning away from the camera
+ * but toward the sun pick up a soft lift, so turret domes and hull edges read as rounded shapes
+ * from above. One extra term in the toon shader; no textures, no extra draw calls.
+ */
+export function withBevel<M extends THREE.MeshToonMaterial>(m: M, k = 0.4): M {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      #if NUM_DIR_LIGHTS > 0
+        float bevelEdge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0);
+        float bevelSun = clamp(dot(normal, directionalLights[0].direction), 0.0, 1.0);
+        outgoingLight += diffuseColor.rgb * bevelEdge * bevelSun * ${k.toFixed(3)};
+      #endif
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `bevel${k}`;
+  return m;
+}
