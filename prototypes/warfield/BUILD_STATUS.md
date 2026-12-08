@@ -1,4 +1,12 @@
 ## Current milestone
+Latest (8 Dec 2026, newest): codex's full VFX batch (cdde0d29, commits 479883f and ef25a18).
+Directional cannon muzzle forks and smoke; a separate cannon-on-armour contact (bright double
+core, uneven spikes, 7-10 sparks); distinct flight meshes for all 11 rounds (src/render/rounds.ts),
+including finned missiles, infantry rifle tracers and timed Javelin smoke. The sim's boom event
+gains an optional `armorAngle` (rendering only; no damage or balance change). Procedural, so no
+new art. Checked in an offline battle on High and Low: armour and ground hits render, no console
+errors. Rounds in flight were not caught in stills under the software renderer.
+
 Latest (8 Dec 2026, newest): codex's shell impact effect (5293e48a). Ground cannon hits now play
 a painted flash-and-smoke card (fx-shell-impact.png from R2), a short expanding pressure ring,
 7 sparks and 3 chips, plus a scorch mark. Air bursts and other weapons keep the old puff

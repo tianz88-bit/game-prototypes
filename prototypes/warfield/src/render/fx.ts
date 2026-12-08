@@ -49,6 +49,15 @@ export interface PuffOpts {
 const MAX_PUFFS = 900;
 const UP = new THREE.Vector3(0, 1, 0);
 const FLASH_END = new THREE.Color('#ff9b3b');
+interface Streak {
+  direction: THREE.Vector3;
+  rotation: THREE.Quaternion;
+  length: number;
+  travel: number;
+  life: number;
+}
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const rand = THREE.MathUtils.randFloat;
 const MAX_FLASH = 64;
 const MAX_SCORCH = 96;
 
@@ -71,7 +80,7 @@ export class Fx {
   budget = 1;
 
   private readonly flashes: THREE.InstancedMesh;
-  private flashList: { x: number; y: number; z: number; age: number; size: number; col: THREE.Color }[] = [];
+  private flashList: { x: number; y: number; z: number; age: number; size: number; col: THREE.Color; streak?: Streak }[] = [];
   private readonly scorch: THREE.InstancedMesh;
   private scorchNext = 0;
 
@@ -139,6 +148,43 @@ export class Fx {
     this.flashList.push({ x, y, z, age: 0, size, col: new THREE.Color(col) });
   }
 
+  private streak(x: number, y: number, z: number, angle: number, lift: number,
+    length: number, width: number, travel: number, life: number, color: THREE.ColorRepresentation) {
+    const direction = new THREE.Vector3(Math.cos(angle), lift, Math.sin(angle)).normalize();
+    const rotation = new THREE.Quaternion().setFromUnitVectors(X_AXIS, direction);
+    if (this.flashList.length >= MAX_FLASH) this.flashList.shift();
+    this.flashList.push({ x, y, z, age: 0, size: width, col: new THREE.Color(color),
+      streak: { direction, rotation, length, travel, life } });
+  }
+
+  cannonMuzzle(x: number, y: number, z: number, dx: number, dz: number, size: number) {
+    const axis = Math.atan2(dz, dx);
+    this.streak(x, y, z, axis, 0.02, size * rand(1.9, 2.4), size * 0.46, 0, 0.095, '#fff9cd');
+    for (const side of [-1, 1]) {
+      const angle = axis + side * rand(0.32, 0.7);
+      this.streak(x, y, z, angle, rand(0.04, 0.2), size * rand(0.85, 1.55),
+        size * 0.23, 0.4, rand(0.055, 0.095), '#ffc56e');
+      this.puff(x, y, z, Math.cos(angle) * 8, 1.2, Math.sin(angle) * 8,
+        { col: '#d3c9b9', life: rand(0.23, 0.36), s0: 0.22, s1: rand(0.65, 1.05), drag: 4 });
+    }
+  }
+
+  armorHit(x: number, y: number, z: number, angle: number) {
+    this.flash(x, y, z, 2.4, '#fffcdf');
+    // Two unequal blades make a readable angular contact star at phone scale.
+    for (const side of [-1, 1]) {
+      this.streak(x, y, z, angle + side * rand(0.52, 0.85), rand(0.2, 0.6),
+        rand(1.65, 2.45), 0.38, 0.3, rand(0.10, 0.16), '#fff6c9');
+    }
+    const sparks = THREE.MathUtils.randInt(7, 10);
+    for (let i = 0; i < sparks; i++) {
+      this.streak(x, y, z, angle + rand(-1.18, 1.18), rand(0.12, 0.75),
+        rand(0.85, 1.55), rand(0.16, 0.25), rand(3.3, 6.5), rand(0.18, 0.34), '#fff1b2');
+    }
+    this.puff(x, y, z, Math.cos(angle) * 1.3, 1.4, Math.sin(angle) * 1.3,
+      { col: '#938b7e', life: 0.32, s0: 0.25, s1: 0.74, drag: 2 });
+  }
+
   scorchAt(x: number, z: number, r: number) {
     const i = this.scorchNext;
     this.scorchNext = (this.scorchNext + 1) % MAX_SCORCH;
@@ -193,11 +239,19 @@ export class Fx {
     this.aP.needsUpdate = true;
 
     let f = 0;
-    this.flashList = this.flashList.filter((fl) => (fl.age += dt) < 0.12);
+    this.flashList = this.flashList.filter((fl) => (fl.age += dt) < (fl.streak?.life ?? 0.12));
     for (const fl of this.flashList) {
-      const t = fl.age / 0.12;
-      const sc = (0.35 + t * 0.65) * fl.size * (1 - t * 0.5);
-      this.m.compose(this.v.set(fl.x, fl.y, fl.z), this.q.setFromAxisAngle(this.s.set(0.3, 1, 0.2).normalize(), fl.age * 40 + fl.x), this.s.set(sc, sc, sc));
+      const t = fl.age / (fl.streak?.life ?? 0.12);
+      if (fl.streak) {
+        const { length, travel, direction, rotation } = fl.streak;
+        const extent = length * (1 - t * t);
+        this.v.set(fl.x, fl.y, fl.z).addScaledVector(direction, extent + travel * t * (2 - t));
+        const width = fl.size * (1 - t);
+        this.m.compose(this.v, rotation, this.s.set(extent, width, width));
+      } else {
+        const sc = (0.35 + t * 0.65) * fl.size * (1 - t * 0.5);
+        this.m.compose(this.v.set(fl.x, fl.y, fl.z), this.q.setFromAxisAngle(this.s.set(0.3, 1, 0.2).normalize(), fl.age * 40 + fl.x), this.s.set(sc, sc, sc));
+      }
       this.flashes.setMatrixAt(f, this.m);
       this.flashes.setColorAt(f, this.c.copy(fl.col).lerp(FLASH_END, t));
       f++;

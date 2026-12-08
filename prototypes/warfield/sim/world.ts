@@ -153,7 +153,7 @@ export type WorldEvent =
   | { k: 'squad'; side: Side; x: number; y: number }
   | { k: 'swap'; player: number; v: number; x: number; y: number }
   | { k: 'smoke'; side: Side; x: number; y: number }
-  | { k: 'boom'; x: number; y: number; size: number; air: boolean; cannon?: true }
+  | { k: 'boom'; x: number; y: number; size: number; air: boolean; cannon?: true; armorAngle?: number }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
   | { k: 'bhit'; id: number; hp: number }
   | { k: 'collapse'; id: number; dir: number }
@@ -896,7 +896,8 @@ export class World {
       }
     }
     const air = !!v && v.type === 'heli';
-    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air, ...(s.weapon === 'cannon' ? { cannon: true as const } : {}) });
+    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air, ...(s.weapon === 'cannon' ? { cannon: true as const } : {}),
+      ...(s.weapon === 'cannon' && v && !air ? { armorAngle: Math.atan2(y - v.y, x - v.x) } : {}) });
   }
 
   /** Damage a vehicle. (dx, dy) is the direction the hit travels: ground vehicles take less from
