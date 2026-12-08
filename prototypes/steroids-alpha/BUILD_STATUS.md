@@ -1,6 +1,6 @@
 ## Current milestone
 
-Shop and UI pass (owner, 8 December 2026): the Hangar is three tabs (SHIPS, STYLE, EXTRAS) with sub-chips, credits and an earn hint top right, clearer prices, and a phone layout with stats beside the ship. Your first new ship costs 500 credits (was 1500). The RIG REVIEW button is gone from the Hangar (?rigReview=1 still works). What's new card refreshed. See HANDOFF 2026-12-08.
+Shop and UI pass (owner, 8 December 2026): the Hangar is three tabs (SHIPS, STYLE, EXTRAS) with sub-chips, credits and an earn hint top right, clearer prices, and a phone layout with stats beside the ship. Your first new ship costs 500 credits (was 1500). The RIG REVIEW button is gone from the Hangar (?rigReview=1 still works). What's new card refreshed. See HANDOFF 2026-12-08. Follow-up the same day: emblem cards (flames, shields, kill FX, badges, names, extras) are tall with a big emblem when the screen has room; lesson 2 names the white diamond.
 
 Lawless bot threat (owner, 7 December 2026): Lawless bots sharpen as the strongest pilot levels up, and once that pilot evolves, 3 of the 4 bots gang up on it from different sides; they ease back to ordinary over about 15 s when that pilot is gone. See HANDOFF 2026-12-07.
 
@@ -112,12 +112,11 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
-- Shop pass verified in headless Chromium (desktop 1280x720 and phone landscape) and by scripts/test-steroids-shop.mjs; not tried on a real phone. Flames and badges cards are still small on desktop (pre-existing).
+- Shop pass verified in headless Chromium (desktop 1280x720 and phone landscape) and by scripts/test-steroids-shop.mjs; not tried on a real phone. Emblem cards were checked at 1280x720 and iPhone 13 landscape in headless Chromium.
 - Credit pacing comes from scripted pilots: a good 3-4 minute run banks about 200-450 credits.
 - Bot threat was measured headless only (scripts/measure-steroids-bot-threat.mjs, 8 seeds x 2 min, sharp bot brain as the pilot): level 3 and level 10 fighters take about 15-25% more damage with it on and rarely die; an evolved level 15 pilot goes from 0 to about 4.4 deaths a minute. In the browser, the Lawless room loaded with 4 bots and no console errors; the gang-up was not watched in a browser.
 - Netcode smoothing was measured locally with emulated jitter (8% of messages 60-150 ms late): nearby other ships froze or jumped in about 1 of 9 frames with the old settings and none with the new ones, on two seeds. Real-phone feel and the new lead marker position were not checked by hand; read GET /netstats after the next playtest.
 - Hit feel was checked in a headless browser (lesson 2 drone): landed hits, hull hits, the white ship flash and the kill all registered on the client and the impact burst and diamond pop were seen in a screenshot; no console errors. Nobody has felt the lag compensation on a real phone network or listened to the new sounds on speakers yet.
-- Lesson 2 text still says "yellow lead marker"; the marker is now a white diamond (Codex HUD).
 
 - Tutorial v2 was checked in headless browsers by scripted success for each lesson (teleports and forced kills), plus real key input for the mine counter and card pick. Nobody has played the lessons by hand yet, so difficulty (ring angle, missile distance 560) is unproven.
 - Tutorial pilots never die (the local room keeps hull at 1); lesson 5 restarts the moment below 25% hull.
@@ -138,4 +137,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Codex visual polish pass on the new Hangar tabs. Then playtest: watch whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.
+Owner review of the Three.js hangar crane preview (branch ccr-9c88eb84-gwiuel, ?crane=1; not on main). Then playtest: whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.

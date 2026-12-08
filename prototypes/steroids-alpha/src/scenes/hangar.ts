@@ -155,7 +155,12 @@ export class HangarScene extends Phaser.Scene {
     const visualTab = shipTab || (openTab === 1 && openSub[1] === 0);
     const cols = Math.min(4, Math.max(1, items.length));
     const cw = Math.min(shipTab ? 270 : 250, (w - 40 - gap * (cols - 1)) / cols);
-    const ch = shipTab ? Math.min(430, h - contentTop - 44) : visualTab ? Math.min(270, h - contentTop - 54) : Math.min(84, (h - contentTop - 50) / 2 - gap);
+    // Emblem cards (flames, shields, kill FX, badges, names, extras) grow into tall cards with a big emblem
+    // when the screen has room for every row; short screens keep the compact strip.
+    const rows = Math.ceil(items.length / cols);
+    const tallRoom = (h - contentTop - 54) / rows - gap * (rows - 1);
+    const tall = !visualTab && tallRoom >= 150 && cw >= 150;
+    const ch = shipTab ? Math.min(430, h - contentTop - 44) : visualTab ? Math.min(270, h - contentTop - 54) : tall ? Math.min(230, tallRoom) : Math.min(84, (h - contentTop - 50) / 2 - gap);
     const top = contentTop;
     const left = (w - (cw * cols + gap * (cols - 1))) / 2;
     this.cards = [];
@@ -185,12 +190,14 @@ export class HangarScene extends Phaser.Scene {
           shipPreview(this, chassis, palette, x, y-ch/2+(ch-60)/2+6, cw-36, ch-76, { spin: true, relative: shipTab });
           if (u.palette) u.palette.forEach((p,i)=>{g.fillStyle(p,1);g.fillRoundedRect(x-26+i*18,y+ch/2-63,14,5,1);});
         }
+        else if (tall) drawUnlockEmblem(g,u,x,y-ch/2+(ch-60)/2+6,Math.min(cw-70,ch-100,112));
         else drawUnlockEmblem(g,u,x-cw/2+(cw<175?25:32),y,Math.min(cw<175?36:48,ch-18));
         const price = this.priceOf(u);
         const status = equipped ? (u.slot === 'ship' ? 'FLYING' : 'EQUIPPED') : armed ? 'Tap again to buy' : owned ? (u.slot === 'qol' ? 'OWNED · tap to view' : u.slot === 'ship' ? 'OWNED · tap to fly' : 'OWNED · tap to wear') : price === 0 ? 'FREE (old tint)' : this.priceLine(u, price);
-        const small = cw < (visualTab ? 160 : 210);
-        text(this, visualTab ? x-cw/2+14 : x-cw/2+(cw<175?50:64), visualTab ? y+ch/2-38 : y-10, u.name, small ? 11 : 15, '#e8f0ff').setOrigin(0, 0.5);
-        text(this, visualTab ? x-cw/2+14 : x-cw/2+(cw<175?50:64), visualTab ? y+ch/2-17 : y+11, status, cw<175 ? 9 : small ? 10 : 12, equipped || armed ? '#eff5f8' : metal.muted).setOrigin(0, 0.5);
+        const below = visualTab || tall;
+        const small = cw < (below ? 160 : 210);
+        text(this, below ? x-cw/2+14 : x-cw/2+(cw<175?50:64), below ? y+ch/2-38 : y-10, u.name, small ? 11 : 15, '#e8f0ff').setOrigin(0, 0.5);
+        text(this, below ? x-cw/2+14 : x-cw/2+(cw<175?50:64), below ? y+ch/2-17 : y+11, status, cw<175 ? 9 : small ? 10 : 12, equipped || armed ? '#eff5f8' : metal.muted).setOrigin(0, 0.5);
         this.cards.push({ u, x, y, w: cw, h: ch });
       }
     });
