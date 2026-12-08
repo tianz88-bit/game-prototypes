@@ -26,7 +26,7 @@ import { groundingMesh } from './grounding';
 import { build } from './kit';
 import { mergeKit } from './kitGeo';
 import { TEAM, creepModel, vehicleModel } from './models';
-import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, WALL_BOUNCE, WALL_BOUNCE_HIGH, WALL_BOUNCE_LOW, withBevel, withSmoothNormals } from './toon';
+import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, WALL_BOUNCE, WALL_BOUNCE_HIGH, WALL_BOUNCE_LOW, edgeRimMat, withBevel, withSmoothNormals } from './toon';
 
 export const SIDE_COL: Record<Side, string> = { 1: '#3d7fe0', 2: '#e0483d' };
 const NEUTRAL = '#ececec';
@@ -43,6 +43,9 @@ const SUN_DIR = new THREE.Vector3(-60, 86, -40).normalize();
 const FX = TUNE.fx;
 /** Contact-shadow strength with and without sun shadows. */
 const BLOB_HIGH = 0.38, BLOB_LOW = 0.55;
+/** Vehicle edge highlight: colour, and width past the dark outline (model metres; about one CSS
+ *  pixel at phone scale). */
+const EDGE_RIM = '#d9d5ca', EDGE_RIM_PX = 0.12;
 
 interface VehicleMesh {
   group: THREE.Group; body: THREE.Group; turret: THREE.Group; spin: THREE.Object3D | null; blur: THREE.Mesh | null;
@@ -159,8 +162,18 @@ export class WarScene {
   private high = true;
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private readonly unitMat = withBevel(toonMat({ vertexColors: true }));
-  private readonly unitLine = outlineMat('#121418', 0.15);
+  private readonly unitMat = stencilWrite(withBevel(toonMat({ vertexColors: true })), 2);
+  private readonly unitLine = stencilWrite(outlineMat('#121418', 0.15), 2);
+  /** Light hairline outside the dark outline on each vehicle's shaded side (not on your own: the
+   *  lime band does that job there). */
+  private readonly unitRim = (() => {
+    // Drawn after every vehicle (renderOrder) and only where none drew (stencil still 0), so the
+    // shells of overlapping parts never show as light lines across a hull.
+    const m = edgeRimMat(EDGE_RIM, 0.15 + EDGE_RIM_PX, SUN_DIR);
+    m.stencilWrite = true; m.stencilRef = 0; m.stencilFunc = THREE.EqualStencilFunc;
+    m.stencilZPass = THREE.KeepStencilOp; m.stencilFail = THREE.KeepStencilOp; m.stencilZFail = THREE.KeepStencilOp;
+    return m;
+  })();
   /**
    * Your own vehicle: a lime band around its outer silhouette only (owner, 6 Dec 2026). Your
    * vehicle's body and dark outlines write 1 to the stencil buffer; the lime shell, thicker and drawn
@@ -324,7 +337,7 @@ export class WarScene {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
         const mat = o.material as THREE.Material;
-        if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.meBody && mat !== this.meDark && mat !== this.meLime && mat !== this.water) mat.dispose();
+        if (mat !== this.unitMat && mat !== this.unitLine && mat !== this.meBody && mat !== this.meDark && mat !== this.meLime && mat !== this.unitRim && mat !== this.water) mat.dispose();
       });
       this.buildings?.dispose();
       this.props?.dispose();
@@ -558,7 +571,9 @@ export class WarScene {
     const add = (geo: THREE.BufferGeometry, parent: THREE.Object3D) => {
       const m = new THREE.Mesh(geo, this.unitMat);
       m.castShadow = true;
-      m.add(new THREE.Mesh(geo, this.unitLine));
+      const rim = new THREE.Mesh(geo, this.unitRim);
+      rim.renderOrder = 5;
+      m.add(new THREE.Mesh(geo, this.unitLine), rim);
       parent.add(m);
       return m;
     };
@@ -1056,6 +1071,7 @@ export class WarScene {
         if (m.material === this.meLime) lime.push(m);
         else if (m.material === this.meBody) m.material = this.unitMat;
         else if (m.material === this.meDark) m.material = this.unitLine;
+        else if (m.material === this.unitRim) m.visible = true;
       });
       for (const o of lime) o.removeFromParent();
     };
@@ -1069,6 +1085,7 @@ export class WarScene {
       if (!m.isMesh) return;
       if (m.material === this.unitMat) { m.material = this.meBody; bodies.push(m); }
       else if (m.material === this.unitLine) m.material = this.meDark;
+      else if (m.material === this.unitRim) m.visible = false;
     });
     for (const m of bodies) {
       const shell = new THREE.Mesh(m.geometry, this.meLime);
@@ -1353,8 +1370,8 @@ export class WarScene {
 }
 
 /** A copy of a material that also writes 1 to the stencil buffer where it draws (your vehicle). */
-function stencilWrite<T extends THREE.Material>(m: T): T {
-  m.stencilWrite = true; m.stencilRef = 1; m.stencilFunc = THREE.AlwaysStencilFunc;
+function stencilWrite<T extends THREE.Material>(m: T, ref = 1): T {
+  m.stencilWrite = true; m.stencilRef = ref; m.stencilFunc = THREE.AlwaysStencilFunc;
   m.stencilZPass = THREE.ReplaceStencilOp;
   return m;
 }
