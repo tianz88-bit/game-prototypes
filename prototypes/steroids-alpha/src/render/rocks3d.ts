@@ -39,7 +39,7 @@ export function rocks3dAvailable(scene: Phaser.Scene): boolean {
 
 // --- Shared GPU state: one Three renderer per GL context, shared materials and models --------------
 const renderers = new WeakMap<WebGL2RenderingContext, THREE.WebGLRenderer>();
-function threeFor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+export function threeFor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   let t = renderers.get(gl);
   if (!t) {
     t = new THREE.WebGLRenderer({ canvas, context: gl });

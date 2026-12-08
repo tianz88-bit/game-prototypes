@@ -4,6 +4,7 @@ import { chassisStats } from '../../sim/chassis';
 import { TUNE } from '../../sim/tune';
 import { combatKey } from '../render/combatSprites';
 import { shipPreview } from '../render/shipPreview';
+import { menuLight, menuLightAvailable } from '../render/menuLight';
 import { PALETTES } from '../render/palette';
 // Main menu: name, clan, loadout and a two-step destination choice through the Warp stellar map.
 import Phaser from 'phaser';
@@ -23,6 +24,7 @@ import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
 import { drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
+import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
 import { isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
 
@@ -97,8 +99,11 @@ export class MenuScene extends Phaser.Scene {
   settingsTabs:{id:'clan'|'controls'|'sound';x:number;y:number;w:number;h:number}[]=[];
   settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
+  /** Crane study (?crane=1, preview only). */
+  crane:HangarCrane3D|null=null;
   private warpPulse!: Phaser.GameObjects.Graphics;
   private updateHangar: (time:number)=>void = ()=>{};
+  private updateLight: (time:number)=>void = ()=>{};
   private pressGraphic!: Phaser.GameObjects.Graphics;
   private landingPress: { button: MenuRect; started: number; action: () => void } | null = null;
   shareBox:{x:number;y:number;size:number}|null=null;
@@ -128,6 +133,8 @@ export class MenuScene extends Phaser.Scene {
       intents.copyZone = null;
       this.stellarMap?.destroy();
       this.stellarMap = null;
+      this.crane?.destroy();
+      this.crane = null;
     });
     nameField().onkeydown = (e) => {
       if (e.key !== 'Enter') return;
@@ -185,7 +192,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private layout():void{
-    this.stellarMap?.destroy();this.stellarMap=null;
+    this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
     this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
@@ -211,6 +218,8 @@ export class MenuScene extends Phaser.Scene {
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
     this.heroPreview=shipPreview(this,chassis,palette,hero.x,hero.y,fighterSize,fighterSize,{spin:true});
+    this.updateLight=menuLightAvailable()?menuLight(this,w,h,hero,chassis,palette,fighterSize,hangarCraneAvailable(this)):()=>{};
+    if(hangarCraneAvailable(this)){const padW=Math.min(hero.w*.84,hero.h*1.32);this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));}
     text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
     if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
     this.hangarButton=l.hangar;
@@ -354,7 +363,7 @@ export class MenuScene extends Phaser.Scene {
   update(time: number): void {
     intents.consume('shop');intents.consume('board');
     if(menuScreenLeaving(this)){intents.drainTaps();return;}
-    if(!this.utility&&!this.mapOpen)this.updateHangar(time);
+    if(!this.utility&&!this.mapOpen){this.updateHangar(time);this.updateLight(time);}
     if(this.landingPress){
       const {button,started,action}=this.landingPress;
       const progress=(time-started)/115;
