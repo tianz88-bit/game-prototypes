@@ -1,4 +1,8 @@
 ## Current milestone
+Latest (8 Dec 2026, latest): colour match to codex's city mockup (city-palettes.png, left
+intersection; brief d5c1cbca). Asphalt, embankment/sidewalk concrete, roofs and shaded facades
+now match the mockup's rendered tones within a few levels, measured on final pixels.
+
 Latest (8 Dec 2026, later): lighting pass from codex's direction (7c3f98ed). Sun lowered to
 about 50 degrees from the upper left, soft three-band toon ramps, wall bounce light so a shaded
 facade sits about 20% below its sunlit roof (was about 2x darker), turret/hull bevel highlights,
@@ -123,11 +127,17 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Colour match (8 Dec 2026, codex d5c1cbca): groundTex.ts TONE multiplies ground colours per
+  decor colour (asphalt x(1.42, 1.46, 1.68); embankment '#8f8a7c' x(2.09, 2.19, 2.61) to sidewalk
+  concrete). buildings.ts ROOF '#c7c5c4' replaces the kit's greenish roof grey (Old Town keeps its
+  warm roofs). streets.ts sidewalks lerp 0.9 toward concrete (were 0.55, so suburban ones read
+  green). toon.ts wall bounce 0.38 (was 0.42) with a warm tint (1.1, 1.0, 0.84).
+
 - Lighting pass (8 Dec 2026, codex 7c3f98ed): SUN_DIR (-60, 86, -40), about 50 degrees, upper
   left on screen. toon.ts: softRamp() builds RAMP and ENV_RAMP as 64-texel linear ramps keeping
   the same three bands with soft steps; withBevel() adds a sun-facing edge lift to the unit
   materials; wallBounce() adds a bounce term to vertical faces of every world material (shared
-  uniform WALL_BOUNCE: 0.42 on High, 0 on Low). grounding.ts: one merged mesh of soft dark rims
+  uniform WALL_BOUNCE: 0.42 on High, 0 on Low; now 0.38, see colour match). grounding.ts: one merged mesh of soft dark rims
   (2.4 m, opacity 0.26) round every standing building, not ruins. Contact blobs 0.38 with sun
   shadows, 0.55 without; the heli's blob is 1.5x wider at half opacity.
 
@@ -721,6 +731,12 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- Colour match measured, not eyeballed: a temporary URL probe painted one material magenta to
+  mask its pixels, then medians of sunlit pixels were compared with patches from the mockup.
+  Result (mockup -> game): asphalt #959697 -> #959698, sidewalk #beb8b1 -> #c0bab1, roof #cac3bb
+  -> #c9c2b9, shaded facade #8e8c86 -> #8c8b84. Multipliers are linear, applied after the decor
+  colours, so the sim's colour keys (and the texture lookup by colour) are unchanged.
+
 - Lighting (8 Dec 2026): measured, not guessed. Before: roof 177, shaded facade 84 (sRGB grey).
   After: roof 177, facade 147 on both High and Low (codex target: roof about 20% brighter). The
   bounce lifts only vertical faces, so ground shadows keep their contrast; units don't get it,
@@ -971,6 +987,12 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Block sidewalks are mostly hidden under building footprints in the current maps, so the
+  mockup's wide sidewalk rings around blocks don't appear; that's a layout difference, not colour.
+- Downtown's tall towers shade most of its streets, so it reads darker than the mockup's
+  low-rise intersection even with matched materials.
+- Vehicle edge highlight (second half of d5c1cbca) not done yet.
+
 - Lighting: the masked edge highlight where a vehicle silhouette merges into asphalt, and road and
   sidewalk tone matching to the mockup, are not done (need the reference images).
 

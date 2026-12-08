@@ -32,7 +32,8 @@ export function streetMeshes(layout: GameMap['layout']): THREE.Mesh[] {
   const walk = new THREE.Color();
   for (const b of layout.blocks) {
     const lot = mute(b.color);
-    walk.set(lot).lerp(new THREE.Color(WALK), 0.55);
+    // Sidewalks read as concrete, only faintly tinted by their lot (mockup match, 8 Dec 2026).
+    walk.set(lot).lerp(new THREE.Color(WALK), 0.9);
     blockParts.push(slab(b, KERB_TOP, KERB), slab(inset(b, 0.3), WALK_TOP, '#' + walk.getHexString()));
     if (b.x1 - b.x0 > WALK_W * 2 + 3 && b.y1 - b.y0 > WALK_W * 2 + 3) blockParts.push(slab(inset(b, WALK_W), LOT_TOP, lot));
   }

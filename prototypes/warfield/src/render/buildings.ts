@@ -77,6 +77,9 @@ const MIX: string[][] = [
   ['#ddd4c3', '#d3cbbd', '#cfd6cc', '#e0d3c4'],
   ['#b7b9b5', '#c3c4bf', '#a9aca9'],
 ];
+/** Roof tone, matched to codex's city mockup (left intersection: sunlit roof #cac3bb) on final
+ *  rendered pixels with the lighting pass on (8 Dec 2026). Replaces the kit's greenish roof grey. */
+const ROOF = '#c7c5c4';
 /** Old Town's warm roofs (sheet 24: "warm roofs and irregular setbacks unify the narrow streets"). */
 const WARM_ROOFS = ['#b49a86', '#a98f7c', '#bca592'];
 const FALL_SEC = 1.7;
@@ -139,8 +142,8 @@ export class BuildingsView {
       for (const pl of placed) {
         for (const p of pl.parts) {
           if (DECALS.has(p.label)) continue;
-          // The kit's wall role takes the district tone; Old Town's roofs are warm.
-          const c = p.c === PAL[0] ? wallHex : roofHex && p.c === PAL[1] ? roofHex : p.c;
+          // The kit's wall role takes the district tone; roofs are a warm cream (Old Town's warmer).
+          const c = p.c === PAL[0] ? wallHex : p.c === PAL[1] ? roofHex ?? ROOF : p.c;
           this.emit(b.id, b.district, { ...p, c }, pl);
         }
       }
