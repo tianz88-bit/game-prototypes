@@ -14,6 +14,7 @@ import { ENV_LINE, outlineMat, toonMat, wallBounce, withSmoothNormals } from './
 import { AWNING_CLOTH, BRICK_STACK, CONTAINER_PAINTS, GLASS_TOWER, PAL, build, clampParts, repaint, type Kind, type Part, type Shape } from './kit';
 import { rotXZ, unitGeo } from './kitGeo';
 import { FACADE, facadeAtlas, facadeShader } from './facades';
+import { ROOF_VARIANTS, roofShader } from './roofs';
 
 /** Unit box with its own 0..1 UVs on every face, flagged per vertex: aSide (a wall face, which
  *  takes a facade cell) and aFront (the +z face, the model's front, which may take a door). */
@@ -54,6 +55,8 @@ interface Chunk {
   base: THREE.Color;
   /** Atlas cell: district row, side column, front column (null = untextured). */
   cell: [number, number, number] | null;
+  /** Roof atlas cell for a roof part's up-facing faces: [district row, variant], or null. */
+  roof: [number, number] | null;
 }
 
 /** A kit model placed in the world: its parts, centre (world x, z) and yaw. */
@@ -139,12 +142,13 @@ export class BuildingsView {
       const placed = this.model(b, rng, keep, water);
       const wallHex = `#${wall.getHexString()}`;
       const roofHex = b.district === 2 ? pick(WARM_ROOFS) : null;
+      const roofCell: [number, number] = [b.district, Math.floor(rng() * ROOF_VARIANTS) % ROOF_VARIANTS];
       for (const pl of placed) {
         for (const p of pl.parts) {
           if (DECALS.has(p.label)) continue;
           // The kit's wall role takes the district tone; roofs are a warm cream (Old Town's warmer).
           const c = p.c === PAL[0] ? wallHex : p.c === PAL[1] ? roofHex ?? ROOF : p.c;
-          this.emit(b.id, b.district, { ...p, c }, pl);
+          this.emit(b.id, b.district, { ...p, c }, pl, p.c === PAL[1] ? roofCell : null);
         }
       }
       this.wallCol.push(wall.clone().lerp(new THREE.Color('#bdb7ac'), 0.45));
@@ -158,6 +162,8 @@ export class BuildingsView {
     this.slot = new Int32Array(Math.max(1, this.chunks.length));
     this.mat.onBeforeCompile = (sh) => { facadeShader(sh); wallBounce(sh); };
     this.mat.customProgramCacheKey = () => 'facade-bounce';
+    this.plainMat.onBeforeCompile = (sh) => { roofShader(sh); wallBounce(sh); };
+    this.plainMat.customProgramCacheKey = () => 'roof-bounce';
     SHAPES.forEach((shape, si) => {
       const ids = this.chunks.map((_, i) => i).filter((i) => this.chunks[i].s === si);
       ids.sort((a, b) => (this.chunks[b].py + this.chunks[b].sy / 2) - (this.chunks[a].py + this.chunks[a].sy / 2));
@@ -172,6 +178,10 @@ export class BuildingsView {
         });
         geo.setAttribute('aPlain', new THREE.InstancedBufferAttribute(plain, 1));
         geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 3));
+      } else {
+        const roof = new Float32Array(Math.max(1, ids.length) * 2).fill(-1);
+        ids.forEach((ci, k) => { const r = this.chunks[ci].roof; if (r) roof.set(r, k * 2); });
+        geo.setAttribute('aRoof', new THREE.InstancedBufferAttribute(roof, 2));
       }
       const mesh = new THREE.InstancedMesh(geo, shape === 'box' ? this.mat : this.plainMat, Math.max(1, ids.length));
       mesh.count = ids.length;
@@ -298,7 +308,7 @@ export class BuildingsView {
   }
 
   /** Split a part at bay and storey seams and add its chunks. */
-  private emit(id: number, district: number, p: Part, pl: Placed) {
+  private emit(id: number, district: number, p: Part, pl: Placed, roof: [number, number] | null = null) {
     const si = SHAPES.indexOf(p.t);
     if (si < 0) return;
     const base = new THREE.Color(p.c);
@@ -326,7 +336,7 @@ export class BuildingsView {
         sx: (p.w / nx) * (nx > 1 ? k : 1), sy: (p.h / ny) * (ny > 1 ? k : 1), sz: (p.d / nd) * (nd > 1 ? k : 1),
         px: pl.cx + lx, py: ly, pz: pl.cz + lz,
         ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, ty: pl.yaw,
-        base: base.clone().multiplyScalar(iy % 2 ? 0.98 : 1), cell,
+        base: base.clone().multiplyScalar(iy % 2 ? 0.98 : 1), cell, roof: box ? null : roof,
       });
     }
   }

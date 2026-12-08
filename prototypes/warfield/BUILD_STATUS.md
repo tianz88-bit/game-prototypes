@@ -1,4 +1,14 @@
 ## Current milestone
+Latest (8 Dec 2026, combat polish, owner requests): rail z-fighting fixed (ground layers now stack
+by overlap, 0.022 m apart, instead of 0.0006 m by draw index); a facing chevron ahead of every
+ground vehicle (front armour and fast direction); ground vehicles crush enemy infantry when moving
+faster than creeps.crushMinSpeed (1.5), with kill credit; infantry rifle 6 -> 8 damage and vsAir
+0.15 -> 0.6 (Javelins still never fire at helis); Javelin 300 -> 500 damage with its reload
+6 s -> 3.5 s; APC squad drop refill 45 s -> 30 s (owner's numbers, tune.json). Roof atlas
+(src/render/roofs.ts): roof parts' up-facing faces tile a per-district design, two variants per
+district, code-drawn until codex's tex-roof-<district>-<a|b> PNGs arrive (requested, d61524e2).
+Bot war: median vehicle life 26.7 s -> 24.2 s, deaths 45 -> 55.
+
 Latest (8 Dec 2026, newest): codex's full VFX batch (cdde0d29, commits 479883f and ef25a18).
 Directional cannon muzzle forks and smoke; a separate cannon-on-armour contact (bright double
 core, uneven spikes, 7-10 sparks); distinct flight meshes for all 11 rounds (src/render/rounds.ts),

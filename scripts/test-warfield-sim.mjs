@@ -880,6 +880,23 @@ test('sidegrades: an APC drops a squad of 4 for the nearest point, one squad ali
   assert.ok(w.events.some((e) => e.k === 'squad'));
 });
 
+test('crush: a moving ground vehicle runs over enemy infantry, not friends, and gets the kill', () => {
+  const w = new World(5); w.botsOn = false; w.fillBots();
+  const pt = w.map.points[2];
+  const a = armed(w, 1, 'tank', 1, pt.x - 20, pt.y);
+  w.waveIn = { 1: 1e9, 2: 1e9 };
+  w.creeps.clear();
+  const soldier = (id, side) => w.creeps.set(id, { id, side, x: a.v.x, y: a.v.y, hp: TUNE.creeps.hp, heading: 0, reload: 1e9, goal: -1, think: 1e9, moving: false, squad: 0, pin: -1, jav: 1e9 });
+  soldier(9001, 2); soldier(9002, 1);
+  a.v.speed = 0; w.step();
+  assert.ok(w.creeps.has(9001), 'a parked vehicle crushes nobody');
+  a.v.speed = TUNE.creeps.crushMinSpeed + 2; w.events.length = 0;
+  w.crushInfantry(a.v);
+  assert.ok(!w.creeps.has(9001), 'the enemy soldier is crushed');
+  assert.ok(w.creeps.has(9002), 'a friendly soldier is not');
+  assert.ok(w.events.some((e) => e.k === 'kill' && e.type === 'creep' && e.killer === a.p.id), 'kill credit');
+});
+
 test('sidegrades: bots use every sidegrade in a bot war', () => {
   const w = new World(23);
   w.fillBots();

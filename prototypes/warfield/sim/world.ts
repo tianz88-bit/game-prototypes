@@ -501,6 +501,7 @@ export class World {
       this.keepOut(v, v.side, st.radius);
       if (kx !== v.x) v.speed *= Math.pow(0.85, dt * 20);
       this.crushProps(v);
+      this.crushInfantry(v);
       v.vx = (v.x - ox) / dt;
       v.vy = (v.y - oy) / dt;
       v.turret = turnToward(v.turret, aimA, st.turretRate * dt);
@@ -568,6 +569,16 @@ export class World {
       else if (inRect(b, x, y) || (b.spill && inRect(b.spill, x, y, r))) return true;
     }
     return false;
+  }
+
+  /** A moving ground vehicle runs over enemy infantry in its path (owner, 8 Dec 2026). */
+  private crushInfantry(v: Vehicle) {
+    if (Math.abs(v.speed) < TUNE.creeps.crushMinSpeed) return;
+    const reach = v.st.radius + TUNE.creeps.radius;
+    for (const c of [...this.creeps.values()]) {
+      if (c.side === v.side) continue;
+      if ((c.x - v.x) ** 2 + (c.y - v.y) ** 2 < reach * reach) this.damageCreep(c, 999, v.id);
+    }
   }
 
   /** A ground vehicle driving into a car or fence flattens it (and loses a little speed). */
