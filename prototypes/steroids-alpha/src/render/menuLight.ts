@@ -1,6 +1,6 @@
-// Title lighting study (owner, 8 December 2026; preview only, behind ?lit=1). A warm key light falls from
-// the upper left onto the pad, the deck edges fall into deep navy, the Sparrow casts a long shadow, a
-// foreground girder frames the top and dust drifts in the beam. Render-only: no input, no gameplay state.
+// Title lighting (owner, 8 December 2026; default title). A warm key light falls from
+// the upper left onto the pad, the deck edges fall into deep navy, the Sparrow casts a long shadow and
+// dust drifts in the beam (the 3D hangar set adds the structure). Render-only: no input, no gameplay state.
 import Phaser from 'phaser';
 import type { MenuRect } from './landingLayout';
 import { shipPreview } from './shipPreview';
@@ -10,11 +10,6 @@ const BEAM_KEY = 'menu-light-beam';
 const NAVY = '#141c3a';
 const AMBER = [255, 176, 96] as const;
 const MOTES = 46;
-
-/** True when the lighting study is on (?lit=1). */
-export function menuLightAvailable(): boolean {
-  return new URLSearchParams(location.search).get('lit') === '1';
-}
 
 function canvasTexture(scene: Phaser.Scene, key: string, w: number, h: number): Phaser.Textures.CanvasTexture {
   if (scene.textures.exists(key)) scene.textures.remove(key);
@@ -63,23 +58,7 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   shadow.setDepth(-2.5).setAlpha(.62);
   shadow.each((child: Phaser.GameObjects.GameObject) => (child as Phaser.GameObjects.Image).setTintFill(0x050a1a));
 
-  // 4. Foreground girder: a dark truss cutting across the top-left corner, under the UI. With the 3D crane
-  // study on, the girder is a real 3D part instead and the light layers sit over the 3D deck parts.
-  if (!crane3d) {
-  const girder = scene.add.graphics().setDepth(-1);
-  const gw = Math.max(18, Math.min(42, h * .05)), ga = -.32, gx = 0, gy = h * .2;
-  const reach = Math.hypot(w, h);
-  girder.save();
-  girder.translateCanvas(gx, gy); girder.rotateCanvas(ga);
-  girder.fillStyle(0x05070f, .94).fillRect(-40, -gw / 2, reach, gw);
-  girder.fillStyle(0x1a2138, .9).fillRect(-40, gw / 2 - 3, reach, 3);
-  girder.lineStyle(Math.max(3, gw * .16), 0x05070f, .94);
-  for (let x = -40; x < reach; x += gw * 1.6) girder.lineBetween(x, gw / 2, x + gw * .8, gw / 2 + gw * .95);
-  girder.fillStyle(0x05070f, .94).fillRect(-40, gw / 2 + gw * .9, reach, gw * .35);
-  girder.restore();
-  }
-
-  // 5. Dust motes drifting slowly through the shaft (additive, static under reduced motion).
+  // 4. Dust motes drifting slowly through the shaft (additive, static under reduced motion).
   const dust = scene.add.graphics().setDepth(-.9).setBlendMode(Phaser.BlendModes.ADD);
   let seed = 7;
   const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;

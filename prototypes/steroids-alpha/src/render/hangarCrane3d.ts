@@ -1,20 +1,18 @@
-// Hangar crane study (owner, 8 December 2026; preview only, behind ?crane=1). An articulated overhead
+// Hangar crane and set on the title screen (owner, 8 December 2026). An articulated overhead
 // crane beside the title Sparrow runs an endless job list: two cargo cassettes share three slots (a bay
 // lift on the deck and two cradles on the pad), so each job moves one cassette into the empty slot, with
 // occasional inspection passes over the ship and rests at the park spot in between. Render-only: no input,
 // no gameplay state. Drawn in Three.js through a Phaser Extern on the shared WebGL2 context (as rocks3d).
-// Look: painted cel forms (toon bands, navy ink). Projection: top-down with an oblique lean (?tilt= to
-// compare) so each part shows its lower edge. ?lit=1 adds the lit hangar set: muted background palette,
-// gantry, launch track and hatch, loading bay, ore intake and supplies, under menuLight's key light.
+// Look: painted cel forms (toon bands, navy ink) in a muted background palette. Projection: top-down with
+// an oblique lean so each part shows its lower edge. Also builds the hangar set around it: gantry, launch
+// track and hatch, loading bay, ore intake and supplies, lit by menuLight's key light. Default title since
+// 8 December 2026 (owner); needs WebGL2, otherwise the title shows without it.
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { threeFor } from './rocks3d';
 import type { MenuRect } from './landingLayout';
 
 const COBALT = '#2f5fc4';
-const COBALT_DARK = '#1f3f88';
-const ORANGE = '#ef8a2b';
-const CREAM = '#f3e6c4';
 const CYAN = '#61e6f0';
 const STEEL = '#4f5f69';
 const INK = new THREE.Color('#0b1530');
@@ -26,17 +24,14 @@ const INK = new THREE.Color('#0b1530');
 const CYCLE = { speed: 95, lower: .55, grip: .35, lift: .5, scan: 2.6, rest: [1.2, 2.8], seed: 20261208 };
 /** Screen lift per unit of height: how much of each part's lower edge shows. */
 const LEAN = 0.5;
-/** Shadow offset per unit of height (screen right, screen down), matching the ship's contact shadow. */
-const SHADOW = { x: 0.3, y: 0.42 };
 /** The arm draws over the ship; the deck (slots, resting cassette, shadows) draws under it. */
 const DEPTH = 0.5;
 const DECK_DEPTH = -2.4;
 /** Part size relative to the pad: broad blocks that still read on a folded phone. */
 const CHUNK = 2.3;
 
-/** True when the crane study can run: WebGL2 renderer and ?crane=1. */
+/** True when the crane and hangar set can run: a WebGL2 renderer. */
 export function hangarCraneAvailable(scene: Phaser.Scene): boolean {
-  if (new URLSearchParams(location.search).get('crane') !== '1') return false;
   const r = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
   return scene.game.renderer.type === Phaser.WEBGL && typeof WebGL2RenderingContext !== 'undefined' && r.gl instanceof WebGL2RenderingContext;
 }
@@ -47,8 +42,7 @@ function bandTexture(levels: number[]): THREE.DataTexture {
   t.needsUpdate = true;
   return t;
 }
-const bands = bandTexture([95, 175, 255]);
-/** Lighting study (?lit=1): deeper shadow band, warm housings, longer shadows from an upper-left key. */
+/** Toon bands with a deep shadow band; shadows fall long to the lower right from the upper-left key. */
 const litBands = bandTexture([70, 160, 255]);
 /** Background prop palette: muted so the ship and the buttons keep the strongest colour. */
 const LIT = {
@@ -112,14 +106,13 @@ export class HangarCrane3D {
   private readonly chase: { m: THREE.MeshBasicMaterial; k: number }[] = [];
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly start = performance.now();
-  private readonly lit = new URLSearchParams(location.search).get('lit') === '1';
-  private readonly housing = this.lit ? LIT.housing : COBALT;
-  private readonly housingDark = this.lit ? LIT.housingDark : COBALT_DARK;
-  private readonly arm = this.lit ? LIT.arm : ORANGE;
-  private readonly accent = this.lit ? LIT.accent : ORANGE;
-  private readonly mark = this.lit ? LIT.mark : CREAM;
+  private readonly housing = LIT.housing;
+  private readonly housingDark = LIT.housingDark;
+  private readonly arm = LIT.arm;
+  private readonly accent = LIT.accent;
+  private readonly mark = LIT.mark;
   /** ?tilt= overrides the oblique lean so different tilts can be compared. */
-  private readonly tilt = ((): number => { const v = Number(new URLSearchParams(location.search).get('tilt')); return Number.isFinite(v) && v > 0 && v <= 1.2 ? v : LEAN; })();
+  private readonly tilt = LEAN;
   /** Lit study only: overhead parts that pass over the deck but under the menu UI. */
   private readonly high = new THREE.Scene();
 
@@ -129,20 +122,14 @@ export class HangarCrane3D {
     this.cam.position.z = 2000;
     this.ink = this.own(new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide }));
     this.shade = this.own(new THREE.MeshBasicMaterial({
-      color: '#050b10', transparent: true, opacity: this.lit ? LIT.shadowAlpha : .3, depthWrite: false,
+      color: '#050b10', transparent: true, opacity: LIT.shadowAlpha, depthWrite: false,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
     }));
     for (const layer of [this.scene3, this.deck, this.high]) {
-      if (this.lit) {
-        const key = new THREE.DirectionalLight('#ffd29a', 3.2), rim = new THREE.DirectionalLight(CYAN, 1.2);
-        key.position.set(-.6, .6, .8).multiplyScalar(100);
-        rim.position.set(.7, -.6, .3).multiplyScalar(100);
-        layer.add(key, rim, new THREE.AmbientLight('#37476e', .9));
-        continue;
-      }
-      const sun = new THREE.DirectionalLight('#fff1db', 2.6);
-      sun.position.set(-.45, .55, 1).multiplyScalar(100);
-      layer.add(sun, new THREE.AmbientLight('#9aa8d4', 1.15));
+      const key = new THREE.DirectionalLight('#ffd29a', 3.2), rim = new THREE.DirectionalLight(CYAN, 1.2);
+      key.position.set(-.6, .6, .8).multiplyScalar(100);
+      rim.position.set(.7, -.6, .3).multiplyScalar(100);
+      layer.add(key, rim, new THREE.AmbientLight('#37476e', .9));
     }
     // Sizes follow the pad (about 250 px tall on the desktop title).
     const s = this.s = padH / 250 * CHUNK;
@@ -160,11 +147,12 @@ export class HangarCrane3D {
     const reach = Math.max(...this.slots.map(p => p.distanceTo(this.base)));
     this.L1 = reach * .56; this.L2 = reach * .52;
     this.lean.set(1, 0, 0, 0, 0, 1, this.tilt, 2000 * this.tilt, 0, 0, 1, 0, 0, 0, 0, 1);
-    const sh = this.lit ? LIT.shadow : SHADOW;
+    const sh = LIT.shadow;
     this.flatten.set(1, 0, sh.x, 0, 0, 1, -sh.y, 0, 0, 0, 0, .3, 0, 0, 0, 1);
     this.cable = this.build();
     const layers: [THREE.Scene, number][] = [[this.deck, DECK_DEPTH], [this.scene3, DEPTH]];
-    if (this.lit) { this.buildProps(hero, padW, padH, gutter, innerW, innerH); layers.push([this.high, -1]); }
+    this.buildProps(hero, padW, padH, gutter, innerW, innerH);
+    layers.push([this.high, -1]);
     for (const [layer, depth] of layers) {
       const ext = scene.add.extern().setDepth(depth) as Phaser.GameObjects.Extern & { render: (r: Phaser.Renderer.WebGL.WebGLRenderer, c: Phaser.Cameras.Scene2D.Camera) => void };
       ext.render = (r, c) => this.render(r, c, layer);
@@ -187,7 +175,7 @@ export class HangarCrane3D {
 
   private mat(color: string): THREE.Material {
     let m = this.mats.get(color);
-    if (!m) { m = this.own(new THREE.MeshToonMaterial({ color, gradientMap: this.lit ? litBands : bands })); this.mats.set(color, m); }
+    if (!m) { m = this.own(new THREE.MeshToonMaterial({ color, gradientMap: litBands })); this.mats.set(color, m); }
     return m;
   }
 

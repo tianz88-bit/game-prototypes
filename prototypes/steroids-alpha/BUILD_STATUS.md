@@ -1,6 +1,6 @@
 ## Current milestone
 
-Hangar crane and lit hangar set (owner, 8 December 2026), on main behind flags; with no flags the title is unchanged. ?crane=1 adds a Three.js crane beside the title Sparrow that runs an endless cycle: two cassettes move between a bay lift and two pad cradles, with inspection passes and rests in between. ?crane=1&lit=1 adds the lit hangar: warm key light and navy edges, a long ship shadow, a muted background palette, and launch, cargo and ore-intake areas built from 3D parts. Default tilt is 0.5 (?tilt= to compare). See HANDOFF 2026-12-08.
+Hangar title (owner, 8 December 2026), now the default title with no flags. A Three.js crane beside the title Sparrow runs an endless cycle: two cassettes move between a bay lift and two pad cradles, with inspection passes and rests in between. Around it, the lit hangar: warm key light and navy edges, a long ship shadow, a muted background palette, and launch, cargo and ore-intake areas built from 3D parts. WebGL1 gets the lighting only; the Canvas recovery renderer keeps the plain title. See HANDOFF 2026-12-08.
 
 Shop and UI pass (owner, 8 December 2026): the Hangar is three tabs (SHIPS, STYLE, EXTRAS) with sub-chips, credits and an earn hint top right, clearer prices, and a phone layout with stats beside the ship. Your first new ship costs 500 credits (was 1500). The RIG REVIEW button is gone from the Hangar (?rigReview=1 still works). What's new card refreshed. See HANDOFF 2026-12-08. Follow-up the same day: emblem cards (flames, shields, kill FX, badges, names, extras) are tall with a big emblem when the screen has room; lesson 2 names the white diamond.
 
@@ -46,8 +46,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
-- Hangar crane (src/render/hangarCrane3d.ts, ?crane=1): a cel-shaded Three.js crane (turret, two-link arm, hoist cable, gripper) in two Extern layers (deck under the ship, arm over it) with planar shadows. Job list: two cassettes share three slots; each job moves the cassette that was not just placed into the empty slot; after a job, a seeded roll picks an inspection pass over the ship (30%), a rest at the park spot (25%) or the next job. Reduced motion shows a parked crane.
-- Lit hangar set (?lit=1): src/render/menuLight.ts adds a multiply vignette (white pool on the pad to navy edges), an additive amber beam, a long ship shadow and drifting dust. The crane switches to a muted prop palette and adds a gantry (wall pillar to the mast collar), lift towers and clamps, a launch track with chase lights to a deck launch hatch, a painted loading bay (fuel canisters, gold mineral bin, crates) and an ore rail from a left-wall hatch (asteroid cart, salvage cases). Small screens (pad under 160 px) push the pillar off-screen and drop the crates, bin and salvage cases.
+- Hangar crane (src/render/hangarCrane3d.ts, default title on WebGL2): a cel-shaded Three.js crane (turret, two-link arm, hoist cable, gripper) in two Extern layers (deck under the ship, arm over it) with planar shadows. Job list: two cassettes share three slots; each job moves the cassette that was not just placed into the empty slot; after a job, a seeded roll picks an inspection pass over the ship (30%), a rest at the park spot (25%) or the next job. Reduced motion shows a parked crane.
+- Lit hangar set (default title): src/render/menuLight.ts adds a multiply vignette (white pool on the pad to navy edges), an additive amber beam, a long ship shadow and drifting dust. The crane switches to a muted prop palette and adds a gantry (wall pillar to the mast collar), lift towers and clamps, a launch track with chase lights to a deck launch hatch, a painted loading bay (fuel canisters, gold mineral bin, crates) and an ore rail from a left-wall hatch (asteroid cart, salvage cases). Small screens (pad under 160 px) push the pillar off-screen and drop the crates, bin and salvage cases.
 - Hangar tabs: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Evolutions are a sub-tab instead of a shortcut card. Prices read "X CR · need N" when short, with "warp out with minerals to earn them". Stat rows are one line. Short screens show the ship art left and stats right.
 - First ship price: unlockPrices.firstShip (500) applies to a pilot's first non-free ship; later ships cost 1500. Cosmetics do not use it up.
 
@@ -99,7 +99,6 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 ## Open questions
 
 - BRIEF.md does not describe the title hangar crane or the lit hangar set (owner decisions, 8 December 2026); the brief may need updating.
-- Should the crane and lit hangar become the default title (dropping the flags)? Owner to decide after seeing it on itch.
 
 - BRIEF.md does not describe the three-tab shop or the 500-credit first ship (owner decisions, 8 December 2026); the brief may need updating.
 - BRIEF.md's Lawless section does not describe bot threat scaling or the gang-up on an evolved pilot (owner decisions, 7 December 2026); the brief may need updating.
@@ -119,7 +118,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
-- Hangar crane and lit set checked in headless Chromium with software WebGL at 1440x810 and 848x344: typecheck, build, no-WebGL2 fallback, resize, reduced motion, flag off and Hangar button tap (a tap check failed once while a build was running and passed 3 of 3 alone). Not checked on a real phone; frame rate with the extra 3D parts is not measured.
+- Hangar title checked in headless Chromium with software WebGL at 1440x810 and 848x344: typecheck, build, WebGL1 and Canvas fallbacks, resize, reduced motion, Hangar button tap, and title to lesson flight and back. Not checked on a real phone; frame rate with the 3D set is not measured, and there is no live switch to turn the set off without a deploy.
 - Where the crane arm swings under the gantry beam near the mast, the arm can draw over the beam for a moment (different layers).
 - The bay lift does not animate; the ship does not take the warm light tint (it draws above the light layers).
 - Shop pass verified in headless Chromium (desktop 1280x720 and phone landscape) and by scripts/test-steroids-shop.mjs; not tried on a real phone. Emblem cards were checked at 1280x720 and iPhone 13 landscape in headless Chromium.
@@ -147,4 +146,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner looks at the crane and lit hangar on itch (?crane=1&lit=1) and decides whether it becomes the default title. Then playtest: whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.
+Check the new title on a real phone (frame rate, readability on the folded size). Then playtest: whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.
