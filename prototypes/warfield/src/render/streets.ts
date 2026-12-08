@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { GameMap, Rect } from '../../sim/map';
 import { mergeParts, mute, toonMat, type Part } from './toon';
+import { groundSkin } from './groundTex';
 
 const KERB = '#a9a59c';
 const WALK = '#d8d4cc';
@@ -36,7 +37,8 @@ export function streetMeshes(layout: GameMap['layout']): THREE.Mesh[] {
     if (b.x1 - b.x0 > WALK_W * 2 + 3 && b.y1 - b.y0 > WALK_W * 2 + 3) blockParts.push(slab(inset(b, WALK_W), LOT_TOP, lot));
   }
   if (blockParts.length) {
-    const m = new THREE.Mesh(mergeParts(blockParts), toonMat({ vertexColors: true, env: true }));
+    // Sidewalk slabs from codex's sheet 65 (detail only; flat until the PNG loads).
+    const m = new THREE.Mesh(mergeParts(blockParts), groundSkin(toonMat({ vertexColors: true, env: true }), WALK, 'sidewalk', 6));
     m.receiveShadow = true;
     out.push(m);
   }
