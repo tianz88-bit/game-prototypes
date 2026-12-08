@@ -1,4 +1,14 @@
 ## Current milestone
+Latest (8 Dec 2026, owner request: depth at the rivers, and a title screen): river and dock
+banks and a title intro. The water now sits 1.6 m below the land behind bank walls (stone quays
+in Harbor, rough stone and earth on the river), with a light coping or grass lip along every
+bank and a soft shadow on the water below the sun-side wall. On every load a skippable intro
+plays: the tank, APC, AA and heli charge a low camera down a battlefield road, drop into slow
+motion as a white hit-flash lands the WARFIELD logo, then the game fades in. Any tap, click or key
+skips it. Code-drawn logo for now; codex is designing loose/ui-title-logo.png and the title UI
+(a0b9155f), which swap in from R2 once Tian approves. Render and UI only: sim, balance and
+protocol unchanged (v12).
+
 Latest (8 Dec 2026, diagonals, owner request "1 a d 2": angled buildings and diagonal roads):
 oriented footprints in the sim (Rect `ang`/`hw`/`hd`) and four diagonal avenues: Broadway in
 Downtown (replaces the straight V3), the Mall in Civic Plaza, Orchard Lane in Suburbs, and a
@@ -164,6 +174,25 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- River banks (8 Dec 2026, src/render/riverbanks.ts): water at WATER_Y -1.6 m. A stencil mask
+  over each water rect (bit 4, renderOrder -10) makes every ground layer skip the opening
+  (`holeTest`), so nothing is cut out of the full-size floor boxes. Bank walls are textured quads
+  on each water edge that meets land (edges shared by two water rects stay open), with code-drawn
+  quay-wall / river-bank textures that `loose/tex-quay-wall.png` / `tex-river-bank.png` from R2
+  would replace. Coping strips along the top; vertex-alpha shadow strips on the water, wider on
+  the sun side. Boats sit at the new water level. Vehicle rim and lime outline stencil tests mask
+  out bit 4.
+- Title intro (8 Dec 2026, src/render/intro.ts + Hud.drawTitle): its own scene and camera (dusk
+  sky, road, hazy ruins, smoke columns, track dust) drawn instead of the battlefield while it
+  plays; the offline war already runs underneath. Timings in tune.json `intro` (driveSec 3.6,
+  logoSec 0.35, holdSec 1.4, fadeSec 0.5, slowMo 0.12). HUD overlay: letterbox bars, logo landing
+  with overshoot and hit shake, white flash, skip hint, fade out, then a 450 ms fade in over the
+  game; the round's battle banner restarts after it and the first-run hint waits for it. The
+  whole screen is one `intro:skip` button; any key or press (the intent layer's gesture hook)
+  skips. `?intro=0` leaves it out (game-control tests). UI sprite slot `title-logo` (320x120).
+- Tests: the controls test loads with `?intro=0` and adds phone and desktop checks that the intro
+  plays and a tap or key skips it without firing or opening a menu; the screenshot script loads
+  with `?intro=0` and adds two title shots (charge, logo).
 - Diagonals (8 Dec 2026): `orientedRect`, `rectCorners`, `overlapsRect` (SAT) in sim/map.ts;
   `inRect`, `segRect` and `pushOut` honour a turned rect; nav paints only the cells whose centres
   fall inside one. Gen gains `angled()` (a turned building; skipped on streets and other
@@ -787,6 +816,12 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- River depth uses a stencil hole, not cut geometry: the ground is many overlapping full-size
+  boxes, and cutting each around every water rect would touch most of the ground code. Bank walls
+  only face into the water, so back-face culling hides the near wall and the far wall shows, as
+  in a real cut. 1.6 m rather than 1 m: at the play camera's steep angle a 1 m wall was a hairline.
+- The title intro never blocks play: the war runs under it, and it skips on any input. It is
+  shown on every load (owner's choice).
 - Turned footprints keep x0..y1 as their bounding box, so every existing AABB user (spill
   rects, quick rejects, the renderer's centre maths) keeps working; only the four geometry
   helpers and nav painting look at `ang`. Side 2 mirrors x, so its turn is negated.
@@ -933,6 +968,8 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- BRIEF.md does not mention a title screen, an intro animation or river banks; the owner asked for
+  them in chat (8 Dec 2026). BRIEF.md may need updating to record them.
 - BRIEF.md does not mention diagonal streets or turned buildings; the owner's "1 a d 2" answer
   (angled buildings and diagonal roads) chose them. BRIEF.md may need updating to record it.
 
@@ -1056,6 +1093,10 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Intro shots in the software renderer run slow (frames are capped at 0.1 s), so the intro takes
+  longer there than the 5.5 s it takes on a real device. Not seen on hardware yet.
+- Explosions, scorch marks and splashes over water are still drawn at land height (they float
+  about 1.6 m above the sunk water). Rare: nothing fights on the water.
 - Industrial | Old Town is lopsided (3-13) and Old Town wins 66-72% of its rounds; this is on
   main as well (infantry buff), not from the diagonals. Industrial sits at 38%.
 
@@ -1151,6 +1192,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays a load on a phone: the intro's pacing and logo, and whether the river banks read
+  from the play camera. Then codex's title logo and title UI (a0b9155f) and revised roof tiles.
+
 - Owner plays Downtown, Civic Plaza, Suburbs and the Airfield and says whether the diagonals read
   well from the play camera; then decide whether to rebalance Old Town after the infantry buff.
 

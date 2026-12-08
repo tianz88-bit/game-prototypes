@@ -452,6 +452,13 @@
     "deadZone": 0.3,
     "lockCos": 0.8
   },
+  "intro": {
+    "driveSec": 3.6,
+    "logoSec": 0.35,
+    "holdSec": 1.4,
+    "fadeSec": 0.5,
+    "slowMo": 0.12
+  },
   "camera": {
     "height": 96,
     "back": 30,

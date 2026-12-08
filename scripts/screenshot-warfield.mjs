@@ -43,7 +43,7 @@ const report = {};
   const page = await ctx.newPage();
   watch(page, 'desktop');
   const t0 = Date.now();
-  await page.goto(`${base}?${extra}`);
+  await page.goto(`${base}?${extra}&intro=0`);
   const s0 = await waitFor(page, (s) => s.state && s.state.me.vehicle > 0, 'desktop spawn');
   report.desktopSecondsToVehicle = (Date.now() - t0) / 1000;
   report.online = s0.online;
@@ -74,7 +74,7 @@ const report = {};
   const page = await ctx.newPage();
   watch(page, 'phone');
   const t0 = Date.now();
-  await page.goto(`${base}?${extra}`);
+  await page.goto(`${base}?${extra}&intro=0`);
   const s0 = await waitFor(page, (s) => s.state && s.state.me.vehicle > 0, 'phone spawn');
   report.phoneSecondsToVehicle = (Date.now() - t0) / 1000;
   await page.waitForTimeout(500);
@@ -91,6 +91,20 @@ const report = {};
   await touch('touchEnd', []);
   const s1 = await state(page);
   report.phoneFocusMoved = Math.round(Math.hypot(s1.focus.x - s0.focus.x, s1.focus.y - s0.focus.y));
+  await ctx.close();
+}
+
+// The title intro (on every load): the four vehicles' charge, then the logo once it has landed.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  watch(page, 'title');
+  await page.goto(`${base}?${extra}`);
+  await waitFor(page, (s) => s.intro && s.state, 'the title intro');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: path.join(outDir, 'warfield-phone-title-charge.png') });
+  await waitFor(page, (s) => !s.intro || s.introLogo >= 1, 'the logo to land');
+  await page.screenshot({ path: path.join(outDir, 'warfield-phone-title-logo.png') });
   await ctx.close();
 }
 

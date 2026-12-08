@@ -10,6 +10,7 @@ import { BASES, buildMap, segRect, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
 import { WarScene, type Aiming } from './render/scene3d';
 import { Hud } from './render/hud';
+import { TitleIntro } from './render/intro';
 import { bindDevices, drainActions, intents, setTyping } from './input/intents';
 import { LocalGame } from './localGame';
 import { NetGame, newRoomCode, parseRoomCode, serverUrl } from './net/client';
@@ -50,8 +51,13 @@ bakeRubble(renderer);
 
 const scene = new WarScene();
 const hud = new Hud();
-if (!loadHinted()) { hud.showHint(); saveHinted(); }
 const params = new URLSearchParams(location.search);
+// Title intro on every load (owner, 8 Dec 2026); any tap or key skips it. ?intro=0 leaves it out
+// (test scripts that drive the game from the first frame).
+let intro: TitleIntro | null = params.get('intro') === '0' ? null : new TitleIntro();
+// The first-run controls hint waits for the intro to finish.
+let hintPending = !loadHinted();
+if (hintPending) saveHinted();
 let choice = loadChoice();
 const progress = loadProgress();
 hud.progress = progress;
@@ -154,6 +160,7 @@ function resize() {
   renderer.setPixelRatio(ui);
   renderer.setSize(w, h);
   scene.setAspect(w / h);
+  intro?.resize(w, h);
   hud.resize(w, h, ui);
   resizeScene();
 }
@@ -184,7 +191,8 @@ function resizeScene() {
 window.addEventListener('resize', resize);
 resize();
 
-bindDevices(renderer.domElement, (x, y) => hud.hitTest(x, y), () => sfx.unlock());
+// Any key or press is a gesture: it unlocks audio and skips the title intro.
+bindDevices(renderer.domElement, (x, y) => hud.hitTest(x, y), () => { sfx.unlock(); intro?.skip(); });
 
 /** UI actions from the HUD buttons and keys (intent layer). */
 function handleAction(a: string) {
@@ -494,7 +502,14 @@ function frame(t?: number) {
   last = now;
   adaptResolution(frameMs, dt, now);
 
-  for (const a of drainActions()) handleAction(a);
+  const actions = drainActions();
+  if (intro) {
+    // Any tap, click, key or stick skips the intro; nothing else acts until it is over.
+    if (actions.length || intents.primary || intents.altHeld || intents.move.x || intents.move.y) intro.skip();
+    intro.update(dt);
+    if (!intro.active) { intro.dispose(); intro = null; }
+  } else for (const a of actions) handleAction(a);
+  if (!intro && hintPending) { hintPending = false; hud.showHint(); }
 
   const st = source.state();
   myAlt = st?.me.alt ?? 0;
@@ -543,17 +558,20 @@ function frame(t?: number) {
   const ammo = me && st ? { mag: myWeapons(me)[0].mag, ammo: st.me.ammo[0] } : null;
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
   renderer.info.reset();
+  // While the title intro plays it is drawn in place of the battlefield.
+  const view = intro ? intro.scene : scene.scene, eye = intro ? intro.camera : scene.camera;
   if (sceneTarget) {
     renderer.setRenderTarget(sceneTarget);
     renderer.clear();
-    renderer.render(scene.scene, scene.camera);
+    renderer.render(view, eye);
     renderer.setRenderTarget(null);
     renderer.clear();
     renderer.render(blitScene, blitCamera);
   } else {
     renderer.clear();
-    renderer.render(scene.scene, scene.camera);
+    renderer.render(view, eye);
   }
+  hud.title = intro?.overlay() ?? null;
   hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch, intents.touch ? null : intents.aimScreen);
   renderer.clearDepth();
   renderer.render(hud.scene, hud.camera);
@@ -581,7 +599,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
-    startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
+    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
     perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
