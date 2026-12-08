@@ -882,9 +882,10 @@ export class WarScene {
         const model = vehicleModel(f.from, e.side, v?.skin ?? 0);
         const mx = e.x + e.dx * model.muzzle[0] * UNIT_SCALE, my = e.y + e.dy * model.muzzle[0] * UNIT_SCALE;
         const mh = (model.turretY + model.muzzle[1]) * UNIT_SCALE - model.lift * (UNIT_SCALE - 1);
-        this.fx.flash(mx, mh, my, f.flash);
+        if (e.weapon === 'cannon') this.fx.cannonMuzzle(mx, mh, my, e.dx, e.dy, f.flash);
+        else this.fx.flash(mx, mh, my, f.flash);
         if (v) v.recoil = Math.max(v.recoil, e.weapon === 'cannon' ? 1 : f.scale > 1 ? 0.5 : 0.2);
-        if (e.weapon === 'cannon' || e.weapon === 'atm') {
+        if (e.weapon === 'atm') {
           this.fx.burst(mx, mh, my, 4, { col: '#d8d2c6', life: 0.7, s0: 0.4, s1: 1.4, speed: 4, up: 0.3, drag: 3, rise: 0.8 });
           this.fx.puff(mx, mh, my, e.dx * 8, 0.5, e.dy * 8, { col: '#eee7da', life: 0.5, s0: 0.5, s1: 1.6, drag: 5 });
         }
@@ -916,7 +917,9 @@ export class WarScene {
       case 'boom': {
         const alt = e.air ? stats('heli').altitude ?? 14 : 0.8;
         const big = e.size >= 4;
-        if (e.cannon && !e.air && this.fx.shellImpacts.ready) {
+        if (e.armorAngle !== undefined) {
+          this.fx.armorHit(e.x, 2.1, e.y, e.armorAngle);
+        } else if (e.cannon && !e.air && this.fx.shellImpacts.ready) {
           this.fx.shellImpacts.spawn(e.x, e.y, e.size);
           this.fx.scorchAt(e.x, e.y, Math.max(1.4, e.size * 0.7));
         } else {
