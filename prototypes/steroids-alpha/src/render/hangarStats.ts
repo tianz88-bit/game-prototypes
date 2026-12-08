@@ -20,9 +20,3 @@ export function shipStatBars(chassis:number,t:Tune){
  const all=[0,1,2,3,4].map(c=>shipStats(c,t));
  return all[chassis].map((row,i)=>({...row,fill:Number.isFinite(row.value)?row.value/Math.max(1,...all.map(r=>Number.isFinite(r[i].value)?r[i].value:0)):1}));
 }
-
-/** Four comparison cards fit small landscape screens without removing any ship. */
-export function shipCardLayout(w:number,h:number){
- const gap=8,cw=Math.min(250,(w-40-gap*3)/4),ch=Math.min(430,h-158),left=(w-(cw*4+gap*3))/2;
- return {cw,ch,top:104,left,gap,row:ch<240?13:20};
-}

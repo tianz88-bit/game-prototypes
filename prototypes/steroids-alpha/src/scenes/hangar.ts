@@ -1,7 +1,7 @@
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { drawUnlockEmblem } from '../render/flightIndicators';
 import { shipPreview } from '../render/shipPreview';
-import {shipStatBars,shipCardLayout} from '../render/hangarStats';
+import {shipStatBars} from '../render/hangarStats';
 // Hangar: buy permanent ship/evolution/cosmetic unlocks with banked credits and equip the next mission. Buying takes two taps (tap, then tap again to confirm); the
 // server sets the price and checks the balance. Equipping is saved locally and sent on drop-in,
 // where the server shows only what the account owns. Placeholder look: Phaser canvas only.
@@ -16,20 +16,28 @@ import { UNLOCKS, selectedFighter, evolutionBuild, effectiveOwned, unclaimedLega
 import type { Unlock } from '../../sim/unlocks';
 import { buyUnlock, ensureAccount } from '../net/account';
 
-/** Categories, one per tab (owner request: the shop by category). */
-const TABS: { label: string; items: string[] }[] = [
-  { label: 'SHIPS', items: ['ship.sparrow', 'ship.scrappy', 'ship.interceptor'] },
-  { label: 'PALETTES', items: ['palette.0', 'palette.1', 'palette.2', 'palette.3'] },
-  { label: 'FLAMES', items: ['flame.green', 'flame.violet', 'flame.white', 'flame.red'] },
-  { label: 'SHIELDS', items: ['shield.green', 'shield.gold', 'shield.pink'] },
-  { label: 'KILL FX', items: ['killfx.nova'] },
-  { label: 'BADGES', items: ['badge.crown', 'badge.spark', 'badge.skull'] },
-  { label: 'NAMES', items: ['tag.gold', 'tag.mint', 'tag.rose'] },
-  { label: 'EXTRAS', items: ['runlog'] },
-  {label:'EVOLVE',items:[]},
+/**
+ * Three tabs (owner, 8 December 2026: "improve the shops"): SHIPS (fighters, evolutions), STYLE
+ * (every cosmetic, one sub-tab per kind) and EXTRAS. Each tab's sub-tabs sit in a row under it.
+ */
+const TABS: { label: string; subs: { label: string; items: string[] }[] }[] = [
+  { label: 'SHIPS', subs: [
+    { label: 'FIGHTERS', items: ['ship.sparrow', 'ship.scrappy', 'ship.interceptor'] },
+    { label: 'EVOLUTIONS', items: [] },
+  ] },
+  { label: 'STYLE', subs: [
+    { label: 'PALETTES', items: ['palette.0', 'palette.1', 'palette.2', 'palette.3'] },
+    { label: 'FLAMES', items: ['flame.green', 'flame.violet', 'flame.white', 'flame.red'] },
+    { label: 'SHIELDS', items: ['shield.green', 'shield.gold', 'shield.pink'] },
+    { label: 'KILL FX', items: ['killfx.nova'] },
+    { label: 'BADGES', items: ['badge.crown', 'badge.spark', 'badge.skull'] },
+    { label: 'NAMES', items: ['tag.gold', 'tag.mint', 'tag.rose'] },
+  ] },
+  { label: 'EXTRAS', subs: [{ label: 'EXTRAS', items: ['runlog'] }] },
 ];
-/** The open tab, kept while the game is open (back to the menu and in again). */
+/** The open tab and sub-tab per tab, kept while the game is open (back to the menu and in again). */
 let openTab = 0;
+const openSub = [0, 0, 0];
 
 interface Card {
   u: Unlock;
@@ -44,10 +52,9 @@ export class HangarScene extends Phaser.Scene {
   unlocks: string[] = [];
   cards: Card[] = [];
   private builds:{u:Unlock;x:number;y:number;w:number;h:number}[]=[];
-  private evolutionShortcut:{x:number;y:number;w:number;h:number}|null=null;
   backButton = { x: 0, y: 0, w: 0, h: 0 };
-  reviewButton = { x: 0, y: 0, w: 108, h: 32 };
   tabs: { index: number; label: string; x: number; y: number; w: number; h: number }[] = [];
+  subTabs: { index: number; label: string; x: number; y: number; w: number; h: number }[] = [];
   /** The item waiting for its confirming second tap. */
   private armed: string | null = null;
   private note = '';
@@ -62,7 +69,7 @@ export class HangarScene extends Phaser.Scene {
     revealMenuScreen(this);
     this.credits = data?.credits ?? null;
     this.unlocks = data?.unlocks ?? [];
-    if (data?.tab === 'evolution') openTab = TABS.findIndex(t => t.label === 'EVOLVE');
+    if (data?.tab === 'evolution') { openTab = 0; openSub[0] = 1; }
     this.armed = null;
     this.note = '';
     this.showRuns = false;
@@ -86,7 +93,15 @@ export class HangarScene extends Phaser.Scene {
   /** What an item costs this account now: 0 while a gold or ice tint can be exchanged for a palette. */
   private priceOf(u: Unlock): number | null {
     if (u.slot === 'palette' && unclaimedLegacy(this.unlocks)) return 0;
-    return unlockPrice(u, TUNE);
+    return unlockPrice(u, TUNE, this.unlocks);
+  }
+
+  /** A price line: what it costs, and how far off it is when the account cannot afford it yet. */
+  private priceLine(u: Unlock, price: number | null): string {
+    if (price === null) return '';
+    const first = u.slot === 'ship' && price === TUNE.unlockPrices.firstShip && price < TUNE.unlockPrices.ship ? ' · first ship' : '';
+    if (this.credits !== null && this.credits < price) return `${price} CR · need ${price - this.credits}${first}`;
+    return `${price} credits${first}`;
   }
 
   private layout(): void {
@@ -96,39 +111,52 @@ export class HangarScene extends Phaser.Scene {
     this.add.rectangle(w / 2, h / 2, w, h, metal.backdrop);
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
-    text(this, w / 2, 26, w<900?`HANGAR · ${this.credits??'…'} CR`:'HANGAR', w<900?14:24, css(metal.light)).setOrigin(0.5);
-    if(w>=900)text(this, 136, 26, `CREDITS ${this.credits ?? '…'}`, 14, metal.muted).setOrigin(0, 0.5);
+    text(this, w / 2, 26, 'HANGAR', w<900?16:24, css(metal.light)).setOrigin(0.5);
+    // Credits on the right, always in view, with where they come from.
+    text(this, w - 24, 20, `${this.credits ?? '…'} CR`, w<900?14:16, '#ffd98a').setOrigin(1, 0.5);
+    text(this, w - 24, 37, 'warp out with minerals to earn', 9, metal.muted).setOrigin(1, 0.5);
     this.backButton = { x: 20 + 50, y: 26, w: 100, h: 32 };
     metalPanel(rail, 20, 10, 100, 32);
     text(this, 70, 26, 'BACK', 13).setOrigin(0.5);
-    this.reviewButton = { x: w - 70, y: 26, w: 108, h: 32 };
-    metalPanel(rail, w - 124, 10, 108, 32,'recess');
-    text(this, w - 70, 26, 'RIG REVIEW', 12).setOrigin(.5);
 
     const savedLook = loadSave().look ?? {};
     const look = { ...savedLook, ship: selectedFighter(savedLook, this.unlocks).id };
     const gap = 8;
-    // Tabs: one per category.
-    const tw = Math.min(124, (w - 40 - gap * (TABS.length - 1)) / TABS.length);
+    // Tabs: SHIPS, STYLE, EXTRAS.
+    const tw = Math.min(170, (w - 40 - gap * (TABS.length - 1)) / TABS.length);
     const tLeft = (w - (tw * TABS.length + gap * (TABS.length - 1))) / 2;
     this.tabs = TABS.map((t, i) => {
       const x = tLeft + i * (tw + gap) + tw / 2;
       const y = 70;
       const on = i === openTab;
       metalPanel(rail, x - tw / 2, y - 16, tw, 32, on ? 'selected' : 'recess');
-      text(this, x, y, t.label, tw < 56 ? 8 : tw < 100 ? 11 : 12, on ? '#ffffff' : metal.muted).setOrigin(0.5);
+      text(this, x, y, t.label, 13, on ? '#ffffff' : metal.muted).setOrigin(0.5);
       return { index: i, label: t.label, x, y, w: tw, h: 32 };
     });
-    // The open category's items, large cards.
-    this.builds=[];this.cards=[];this.evolutionShortcut=null;
-    if(TABS[openTab].label==='EVOLVE'){this.drawEvolution(w,h);versionStamp(this);return;}
-    const items = TABS[openTab].items;
+    // Sub-tabs: a row of smaller chips under the tab (not shown when a tab has only one).
+    const subs = TABS[openTab].subs;
+    this.subTabs = [];
+    if (subs.length > 1) {
+      const sw = Math.min(120, (w - 40 - 6 * (subs.length - 1)) / subs.length), sLeft = (w - (sw * subs.length + 6 * (subs.length - 1))) / 2;
+      this.subTabs = subs.map((t, i) => {
+        const x = sLeft + i * (sw + 6) + sw / 2, y = 106, on = i === openSub[openTab];
+        metalPanel(rail, x - sw / 2, y - 12, sw, 24, on ? 'standard' : 'recess');
+        text(this, x, y, t.label, sw < 80 ? 9 : 10, on ? '#ffffff' : metal.muted).setOrigin(0.5);
+        if (on) rail.fillStyle(0xffd98a, .9).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
+        return { index: i, label: t.label, x, y, w: sw, h: 24 };
+      });
+    }
+    // The open sub-tab's items, large cards.
+    this.builds=[];this.cards=[];
+    const contentTop = subs.length > 1 ? 128 : 104;
+    if(openTab===0&&openSub[0]===1){this.drawEvolution(w,h,contentTop);if (this.note) text(this, w / 2, h - 16, this.note, 12, '#ffd98a').setOrigin(0.5);versionStamp(this);return;}
+    const items = subs[openSub[openTab]].items;
     const shipTab = openTab === 0;
-    const visualTab = shipTab || openTab === 1;
-    const cols = shipTab ? 4 : Math.min(4, Math.max(1, items.length));
-    const cw = Math.min(250, (w - 40 - gap * (cols - 1)) / cols);
-    const ch = shipTab ? shipCardLayout(w,h).ch : visualTab ? Math.min(270, h - 158) : Math.min(84, (h - 104 - 50) / 2 - gap);
-    const top = 104;
+    const visualTab = shipTab || (openTab === 1 && openSub[1] === 0);
+    const cols = Math.min(4, Math.max(1, items.length));
+    const cw = Math.min(shipTab ? 270 : 250, (w - 40 - gap * (cols - 1)) / cols);
+    const ch = shipTab ? Math.min(430, h - contentTop - 44) : visualTab ? Math.min(270, h - contentTop - 54) : Math.min(84, (h - contentTop - 50) / 2 - gap);
+    const top = contentTop;
     const left = (w - (cw * cols + gap * (cols - 1))) / 2;
     this.cards = [];
     items.forEach((id, n) => {
@@ -146,7 +174,7 @@ export class HangarScene extends Phaser.Scene {
         const g = this.add.graphics();
         metalPanel(g, x - cw / 2, y - ch / 2, cw, ch, armed?'primary':equipped?'selected':owned?'standard':'recess');
         if(shipTab){
-          const price=this.priceOf(u),status=equipped?'FLYING':armed?'Tap to confirm':owned?'Tap to fly':`${price} credits`;
+          const price=this.priceOf(u),status=equipped?'FLYING':armed?'Tap again to buy':owned?'Tap to fly':this.priceLine(u,price);
           this.drawShipStats(u.index??0,u.name,status,x,y,cw,ch,Number((look.palette??'palette.0').split('.')[1]),equipped?metal.light:metal.steel);
           this.cards.push({u,x,y,w:cw,h:ch});return;
         }
@@ -159,34 +187,27 @@ export class HangarScene extends Phaser.Scene {
         }
         else drawUnlockEmblem(g,u,x-cw/2+(cw<175?25:32),y,Math.min(cw<175?36:48,ch-18));
         const price = this.priceOf(u);
-        const status = equipped ? (u.slot === 'ship' ? 'FLYING' : 'EQUIPPED') : armed ? 'Tap to confirm' : owned ? (u.slot === 'qol' ? 'OWNED · tap to view' : u.slot === 'ship' ? 'OWNED · tap to fly' : 'OWNED · tap to wear') : price === 0 ? 'FREE (old tint)' : `${price} credits`;
+        const status = equipped ? (u.slot === 'ship' ? 'FLYING' : 'EQUIPPED') : armed ? 'Tap again to buy' : owned ? (u.slot === 'qol' ? 'OWNED · tap to view' : u.slot === 'ship' ? 'OWNED · tap to fly' : 'OWNED · tap to wear') : price === 0 ? 'FREE (old tint)' : this.priceLine(u, price);
         const small = cw < (visualTab ? 160 : 210);
         text(this, visualTab ? x-cw/2+14 : x-cw/2+(cw<175?50:64), visualTab ? y+ch/2-38 : y-10, u.name, small ? 11 : 15, '#e8f0ff').setOrigin(0, 0.5);
         text(this, visualTab ? x-cw/2+14 : x-cw/2+(cw<175?50:64), visualTab ? y+ch/2-17 : y+11, status, cw<175 ? 9 : small ? 10 : 12, equipped || armed ? '#eff5f8' : metal.muted).setOrigin(0, 0.5);
         this.cards.push({ u, x, y, w: cw, h: ch });
       }
     });
-    if (openTab === 0) {
-      // The Battlecruiser is not bought here: fighters evolve into it during a run (owner design).
-      const x = left + 3*(cw+gap)+cw/2, y = top+ch/2;
-      const g=this.add.graphics();
-      metalPanel(g,x-cw/2,y-ch/2,cw,ch,'evolution');
-      const ownedEvos=UNLOCKS.filter(u=>u.slot==='evolution'&&this.owned(u.id)).length;this.evolutionShortcut={x,y,w:cw,h:ch};
-      this.drawShipStats(2,'Evolutions',`${ownedEvos}/2 OWNED → EVOLVE`,x,y,cw,ch,Number((look.palette??'palette.0').split('.')[1]),metal.gold);
-      text(this,w/2,h-34,'Owned evolutions appear as level-up cards in runs',w<650?10:12,'#acbdce').setOrigin(.5);
-    }
-    if (this.note) text(this, w / 2, h - 16, this.note, 12, css(metal.light)).setOrigin(0.5);
+    const hint = shipTab ? 'The ship you fly next run. Evolutions: see the EVOLUTIONS tab.' : openTab === 1 ? 'Looks only: no effect on how your ship flies or fights.' : '';
+    if (this.note) text(this, w / 2, h - 16, this.note, 12, '#ffd98a').setOrigin(0.5);
+    else if (hint) text(this, w / 2, h - 16, hint, w<650?10:11, '#acbdce').setOrigin(0.5);
     if (this.showRuns) this.drawRuns(w, h);
     versionStamp(this);
   }
 
-  private drawEvolution(w:number,h:number):void{
-    const gap=12,cw=Math.min(400,(w-40-gap)/2),ch=h-154,y=104+ch/2;
+  private drawEvolution(w:number,h:number,top=104):void{
+    const gap=12,cw=Math.min(400,(w-40-gap)/2),ch=h-top-50,y=top+ch/2;
     for(const build of[0,1] as const){
       const u=UNLOCKS.find(u=>u.slot==='evolution'&&u.index===build)!,owned=this.owned(u.id),armed=this.armed===u.id;
       const x=w/2+(build===0?-1:1)*(cw+gap)/2,g=this.add.graphics();
       metalPanel(g,x-cw/2,y-ch/2,cw,ch,'evolution');
-      const status=this.busy?'WORKING…':owned?'OWNED · OFFERED IN RUNS':armed?'TAP AGAIN TO BUY':String(this.priceOf(u))+' BANK CREDITS';
+      const status=this.busy?'WORKING…':owned?'OWNED · OFFERED IN RUNS':armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
       this.drawShipStats(build?4:2,u.name,status,x,y-18,cw,ch-36,Number((loadSave().look?.palette??'palette.0').split('.')[1]),metal.gold);
       const req=build?[['MISSILES',TUNE.missileCruiser.minMissiles],['MINES',TUNE.missileCruiser.minMines]]:[['TURRETS',TUNE.battlecruiser.minTurrets],['GUNS',TUNE.battlecruiser.minGuns]];
       req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-35;text(this,sx,sy,String(label)+' '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(metal.gold,.85).fillRect(sx+n*11,sy+13,7,4);});
@@ -194,11 +215,12 @@ export class HangarScene extends Phaser.Scene {
     }
     // Run levels (owner, 19-20 November 2026): every owned evolution is offered as a gold level-up
     // card once its requirements are met; there is nothing to equip.
-    text(this,w/2,h-35,'IN MATCH · A GOLD LEVEL-UP CARD ONCE THE REQUIREMENTS ARE MET',w<650?9:11,'#d5c197').setOrigin(.5);
-    text(this,w/2,h-17,this.note||'Unlock permanently; owned evolutions are offered automatically',w<650?9:11,this.note?'#ffd98a':'#adc2d0').setOrigin(.5);
+    if(!this.note)text(this,w/2,h-17,'Unlock once here. In a run, meet the requirements and a gold level-up card evolves you.',w<650?9:11,'#d5c197').setOrigin(.5);
   }
 
   private drawShipStats(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
+    // Short, wide cards (phones in landscape): art on the left, stats on the right, so the ship stays big.
+    if(h<300&&w>=230){this.drawShipStatsSide(chassis,name,status,x,y,w,h,palette,colour);return;}
     const left=x-w/2+10,top=y-h/2,compact=h<160,row=compact?11:h<240?13:20,statsTop=top+h-(compact?26:30)-row*5,g=this.add.graphics(),small=w<160;
     text(this,x,top+(compact?11:15),name,compact?12:small?11:16,css(metal.light)).setOrigin(.5);
     const artH=Math.max(20,statsTop-top-(compact?30:40));
@@ -206,14 +228,32 @@ export class HangarScene extends Phaser.Scene {
     g.fillStyle(0x11151a,.76).fillRoundedRect(left,artY,w-20,artH,3);
     g.lineStyle(1,metal.seam,.65).lineBetween(left+5,artY+artH,left+w-25,artY+artH);
     shipPreview(this,chassis,palette,x,artY+artH/2,w-24,artH,{spin:true,relative:true,relativeFloor:h<240?.83:.66});
+    // One line per stat: label, a bar, then the value, so bars never run through the text.
+    const size=compact||small?8:10,labelW=compact||small?42:58,valueW=compact||small?30:42,barW=Math.max(10,w-20-labelW-valueW),barH=compact?3:4;
     shipStatBars(chassis,TUNE).forEach((stat,i)=>{
-      const sy=statsTop+i*row;
-      text(this,left,sy,stat.label,compact?8:small?8:10,'#9fb7c8');
-      text(this,x+w/2-10,sy,stat.display,compact?8:small?8:10,css(metal.light)).setOrigin(1,0);
-      g.fillStyle(metal.seam,.9).fillRect(left,sy+row-(compact?1:4),w-20,compact?1:2);
-      g.fillStyle(colour,.85).fillRect(left,sy+row-(compact?1:4),(w-20)*stat.fill,compact?1:2);
+      const sy=statsTop+i*row+row/2;
+      text(this,left,sy,stat.label,size,'#9fb7c8').setOrigin(0,.5);
+      text(this,x+w/2-10,sy,stat.display,size,css(metal.light)).setOrigin(1,.5);
+      g.fillStyle(metal.seam,.9).fillRect(left+labelW,sy-barH/2,barW,barH);
+      g.fillStyle(colour,.85).fillRect(left+labelW,sy-barH/2,barW*stat.fill,barH);
     });
     text(this,x,top+h-14,status,small?9:11,css(colour)).setOrigin(.5);
+  }
+
+  private drawShipStatsSide(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
+    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+26,artH=h-26-26;
+    text(this,x,top+13,name,13,css(metal.light)).setOrigin(.5);
+    g.fillStyle(0x11151a,.76).fillRoundedRect(left,artTop,artW,artH,3);
+    shipPreview(this,chassis,palette,left+artW/2,artTop+artH/2,artW-6,artH-6,{spin:true,relative:true,relativeFloor:.83});
+    const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=44,valueW=34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
+    rows.forEach((stat,i)=>{
+      const sy=y0+i*row+row/2;
+      text(this,sx,sy,stat.label,8,'#9fb7c8').setOrigin(0,.5);
+      text(this,x+w/2-10,sy,stat.display,8,css(metal.light)).setOrigin(1,.5);
+      g.fillStyle(metal.seam,.9).fillRect(sx+labelW,sy-1.5,barW,3);
+      g.fillStyle(colour,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
+    });
+    text(this,x,top+h-13,status,10,css(colour)).setOrigin(.5);
   }
 
   /** Run history (the Run history unlock): the last ten runs, newest first. */
@@ -262,7 +302,7 @@ export class HangarScene extends Phaser.Scene {
     if (price === null) return;
     if (this.credits !== null && this.credits < price) {
       this.armed = null;
-      this.note = `${u.name} needs ${price - this.credits} more credits`;
+      this.note = `${u.name} needs ${price - this.credits} more credits: warp out with minerals to earn them`;
       this.layout();
       return;
     }
@@ -284,7 +324,7 @@ export class HangarScene extends Phaser.Scene {
       this.unlocks = r.unlocks;
       // Wear it straight away (except quality-of-life items, which just work).
       if (u.slot !== 'qol'&&u.slot!=='evolution') writeSave({ look: { ...(loadSave().look ?? {}), [u.slot]: u.id } });
-      this.note = u.slot==='evolution'?`${u.name} unlocked · tap to equip`:`${u.name} bought`;
+      this.note = u.slot==='evolution'?`${u.name} unlocked · offered in runs`:`${u.name} bought`;
     }
     if (this.scene.isActive()) this.layout();
   }
@@ -296,16 +336,20 @@ export class HangarScene extends Phaser.Scene {
       return;
     }
     for (const t of intents.drainTaps()) {
-      const review = this.reviewButton;
-      if (Math.abs(t.x - review.x) <= review.w / 2 && Math.abs(t.y - review.y) <= review.h / 2) {
-        this.scene.start('rig-review'); return;
-      }
       if (this.showRuns) {
         this.showRuns = false;
         this.layout();
         return;
       }
       const tab = this.tabs.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
+      const sub = this.subTabs.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
+      if (sub) {
+        openSub[openTab] = sub.index;
+        this.armed = null;
+        this.note = '';
+        this.layout();
+        return;
+      }
       if (tab) {
         openTab = tab.index;
         this.armed = null;
@@ -319,7 +363,7 @@ export class HangarScene extends Phaser.Scene {
         return;
       }
       if(this.busy)continue;
-      const shortcut=this.evolutionShortcut;if(shortcut&&Math.abs(t.x-shortcut.x)<=shortcut.w/2&&Math.abs(t.y-shortcut.y)<=shortcut.h/2){openTab=TABS.findIndex(t=>t.label==='EVOLVE');this.armed=null;this.note='';this.layout();return;}
+      
       const build=this.builds.find(b=>Math.abs(t.x-b.x)<=b.w/2&&Math.abs(t.y-b.y)<=b.h/2);if(build){void this.tapCard(build.u);return;}
       if (this.busy) continue;
       const c = this.cards.find((c) => Math.abs(t.x - c.x) <= c.w / 2 && Math.abs(t.y - c.y) <= c.h / 2);

@@ -1,5 +1,7 @@
 ## Current milestone
 
+Shop and UI pass (owner, 8 December 2026): the Hangar is three tabs (SHIPS, STYLE, EXTRAS) with sub-chips, credits and an earn hint top right, clearer prices, and a phone layout with stats beside the ship. Your first new ship costs 500 credits (was 1500). The RIG REVIEW button is gone from the Hangar (?rigReview=1 still works). What's new card refreshed. See HANDOFF 2026-12-08.
+
 Lawless bot threat (owner, 7 December 2026): Lawless bots sharpen as the strongest pilot levels up, and once that pilot evolves, 3 of the 4 bots gang up on it from different sides; they ease back to ordinary over about 15 s when that pilot is gone. See HANDOFF 2026-12-07.
 
 Approved for release (7 December 2026): top-down title hangar with animated service lights and vent shimmer, short menu transitions, and sharper primary laser visuals.
@@ -42,6 +44,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
+- Hangar tabs: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Evolutions are a sub-tab instead of a shortcut card. Prices read "X CR · need N" when short, with "warp out with minerals to earn them". Stat rows are one line. Short screens show the ship art left and stats right.
+- First ship price: unlockPrices.firstShip (500) applies to a pilot's first non-free ship; later ships cost 1500. Cosmetics do not use it up.
+
 - Procedural ship bolts, narrow CIWS tracers and broad tower lances. Nozzle plumes bend behind turns with distinct brake, cruise and MAX states. Blast rings and hot streaks fade into regular-blended debris. Fighter blasts finish quickly while capital ships break up section by section. A bounded WebGL quad pool uses a shared shader and atlas with baked masks as fallback.
 
 - Arena: Warp map entry, lobby screen, per-match rooms with seat tickets, team spawns, respawn keeping level and cards, mining without banking, no warp, live MVP (♛ and the bounty marker), round summary and return to the lobby. Rules in tune.json arena.
@@ -68,6 +73,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- First-ship discount is computed from the owned list (sim/unlocks.ts isFirstShip), on both client and server, so no new save field is needed.
+- The rig review scene stays in the build for Codex's lab (?rigReview=1); only the Hangar button was removed.
+
 - Bot threat lives in the World (updateBotThreat), called only by Lawless rooms. Every bot setting eases from its ordinary value at threat 0, so other planets and threat 0 behave exactly as before. All numbers are in tune.botThreat and can be published live.
 - Bot attack passes are kept at every threat (peelBelow 1). Letting bots fly straight at the target doubled the gang's lethality in the headless runs.
 - Lag compensation: the World keeps a short trail of ship positions; a pilot's own gun bullets (aimed) are tested against where that pilot saw each ship, by its reported view lag capped at tune.net.lagCompMaxMs (200 ms). Trade-off accepted by the owner: a target can still be hit up to 0.2 s after it dodged on its own screen. Drones, turrets, missiles and mines are never rewound.
@@ -86,6 +94,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- BRIEF.md does not describe the three-tab shop or the 500-credit first ship (owner decisions, 8 December 2026); the brief may need updating.
 - BRIEF.md's Lawless section does not describe bot threat scaling or the gang-up on an evolved pilot (owner decisions, 7 December 2026); the brief may need updating.
 - Gang strength needs a human playtest: in headless runs a scripted evolved pilot that never died with the threat off died about 4.4 times a minute with it on. The script pilot is weaker than a person, so the true number is unknown.
 - Replace the synthesized sounds with recorded CC0 sounds (for example Kenney packs, stored in R2)? Owner to decide.
@@ -103,6 +112,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Shop pass verified in headless Chromium (desktop 1280x720 and phone landscape) and by scripts/test-steroids-shop.mjs; not tried on a real phone. Flames and badges cards are still small on desktop (pre-existing).
+- Credit pacing comes from scripted pilots: a good 3-4 minute run banks about 200-450 credits.
 - Bot threat was measured headless only (scripts/measure-steroids-bot-threat.mjs, 8 seeds x 2 min, sharp bot brain as the pilot): level 3 and level 10 fighters take about 15-25% more damage with it on and rarely die; an evolved level 15 pilot goes from 0 to about 4.4 deaths a minute. In the browser, the Lawless room loaded with 4 bots and no console errors; the gang-up was not watched in a browser.
 - Netcode smoothing was measured locally with emulated jitter (8% of messages 60-150 ms late): nearby other ships froze or jumped in about 1 of 9 frames with the old settings and none with the new ones, on two seeds. Real-phone feel and the new lead marker position were not checked by hand; read GET /netstats after the next playtest.
 - Hit feel was checked in a headless browser (lesson 2 drone): landed hits, hull hits, the white ship flash and the kill all registered on the client and the impact burst and diamond pop were seen in a screenshot; no console errors. Nobody has felt the lag compensation on a real phone network or listened to the new sounds on speakers yet.
@@ -127,4 +138,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Playtest Lawless to evolution and see whether the 3-bot gang feels like a fair boss fight; if too harsh, lower botThreat.gangSize or raise aimErrorDegMin live. Also playtest the hit feel on phones and decide on recorded CC0 sounds.
+Codex visual polish pass on the new Hangar tabs. Then playtest: watch whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.

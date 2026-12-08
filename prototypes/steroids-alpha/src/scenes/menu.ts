@@ -62,14 +62,14 @@ function nameField(): HTMLInputElement {
 }
 
 /** What's new (owner, 6 December 2026): one short card per update; bump NEWS_ID to show it again. */
-const NEWS_ID = '2026-12-06';
+const NEWS_ID = '2026-12-08';
 const NEWS: [string, string][] = [
-  ['ARENA', '5v5 team deathmatch on the Warp map. Pick a side in the lobby; most kills in 5:00 wins. Nothing banks.'],
-  ['AIMING', 'Gold ring: where to aim at the enemy ahead. Red edge arrows: enemies just off screen. Red arc: where a hit came from.'],
-  ['COUNTERS', 'Shoot missiles down (3 hits); drones shoot them too. Mines blow up incoming missiles: drop them behind you.'],
-  ['RANGE', 'Guns and missiles reach less far, and ships turn slower: breaking away is a real escape now.'],
-  ['PHONE', 'FIRE button can Hold, Toggle or Auto-fire: Settings, CONTROLS.'],
-  ['SOUND', 'On by default. M, or Settings, SOUND, to mute.'],
+  ['LESSONS', 'Learn to fly is now five short lessons. Replay any one from the list.'],
+  ['HITS', 'Shots count where you saw the enemy. Every hit flashes and bursts, with new sounds.'],
+  ['AIMING', 'White diamond: where to aim at the enemy ahead. Red edge arrows: enemies just off screen.'],
+  ['LAWLESS', 'Bots sharpen as the top pilot levels up. Evolve, and three of them hunt you together.'],
+  ['HANGAR', 'Shop in three tabs: Ships, Style, Extras. Your first new ship costs 500 credits.'],
+  ['ARENA', '5v5 team deathmatch on the Warp map. Most kills in 5:00 wins. Nothing banks.'],
 ];
 
 export class MenuScene extends Phaser.Scene {
