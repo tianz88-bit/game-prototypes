@@ -218,7 +218,7 @@ export class MenuScene extends Phaser.Scene {
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
     this.heroPreview=shipPreview(this,chassis,palette,hero.x,hero.y,fighterSize,fighterSize,{spin:true});
-    this.updateLight=menuLightAvailable()?menuLight(this,w,h,hero,chassis,palette,fighterSize):()=>{};
+    this.updateLight=menuLightAvailable()?menuLight(this,w,h,hero,chassis,palette,fighterSize,hangarCraneAvailable(this)):()=>{};
     if(hangarCraneAvailable(this)){const padW=Math.min(hero.w*.84,hero.h*1.32);this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));}
     text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
     if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);

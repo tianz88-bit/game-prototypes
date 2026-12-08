@@ -22,7 +22,7 @@ function canvasTexture(scene: Phaser.Scene, key: string, w: number, h: number): 
 }
 
 /** Adds the lighting layers for the title deck and returns a per-frame update for the dust. */
-export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuRect, chassis: number, palette: number, fighterSize: number): (time: number) => void {
+export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuRect, chassis: number, palette: number, fighterSize: number, crane3d = false): (time: number) => void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Light pool sits on the pad, a little toward the lamp; the source is off the top-left corner.
   const pool = { x: hero.x - hero.h * .12, y: hero.y - hero.h * .08, r: hero.h * .95 };
@@ -36,7 +36,7 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   fall.addColorStop(0, '#ffffff'); fall.addColorStop(.28, '#c9cde0'); fall.addColorStop(.62, '#5d6690'); fall.addColorStop(1, NAVY);
   sc.fillStyle = fall; sc.fillRect(0, 0, w, h);
   shade.refresh();
-  scene.add.image(0, 0, SHADE_KEY).setOrigin(0).setDepth(-2.44).setBlendMode(Phaser.BlendModes.MULTIPLY);
+  scene.add.image(0, 0, SHADE_KEY).setOrigin(0).setDepth(crane3d ? -2.38 : -2.44).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
   // 2. Additive pass: a soft amber shaft from the lamp to the pad, and a warm pool on the pad.
   const beam = canvasTexture(scene, BEAM_KEY, w, h), bc = beam.getContext();
@@ -55,7 +55,7 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   warm.addColorStop(0, amber(.3)); warm.addColorStop(.55, amber(.13)); warm.addColorStop(1, amber(0));
   bc.fillStyle = warm; bc.fillRect(0, 0, w, h);
   beam.refresh();
-  scene.add.image(0, 0, BEAM_KEY).setOrigin(0).setDepth(-2.43).setBlendMode(Phaser.BlendModes.ADD);
+  scene.add.image(0, 0, BEAM_KEY).setOrigin(0).setDepth(crane3d ? -2.37 : -2.43).setBlendMode(Phaser.BlendModes.ADD);
 
   // 3. Long ship shadow, thrown away from the lamp (down and to the right), under the ship's own contact shadow.
   const away = { x: Math.cos(dir), y: Math.sin(dir) }, throwLen = hero.h * .2;
@@ -63,7 +63,9 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   shadow.setDepth(-2.5).setAlpha(.62);
   shadow.each((child: Phaser.GameObjects.GameObject) => (child as Phaser.GameObjects.Image).setTintFill(0x050a1a));
 
-  // 4. Foreground girder: a dark truss cutting across the top-left corner, under the UI.
+  // 4. Foreground girder: a dark truss cutting across the top-left corner, under the UI. With the 3D crane
+  // study on, the girder is a real 3D part instead and the light layers sit over the 3D deck parts.
+  if (!crane3d) {
   const girder = scene.add.graphics().setDepth(-1);
   const gw = Math.max(18, Math.min(42, h * .05)), ga = -.32, gx = 0, gy = h * .2;
   const reach = Math.hypot(w, h);
@@ -75,6 +77,7 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   for (let x = -40; x < reach; x += gw * 1.6) girder.lineBetween(x, gw / 2, x + gw * .8, gw / 2 + gw * .95);
   girder.fillStyle(0x05070f, .94).fillRect(-40, gw / 2 + gw * .9, reach, gw * .35);
   girder.restore();
+  }
 
   // 5. Dust motes drifting slowly through the shaft (additive, static under reduced motion).
   const dust = scene.add.graphics().setDepth(-.9).setBlendMode(Phaser.BlendModes.ADD);

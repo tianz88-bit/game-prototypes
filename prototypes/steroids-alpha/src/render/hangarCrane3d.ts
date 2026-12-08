@@ -44,7 +44,13 @@ function bandTexture(levels: number[]): THREE.DataTexture {
 const bands = bandTexture([95, 175, 255]);
 /** Lighting study (?lit=1): deeper shadow band, warm housings, longer shadows from an upper-left key. */
 const litBands = bandTexture([70, 160, 255]);
-const LIT = { housing: '#a9461f', housingDark: '#3b2b2a', arm: '#f29a2e', shadow: { x: .5, y: .62 }, shadowAlpha: .42 };
+/** Background prop palette: muted so the ship and the buttons keep the strongest colour. */
+const LIT = {
+  housing: '#3a4250', housingDark: '#2b313c', arm: '#7a4a32', accent: '#c98a3a', mark: '#8a8070',
+  shadow: { x: .5, y: .62 }, shadowAlpha: .42,
+};
+/** Overhead girder height (part units) and the screen line it follows, as fractions of the view. */
+const GIRDER = { chord: '#20252f', brace: '#171b23', z: 60, from: { x: -.03, y: .45 }, to: { x: .55, y: -.05 } };
 
 type Phase = { at: number; from: number };
 const ease = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -85,6 +91,12 @@ export class HangarCrane3D {
   private readonly housing = this.lit ? LIT.housing : COBALT;
   private readonly housingDark = this.lit ? LIT.housingDark : COBALT_DARK;
   private readonly arm = this.lit ? LIT.arm : ORANGE;
+  private readonly accent = this.lit ? LIT.accent : ORANGE;
+  private readonly mark = this.lit ? LIT.mark : CREAM;
+  /** ?tilt= overrides the oblique lean so different tilts can be compared. */
+  private readonly tilt = ((): number => { const v = Number(new URLSearchParams(location.search).get('tilt')); return Number.isFinite(v) && v > 0 && v <= 1.2 ? v : LEAN; })();
+  /** Lit study only: overhead parts that pass over the deck but under the menu UI. */
+  private readonly high = new THREE.Scene();
 
   constructor(private scene: Phaser.Scene, hero: MenuRect, padW: number, padH: number, gutter: number) {
     const renderer = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
@@ -95,7 +107,7 @@ export class HangarCrane3D {
       color: '#050b10', transparent: true, opacity: this.lit ? LIT.shadowAlpha : .3, depthWrite: false,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
     }));
-    for (const layer of [this.scene3, this.deck]) {
+    for (const layer of [this.scene3, this.deck, this.high]) {
       if (this.lit) {
         const key = new THREE.DirectionalLight('#ffd29a', 3.2), rim = new THREE.DirectionalLight(CYAN, 1.2);
         key.position.set(-.6, .6, .8).multiplyScalar(100);
@@ -120,11 +132,13 @@ export class HangarCrane3D {
     this.park = new THREE.Vector2(this.base.x - 30 * s, this.base.y + 40 * s);
     const reach = Math.max(...this.slots.map(p => p.distanceTo(this.base)));
     this.L1 = reach * .56; this.L2 = reach * .52;
-    this.lean.set(1, 0, 0, 0, 0, 1, LEAN, 2000 * LEAN, 0, 0, 1, 0, 0, 0, 0, 1);
+    this.lean.set(1, 0, 0, 0, 0, 1, this.tilt, 2000 * this.tilt, 0, 0, 1, 0, 0, 0, 0, 1);
     const sh = this.lit ? LIT.shadow : SHADOW;
     this.flatten.set(1, 0, sh.x, 0, 0, 1, -sh.y, 0, 0, 0, 0, .3, 0, 0, 0, 1);
     this.cable = this.build();
-    for (const [layer, depth] of [[this.deck, DECK_DEPTH], [this.scene3, DEPTH]] as const) {
+    const layers: [THREE.Scene, number][] = [[this.deck, DECK_DEPTH], [this.scene3, DEPTH]];
+    if (this.lit) { this.buildProps(hero, padW, padH, gutter, innerW, innerH); layers.push([this.high, -1]); }
+    for (const [layer, depth] of layers) {
       const ext = scene.add.extern().setDepth(depth) as Phaser.GameObjects.Extern & { render: (r: Phaser.Renderer.WebGL.WebGLRenderer, c: Phaser.Cameras.Scene2D.Camera) => void };
       ext.render = (r, c) => this.render(r, c, layer);
       this.externs.push(ext);
@@ -197,10 +211,10 @@ export class HangarCrane3D {
     this.deck.add(g);
     this.box(g, 32, 24, 1.5, STEEL, 0, 0, 0, false);
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      this.box(g, 7, 1.6, .6, CREAM, sx * 12.5, sy * 11, 1.5, false);
-      this.box(g, 1.6, 6, .6, CREAM, sx * 15, sy * 8.5, 1.5, false);
+      this.box(g, 7, 1.6, .6, this.mark, sx * 12.5, sy * 11, 1.5, false);
+      this.box(g, 1.6, 6, .6, this.mark, sx * 15, sy * 8.5, 1.5, false);
     }
-    if (cradle) for (const sx of [-1, 1]) this.box(g, 3, 10, 3, this.arm, sx * 15.5, 0, 1.5);
+    if (cradle) for (const sx of [-1, 1]) this.box(g, 3, 10, 3, this.accent, sx * 15.5, 0, 1.5);
   }
 
   private build(): THREE.Mesh {
@@ -211,7 +225,7 @@ export class HangarCrane3D {
     root.position.set(this.base.x, -this.base.y, 0);
     this.scene3.add(root);
     this.box(root, 34, 34, 8, this.housingDark);
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) this.box(root, 6, 6, .8, CREAM, sx * 13, sy * 13, 8, false);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) this.box(root, 6, 6, .8, this.mark, sx * 13, sy * 13, 8, false);
     root.add(this.turret);
     this.drum(this.turret, 13, 10, this.housing, 0, 0, 8);
     this.light(this.turret, 4, 2.4, -7, 0, 18.6, true);
@@ -222,7 +236,7 @@ export class HangarCrane3D {
     const s = this.s, l1 = this.L1 / s, l2 = this.L2 / s;
     this.drum(this.link1, 8, 6, this.housing, 0, 0, 40);
     this.box(this.link1, l1, 11, 6, this.arm, l1 / 2, 0, 42);
-    this.box(this.link1, l1 * .55, 2, .6, CREAM, l1 * .5, 0, 48, false);
+    this.box(this.link1, l1 * .55, 2, .6, this.mark, l1 * .5, 0, 48, false);
     this.link1.add(this.link2);
     this.link2.position.x = this.L1;
     this.drum(this.link2, 7, 6, this.housing, 0, 0, 45);
@@ -241,25 +255,69 @@ export class HangarCrane3D {
     // so the load stays readable from above.
     this.wrist.add(this.gripper);
     this.box(this.gripper, 6, 30, 5, this.housingDark);
-    this.box(this.gripper, 2, 14, .6, CREAM, 0, 0, 5, false);
+    this.box(this.gripper, 2, 14, .6, this.mark, 0, 0, 5, false);
     for (const side of [-1, 1]) {
       const claw = new THREE.Group();
       this.gripper.add(claw);
       this.claws.push(claw);
-      this.box(claw, 10, 3, 9, this.arm, 0, 0, -7);
+      this.box(claw, 10, 3, 9, this.accent, 0, 0, -7);
       claw.userData.side = side;
     }
     // Cargo cassette: cobalt body, orange end caps, cream chevrons and a cyan status light.
     this.box(this.cassette, 26, 16, 9, COBALT);
-    for (const sx of [-1, 1]) this.box(this.cassette, 3, 16.5, 9.5, ORANGE, sx * 12, 0, 0, false);
+    for (const sx of [-1, 1]) this.box(this.cassette, 3, 16.5, 9.5, this.accent, sx * 12, 0, 0, false);
     for (const dx of [-8, 7]) {
-      const chevron = this.box(this.cassette, 6, 1.8, .6, CREAM, dx, 2.2, 9, false);
+      const chevron = this.box(this.cassette, 6, 1.8, .6, this.mark, dx, 2.2, 9, false);
       chevron.rotation.z = .6;
-      const pair = this.box(this.cassette, 6, 1.8, .6, CREAM, dx, -2.2, 9, false);
+      const pair = this.box(this.cassette, 6, 1.8, .6, this.mark, dx, -2.2, 9, false);
       pair.rotation.z = -.6;
     }
     this.light(this.cassette, 2.4, 2.4, 0, 5.5, 9.6, true);
     return cable;
+  }
+
+  /** Places a group so it appears at a screen point at height z (part units), allowing for the lean. */
+  private at(parent: THREE.Object3D, x: number, y: number, z = 0, turn = 0): THREE.Group {
+    const g = new THREE.Group();
+    g.position.set(x, -y - this.tilt * z * this.s, 0);
+    g.rotation.z = turn;
+    parent.add(g);
+    return g;
+  }
+
+  /** Lit study props: an overhead girder, four pad clamps and some deck clutter, all casting shadows. */
+  private buildProps(hero: MenuRect, padW: number, padH: number, gutter: number, innerW: number, innerH: number): void {
+    const s = this.s, view = this.scene.scale.gameSize, vw = view.width / this.scene.cameras.main.zoom, vh = view.height / this.scene.cameras.main.zoom;
+    // Overhead girder: two chords with rungs and diagonal braces, high above the deck.
+    const a = { x: GIRDER.from.x * vw, y: GIRDER.from.y * vh }, b = { x: GIRDER.to.x * vw, y: GIRDER.to.y * vh };
+    const len = Math.hypot(b.x - a.x, b.y - a.y) / s, z = GIRDER.z;
+    const girder = this.at(this.high, a.x, a.y, z, -Math.atan2(b.y - a.y, b.x - a.x));
+    // Dark, close to a silhouette: it frames the scene without pulling the eye from the ship.
+    for (const side of [-1, 1]) this.box(girder, len, 4, 6, GIRDER.chord, len / 2, side * 9, z);
+    for (let x = 6; x < len; x += 20) {
+      this.box(girder, 3, 18, 3, GIRDER.brace, x, 0, z + 1.5);
+      const brace = this.box(girder, 21, 2.2, 2.5, GIRDER.brace, x + 10, 0, z + 1.5);
+      brace.rotation.z = (x / 20) % 2 < 1 ? .72 : -.72;
+    }
+    for (let x = 60; x < len; x += 160) this.box(girder, 3, 20, 1.2, this.mark, x, 0, z + 6, false);
+    // Pad clamps on each side of the pad, jaws pointing at the ship.
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const clamp = this.at(this.deck, hero.x + dx * innerW * .47, hero.y + dy * innerH * .47, 0, Math.atan2(dy, -dx));
+      this.box(clamp, 9, 12, 5, this.housingDark, 0, 0, 0);
+      this.box(clamp, 6, 4, 3, this.accent, 7, 0, 2);
+      this.box(clamp, 4, 8, .6, this.mark, -1.5, 0, 5, false);
+    }
+    // Deck clutter: a crate stack left of the pad, fuel canisters beside the crane's deck slot.
+    const crates = this.at(this.deck, hero.x - padW / 2 - gutter * 1.9, hero.y + padH * .3);
+    this.box(crates, 18, 18, 12, this.mark, -6, 4, 0);
+    this.box(crates, 16, 16, 11, this.arm, 13, -3, 0);
+    this.box(crates, 15, 15, 10, this.mark, -4, 3, 12);
+    for (const [x, y] of [[-6, 4], [-4, 3]]) this.box(crates, 18, 2.5, .6, this.accent, x, y, x === -6 ? 12 : 22, false);
+    const cans = this.at(this.deck, hero.x + padW / 2 + gutter * 1.9, hero.y + padH * .44);
+    for (const [x, y] of [[0, 0], [11, 3], [4, 11]]) {
+      this.drum(cans, 5.5, 15, this.housing, x, y, 0);
+      this.drum(cans, 5.8, 2.5, this.accent, x, y, 9);
+    }
   }
 
   /** Pose at time t (seconds since start). */
@@ -314,6 +372,7 @@ export class HangarCrane3D {
     if (layer === this.deck) {
       this.pose((performance.now() - this.start) / 1000);
       this.scene3.updateMatrixWorld(true);
+      this.high.updateMatrixWorld(true);
       this.deck.updateMatrixWorld(true);
       for (let i = 0; i < this.casters.length; i++) this.shadows[i].matrix.multiplyMatrices(this.flatten, this.casters[i].matrixWorld);
       for (const sh of this.shadows) sh.matrixWorld.copy(sh.matrix);
