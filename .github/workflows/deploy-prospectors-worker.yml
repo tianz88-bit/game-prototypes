@@ -1,0 +1,142 @@
+name: Deploy Prospectors Worker
+
+# The Prospectors backend (prototypes/prospectors/server): one Cloudflare Worker + D1 per environment.
+# - staging: deployed automatically on every push to main that touches the server.
+# - production: manual only (Run workflow, target = production). It runs the staging job first in the
+#   same run, so a migration that fails on staging never reaches production.
+# D1 databases (prospectors-staging, prospectors-prod) are created on first run if missing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "prototypes/prospectors/server/**"
+      - "scripts/test-prospectors-server.mjs"
+      - "scripts/prospectors-local.mjs"
+      - ".github/workflows/deploy-prospectors-worker.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "staging, or production (staging deploys first either way)"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+      reseed:
+        description: "Reset the staging test_ accounts after deploy"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prospectors-worker
+  cancel-in-progress: false
+
+env:
+  WRANGLER: npx --yes wrangler@4.143.0
+  STAGING_URL: https://prospectors-server-staging.tianz-88.workers.dev
+  PRODUCTION_URL: https://prospectors-server.tianz-88.workers.dev
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Server test (acceptance criteria, real migrations on SQLite)
+        run: node --no-warnings scripts/test-prospectors-server.mjs
+
+  staging:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      deployed: ${{ steps.cf.outputs.configured }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Cloudflare deployment secrets
+        id: cf
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Worker deployment skipped. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
+          fi
+      - name: Deploy staging
+        if: steps.cf.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash prototypes/prospectors/server/deploy.sh staging prospectors-staging STAGING_DATABASE_ID "$STAGING_URL"
+      - name: Seed test accounts when missing (or on request)
+        if: steps.cf.outputs.configured == 'true'
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$STAGING_URL/staging/login" -H 'Content-Type: application/json' -d '{"handle":"test_l1"}')
+          if [[ "$code" != "200" || "${{ inputs.reseed }}" == "true" ]]; then
+            curl -fsS -X POST "$STAGING_URL/staging/seed"
+          else
+            echo "Test accounts present; not reseeding (run the workflow with reseed to reset them)."
+          fi
+
+  production:
+    needs: staging
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'production' && needs.staging.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash prototypes/prospectors/server/deploy.sh production prospectors-prod PRODUCTION_DATABASE_ID "$PRODUCTION_URL"
+
+  # The version stamp counter advances once per run that deployed.
+  stamp:
+    needs: [staging, production]
+    if: always() && needs.staging.outputs.deployed == 'true' && needs.staging.result == 'success' && needs.production.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bump and commit version stamp counter
+        run: |
+          node scripts/bump-version.js prospectors
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add prototypes/prospectors/version.json
+          git commit -m "Bump Prospectors version stamp counter [skip ci]"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then exit 0; fi
+            echo "Push rejected (attempt $attempt), retrying..."
+            sleep $((attempt * 3))
+          done
+          echo "Failed to push version stamp bump after retries" >&2
+          exit 1
