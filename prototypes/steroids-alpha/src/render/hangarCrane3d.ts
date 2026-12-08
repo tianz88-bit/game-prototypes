@@ -50,7 +50,16 @@ const LIT = {
   shadow: { x: .5, y: .62 }, shadowAlpha: .42,
 };
 /** Overhead girder height (part units) and the screen line it follows, as fractions of the view. */
-const GIRDER = { chord: '#20252f', brace: '#171b23', z: 60, from: { x: -.03, y: .45 }, to: { x: .55, y: -.05 } };
+const GIRDER = { chord: '#20252f', brace: '#171b23' };
+/** Hangar set (lit study): gantry height in part units; gate position relative to the pad (pad heights). */
+const HANGAR = { gantryZ: 60, gateAhead: .9, gateTop: .3 };
+const RED = '#ff5a4a';
+const AMBER = '#ffb347';
+/** Lore colours, kept to small accents: mineral gold, stone, fuel cyan and a muted salvage purple. */
+const GOLD = '#f5c331';
+const STONE_ROCK = '#8b847c';
+const FUEL = '#3fb6c0';
+const SALVAGE = '#8a63b8';
 
 type Phase = { at: number; from: number };
 const ease = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -85,6 +94,7 @@ export class HangarCrane3D {
   private readonly claws: THREE.Group[] = [];
   private readonly cassette = new THREE.Group();
   private readonly beacons: THREE.MeshBasicMaterial[] = [];
+  private readonly chase: { m: THREE.MeshBasicMaterial; k: number }[] = [];
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly start = performance.now();
   private readonly lit = new URLSearchParams(location.search).get('lit') === '1';
@@ -195,13 +205,15 @@ export class HangarCrane3D {
     return mesh;
   }
 
-  /** Small unlit light; pulses when it is a beacon. */
-  private light(parent: THREE.Object3D, w: number, d: number, x: number, y: number, z: number, beacon = false): void {
-    const s = this.s, m = this.own(new THREE.MeshBasicMaterial({ color: CYAN }));
+  /** Small unlit light; a beacon pulses, a chase light is driven by its place along the track. */
+  private light(parent: THREE.Object3D, w: number, d: number, x: number, y: number, z: number, kind: boolean | 'beacon' | 'chase' = false, color = CYAN): THREE.MeshBasicMaterial {
+    const s = this.s, m = this.own(new THREE.MeshBasicMaterial({ color }));
+    m.userData.base = color;
     const l = new THREE.Mesh(this.own(new THREE.BoxGeometry(w * s, d * s, 1.2 * s)), m);
     l.position.set(x * s, y * s, z * s);
     parent.add(l);
-    if (beacon) this.beacons.push(m);
+    if (kind === true || kind === 'beacon') this.beacons.push(m);
+    return m;
   }
 
   /** Cream corner ticks of a deck slot (flat, no shadow). */
@@ -287,39 +299,123 @@ export class HangarCrane3D {
 
   /** Lit study props: an overhead girder, four pad clamps and some deck clutter, all casting shadows. */
   private buildProps(hero: MenuRect, padW: number, padH: number, gutter: number, innerW: number, innerH: number): void {
-    const s = this.s, view = this.scene.scale.gameSize, vw = view.width / this.scene.cameras.main.zoom, vh = view.height / this.scene.cameras.main.zoom;
-    // Overhead girder: two chords with rungs and diagonal braces, high above the deck.
-    const a = { x: GIRDER.from.x * vw, y: GIRDER.from.y * vh }, b = { x: GIRDER.to.x * vw, y: GIRDER.to.y * vh };
-    const len = Math.hypot(b.x - a.x, b.y - a.y) / s, z = GIRDER.z;
-    const girder = this.at(this.high, a.x, a.y, z, -Math.atan2(b.y - a.y, b.x - a.x));
-    // Dark, close to a silhouette: it frames the scene without pulling the eye from the ship.
-    for (const side of [-1, 1]) this.box(girder, len, 4, 6, GIRDER.chord, len / 2, side * 9, z);
-    for (let x = 6; x < len; x += 20) {
-      this.box(girder, 3, 18, 3, GIRDER.brace, x, 0, z + 1.5);
-      const brace = this.box(girder, 21, 2.2, 2.5, GIRDER.brace, x + 10, 0, z + 1.5);
+    const s = this.s, u = (px: number): number => px / s;
+    // Gantry: a wall pillar on the left carries an overhead beam to a collar on top of the crane mast,
+    // so the crane hangs off the hangar's structure instead of standing alone.
+    const pillarX = hero.x - padW / 2 - gutter * 2.8, len = u(this.base.x - pillarX), z = HANGAR.gantryZ;
+    const pillar = this.at(this.high, pillarX, this.base.y);
+    this.box(pillar, 16, 16, z + 6, GIRDER.chord, 0, 0, 0);
+    this.box(pillar, 22, 22, 4, GIRDER.brace, 0, 0, 0);
+    this.box(pillar, 12, 2, .6, this.accent, 0, 0, z + 6, false);
+    this.light(pillar, 3, 3, 0, 5, z + 7, 'beacon', RED);
+    for (const side of [-1, 1]) this.box(pillar, len - 8, 4, 6, GIRDER.chord, len / 2 + 4, side * 9, z);
+    for (let x = 12; x < len - 10; x += 20) {
+      this.box(pillar, 3, 18, 3, GIRDER.brace, x, 0, z + 1.5);
+      const brace = this.box(pillar, 21, 2.2, 2.5, GIRDER.brace, x + 10, 0, z + 1.5);
       brace.rotation.z = (x / 20) % 2 < 1 ? .72 : -.72;
     }
-    for (let x = 60; x < len; x += 160) this.box(girder, 3, 20, 1.2, this.mark, x, 0, z + 6, false);
-    // Pad clamps on each side of the pad, jaws pointing at the ship.
+    const collar = this.at(this.scene3, this.base.x, this.base.y);
+    this.drum(collar, 4, z - 42, STEEL, 0, 0, 42);
+    this.box(collar, 18, 26, 8, GIRDER.chord, -2, 0, z - 1);
+    this.light(collar, 2.4, 2.4, 4, 0, z + 7.6, 'beacon', RED);
+
+    // Service lift: the pad is a lift deck. Corner guide towers with signal lights, and clamps on the ship.
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const tower = this.at(this.deck, hero.x + sx * padW * .5, hero.y + sy * padH * .5);
+      this.box(tower, 11, 11, 14, this.housingDark, 0, 0, 0);
+      this.box(tower, 11.4, 3, 2, this.accent, 0, 0, 9, false);
+      this.light(tower, 3.2, 3.2, 0, 0, 14.6, 'beacon', sy < 0 ? CYAN : AMBER);
+    }
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       const clamp = this.at(this.deck, hero.x + dx * innerW * .47, hero.y + dy * innerH * .47, 0, Math.atan2(dy, -dx));
       this.box(clamp, 9, 12, 5, this.housingDark, 0, 0, 0);
       this.box(clamp, 6, 4, 3, this.accent, 7, 0, 2);
       this.box(clamp, 4, 8, .6, this.mark, -1.5, 0, 5, false);
     }
-    // Deck clutter: a crate stack left of the pad, fuel canisters beside the crane's deck slot.
-    const crates = this.at(this.deck, hero.x - padW / 2 - gutter * 1.9, hero.y + padH * .3);
+
+    // Launch track: twin rails from the top of the pad up and out to a blast gate at the top edge,
+    // with chase lights running towards the gate.
+    const start = new THREE.Vector2(hero.x, hero.y - padH / 2), gate = new THREE.Vector2(hero.x + padH * HANGAR.gateAhead, padH * HANGAR.gateTop);
+    const run = u(start.distanceTo(gate)), heading = Math.atan2(-(gate.y - start.y), gate.x - start.x);
+    const track = this.at(this.deck, start.x, start.y, 0, heading);
+    this.box(track, run, 34, 1, GIRDER.brace, run / 2, 0, 0, false);
+    for (let x = 6; x < run; x += 12) this.box(track, 3.5, 32, 1, this.housingDark, x, 0, 1, false);
+    for (const side of [-1, 1]) this.box(track, run, 3, 2.4, STEEL, run / 2, side * 11, 1);
+    for (let x = 10, i = 0; x < run - 6; x += 16, i++) {
+      for (const side of [-1, 1]) this.chase.push({ m: this.light(track, 2.6, 2.6, x, side * 15.5, 2.2, 'chase', AMBER), k: i });
+    }
+    // Blast gate: two thick door leaves across the track end, hinge blocks, hazard band and a lit seam.
+    const doors = this.at(this.high, gate.x, gate.y, 0, heading);
+    for (const side of [-1, 1]) {
+      this.box(doors, 18, 56, 40, this.housing, 0, side * 29, 0);
+      this.box(doors, 22, 18, 46, GIRDER.chord, 2, side * 66, 0);
+      for (let k = 0; k < 7; k++) this.box(doors, 1.2, 6, 5, k % 2 ? this.housingDark : this.accent, -9.4, side * (6 + k * 7.4), 12, false);
+      this.box(doors, 12, 40, .8, this.housingDark, 0, side * 31, 40, false);
+    }
+    this.light(doors, 2, 3, -9.2, 0, 20, 'beacon', AMBER);
+    this.light(doors, 3, 1.4, 0, 0, 40.4, 'beacon', AMBER);
+    for (const side of [-1, 1]) this.light(doors, 3.4, 3.4, 2, side * 66, 46.6, 'beacon', RED);
+
+    // Cassette lift around the crane's deck slot: guide posts and a hazard frame.
+    const lift = this.at(this.deck, this.slots[0].x, this.slots[0].y);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      this.box(lift, 4.5, 4.5, 11, this.housingDark, sx * 20, sy * 15, 0);
+      this.light(lift, 2, 2, sx * 20, sy * 15, 11.6, 'beacon', sy < 0 ? CYAN : AMBER);
+    }
+
+    // Supplies, for the mining loop: crates, a mineral bin with gold crystals, salvage cases,
+    // fuel canisters (fuel cyan) and a hauled asteroid chunk with gold veins on a low cart.
+    const crates = this.at(this.deck, hero.x - padW / 2 - gutter * 1.9, hero.y + padH * .32);
     this.box(crates, 18, 18, 12, this.mark, -6, 4, 0);
-    this.box(crates, 16, 16, 11, this.arm, 13, -3, 0);
-    this.box(crates, 15, 15, 10, this.mark, -4, 3, 12);
-    for (const [x, y] of [[-6, 4], [-4, 3]]) this.box(crates, 18, 2.5, .6, this.accent, x, y, x === -6 ? 12 : 22, false);
+    this.box(crates, 18, 2.5, .6, this.accent, -6, 4, 12, false);
+    this.box(crates, 15, 15, 10, this.mark, -5, 3, 12);
+    this.box(crates, 16, 10, 7, this.mark, 13, -6, 0);
+    this.box(crates, 16.4, 2.4, 7.4, SALVAGE, 13, -6, 0, false);
+    this.box(crates, 16, 10, 7, this.mark, 14, 6, 0);
+    this.box(crates, 16.4, 2.4, 7.4, SALVAGE, 14, 6, 0, false);
+    const bin = this.at(this.deck, hero.x + padW / 2 + gutter * 1.6, hero.y + padH * .72, 0, .2);
+    this.box(bin, 24, 17, 7, this.arm, 0, 0, 0);
+    this.box(bin, 20, 13, .8, GIRDER.brace, 0, 0, 7, false);
+    this.crystals(bin, [[-6, -2, 6], [-1, 3, 8], [4, -3, 7], [7, 2, 5], [1, -1, 9]], 7);
     const cans = this.at(this.deck, hero.x + padW / 2 + gutter * 1.9, hero.y + padH * .44);
     for (const [x, y] of [[0, 0], [11, 3], [4, 11]]) {
       this.drum(cans, 5.5, 15, this.housing, x, y, 0);
-      this.drum(cans, 5.8, 2.5, this.accent, x, y, 9);
+      this.drum(cans, 5.8, 2.5, FUEL, x, y, 9);
     }
+    const cart = this.at(this.deck, hero.x - padW / 2 - gutter * 1.9, hero.y - padH * .05, 0, -.25);
+    this.box(cart, 34, 24, 4, this.housingDark, 0, 0, 1.5);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) this.drum(cart, 2.6, 3, STEEL, sx * 13, sy * 12.5, 0, false);
+    this.rock(cart, 0, 0, 5.5, 13, 3);
+    this.crystals(cart, [[-4, 3, 7], [3, 4, 6], [5, -4, 5], [-2, -5, 5]], 20);
   }
 
+  /** A faceted asteroid chunk in the game's stone colour, resting at z0. */
+  private rock(parent: THREE.Object3D, x: number, y: number, z0: number, r: number, seed: number): void {
+    const s = this.s, rnd = ((n: number) => (): number => (n = (n * 16807) % 2147483647) / 2147483647)(seed * 977 + 1);
+    const g = this.own(new THREE.IcosahedronGeometry(r * s, 1)).toNonIndexed();
+    const p = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), seen = new Map<string, number>();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const key = v.toArray().map(n => n.toFixed(2)).join();
+      if (!seen.has(key)) seen.set(key, .78 + rnd() * .34);
+      v.multiplyScalar(seen.get(key)!); v.z *= .7;
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    this.owned.push(g);
+    this.part(parent, g, STONE_ROCK, new THREE.Vector3(2 * r * s, 2 * r * s, 1.4 * r * s), x * s, y * s, (z0 + r * .7) * s, true);
+  }
+
+  /** Small gold mineral crystals (five-sided points), tilted a little, standing at z0. */
+  private crystals(parent: THREE.Object3D, at: number[][], z0: number): void {
+    const s = this.s;
+    for (const [x, y, h] of at) {
+      const g = this.own(new THREE.ConeGeometry(2.2 * s, h * s, 5));
+      g.rotateX(Math.PI / 2);
+      const m = this.part(parent, g, GOLD, new THREE.Vector3(4.4 * s, 4.4 * s, h * s), x * s, y * s, (z0 + h / 2) * s, false);
+      m.rotation.set(Math.sin(x + y) * .35, Math.cos(x * y) * .35, x);
+    }
+  }
   /** Pose at time t (seconds since start). */
   private pose(t: number): void {
     const s = this.s, travel = 32 * s, seat = 10.5 * s, gripHalf = 5 / 2 * s;
@@ -364,7 +460,12 @@ export class HangarCrane3D {
       this.cassette.position.set(rest.x, -rest.y, 1.5 * s);
     }
     const pulse = .55 + .45 * Math.sin(t * 4.2);
-    for (const b of this.beacons) b.color.set(CYAN).multiplyScalar(this.reduced ? 1 : .7 + .3 * pulse);
+    for (const b of this.beacons) b.color.set(b.userData.base).multiplyScalar(this.reduced ? 1 : .7 + .3 * pulse);
+    // Chase lights run up the launch track towards the gate.
+    for (const c of this.chase) {
+      const on = this.reduced ? .8 : Math.pow(.5 + .5 * Math.cos((t * 1.6 - c.k * .14) * Math.PI * 2), 4);
+      c.m.color.set(c.m.userData.base).multiplyScalar(.25 + .75 * on);
+    }
   }
 
   private render(renderer: Phaser.Renderer.WebGL.WebGLRenderer, camera: Phaser.Cameras.Scene2D.Camera, layer: THREE.Scene): void {
