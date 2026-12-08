@@ -65,10 +65,24 @@ export interface Building extends Rect {
   ruinDir: number;
   /** Thin, tall structure (crane, chimney, tower). */
   tall: boolean;
-  /** Look variant of a prop (see PROP_STYLE). For buildings: 0, or 1 for a landmark the renderer
-   *  draws specially (Civic Plaza's library). */
+  /** Look variant of a prop (see PROP_STYLE). For buildings: a BUILDING_LOOK value (the library,
+   *  citadel, hangars, control tower and fuel tanks get their own shapes). */
   style: number;
 }
+
+/** Building look variants (render only; the sim treats every building as its rectangle). */
+export const BUILDING_LOOK = {
+  plain: 0,
+  /** Civic Plaza's library, drawn as a rotunda. */
+  landmark: 1,
+  citadelWall: 2,
+  citadelTower: 3,
+  /** Hangar with its doors on the high-y side (south), or the low-y side (north). */
+  hangarS: 4,
+  hangarN: 5,
+  controlTower: 6,
+  fuelTank: 7,
+} as const;
 
 /** Prop look variants (render only; the sim rules come from the kind). */
 export const PROP_STYLE = {
@@ -119,7 +133,7 @@ interface Gen {
   /** Add a building (local coords). Lots touching a point, the base zone, the border street or water are skipped.
    *  A building that clips a street is trimmed off it, one standing on it is dropped (see buildMap),
    *  unless `onStreet` marks it as placed there on purpose. */
-  add(x0: number, y0: number, x1: number, y1: number, h: number, o?: { ruin?: boolean; tall?: boolean; border?: boolean; landmark?: boolean; onStreet?: boolean }): void;
+  add(x0: number, y0: number, x1: number, y1: number, h: number, o?: { ruin?: boolean; tall?: boolean; border?: boolean; landmark?: boolean; onStreet?: boolean; look?: number }): void;
   /** Render-only street layout for hand-designed districts: a city block drawn as a raised
    *  sidewalk, and a street that gets road paint (see GameMap.layout). */
   block(x0: number, y0: number, x1: number, y1: number): void;
@@ -402,12 +416,12 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.decor(C.x1 + 12, 70, LHALF, 122, SQ); // Cathedral Square, before C
       g.decor(124, C.y1 + 12, 150, LANES.south[1] + 2, SQ); // Old Market, round the outer point
       // The Citadel walls: low buildings in segments, the gates left open.
-      const wall = (x0: number, y0: number, x1: number, y1: number, ruin = false) => g.add(x0, y0, x1, y1, 7, { ruin });
+      const wall = (x0: number, y0: number, x1: number, y1: number, ruin = false) => g.add(x0, y0, x1, y1, 7, { ruin, look: BUILDING_LOOK.citadelWall });
       wall(C.x0, C.y0, C.x0 + t, gy - gate / 2); wall(C.x0, gy + gate / 2, C.x0 + t, C.y1); // west, gate at Castle Street
       wall(C.x0 + t, C.y0, gx - gate / 2, C.y0 + t); wall(gx + gate / 2, C.y0, C.x1, C.y0 + t); // north gate
       wall(C.x0 + t, C.y1 - t, gx - gate / 2, C.y1); wall(gx + gate / 2, C.y1 - t, C.x1, C.y1); // south gate
       wall(C.x1 - t, C.y0 + t, C.x1, 86); wall(C.x1 - t, 86, C.x1, 106, true); wall(C.x1 - t, 106, C.x1, C.y1 - t); // east, the breach
-      for (const [x, y] of [[C.x0, C.y0], [C.x1 - 6, C.y0], [C.x0, C.y1 - 6], [C.x1 - 6, C.y1 - 6]]) g.add(x, y, x + 6, y + 6, 10); // towers
+      for (const [x, y] of [[C.x0, C.y0], [C.x1 - 6, C.y0], [C.x0, C.y1 - 6], [C.x1 - 6, C.y1 - 6]]) g.add(x, y, x + 6, y + 6, 10, { look: BUILDING_LOOK.citadelTower }); // towers
       // Old houses: blocks split into small lots, some already ruins.
       const houses = (x0: number, y0: number, x1: number, y1: number) => {
         if (x1 - x0 < 6 || y1 - y0 < 6) return;
@@ -678,15 +692,16 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       for (const x of [52, 100]) g.decor(x, 66, x + 8, 82, TARMAC);
       for (const x of [84, 132]) g.decor(x, 110, x + 8, 128, TARMAC);
       // Hangars: the only real cover, with gaps between them.
-      for (const x of [42, 68, 94]) g.add(x, 44, x + 20, 58, 9);
-      for (const x of [72, 98, 124]) g.add(x, 136, x + 20, 150, 9);
+      // Doors face the runway.
+      for (const x of [42, 68, 94]) g.add(x, 44, x + 20, 58, 9, { look: BUILDING_LOOK.hangarS });
+      for (const x of [72, 98, 124]) g.add(x, 136, x + 20, 150, 9, { look: BUILDING_LOOK.hangarN });
       // Control tower (B) and its low ops building.
       // (just outside the point's clear zone, which keeps buildings 15 m off a point)
-      g.add(136, 16, 143, 23, 20, { tall: true });
+      g.add(136, 16, 143, 23, 20, { tall: true, look: BUILDING_LOOK.controlTower });
       g.add(144, 24, 150, 38, 5);
-      // Fuel farm (A): round tanks drawn as squat blocks, in bunded pairs.
+      // Fuel farm (A): round tanks (the sim keeps their square footprint), in bunded pairs.
       g.decor(36, 146, 82, 176, '#8f8a7c');
-      for (const [x, y] of [[38, 148], [74, 148], [38, 168], [74, 168]]) g.add(x, y, x + 7, y + 7, 6);
+      for (const [x, y] of [[38, 148], [74, 148], [38, 168], [74, 168]]) g.add(x, y, x + 7, y + 7, 6, { look: BUILDING_LOOK.fuelTank });
       // Props: earth revetments on the aprons, fuel trucks, the perimeter fence with gaps.
       for (const x of [44, 76]) {
         g.prop('wall', x, 30, x + 12, 31.5, PROP_STYLE.wall.revetment);
@@ -746,7 +761,7 @@ export function buildMap(left: number, right: number): GameMap {
         if (intersectsCircle(r, outer[0], outer[1], POINT_CLEAR) || intersectsCircle(r, inner[0], inner[1], POINT_CLEAR)) return;
         if (o.border && intersectsCircle(r, LHALF, BORDER_POINT.y, POINT_CLEAR)) return;
         if (localWater.some((w) => overlaps(w, r))) return;
-        const b: Building = { id: buildings.length, kind: 'building', ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall, style: o.landmark ? 1 : 0 };
+        const b: Building = { id: buildings.length, kind: 'building', ...toWorld(r), h, maxHp: 0, hp: 0, collapsed: false, dir: 0, spill: null, district, ruin: !!o.ruin, ruinDir: Math.floor(rng() * 4), tall: !!o.tall, style: o.landmark ? BUILDING_LOOK.landmark : o.look ?? BUILDING_LOOK.plain };
         b.maxHp = b.hp = buildingHp(b);
         buildings.push(b);
         localBuildings.push(r);

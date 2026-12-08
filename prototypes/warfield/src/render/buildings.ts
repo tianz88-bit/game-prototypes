@@ -4,7 +4,7 @@
 // uses for blocking, so what you see is what blocks you. The heap is seeded by building id and
 // direction, so every client draws the same rubble.
 import * as THREE from 'three';
-import { spillRect, type Building } from '../../sim/map';
+import { BUILDING_LOOK, spillRect, type Building } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
 import { RubbleView } from './rubble';
 import { ENV_LINE, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
@@ -79,6 +79,13 @@ const TALL = '#8e918f';
 /** Districts whose street fronts get shop awnings. */
 const SHOPS = new Set([2, 3, 5, 6]);
 const FALL_SEC = 1.7;
+/** Landmark materials: citadel stone, hangar metal, tower concrete and glass, tank white. */
+const STONE = '#aca28e', STONE_TOP = '#c8bfab', WALK = '#968d7b';
+const METAL = '#a3aaa4', DOOR = '#6b7274', SEAM = '#c4c9c3';
+const CONCRETE = '#c9c6bd', CAB = '#6f8a92';
+const TANK = '#d9d6cc', TANK_BAND = '#a8a497';
+
+type AddChunk = (k: Partial<Chunk> & Pick<Chunk, 'sx' | 'sy' | 'sz' | 'px' | 'py' | 'pz' | 'base' | 'plain'>) => void;
 
 export class BuildingsView {
   readonly mesh: THREE.InstancedMesh;
@@ -137,8 +144,12 @@ export class BuildingsView {
       const add = (k: Partial<Chunk> & Pick<Chunk, 'sx' | 'sy' | 'sz' | 'px' | 'py' | 'pz' | 'base' | 'plain'>) => this.chunks.push({
         b: b.id, ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, tx: 0, ty: 0, tz: 0, ...k,
       });
-      if (b.id === library) {
-        this.library(b, wall, add);
+      if (b.id === library || b.style >= BUILDING_LOOK.citadelWall) {
+        if (b.id === library) this.library(b, wall, add);
+        else {
+          const look = this.landmark(b, add);
+          this.wallCol[b.id] = new THREE.Color(look).lerp(new THREE.Color('#bdb7ac'), 0.3);
+        }
         this.ranges.push([start, this.chunks.length - start]);
         this.hp.push(1);
         this.fall.push(-1);
@@ -260,7 +271,7 @@ export class BuildingsView {
    * rectangle), a colonnaded rotunda of yawed wall chunks, and a stepped copper dome with a lantern
    * over the oculus. All chunks, so it falls and leaves a heap like any other block.
    */
-  private library(b: Building, wall: THREE.Color, add: (k: Partial<Chunk> & Pick<Chunk, 'sx' | 'sy' | 'sz' | 'px' | 'py' | 'pz' | 'base' | 'plain'>) => void) {
+  private library(b: Building, wall: THREE.Color, add: AddChunk) {
     const w = b.x1 - b.x0, d = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2;
     const stone = new THREE.Color('#e2dccf'), step2 = new THREE.Color('#d6cfc1'), lip = new THREE.Color('#efebe2');
     const copper = new THREE.Color(mute('#7fa595', 0.3)), dark = new THREE.Color('#5f6668');
@@ -302,6 +313,127 @@ export class BuildingsView {
     const top = base + H + 0.6 + tiers.length * 0.75;
     add({ sx: R * 0.38, sy: 0.12, sz: R * 0.38, px: cx, py: top + 0.06, pz: cz, base: dark.clone(), plain: true });
     add({ sx: R * 0.22, sy: 1.0, sz: R * 0.22, px: cx, py: top + 0.5, pz: cz, ty: Math.PI / 4, base: lip.clone(), plain: true });
+  }
+
+  /**
+   * The other landmarks, all built from chunks so they fall like any block: Old Town's citadel
+   * walls and towers (stone with crenellations), the Airfield's hangars (a vaulted metal roof and
+   * big doors toward the runway), its control tower (a slim shaft under a glass cab) and its fuel
+   * tanks (round). Returns the main colour, which tints the rubble heap.
+   */
+  private landmark(b: Building, add: AddChunk): string {
+    const w = b.x1 - b.x0, d = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, h = b.h;
+    const rng = makeRng(b.id * 31 + 7);
+    const col = (hex: string, jit = 0) => new THREE.Color(hex).multiplyScalar(1 - jit / 2 + rng() * jit);
+    /** A solid block split into roughly `cell`-sized plain chunks. */
+    const block = (x0: number, y0: number, z0: number, sx: number, sy: number, sz: number, hex: string, cell = 3, jit = 0.06) => {
+      const nx = Math.max(1, Math.round(sx / cell)), ny = Math.max(1, Math.round(sy / cell)), nz = Math.max(1, Math.round(sz / cell));
+      for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) for (let iz = 0; iz < nz; iz++) {
+        add({ sx: (sx / nx) * 0.995, sy: (sy / ny) * 0.995, sz: (sz / nz) * 0.995, px: x0 + (ix + 0.5) * (sx / nx), py: y0 + (iy + 0.5) * (sy / ny), pz: z0 + (iz + 0.5) * (sz / nz), base: col(hex, jit), plain: true });
+      }
+    };
+    /** A ring of yawed wall chunks (a cylinder wall). */
+    const ring = (n: number, r: number, y: number, sy: number, depth: number, hex: string) => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        add({ sx: ((2 * Math.PI * r) / n) * 1.06, sy, sz: depth, px: cx + Math.cos(a) * r, py: y + sy / 2, pz: cz + Math.sin(a) * r, ty: -a - Math.PI / 2, base: col(hex), plain: true });
+      }
+    };
+    /** A flat disc of eight bars through the centre, an eighth of a turn apart. */
+    const disc = (s: number, y: number, sy: number, hex: string) => {
+      for (let j = 0; j < 8; j++) add({ sx: s, sy, sz: s * 0.205, px: cx, py: y + sy / 2, pz: cz, ty: (j / 8) * Math.PI, base: col(hex), plain: true });
+    };
+    /** Merlons along both long edges of the top (or round all four edges of a tower). */
+    const crenels = (top: number, all: boolean) => {
+      const mh = 1.1, mt = 0.8, step = 2.6;
+      const alongX = w >= d;
+      const edges: [number, number, number, number, boolean][] = alongX
+        ? [[b.x0, b.y0, b.x1, b.y0 + mt, true], [b.x0, b.y1 - mt, b.x1, b.y1, true]]
+        : [[b.x0, b.y0, b.x0 + mt, b.y1, false], [b.x1 - mt, b.y0, b.x1, b.y1, false]];
+      if (all) edges.push(...(alongX
+        ? [[b.x0, b.y0, b.x0 + mt, b.y1, false], [b.x1 - mt, b.y0, b.x1, b.y1, false]]
+        : [[b.x0, b.y0, b.x1, b.y0 + mt, true], [b.x0, b.y1 - mt, b.x1, b.y1, true]]) as [number, number, number, number, boolean][]);
+      for (const [x0, z0, x1, z1, ax] of edges) {
+        const len = ax ? x1 - x0 : z1 - z0, n = Math.max(1, Math.round(len / step));
+        for (let i = 0; i < n; i++) {
+          const u = (i + 0.5) / n;
+          add({
+            sx: ax ? (len / n) * 0.55 : mt, sy: mh, sz: ax ? mt : (len / n) * 0.55,
+            px: ax ? x0 + u * len : (x0 + x1) / 2, py: top + mh / 2, pz: ax ? (z0 + z1) / 2 : z0 + u * len,
+            base: col(STONE_TOP, 0.05), plain: true,
+          });
+        }
+      }
+    };
+    switch (b.style) {
+      case BUILDING_LOOK.citadelWall:
+      case BUILDING_LOOK.citadelTower: {
+        // Stone body in courses, a darker wall-walk (or tower roof), a coping band and merlons.
+        const tower = b.style === BUILDING_LOOK.citadelTower;
+        block(b.x0, 0, b.y0, w, h - 0.4, d, STONE, tower ? 3 : 3.4, 0.08);
+        add({ sx: w * 0.995, sy: 0.4, sz: d * 0.995, px: cx, py: h - 0.2, pz: cz, base: col(tower ? WALK : STONE_TOP), plain: true });
+        if (!tower) add({ sx: (w >= d ? w : w - 1.6) * 0.99, sy: 0.12, sz: (w >= d ? d - 1.6 : d) * 0.99, px: cx, py: h + 0.06, pz: cz, base: col(WALK), plain: true });
+        crenels(h, tower);
+        return STONE;
+      }
+      case BUILDING_LOOK.hangarS:
+      case BUILDING_LOOK.hangarN: {
+        // Low side walls along x0 and x1, a semi-elliptical vault across x (ridge along z), gable
+        // ends filled with strips, and big doors on the runway side.
+        const wallH = h * 0.42, rise = h - wallH, a = w / 2, n = 10;
+        const front = b.style === BUILDING_LOOK.hangarS ? 1 : -1;
+        for (const x of [b.x0 + 0.25, b.x1 - 0.25]) block(x - 0.25, 0, b.y0, 0.5, wallH, d, METAL, 4.5, 0.03);
+        for (let i = 0; i < n; i++) {
+          const p0 = (i / n) * Math.PI, p1 = ((i + 1) / n) * Math.PI;
+          const x0 = cx - a * Math.cos(p0), y0 = wallH + rise * Math.sin(p0);
+          const x1 = cx - a * Math.cos(p1), y1 = wallH + rise * Math.sin(p1);
+          const len = Math.hypot(x1 - x0, y1 - y0);
+          // Alternate shades read as corrugated sheet runs.
+          add({ sx: len * 1.06, sy: 0.35, sz: d, px: (x0 + x1) / 2, py: (y0 + y1) / 2, pz: cz, tz: Math.atan2(y1 - y0, x1 - x0), base: col(METAL).multiplyScalar(i % 2 ? 0.95 : 1.02), plain: true });
+        }
+        const strips = 8, doorH = wallH + rise * 0.55;
+        for (const side of [-1, 1]) {
+          const z = side < 0 ? b.y0 + 0.2 : b.y1 - 0.2;
+          for (let i = 0; i < strips; i++) {
+            const u = (i + 0.5) / strips, x = b.x0 + u * w, k = (x - cx) / a;
+            const top = wallH + rise * Math.sqrt(Math.max(0, 1 - k * k)) - 0.1;
+            add({ sx: (w / strips) * 1.0, sy: top, sz: 0.4, px: x, py: top / 2, pz: z, base: col(METAL).multiplyScalar(0.97), plain: true });
+          }
+          if (side !== front) continue;
+          // The doors: a dark panel set just proud of the front, split into leaves by pale seams.
+          const dw = w * 0.82, leaves = 4;
+          for (let i = 0; i < leaves; i++) {
+            add({ sx: (dw / leaves) * 0.97, sy: doorH, sz: 0.3, px: cx - dw / 2 + (i + 0.5) * (dw / leaves), py: doorH / 2, pz: z + side * 0.3, base: col(DOOR, 0.04), plain: true });
+          }
+          add({ sx: dw + 0.6, sy: 0.45, sz: 0.5, px: cx, py: doorH + 0.22, pz: z + side * 0.35, base: col(SEAM), plain: true });
+        }
+        return METAL;
+      }
+      case BUILDING_LOOK.controlTower: {
+        // A slim shaft, a balcony slab, a glass cab with pale corner posts, a roof and a mast.
+        const cabH = 3.2, roofT = 0.5, shaftH = h - cabH - roofT - 0.4, sw = Math.min(w, d) * 0.5;
+        block(cx - sw / 2, 0, cz - sw / 2, sw, shaftH, sw, CONCRETE, 4.2, 0.04);
+        add({ sx: w * 0.99, sy: 0.4, sz: d * 0.99, px: cx, py: shaftH + 0.2, pz: cz, base: col(CONCRETE), plain: true });
+        const cy = shaftH + 0.4;
+        add({ sx: w * 0.86, sy: cabH, sz: d * 0.86, px: cx, py: cy + cabH / 2, pz: cz, base: col(CAB), plain: true });
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          add({ sx: 0.35, sy: cabH, sz: 0.35, px: cx + sx * w * 0.43, py: cy + cabH / 2, pz: cz + sz * d * 0.43, base: col(STONE_TOP), plain: true });
+        }
+        add({ sx: w * 1.02, sy: roofT, sz: d * 1.02, px: cx, py: cy + cabH + roofT / 2, pz: cz, base: col(CONCRETE).multiplyScalar(0.9), plain: true });
+        add({ sx: 0.2, sy: 2.6, sz: 0.2, px: cx + w * 0.2, py: h + 1.3, pz: cz - d * 0.2, base: col('#5f6668'), plain: true });
+        return CONCRETE;
+      }
+      default: {
+        // Fuel tank: a round shell in two courses with a grey band, and a shallow stepped roof.
+        const r = Math.min(w, d) / 2 - 0.4;
+        ring(14, r, 0, h * 0.55, 0.5, TANK);
+        ring(14, r + 0.02, h * 0.55, 0.5, 0.52, TANK_BAND);
+        ring(14, r, h * 0.55 + 0.5, h * 0.45 - 0.5, 0.5, TANK);
+        disc(r * 2 * 0.96, h - 0.3, 0.3, TANK);
+        disc(r * 2 * 0.6, h, 0.35, TANK_BAND);
+        return TANK;
+      }
+    }
   }
 
   private placeStanding(i: number) {
