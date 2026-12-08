@@ -1,9 +1,11 @@
 // Hangar crane study (owner, 8 December 2026; preview only, behind ?crane=1). An articulated overhead
-// crane beside the title Sparrow picks a cargo cassette off a deck slot, swings it over the pad edge and
-// seats it in a cradle on the pad, then carries it back on the next pass. Render-only: no input, no
-// gameplay state. Drawn in Three.js through a Phaser Extern on the shared WebGL2 context (as rocks3d).
-// Look: painted cel forms (3 toon bands, navy ink), cobalt housings, orange machinery, cream marks and
-// small cyan lights. Projection: top-down with a slight oblique lean so each part shows a thin lower edge.
+// crane beside the title Sparrow runs an endless job list: two cargo cassettes share three slots (a bay
+// lift on the deck and two cradles on the pad), so each job moves one cassette into the empty slot, with
+// occasional inspection passes over the ship and rests at the park spot in between. Render-only: no input,
+// no gameplay state. Drawn in Three.js through a Phaser Extern on the shared WebGL2 context (as rocks3d).
+// Look: painted cel forms (toon bands, navy ink). Projection: top-down with an oblique lean (?tilt= to
+// compare) so each part shows its lower edge. ?lit=1 adds the lit hangar set: muted background palette,
+// gantry, launch track and hatch, loading bay, ore intake and supplies, under menuLight's key light.
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { threeFor } from './rocks3d';
@@ -16,10 +18,14 @@ const CREAM = '#f3e6c4';
 const CYAN = '#61e6f0';
 const STEEL = '#4f5f69';
 const INK = new THREE.Color('#0b1530');
-/** One move (grab, swing, seat, park) in seconds; the loop is two moves, there and back. */
-const MOVE_SECONDS = 6.4;
+/**
+ * Work cycle timing. The crane runs an endless job list instead of a fixed loop: two cassettes share three
+ * slots (the bay lift and two cradles on the pad), so each job moves one cassette into the empty slot, and
+ * between jobs it sometimes inspects the ship or rests at its park spot. Seconds, and part units per second.
+ */
+const CYCLE = { speed: 95, lower: .55, grip: .35, lift: .5, scan: 2.6, rest: [1.2, 2.8], seed: 20261208 };
 /** Screen lift per unit of height: how much of each part's lower edge shows. */
-const LEAN = 0.32;
+const LEAN = 0.5;
 /** Shadow offset per unit of height (screen right, screen down), matching the ship's contact shadow. */
 const SHADOW = { x: 0.3, y: 0.42 };
 /** The arm draws over the ship; the deck (slots, resting cassette, shadows) draws under it. */
@@ -61,7 +67,12 @@ const STONE_ROCK = '#8b847c';
 const FUEL = '#3fb6c0';
 const SALVAGE = '#8a63b8';
 
-type Phase = { at: number; from: number };
+/** One step of the crane's job list: gripper travel, height and claw opening over [t0, t1]. */
+type Step = { t0: number; t1: number; from: THREE.Vector2; to: THREE.Vector2; z0: number; z1: number; o0: number; o1: number; held: number; set?: [number, number] };
+function rng(seed: number): () => number {
+  let n = seed % 2147483647;
+  return () => (n = (n * 16807) % 2147483647) / 2147483647;
+}
 const ease = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeSwing = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -92,7 +103,11 @@ export class HangarCrane3D {
   private readonly cable: THREE.Mesh;
   private readonly gripper = new THREE.Group();
   private readonly claws: THREE.Group[] = [];
-  private readonly cassette = new THREE.Group();
+  private readonly cassettes = [new THREE.Group(), new THREE.Group()];
+  private readonly hub: THREE.Vector2;
+  private readonly steps: Step[] = [];
+  private stepAt = 0;
+  private readonly job = { t: 0, at: new THREE.Vector2(), slots: [1, 0, -1], last: -1, rnd: rng(CYCLE.seed) };
   private readonly beacons: THREE.MeshBasicMaterial[] = [];
   private readonly chase: { m: THREE.MeshBasicMaterial; k: number }[] = [];
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -134,11 +149,13 @@ export class HangarCrane3D {
     const edge = Math.min(28, Math.max(10, padW * .12)), innerW = padW - edge * 1.64, innerH = padH - edge * 1.64;
     const grateX = hero.x + padW / 2 + gutter * .59;
     this.base = new THREE.Vector2(grateX, hero.y - padH / 2 + 2 * s);
+    // Slot 0 is the deck/bay lift; slots 1 and 2 are cradles in the pad's lower corners, either side of the ship.
     this.slots = [
       new THREE.Vector2(grateX, hero.y + padH / 2 + 8 * s),
-      // Lit study: the cradle sits in the pad's far (lower-left) corner, so the arm reaches across the ship.
-      new THREE.Vector2(hero.x + innerW * .37 * (this.lit ? -1 : 1), hero.y + innerH * .36),
+      new THREE.Vector2(hero.x - innerW * .37, hero.y + innerH * .36),
+      new THREE.Vector2(hero.x + innerW * .37, hero.y + innerH * .36),
     ];
+    this.hub = new THREE.Vector2(hero.x, hero.y);
     this.park = new THREE.Vector2(this.base.x - 30 * s, this.base.y + 40 * s);
     const reach = Math.max(...this.slots.map(p => p.distanceTo(this.base)));
     this.L1 = reach * .56; this.L2 = reach * .52;
@@ -163,7 +180,7 @@ export class HangarCrane3D {
 
   /** Current pose for checks: gripper height and whether the cassette is held. */
   state(): { held: boolean; z: number; open: number } {
-    return { held: this.cassette.parent === this.gripper, z: this.gripper.position.z + 44 * this.s, open: this.claws[0]?.position.y ?? 0 };
+    return { held: this.cassettes.some(c => c.parent === this.gripper), z: this.gripper.position.z + 44 * this.s, open: this.claws[0]?.position.y ?? 0 };
   }
 
   private own<T extends { dispose(): void }>(o: T): T { this.owned.push(o); return o; }
@@ -232,6 +249,7 @@ export class HangarCrane3D {
   private build(): THREE.Mesh {
     this.slot(this.slots[0], false);
     this.slot(this.slots[1], true);
+    this.slot(this.slots[2], true);
     // Base: plinth with cream hazard corners, a turning cobalt turret and an orange mast.
     const root = new THREE.Group();
     root.position.set(this.base.x, -this.base.y, 0);
@@ -275,17 +293,64 @@ export class HangarCrane3D {
       this.box(claw, 10, 3, 9, this.accent, 0, 0, -7);
       claw.userData.side = side;
     }
-    // Cargo cassette: cobalt body, orange end caps, cream chevrons and a cyan status light.
-    this.box(this.cassette, 26, 16, 9, COBALT);
-    for (const sx of [-1, 1]) this.box(this.cassette, 3, 16.5, 9.5, this.accent, sx * 12, 0, 0, false);
+    // Cargo cassettes: a cobalt one (accent caps, cyan light) and a steel fuel one (fuel-cyan caps, amber light).
+    this.cassette(this.cassettes[0], COBALT, this.accent, CYAN);
+    this.cassette(this.cassettes[1], STEEL, FUEL, AMBER);
+    this.job.at.copy(this.park);
+    this.job.slots.forEach((item, i) => { if (item >= 0) this.rest(item, i); });
+    return cable;
+  }
+
+  private cassette(c: THREE.Group, body: string, caps: string, lamp: string): void {
+    this.box(c, 26, 16, 9, body);
+    for (const sx of [-1, 1]) this.box(c, 3, 16.5, 9.5, caps, sx * 12, 0, 0, false);
     for (const dx of [-8, 7]) {
-      const chevron = this.box(this.cassette, 6, 1.8, .6, this.mark, dx, 2.2, 9, false);
+      const chevron = this.box(c, 6, 1.8, .6, this.mark, dx, 2.2, 9, false);
       chevron.rotation.z = .6;
-      const pair = this.box(this.cassette, 6, 1.8, .6, this.mark, dx, -2.2, 9, false);
+      const pair = this.box(c, 6, 1.8, .6, this.mark, dx, -2.2, 9, false);
       pair.rotation.z = -.6;
     }
-    this.light(this.cassette, 2.4, 2.4, 0, 5.5, 9.6, true);
-    return cable;
+    this.light(c, 2.4, 2.4, 0, 5.5, 9.6, 'beacon', lamp);
+  }
+
+  /** Appends steps until the job list covers time t. */
+  private plan(until: number): void {
+    const j = this.job, s = this.s, travel = 32 * s, seat = 10.5 * s;
+    const push = (dur: number, to: THREE.Vector2, z0: number, z1: number, o0: number, o1: number, held: number, set?: [number, number]): void => {
+      this.steps.push({ t0: j.t, t1: j.t + dur, from: j.at.clone(), to: to.clone(), z0, z1, o0, o1, held, set });
+      j.t += dur; j.at.copy(to);
+    };
+    const go = (to: THREE.Vector2, held: number): void => push(.5 + j.at.distanceTo(to) / s / CYCLE.speed, to, travel, travel, held < 0 ? 1 : 0, held < 0 ? 1 : 0, held);
+    while (j.t < until) {
+      // Next job: move a cassette that was not just put down into the empty slot.
+      const empty = j.slots.indexOf(-1);
+      const from = [0, 1, 2].filter(i => i !== empty && i !== j.last)[0], item = j.slots[from];
+      const a = this.slots[from], b = this.slots[empty];
+      go(a, -1);
+      push(CYCLE.lower, a, travel, seat, 1, 1, -1);
+      push(CYCLE.grip, a, seat, seat, 1, 0, -1);
+      push(CYCLE.lift, a, seat, travel, 0, 0, item, [from, -1]);
+      go(b, item);
+      push(CYCLE.lower, b, travel, seat, 0, 0, item);
+      push(CYCLE.grip, b, seat, seat, 0, 1, -1, [empty, item]);
+      push(CYCLE.lift, b, seat, travel, 1, 1, -1);
+      j.slots[from] = -1; j.slots[empty] = item; j.last = empty;
+      // Between jobs: sometimes inspect the ship (a slow pass low over it), sometimes rest at the park spot.
+      const roll = j.rnd();
+      if (roll < .3) {
+        go(this.hub, -1);
+        push(CYCLE.lower, this.hub, travel, travel * .7, 1, 1, -1);
+        const r = 14 * s, steps = 8;
+        for (let i = 1; i <= steps; i++) {
+          const a2 = i / steps * Math.PI * 2;
+          push(CYCLE.scan / steps, new THREE.Vector2(this.hub.x + Math.sin(a2) * r, this.hub.y - (1 - Math.cos(a2)) * r * .6), travel * .7, travel * .7, 1, 1, -1);
+        }
+        push(CYCLE.lift, this.hub, travel * .7, travel, 1, 1, -1);
+      } else if (roll < .55) {
+        go(this.park, -1);
+        push(CYCLE.rest[0] + j.rnd() * (CYCLE.rest[1] - CYCLE.rest[0]), this.park, travel, travel, 1, 1, -1);
+      }
+    }
   }
 
   /** Places a group so it appears at a screen point at height z (part units), allowing for the lean. */
@@ -452,23 +517,28 @@ export class HangarCrane3D {
   }
   /** Pose at time t (seconds since start). */
   private pose(t: number): void {
-    const s = this.s, travel = 32 * s, seat = 10.5 * s, gripHalf = 5 / 2 * s;
-    const n = Math.floor(t / MOVE_SECONDS), u = (t / MOVE_SECONDS) % 1;
-    const from = this.slots[n % 2], to = this.slots[(n + 1) % 2];
-    const phases: [number, number][] = [[0, .14], [.14, .24], [.24, .3], [.3, .4], [.4, .64], [.64, .74], [.74, .8], [.8, .88], [.88, 1]];
-    const k = (i: number): number => { const [a, b] = phases[i]; return (u - a) / (b - a); };
-    const target = new THREE.Vector2(), mix = (a: THREE.Vector2, b: THREE.Vector2, f: number): THREE.Vector2 => target.copy(a).lerp(b, f);
-    let z = travel, open = 1, held = false;
-    if (this.reduced) { mix(to, to, 0); z = seat + gripHalf; open = 0; held = false; }
-    else if (u < .14) mix(this.park, from, easeSwing(k(0)));
-    else if (u < .24) { mix(from, from, 0); z = travel + (seat + gripHalf - travel) * ease(k(1)); }
-    else if (u < .3) { mix(from, from, 0); z = seat + gripHalf; open = 1 - ease(k(2)); }
-    else if (u < .4) { mix(from, from, 0); z = seat + gripHalf + (travel - seat - gripHalf) * ease(k(3)); open = 0; held = true; }
-    else if (u < .64) { mix(from, to, easeSwing(k(4))); open = 0; held = true; }
-    else if (u < .74) { mix(to, to, 0); z = travel + (seat + gripHalf - travel) * ease(k(5)); open = 0; held = true; }
-    else if (u < .8) { mix(to, to, 0); z = seat + gripHalf; open = ease(k(6)); }
-    else if (u < .88) { mix(to, to, 0); z = seat + gripHalf + (travel - seat - gripHalf) * ease(k(7)); }
-    else mix(to, this.park, easeSwing(k(8)));
+    const s = this.s, gripHalf = 5 / 2 * s, target = new THREE.Vector2();
+    let z = 32 * s, open = 1, held = -1;
+    if (this.reduced) {
+      // Static: parked, both cassettes resting where the cycle starts.
+      target.copy(this.park);
+      this.job.slots.forEach((item, i) => { if (item >= 0) this.rest(item, i); });
+    } else {
+      this.plan(t + 2);
+      while (this.stepAt < this.steps.length - 1 && this.steps[this.stepAt].t1 <= t) {
+        this.stepAt++;
+        const st = this.steps[this.stepAt];
+        if (st.set) { const [slot, item] = st.set; if (item >= 0) this.rest(item, slot); }
+      }
+      if (this.stepAt > 64) { this.steps.splice(0, 32); this.stepAt -= 32; }
+      const st = this.steps[this.stepAt], f = THREE.MathUtils.clamp((t - st.t0) / (st.t1 - st.t0), 0, 1);
+      const moving = st.from.distanceToSquared(st.to) > 1;
+      target.copy(st.from).lerp(st.to, moving ? easeSwing(f) : 0);
+      z = st.z0 + (st.z1 - st.z0) * ease(f);
+      open = st.o0 + (st.o1 - st.o0) * ease(f);
+      held = st.held;
+    }
+    z += gripHalf;
     // Two-link reach in the deck plane; the elbow always bends away from the pad.
     const dx = target.x - this.base.x, dy = -(target.y - this.base.y);
     const d = THREE.MathUtils.clamp(Math.hypot(dx, dy), Math.abs(this.L1 - this.L2) + 1, this.L1 + this.L2 - 1);
@@ -484,14 +554,10 @@ export class HangarCrane3D {
     this.cable.position.z = this.gripper.position.z + 5 * s;
     this.cable.scale.z = Math.max(.01, wristZ - (this.gripper.position.z + 5 * s));
     for (const c of this.claws) c.position.y = c.userData.side * (9.5 + 3.5 * open) * s;
-    // Cassette rides in the claws while held, otherwise it rests on the slot it was put down on.
-    if (held) {
-      if (this.cassette.parent !== this.gripper) this.gripper.add(this.cassette);
-      this.cassette.position.set(0, 0, -9 * s);
-    } else {
-      const rest = u >= .3 && u < .74 ? to : u < .3 ? from : to;
-      if (this.cassette.parent !== this.deck) this.deck.add(this.cassette);
-      this.cassette.position.set(rest.x, -rest.y, 1.5 * s);
+    // A held cassette rides in the claws; the others rest on their slots (set as steps begin).
+    if (held >= 0 && this.cassettes[held].parent !== this.gripper) {
+      this.gripper.add(this.cassettes[held]);
+      this.cassettes[held].position.set(0, 0, -9 * s);
     }
     const pulse = .55 + .45 * Math.sin(t * 4.2);
     for (const b of this.beacons) b.color.set(b.userData.base).multiplyScalar(this.reduced ? 1 : .7 + .3 * pulse);
@@ -500,6 +566,12 @@ export class HangarCrane3D {
       const on = this.reduced ? .8 : Math.pow(.5 + .5 * Math.cos((t * 1.6 - c.k * .14) * Math.PI * 2), 4);
       c.m.color.set(c.m.userData.base).multiplyScalar(.25 + .75 * on);
     }
+  }
+
+  private rest(item: number, slot: number): void {
+    const c = this.cassettes[item], at = this.slots[slot];
+    if (c.parent !== this.deck) this.deck.add(c);
+    c.position.set(at.x, -at.y, 1.5 * this.s);
   }
 
   private render(renderer: Phaser.Renderer.WebGL.WebGLRenderer, camera: Phaser.Cameras.Scene2D.Camera, layer: THREE.Scene): void {
