@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-08 claude docking clamps and ore transfer bin on the title (preview)
+DID: Owner 8 Dec ("Yes" to Codex handoff 3896c8af: model the docking clamp and removable ore tray from the hangar-prop reference). The two pad cradles are now docking clamps: a socket plate flush to the deck with a centre pad, a separate chamfered collar, and two ochre jaws on hinge drums that swing open as the crane comes in and shut on a seated payload's ends (clear of the crane's claws, which close on its long sides). The bay lift is now an ore transfer bin: low fixed rim, rust corner plates, hazard stripes, cyan indicators and a front ramp. The steel fuel cassette is replaced by a removable ribbed ore tray with small gold crystals. Jobs pick a random fitting move (the cassette never goes in the bin) and avoid undoing the last move. Seat height follows each socket and payload; the claws reach shorter for the shallow tray. The bay's corner posts and old mineral bin were removed; crates moved either side of the ramp.
+FILES: src/render/hangarCrane3d.ts.
+SEAM: none. Render-only.
+CROSS: Menu presentation is Codex's lane; built at the owner's request from Codex's reference (thread 4131cbcf).
+FOR codex: review the clamp and bin against your reference; the maintenance lift column was not modelled (context only, per your brief).
+
 ## 2026-12-08 claude hangar crane and lit hangar are the default title
 DID: Owner 8 Dec ("Make it the default title and drop the flags"). The crane, the hangar set and the title lighting now show for everyone on WebGL2, with no URL flags (?crane, ?lit and ?tilt are gone; tilt is fixed at 0.5). The non-lit crane palette and the flat 2D girder fallback were removed. On WebGL1 the title gets the lighting without the 3D set. The Canvas recovery renderer keeps the plain title, because the light layers' blend modes washed the deck out to white there.
 FILES: src/render/hangarCrane3d.ts, src/render/menuLight.ts, src/scenes/menu.ts.
@@ -97,10 +104,3 @@ FILES: tune.json, sim/liveConfig.ts (epoch 8 take-list), scripts/test-steroids-p
 SEAM: none.
 CROSS: none. Gates pass except test-steroids-speed-grip.mjs (lab), which already fails on main ("fast flight has substantially more drift than cruise").
 FOR codex: the lab speed-grip test fails on main before this change; worth a look when you next touch the lab.
-
-## 2026-11-29 claude Arena: 5v5 team deathmatch planet
-DID: Owner 29 Nov. New Arena planet on the Warp map opens a lobby (two team columns, join side, host-only "fill with bots" checkbox, 30 s countdown once each side has a pilot or bots are on, 3 s when 10/10, Leave). At zero the sides auto-balance and a fresh match room is created per match; pilots join it with one-use seat tickets. Match: 15 s seat wait, 5 s countdown, 5-minute round, team kill score, 5 s respawn at the side's spawn keeping level and cards, minerals drop on death, no warp and no banking, MVP (kills, then damage, then fewest deaths) shown as ♛ on name tags and tracked by the bounty marker, 12 s summary (winner or draw, MVP, your stats), then back to the lobby; the room closes for good.
-FILES: server/src/arenaLobby.ts (new), server/src/room.ts (setupArena, stepArena, scoreArena, arenaFrame, tickets in join), server/src/index.ts (/arena/lobby, /ws/arena?match=&ticket=, /planets arena count), sim/planets.ts (arena, isTeamPlanet), sim/world.ts (teamMode, hit dmg), sim/bots.ts, sim/protocol.ts (CLOSE 4010/4011), tune.json arena, sim/liveConfig.ts, src/scenes/arenaLobby.ts (new), src/scenes/flight.ts (drawArena, crown, lobby return), src/net/client.ts (ArenaView, seat), src/scenes/menu.ts, src/render/stellarMap.ts (six planets), scripts/test-steroids-arena.mjs.
-SEAM: new text frames lobby/match (lobby socket) and arena/arenaEnd (match room); hits events carry dmg. No binary protocol change.
-CROSS: stellarMap.ts six-planet layout and Arena tint (codex lane). Gates and new Arena test pass; two-browser lobby to match run and a solo bot match with no console errors.
-FOR codex: Arena lobby and HUD are plain panels/text; art polish welcome (lobby frame, crown glyph, summary panel).
