@@ -4,7 +4,7 @@
 //   'air' (helis):           only standing towers taller than the heli's flight height block.
 // Collapsed footprints are passable but cost more (rubble). Rebuilt whenever a building falls,
 // which is how destruction opens and closes lanes for everyone, bots included.
-import { KIND_RULES, MAP_H, MAP_W, isTower, type Building, type PointDef, type Rect } from './map';
+import { KIND_RULES, MAP_H, MAP_W, inRect, isTower, type Building, type PointDef, type Rect } from './map';
 
 export const CELL = 4;
 export const COLS = MAP_W / CELL;
@@ -40,11 +40,15 @@ export class Nav {
       const pad = layer === 'veh' ? 1.6 : layer === 'air' ? 2.4 : 0.2;
       // Rasterize each rect over the cells whose centres it covers (with the layer's padding).
       // Blocked (1) always wins over rubble (2), so the paint order does not matter.
-      const paint = (r: Rect, v: 1 | 2, p: number) => {
+      const paint = (r: Rect, v: 1 | 2, pad: number) => {
+        // A turned footprint's padded box reaches up to pad * sqrt(2) past its bounding box.
+        const p = r.ang !== undefined ? pad * 1.42 : pad;
         const c0 = Math.max(0, Math.ceil((r.x0 - p) / CELL - 0.5)), c1 = Math.min(COLS - 1, Math.floor((r.x1 + p) / CELL - 0.5));
         const r0 = Math.max(0, Math.ceil((r.y0 - p) / CELL - 0.5)), r1 = Math.min(ROWS - 1, Math.floor((r.y1 + p) / CELL - 0.5));
         for (let row = r0; row <= r1; row++) {
           for (let col = c0; col <= c1; col++) {
+            // A turned footprint covers only the cells whose centres fall inside it.
+            if (r.ang !== undefined && !inRect(r, (col + 0.5) * CELL, (row + 0.5) * CELL, pad)) continue;
             const i = row * COLS + col;
             if (v === 1 || g[i] === 0) g[i] = v;
           }

@@ -471,7 +471,7 @@ export class WarScene {
     const rng = makeRng(map.districts[0] * 31 + map.districts[1] * 7 + 3);
     const green = (hex: string) => { this.tmpC.set(hex); return this.tmpC.g > this.tmpC.r * 1.08 && this.tmpC.g > this.tmpC.b * 1.1; };
     const blocked = (x: number, y: number) =>
-      map.buildings.some((b) => inRect(b, x, y, 2)) || map.water.some((w) => inRect(w, x, y, 1.5)) ||
+      map.buildings.some((b) => inRect(b, x, y, 2)) || map.water.some((w) => inRect(w, x, y, 1.5)) || map.layout.avenues.some((a) => inRect(a, x, y, 2)) ||
       map.points.some((p) => Math.hypot(p.x - x, p.y - y) < TUNE.capture.radius + 2) ||
       inYard(1, x, 2) || inYard(2, x, 2);
     const list: typeof this.treeList = [];

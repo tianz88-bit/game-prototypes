@@ -91,6 +91,11 @@ function fallback(): THREE.Texture {
 
 /** Distance inside a rect (0 at the edge, negative outside). */
 function inside(r: Rect, x: number, z: number): number {
+  if (r.ang !== undefined) {
+    // A turned footprint: measure in its own frame.
+    const c = Math.cos(r.ang), s = Math.sin(r.ang), dx = x - (r.x0 + r.x1) / 2, dz = z - (r.y0 + r.y1) / 2;
+    return Math.min(r.hw! - Math.abs(dx * c + dz * s), r.hd! - Math.abs(-dx * s + dz * c));
+  }
   return Math.min(x - r.x0, r.x1 - x, z - r.y0, r.y1 - z);
 }
 
@@ -136,7 +141,7 @@ export class RubbleView {
     const R = { x0: Math.min(b.x0, spill.x0) - pad, y0: Math.min(b.y0, spill.y0) - pad, x1: Math.max(b.x1, spill.x1) + pad, y1: Math.max(b.y1, spill.y1) + pad };
     const nx = Math.min(30, Math.max(4, Math.ceil((R.x1 - R.x0) / 1.3))), nz = Math.min(30, Math.max(4, Math.ceil((R.y1 - R.y0) / 1.3)));
     const hf = Math.min(3.2, Math.max(0.9, b.h * 0.14)), hs = hf * 0.5;
-    const half = Math.min(b.x1 - b.x0, b.y1 - b.y0) / 2;
+    const half = b.ang !== undefined ? Math.min(b.hw!, b.hd!) : Math.min(b.x1 - b.x0, b.y1 - b.y0) / 2;
     const ph = [rng() * 6.28, rng() * 6.28, rng() * 6.28];
     const heap: Heap = { pos: [], col: [], uv: [], start: [], idx: [] };
     const solid: boolean[] = [];

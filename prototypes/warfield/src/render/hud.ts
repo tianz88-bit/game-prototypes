@@ -7,7 +7,7 @@
 // (who took which district, your score, the next battle) -> next map. The menu (button, Esc or P)
 // holds sound, graphics and how-to-play; the war keeps going underneath it and it never blocks play.
 import * as THREE from 'three';
-import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, type GameMap, type Side } from '../../sim/map';
+import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, rectCorners, type GameMap, type Rect as MapRect, type Side } from '../../sim/map';
 import { TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import type { WorldEvent } from '../../sim/world';
@@ -1297,11 +1297,20 @@ export class Hud {
       m.fillRect(0, 0, cv.width, cv.height);
       m.fillStyle = '#5a7fa0';
       for (const w of map.water) m.fillRect(w.x0 * s, w.y0 * s, (w.x1 - w.x0) * s, (w.y1 - w.y0) * s);
+      // Turned footprints (diagonal avenues and the buildings along them) are drawn as polygons.
+      const poly = (r: MapRect) => {
+        m.beginPath();
+        for (const [x, y] of rectCorners(r)) m.lineTo(x * s, y * s);
+        m.fill();
+      };
+      m.fillStyle = '#4c5056';
+      for (const a of map.layout.avenues) poly(a);
       for (const b of map.buildings) {
         if (b.kind === 'car' || b.kind === 'fence') continue;
         if (b.kind !== 'building' && this.fallen.has(b.id)) continue;
         m.fillStyle = b.kind !== 'building' ? '#8c8576' : this.fallen.has(b.id) ? '#6f6a60' : '#b9b4a8';
-        m.fillRect(b.x0 * s, b.y0 * s, Math.max(1, (b.x1 - b.x0) * s), Math.max(1, (b.y1 - b.y0) * s));
+        if (b.ang !== undefined) poly(b);
+        else m.fillRect(b.x0 * s, b.y0 * s, Math.max(1, (b.x1 - b.x0) * s), Math.max(1, (b.y1 - b.y0) * s));
       }
       // Home yards: each side's safe strip behind its map edge, tinted in its colour.
       m.globalAlpha = 0.45;

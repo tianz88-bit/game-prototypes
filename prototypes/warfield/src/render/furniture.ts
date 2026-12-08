@@ -41,7 +41,7 @@ export class FurnitureView {
 
   constructor(map: GameMap, keepOut: (x: number, y: number) => boolean) {
     const rng = makeRng(map.districts[0] * 53 + map.districts[1] * 11 + 5);
-    const free = (x: number, y: number, pad: number) => !keepOut(x, y) && !map.buildings.some((bd) => inRect(bd, x, y, pad));
+    const free = (x: number, y: number, pad: number) => !keepOut(x, y) && !map.buildings.some((bd) => inRect(bd, x, y, pad)) && !map.layout.avenues.some((av) => inRect(av, x, y, pad + 0.4));
     const add = (kind: Kind, x: number, y: number, r: number) => { if (this.items.length < MAX) this.items.push({ kind, i: 0, x, y, r, down: 0, fx: 0, fy: 0 }); };
     for (const blk of map.layout.blocks) {
       // Each edge of the block: a line along the sidewalk 0.9 m in from the kerb, facing the street.

@@ -3,7 +3,7 @@
 // asphalt between gets centre dashes and zebra crossings at the junctions. Everything is merged into
 // two meshes, one for the blocks and one for the paint.
 import * as THREE from 'three';
-import type { GameMap, Rect } from '../../sim/map';
+import { ROAD_COLOR, type GameMap, type Rect } from '../../sim/map';
 import { mergeParts, mute, toonMat, type Part } from './toon';
 import { groundSkin } from './groundTex';
 
@@ -14,6 +14,10 @@ const PAINT = '#d9d6cc';
 const KERB_TOP = 0.13, WALK_TOP = 0.135, LOT_TOP = 0.138;
 const WALK_W = 2.6;
 const PAINT_TOP = 0.106;
+/** Diagonal avenues sit over the lots, lawns and plazas they cross (ground decor stacks reach
+ *  0.238 m, see the decor layers in scene3d). */
+const AVENUE_TOP = 0.25;
+const TARMAC = '#3e4248', TAXI_LINE = '#d8b440';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -70,6 +74,20 @@ export function streetMeshes(layout: GameMap['layout']): THREE.Mesh[] {
   };
   for (const s of vs) dress(s, true, hs);
   for (const s of hs) dress(s, false, vs);
+  // Diagonal avenues and taxiways: a turned asphalt strip laid over the blocks and plazas, edged
+  // with a kerb (tarmac with a yellow centre line on the airfield), and dashed down the middle.
+  const avenue: Part[] = [];
+  for (const a of layout.avenues) {
+    const cx = (a.x0 + a.x1) / 2, cz = (a.y0 + a.y1) / 2, len = 2 * a.hw!, w = 2 * a.hd!;
+    const r: [number, number, number] = [0, -a.ang!, 0];
+    const along = (u: number, l: number, wd: number, top: number, c: string) =>
+      avenue.push({ g: BOX, c, p: [cx + Math.cos(a.ang!) * u, top - 0.01, cz + Math.sin(a.ang!) * u], r, s: [l, 0.02, wd] });
+    if (!a.taxiway) avenue.push({ g: BOX, c: KERB, p: [cx, AVENUE_TOP - 0.11, cz], r, s: [len, 0.2, w + 0.6] });
+    avenue.push({ g: BOX, c: a.taxiway ? TARMAC : ROAD_COLOR, p: [cx, AVENUE_TOP - 0.1, cz], r, s: [len, 0.2, w] });
+    if (a.taxiway) along(0, len - 2, 0.3, AVENUE_TOP + 0.004, TAXI_LINE);
+    else for (let u = -len / 2 + 3; u + 3 < len / 2 - 2; u += 7) along(u + 1.5, 3, 0.3, AVENUE_TOP + 0.004, PAINT);
+  }
+  if (avenue.length) out.push(new THREE.Mesh(mergeParts(avenue), toonMat({ vertexColors: true, env: true })));
   if (paint.length) out.push(new THREE.Mesh(mergeParts(paint), toonMat({ vertexColors: true, env: true })));
   for (const m of out) m.receiveShadow = true;
   return out;
