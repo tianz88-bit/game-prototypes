@@ -21,6 +21,7 @@ jobs:
       operation-c-counter: ${{ steps.operation-c-version.outputs.counter }}
       chimera-reels-counter: ${{ steps.chimera-reels-version.outputs.counter }}
       chimera-reels-prep-counter: ${{ steps.chimera-reels-prep-version.outputs.counter }}
+      prospectors-counter: ${{ steps.prospectors-version.outputs.counter }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -52,7 +53,14 @@ jobs:
         id: chimera-reels-prep-version
         run: |
           node scripts/bump-version.js chimera-reels-prep
-          counter=$(node -p "require('./prototypes/chimera-reels-prep/version.json').counter")
+          counter=$(node -p "require('./prototypes/chimera-reels-prep/version.json prototypes/prospectors/version.json').counter")
+          echo "counter=$counter" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp Prospectors client deployment
+        id: prospectors-version
+        run: |
+          node scripts/bump-version.js prospectors
+          counter=$(node -p "require('./prototypes/prospectors/version.json').counter")
           echo "counter=$counter" >> "$GITHUB_OUTPUT"
 
       # One block per prototype that has art in R2. Add a block here when a
@@ -239,6 +247,7 @@ jobs:
           OPERATION_C_DEPLOY_COUNTER: ${{ needs.build.outputs.operation-c-counter }}
           CHIMERA_REELS_DEPLOY_COUNTER: ${{ needs.build.outputs.chimera-reels-counter }}
           CHIMERA_REELS_PREP_DEPLOY_COUNTER: ${{ needs.build.outputs.chimera-reels-prep-counter }}
+          PROSPECTORS_DEPLOY_COUNTER: ${{ needs.build.outputs.prospectors-counter }}
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
@@ -246,6 +255,7 @@ jobs:
             'operation-c': process.env.OPERATION_C_DEPLOY_COUNTER,
             'chimera-reels': process.env.CHIMERA_REELS_DEPLOY_COUNTER,
             'chimera-reels-prep': process.env.CHIMERA_REELS_PREP_DEPLOY_COUNTER,
+            prospectors: process.env.PROSPECTORS_DEPLOY_COUNTER,
           };
           for (const [name, raw] of Object.entries(targets)) {
             const file = `prototypes/${name}/version.json`;

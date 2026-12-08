@@ -1,0 +1,9 @@
+{
+  "name": "prospectors-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "dependencies": {
+    "dig-kit": "0.1.0",
+    "tweakpane": "^4.0.5"
+  }
+}

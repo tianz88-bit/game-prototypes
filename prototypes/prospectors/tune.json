@@ -1,0 +1,32 @@
+{
+  "layout": {
+    "hudHeight": 96,
+    "navHeight": 78,
+    "boardMaxCell": 64,
+    "boardGap": 4,
+    "baseCell": 44,
+    "buttonRadius": 12
+  },
+  "anim": {
+    "dieIntervalMs": 230,
+    "dieDropMs": 180,
+    "hitFlashMs": 140,
+    "shakeSmall": 0.004,
+    "shakeBig": 0.012,
+    "shakeMs": 160,
+    "treasurePopMs": 320,
+    "toastMs": 2600,
+    "clearBannerMs": 1400
+  },
+  "net": {
+    "stateRefreshDebounceMs": 700,
+    "mailPollSeconds": 900,
+    "offlineRetryMs": 8000,
+    "refreshAccessBeforeMs": 300000
+  },
+  "feel": {
+    "volume": 0.5,
+    "pitchStepPerHit": 0.06,
+    "pitchStepMax": 8
+  }
+}
