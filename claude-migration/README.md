@@ -5,7 +5,7 @@ account access ends 15 Dec 2026 (subscription).**
 
 ## How to use this pack
 
-1. Read this README first.
+1. Read this README first, then `workflow.md`.
 2. Read the project file(s) for whatever you are asked to work on.
 3. Then read the "Source of truth" files listed at the bottom of each
    project file, in the listed order. The repo files are the authority; these
@@ -13,7 +13,7 @@ account access ends 15 Dec 2026 (subscription).**
 4. Repo state was verified live on 8 Dec 2026. Where a handover note and a
    repo file disagree, trust the repo file — and tell Tian.
 
-## Index — the seven projects
+## Index: project files
 
 | File | Project | Repo | State at handover |
 |---|---|---|---|
@@ -22,8 +22,17 @@ account access ends 15 Dec 2026 (subscription).**
 | `chimera-reels.md` | Chimera Reels — 3D monster battler | `tianz88-bit/game-prototypes`, `prototypes/chimera-reels/` | Built through scope step 11. **Loop judged not interesting enough (8 Dec); loop-v2 brief decision pending Tian.** |
 | `steroids-alpha.md` | Steroids-Alpha — realtime PvP extraction shooter | `tianz88-bit/game-prototypes`, `prototypes/steroids-alpha/` | Live on itch. **Playtest Party Sat 19 Dec 2026, Toa Payoh Public Library.** A4 stand wording check pending. |
 | `kaiten-express.md` | Kaiten Express — cozy sushi-train puzzle | `tianz88-bit/game-prototypes`, `prototypes/densha-domino/` | 110 levels live on Pages; Playgama Sandbox live. Last repo work 30 Nov. Playgama fix list (2 Dec) is not in the repo. |
-| `tidal-protocol.md` | Tidal Protocol — Playdate item-finding game | `tianz88-bit/playdate`, `games/tidal-protocol/` | DESIGN.md Draft v0.1 only. **No implementation.** Cheated-hours system still to be designed. |
+| `tidal-protocol.md` | Tidal Protocol — Playdate item-finding game | `tianz88-bit/playdate`, `games/tidal-protocol/` | DESIGN.md Draft v0.1 on main. **Prototype 0.1 exists on unmerged branch `ccr-67646686-kpb08b` (8 Nov).** Cheated-hours system still to be designed. |
 | `dice-dig.md` | Dice-dig prototype (Prospectors) | `tianz88-bit/game-prototypes`, `prototypes/dice-dig/` | Scope steps 1–2 of 8. Last commit 14 Oct. Tuning verdict pending; superseded as the implementation by the Prospectors backend. |
+| `punchies.md` | Punchies: top-down mobile boxing (+ Playable, Tuner, Analytics) | `tianz88-bit/game-prototypes`, `prototypes/punchies/` | Production game untouched on main since 15 Oct; in the itch WIP slot. **Relaunch rig + combat lab on unmerged branch (10 Nov).** |
+| `operation-c.md` | Operation C: two-HQ hex strategy sandbox | `tianz88-bit/game-prototypes`, `prototypes/operation-c/` | Progression build (#410) merged 2 Nov and on the hub. Codex follow-up branch unmerged (4 Nov). Not playtested. |
+| `suits-of-madness.md` | Suits of Madness: 4-player hidden-role card game | `tianz88-bit/game-prototypes`, `prototypes/suits-mp/` (+ hotseat `suits/`) | Live on itch (daily-daily-games). Last real work 1 Nov. Real two-player invite test pending. |
+| `firestorm-arena.md` | Firestorm Arena: 16 vs 16 squad arena | `tianz88-bit/game-prototypes`, `prototypes/firestorm-arena/` + `packages/arena-sim`, `packages/firestorm-net` | 0.19.1 merged 23 Oct; idle since. Several open design questions. |
+| `dig-family.md` | Dig Match, Dig Tap, Digger Legacy | `tianz88-bit/game-prototypes`, `prototypes/dig-*` | Idle since 14 Oct. Alive or archive? |
+| `playdate-games.md` | Bobble Bay, Tairot Readers, Tour de Cina, Wyrmcrank, Stroids Alpha (Playdate) | `tianz88-bit/playdate` (private) | Bobble Bay v1.0 sold on itch. Main idle since 13 Nov. Wyrmcrank 0.5.0 and Stroids Alpha exist only off main. |
+| `godot-games.md` | Neonshard, Eternity Jetty, Gemma Card, Effects Lab, Battleshield | `tianz88-bit/Godot-games` (private), `godot-effects-lab`, `game-prototypes/godot/` | All idle since 1 Nov. |
+| `studies-and-tech.md` | Studies, mp-net / mp-console, shared packages | `tianz88-bit/game-prototypes` | Reference only. |
+| `workflow.md` | How Tian works with Claude and Codex, Agent Comms reconnect, accounts and hosting | n/a | Read this second, after this README. |
 
 All project files live in GitHub — that is why this pack is context only:
 current status, decisions already made, open items. Nothing here is code.
@@ -62,6 +71,16 @@ them before the outgoing account lapses on 15 Dec:
   chat. Anything that exists only in an old chat thread and is not in these
   files or in GitHub is lost unless Tian copies it out by hand before the
   15th.
+- **Account setup on the incoming side** (no repo can do these):
+  grant the Claude GitHub app access to `game-prototypes`, `playdate`,
+  `Godot-games` and `godot-effects-lab`; re-add local folders in the
+  Claude desktop app; reconnect connectors. **Agent Comms** needs its
+  private connector URL copied from the outgoing account's connector
+  settings (see `workflow.md`; never put the URL in this repo).
+- **Personal profile preferences and memory.** Tian has these as private
+  files from the outgoing Claude (preferences text for Settings, a memory
+  import text, an Agent Comms setup checklist). They are deliberately not
+  in this public repo.
 
 ## Still to confirm with Tian (unanswered at pack time)
 
@@ -94,9 +113,28 @@ says differently from chat memory:
   are local files, not in the repo.
 - **Kaiten Express:** the Playgama Sandbox URL and the 2 Dec playtest fix
   list are not in the repo at all. Last repo commit 30 Nov.
-- **Tidal Protocol:** design only, no code; last commit 13 Nov. The
-  cheated-hours system design is the biggest open item. PC commit of the
-  13 Nov art backup zip is unconfirmed.
+- **Tidal Protocol:** no code on main (last main commit 13 Nov), but a
+  playable prototype 0.1 exists on unmerged playdate branch
+  `ccr-67646686-kpb08b` (8 Nov). The cheated-hours system design is the
+  biggest open item. PC commit of the 13 Nov art backup zip is
+  unconfirmed.
+- **Punchies:** production game untouched on main since 15 Oct; the
+  newest Punchies work is the relaunch lab on unmerged branch
+  `proto/punchies/relaunch-lab-upload` (10 Nov). Its role (replacement or
+  side study) is not recorded. Beta page still deploys to the old
+  `polsia` itch account.
+- **Operation C:** BUILD_STATUS says "do not merge PR #410 without
+  approval", but #410 is merged on main (2 Nov) and on the hub.
+- **Firestorm Arena:** BUILD_STATUS says 0.19.1 is "on the branch"; it was
+  merged on 23 Oct (#404).
+- **Suits-mp:** BUILD_STATUS "merge and upload pending" predates the 1 Nov
+  itch migration (#411). Verify the live invite URL.
+- **Wyrmcrank (Playdate):** main is 0.2.0, but v0.5.0 build 7 exists at
+  commit `500f01f` (pinned by the Agent Comms Simulator runner) and v0.3.1
+  on `codex/wyrmcrank-windows-sync`. Stroids Alpha (Playdate port) exists
+  only on branch `stroids-alpha-workflow`.
+- **Hub:** links "NEONSHARD: Last Train" at `studies/last-train/`, but that
+  folder is not on main.
 - **Dice-dig:** last commit 14 Oct — untouched for ~8 weeks. The W1 tuning
   proposal lives only locally. Do not quote the false "40-roll sim" /
   "816 total HP" figures from an earlier draft; verified figures are
@@ -114,3 +152,10 @@ says differently from chat memory:
 - Local goal notes at `~/workspace/goals/` were checked for anything the
   repos do not say. Where they added anything, it is folded into the
   project files above.
+- Second pass, 8 Dec 2026 (outgoing Claude, final run): added the
+  remaining projects (Punchies, Operation C, Suits of Madness, Firestorm
+  Arena, dig family, Playdate games, Godot games, studies and tech) and
+  `workflow.md`. Checked against main of all four game repos plus every
+  remote branch's latest commit date and merge state. Live URLs were not
+  re-fetched in this pass; itch and Butler targets were read from the
+  workflows.
