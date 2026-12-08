@@ -20,6 +20,7 @@ import { shapePath } from './shapes';
 import { onUiArt, uiTexture, UI_TINT } from './uiArt';
 import { Fx } from './fx';
 import { loadTexArt } from './texArt';
+import { groundSkin } from './groundTex';
 import { DressingView } from './dressing';
 import { build } from './kit';
 import { mergeKit } from './kitGeo';
@@ -322,7 +323,7 @@ export class WarScene {
     this.mapKey = map.districts.join('-');
     const unit = new THREE.BoxGeometry(1, 1, 1);
     const flat = (r: Rect, color: string, y: number, h = 0.2, keep = false) => {
-      const m = new THREE.Mesh(unit.clone(), toonMat({ color: keep ? color : mute(color), env: true }));
+      const m = new THREE.Mesh(unit.clone(), groundSkin(toonMat({ color: keep ? color : mute(color), env: true }), color));
       m.scale.set(r.x1 - r.x0, h, r.y1 - r.y0);
       m.position.set((r.x0 + r.x1) / 2, y, (r.y0 + r.y1) / 2);
       m.receiveShadow = true;
@@ -330,7 +331,7 @@ export class WarScene {
       return m;
     };
     // Grass beyond the map edge, a kerb line around it, then the streets.
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), toonMat({ color: mute('#56664a'), env: true }));
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), groundSkin(toonMat({ color: mute('#56664a'), env: true }), '#56664a'));
     outside.rotation.x = -Math.PI / 2;
     outside.position.set(MAP_W / 2, -0.3, MAP_H / 2);
     outside.receiveShadow = true;

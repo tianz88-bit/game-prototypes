@@ -1,4 +1,12 @@
 ## Current milestone
+Latest (8 Dec 2026): buildings, props and textures from codex's art request (4a04a1fb, model
+sheets 01-63 and textures 64-72). Every building, prop, street furniture piece, tree, the capture
+point pole, mines and infantry are now built from codex's parametric kit. New owner modelling rule
+(CLAUDE.md, "Modelling (Warfield)"): the camera is top-down, so side details are textures, not
+polygons. Codex's 35 texture PNGs are wired in with code-drawn fallbacks; they show in the game
+once Tian uploads the merged warfield_assets.zip to R2. Codex's VFX sheets V01-V29 are rejected
+by the owner and not used. Render only: sim, balance and protocol unchanged (v11).
+
 
 Latest (8 Dec 2026): landmark look pass (option 1, code-drawn, owner 8 Dec): Old Town's citadel
 walls and towers, and the Airfield's hangars, control tower and fuel tanks now have their own
@@ -109,6 +117,29 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- 8 Dec 2026 (PRs #737, #738 and the textures PR): `src/render/kit.ts` ports codex's kits.py and
+  roster.py (part lists in metres: box, chamfer, cylinder, cone, dome, ball, ring, gable, vault,
+  wedge, saw); `kitGeo.ts` has the unit shapes and a part-list merge. Buildings (01-40) are kit
+  models fitted to each footprint and height, one InstancedMesh per shape; big parts split at bay
+  and storey seams so collapses still break apart. Per district: Harbor warehouses, dock sheds,
+  container stacks, quay cranes (boom over the water); Industrial sawtooth halls, sheds, rail
+  wagons, chimneys; Old Town houses (warm roofs, awnings), citadel walls (battlements face out),
+  corner towers; Downtown office towers and shopfront mid-rises with a roof accent each; Civic
+  Plaza ministries, the library rotunda, the obelisk; Riverside flats; Suburbs houses and school
+  wings; Airfield hangars, control tower, operations block, fuel tanks.
+- Facade atlas (`facades.ts`): per district a windowed facade, plain wall, loading door and
+  container ribs, replacing the sheets' thin window bands, glazing, doors, seams, ribs and shop
+  canopies (modelling rule). Codex's tex-facade-* and tex-wall-* PNGs replace the code-drawn
+  cells when loaded.
+- Props (41-52), Arcade Lane piers (32), street furniture (53-56), trees (57), capture point pole
+  and flag (58), mine disc (61), infantry (62). Wrecks keep each vehicle's codex silhouette in
+  graphite (sheet 63's intent). `dressing.ts`: pitch goals and lines (39), quay bollards (18),
+  moored boats (36).
+- Ground textures (`groundTex.ts`, sheets 64-71): asphalt, sidewalk slabs, plaza paving, cobbles,
+  three grasses, runway, apron, rail ballast, tiled in world metres. Each PNG is divided by its
+  base tone and its variation stretched x3, so it adds detail over the existing muted colours.
+  `texArt.ts` loads loose/tex-*.png from the art manifest like the UI sprites.
+
 
 - Landmark looks, drawn from chunks so they still fall into rubble like any block:
   - Citadel walls: coursed stone, a wall-walk and merlons along both edges; corner towers with
@@ -676,6 +707,16 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- Models come from codex's own generator data, not from tracing the SVGs, so shapes match the
+  sheets exactly and refit to any footprint.
+- Facade and ground textures are near-white detail tinted by the existing colours, so the owner-
+  approved muted palette is unchanged and a missing PNG only removes detail.
+- Not built as geometry, by the modelling rule or because the ground decor already shows them
+  from above: bridge piers and the swing bridge drum, the rail yard, causeway, jetty, embankment
+  faces, the foundry yard walls, the bund, the citadel gate and breach, home yard and base edge
+  (the owner-specified yard look stays). tex-asphalt-centre, tex-asphalt-zebra (road paint is
+  geometry), tex-runway-threshold, shore, water and rubble PNGs are loaded but not used yet.
+
 
 - Building looks live in the existing render-only `style` field, so the sim still treats every
   building as its rectangle and the protocol did not change. The curved and round shapes sit
@@ -789,6 +830,12 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- BRIEF.md has no art or modelling section; the top-down modelling rule now lives in CLAUDE.md and
+  the kit sheets in codex's delivery. Record them in BRIEF.md too?
+- Codex's ground textures are very low contrast; I stretch them x3 (`DETAIL` in groundTex.ts).
+  Owner may want codex to repaint them bolder instead.
+- Water keeps its animated shader; use tex-water-* and tex-shore-* there, or leave as is?
+
 
 - Riverside's B is on the far bank by measurement, matching the approved table's "one on the far
   bank"; the island neck (24 m land link to the far bank) is my addition to stop the island being
@@ -897,6 +944,12 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- The new textures only appear after the merged warfield_assets.zip (UI sprites + 35 textures) is
+  uploaded to R2 and the next deploy fetches it. Until then the game shows the code-drawn facades
+  and flat ground, as designed.
+- Not checked on a real phone yet: draw calls rose by about 20 (one mesh and outline per
+  primitive shape), and the facade atlas is 1024 x 2048.
+
 
 - Bot balance after the rollout (16 rounds a pair): Harbor 56%, Industrial 41%, Old Town 59%,
   Downtown 50%, Civic Plaza 53%, Riverside 38%, Suburbs 53%, Airfield 56%. Riverside is just
@@ -972,6 +1025,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian: upload the merged warfield_assets.zip (prepared in the session scratchpad) to R2, deploy
+  to itch, and playtest the look on a phone.
+
 
 - Owner playtests the redesigned campaign maps (rollout complete): Harbor, Industrial, Old Town,
   Downtown, Riverside, Suburbs, Airfield. Check the open-field districts feel distinct from the
