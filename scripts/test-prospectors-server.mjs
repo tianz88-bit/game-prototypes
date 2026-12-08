@@ -365,8 +365,12 @@ await test('base: unlock with rising cost, upgrade, excavate -> chest -> open, p
   const t = g.access_token;
   let s = await W.state(t);
   const gold0 = s.currencies.gold;
+  const preview = s.next_unlock_cost;
   const u1 = await W.act(t, '/base/tile/unlock', { x: 0, y: 0, type: 'excavate' });
   assert.equal(u1.status, 200, JSON.stringify(u1));
+  assert.deepEqual(u1.data.cost, preview, 'the previewed unlock cost is what was charged');
+  const sPrev = await W.state(t);
+  assert.ok(sPrev.tiles.every((x) => x.upgrade_cost && x.base_rate_per_hour), 'each tile carries its upgrade cost and nominal rate');
   const u2 = await W.act(t, '/base/tile/unlock', { x: 1, y: 0, type: 'vault' });
   assert(u2.data.cost.amount > u1.data.cost.amount, 'cost rises');
   assert.equal((await W.act(t, '/base/tile/unlock', { x: 1, y: 0, type: 'vault' })).error.code, 'tile_occupied');
@@ -374,7 +378,9 @@ await test('base: unlock with rising cost, upgrade, excavate -> chest -> open, p
   s = await W.state(t);
   assert.equal(s.currencies.gold, gold0 - u1.data.cost.amount - u2.data.cost.amount);
   await W.call('POST', '/staging/grant', { item: 'gold', qty: 200 }, t);
+  const upPreview = (await W.state(t)).tiles.find((x) => x.tile_id === u1.data.tile_id).upgrade_cost;
   const up = await W.act(t, '/base/tile/upgrade', { tile_id: u1.data.tile_id });
+  assert.deepEqual(up.data.cost, upPreview, 'the previewed upgrade cost is what was charged');
   assert.equal(up.data.level, 2);
   assert.equal((await W.act(t, '/base/tile/upgrade', { tile_id: u1.data.tile_id })).error.code, 'insufficient_funds');
 
