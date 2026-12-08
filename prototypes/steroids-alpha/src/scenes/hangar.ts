@@ -10,6 +10,7 @@ import { logicalSize } from '../base';
 import { intents } from '../input/intents';
 import { fitCamera, text, versionStamp } from './common';
 import { loadSave, writeSave } from '../save';
+import { menuButtonFace, menuIce } from '../render/menuArt';
 import { css, metal, metalPanel } from '../render/ui';
 import { TUNE } from '../../sim/tune';
 import { UNLOCKS, selectedFighter, evolutionBuild, effectiveOwned, unclaimedLegacy, unlockPrice } from '../../sim/unlocks';
@@ -109,6 +110,8 @@ export class HangarScene extends Phaser.Scene {
     fitCamera(this);
     const { w, h } = logicalSize();
     this.add.rectangle(w / 2, h / 2, w, h, metal.backdrop);
+    const compact=intents.touch||h<480,tabH=compact?44:34,subH=compact?44:28;
+    const tabY=50+tabH/2,subY=50+tabH+3+subH/2;
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
     text(this, w / 2, 26, 'HANGAR', w<900?16:24, css(metal.light)).setOrigin(0.5);
@@ -127,11 +130,12 @@ export class HangarScene extends Phaser.Scene {
     const tLeft = (w - (tw * TABS.length + gap * (TABS.length - 1))) / 2;
     this.tabs = TABS.map((t, i) => {
       const x = tLeft + i * (tw + gap) + tw / 2;
-      const y = 70;
+      const y = tabY;
       const on = i === openTab;
-      metalPanel(rail, x - tw / 2, y - 16, tw, 32, on ? 'selected' : 'recess');
-      text(this, x, y, t.label, 13, on ? '#ffffff' : metal.muted).setOrigin(0.5);
-      return { index: i, label: t.label, x, y, w: tw, h: 32 };
+      const zone={index:i,label:t.label,x,y,w:tw,h:tabH};
+      menuButtonFace(rail,zone,on?'selected':'utility');
+      text(this,x,y,t.label,13,on?'#f0fbff':metal.muted).setOrigin(.5).setLetterSpacing(.8);
+      return zone;
     });
     // Sub-tabs: a row of smaller chips under the tab (not shown when a tab has only one).
     const subs = TABS[openTab].subs;
@@ -139,23 +143,25 @@ export class HangarScene extends Phaser.Scene {
     if (subs.length > 1) {
       const sw = Math.min(120, (w - 40 - 6 * (subs.length - 1)) / subs.length), sLeft = (w - (sw * subs.length + 6 * (subs.length - 1))) / 2;
       this.subTabs = subs.map((t, i) => {
-        const x = sLeft + i * (sw + 6) + sw / 2, y = 106, on = i === openSub[openTab];
-        metalPanel(rail, x - sw / 2, y - 12, sw, 24, on ? 'standard' : 'recess');
-        text(this, x, y, t.label, sw < 80 ? 9 : 10, on ? '#ffffff' : metal.muted).setOrigin(0.5);
-        if (on) rail.fillStyle(0xffd98a, .9).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
-        return { index: i, label: t.label, x, y, w: sw, h: 24 };
+        const x=sLeft+i*(sw+6)+sw/2,y=subY,on=i===openSub[openTab];
+        const zone={index:i,label:t.label,x,y,w:sw,h:subH};
+        menuButtonFace(rail,zone,on?'selected':'utility');
+        text(this,x,y,t.label,sw<55?8:sw<80?9:10,on?'#ffffff':metal.muted).setOrigin(.5);
+        if(on)rail.fillStyle(t.label==='EVOLUTIONS'?metal.gold:menuIce,.85).fillRect(x-sw/2+6,y+subH/2-4,sw-12,2);
+        return zone;
       });
     }
     // The open sub-tab's items, large cards.
     this.builds=[];this.cards=[];
-    const contentTop = subs.length > 1 ? 128 : 104;
+    const contentTop=(subs.length>1?subY+subH/2:tabY+tabH/2)+10;
     if(openTab===0&&openSub[0]===1){this.drawEvolution(w,h,contentTop);if (this.note) text(this, w / 2, h - 16, this.note, 12, '#ffd98a').setOrigin(0.5);versionStamp(this);return;}
     const items = subs[openSub[openTab]].items;
     const shipTab = openTab === 0;
     const visualTab = shipTab || (openTab === 1 && openSub[1] === 0);
     const cols = Math.min(4, Math.max(1, items.length));
     const cw = Math.min(shipTab ? 270 : 250, (w - 40 - gap * (cols - 1)) / cols);
-    const ch = shipTab ? Math.min(430, h - contentTop - 44) : visualTab ? Math.min(270, h - contentTop - 54) : Math.min(84, (h - contentTop - 50) / 2 - gap);
+    const showcase=!compact&&w>=800&&openTab===1&&[1,4].includes(openSub[1]);
+    const ch=shipTab?Math.min(430,h-contentTop-44):visualTab?Math.min(270,h-contentTop-54):showcase?Math.min(202,h-contentTop-54):Math.max(44,Math.min(84,(h-contentTop-50)/2-gap));
     const top = contentTop;
     const left = (w - (cw * cols + gap * (cols - 1))) / 2;
     this.cards = [];
@@ -185,12 +191,18 @@ export class HangarScene extends Phaser.Scene {
           shipPreview(this, chassis, palette, x, y-ch/2+(ch-60)/2+6, cw-36, ch-76, { spin: true, relative: shipTab });
           if (u.palette) u.palette.forEach((p,i)=>{g.fillStyle(p,1);g.fillRoundedRect(x-26+i*18,y+ch/2-63,14,5,1);});
         }
-        else drawUnlockEmblem(g,u,x-cw/2+(cw<175?25:32),y,Math.min(cw<175?36:48,ch-18));
+        else if(showcase){
+          const wellTop=y-ch/2+12,wellH=ch-68;
+          g.fillStyle(0x111d26,.94).fillRoundedRect(x-cw/2+12,wellTop,cw-24,wellH,5);
+          g.lineStyle(1,0x435d6b,.65).strokeRoundedRect(x-cw/2+12,wellTop,cw-24,wellH,5);
+          drawUnlockEmblem(g,u,x,wellTop+wellH/2,Math.min(92,wellH*.82));
+        }else drawUnlockEmblem(g,u,x-cw/2+(cw<175?25:32),y,Math.min(cw<175?36:48,ch-18));
         const price = this.priceOf(u);
         const status = equipped ? (u.slot === 'ship' ? 'FLYING' : 'EQUIPPED') : armed ? 'Tap again to buy' : owned ? (u.slot === 'qol' ? 'OWNED · tap to view' : u.slot === 'ship' ? 'OWNED · tap to fly' : 'OWNED · tap to wear') : price === 0 ? 'FREE (old tint)' : this.priceLine(u, price);
-        const small = cw < (visualTab ? 160 : 210);
-        text(this, visualTab ? x-cw/2+14 : x-cw/2+(cw<175?50:64), visualTab ? y+ch/2-38 : y-10, u.name, small ? 11 : 15, '#e8f0ff').setOrigin(0, 0.5);
-        text(this, visualTab ? x-cw/2+14 : x-cw/2+(cw<175?50:64), visualTab ? y+ch/2-17 : y+11, status, cw<175 ? 9 : small ? 10 : 12, equipped || armed ? '#eff5f8' : metal.muted).setOrigin(0, 0.5);
+        const artCard=visualTab||showcase;
+        const small = cw < (artCard ? 160 : 210);
+        text(this, artCard ? x-cw/2+14 : x-cw/2+(cw<175?50:64), artCard ? y+ch/2-38 : y-10, u.name, small ? 11 : 15, '#e8f0ff').setOrigin(0, 0.5);
+        text(this, artCard ? x-cw/2+14 : x-cw/2+(cw<175?50:64), artCard ? y+ch/2-17 : y+11, status, cw<175 ? 9 : small ? 10 : 12, equipped || armed ? '#eff5f8' : metal.muted).setOrigin(0, 0.5);
         this.cards.push({ u, x, y, w: cw, h: ch });
       }
     });
@@ -243,15 +255,17 @@ export class HangarScene extends Phaser.Scene {
   private drawShipStatsSide(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
     const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+26,artH=h-26-26;
     text(this,x,top+13,name,13,css(metal.light)).setOrigin(.5);
-    g.fillStyle(0x11151a,.76).fillRoundedRect(left,artTop,artW,artH,3);
+    g.fillStyle(0x111d26,.94).fillRoundedRect(left,artTop,artW,artH,4);
+    g.lineStyle(1,0x435d6b,.65).strokeRoundedRect(left,artTop,artW,artH,4);
     shipPreview(this,chassis,palette,left+artW/2,artTop+artH/2,artW-6,artH-6,{spin:true,relative:true,relativeFloor:.83});
-    const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=44,valueW=34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
+    const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),barW=sw,y0=artTop+(artH-row*rows.length)/2;
     rows.forEach((stat,i)=>{
       const sy=y0+i*row+row/2;
-      text(this,sx,sy,stat.label,8,'#9fb7c8').setOrigin(0,.5);
-      text(this,x+w/2-10,sy,stat.display,8,css(metal.light)).setOrigin(1,.5);
-      g.fillStyle(metal.seam,.9).fillRect(sx+labelW,sy-1.5,barW,3);
-      g.fillStyle(colour,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
+      const size=row>=17?10:9,by=sy+row*.27;
+      text(this,sx,sy-2,stat.label,size,'#aec5d1').setOrigin(0,.5);
+      text(this,x+w/2-10,sy-2,stat.display,size,css(metal.light)).setOrigin(1,.5);
+      g.fillStyle(0x1e2a34,1).fillRect(sx,by,barW,2);
+      g.fillStyle(colour===metal.gold?metal.gold:menuIce,.74).fillRect(sx,by,barW*stat.fill,2);
     });
     text(this,x,top+h-13,status,10,css(colour)).setOrigin(.5);
   }
