@@ -66,8 +66,6 @@ All in `prototypes/prospectors/server/` (Cloudflare Worker + D1, REST + JSON, Be
 
 ## Open questions
 
-- BRIEF.md may need updating: the request was "start building flby"; "flby" was not found anywhere and
-  was not clarified. Read as "build the brief".
 - BRIEF.md may need updating: it is backend-only but asks for "a playable, human-testable build".
   Should a Phaser client be briefed separately?
 - BRIEF.md may need updating: `prospectors-design-notes.pdf` is referenced but not in the repo; all
