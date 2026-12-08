@@ -359,7 +359,7 @@ export class WarScene {
     // District border: a dashed yellow line.
     for (let y = 2; y < MAP_H; y += 8) flat({ x0: MAP_W / 2 - 0.35, y0: y, x1: MAP_W / 2 + 0.35, y1: y + 4.5 }, '#d9d2bd', 0.12);
 
-    this.buildings = new BuildingsView(map.buildings.map((b) => ({ ...b })));
+    this.buildings = new BuildingsView(map.buildings.map((b) => ({ ...b })), map.water);
     this.buildings.onDust = (x, y, size) => this.collapseDust(x, y, size);
     this.buildings.reset(hp, dir);
     this.buildings.mesh.castShadow = true;
