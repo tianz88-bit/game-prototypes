@@ -19,6 +19,10 @@ import { FurnitureView } from './furniture';
 import { shapePath } from './shapes';
 import { onUiArt, uiTexture, UI_TINT } from './uiArt';
 import { Fx } from './fx';
+import { loadTexArt } from './texArt';
+import { DressingView } from './dressing';
+import { build } from './kit';
+import { mergeKit } from './kitGeo';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, withSmoothNormals } from './toon';
 
@@ -198,6 +202,7 @@ export class WarScene {
   private readonly pipFill: THREE.Mesh[] = [];
 
   constructor() {
+    loadTexArt();
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 200, 420);
     this.scene.add(new THREE.HemisphereLight('#e4ecff', '#5a5040', 1.25));
@@ -227,7 +232,9 @@ export class WarScene {
     this.tracerLines.frustumCulled = false;
     this.scene.add(this.tracerLines);
 
-    this.mineMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 0.8, 0.3, 12), new THREE.MeshBasicMaterial({ color: '#ffffff' }), MAX_MINES);
+    // Codex's sheet 61: a dark toy disc with one centre lamp; the lamp takes the instance colour.
+    const mineGeo = mergeKit(build('mine', 1.5, 1.5, 0.28).map((q) => ({ ...q, c: q.label === 'indicator' ? '#ffffff' : '#5a5f5f' })));
+    this.mineMesh = new THREE.InstancedMesh(mineGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), MAX_MINES);
     this.mineMesh.count = 0;
     this.mineMesh.frustumCulled = false;
     this.scene.add(this.mineMesh);
@@ -374,6 +381,7 @@ export class WarScene {
       map.water.some((w) => inRect(w, x, y, 1)) || map.points.some((p) => Math.hypot(p.x - x, p.y - y) < TUNE.capture.radius + 1));
     this.furniture.setOutlines(this.high);
     group.add(this.furniture.group);
+    group.add(new DressingView(map).group);
     this.makePoints(map, group);
     this.scene.add(group);
     // Clear units and effects that belonged to the old map.
@@ -427,11 +435,7 @@ export class WarScene {
     for (let x = -6; x < MAP_W + 6; x += 5 + rng() * 4) for (const y of [-5 - rng() * 3, MAP_H + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0 });
     for (let y = -2; y < MAP_H + 2; y += 5 + rng() * 4) for (const x of [-5 - rng() * 3, MAP_W + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0 });
     this.treeList = list.slice(0, MAX_TREES);
-    const geo = mergeParts([
-      { g: cyl(0.22, 0.3, 1.6, 6), c: mute('#6b4a32'), p: [0, 0.8, 0] },
-      { g: new THREE.IcosahedronGeometry(1.5, 0), c: mute('#4f8a46', 0.26), p: [0, 2.6, 0], s: [1, 0.9, 1] },
-      { g: new THREE.IcosahedronGeometry(1.05, 0), c: mute('#63a352', 0.26), p: [0.35, 3.5, 0.2] },
-    ]);
+    const geo = mergeKit(build('tree', 4, 4, 7)); // codex's sheet 57, round crown
     this.trees = new THREE.InstancedMesh(geo, toonMat({ vertexColors: true, env: true }), Math.max(1, this.treeList.length));
     this.trees.castShadow = true;
     this.trees.frustumCulled = false;
@@ -458,11 +462,8 @@ export class WarScene {
     for (const m of this.pointMarks) { m.tex.dispose(); (m.badge.material as THREE.SpriteMaterial).dispose(); }
     this.pointMarks = [];
     const r = TUNE.capture.radius;
-    const pole = withSmoothNormals(mergeParts([
-      { g: cyl(1.3, 1.6, 0.6, 10), c: '#c9c3b5', p: [0, 0.3, 0] },
-      { g: cyl(0.14, 0.14, 10, 6), c: '#e8e4da', p: [0, 5.3, 0] },
-      { g: new THREE.SphereGeometry(0.3, 8, 6), c: '#e0c95e', p: [0, 10.4, 0] },
-    ]));
+    // Codex's sheet 58: a slim 5 m pole; the flag and the floor ring take the owner's colour.
+    const pole = mergeKit(build('capture', 30, 30, 5).filter((q) => q.label === 'pole'));
     for (const p of map.points) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.7, r, 56), new THREE.MeshBasicMaterial({ color: NEUTRAL, transparent: true, opacity: 0.85 }));
       ring.rotation.x = -Math.PI / 2;
@@ -474,8 +475,8 @@ export class WarScene {
       base.position.set(p.x, 0, p.y);
       base.castShadow = true;
       base.add(new THREE.Mesh(pole, this.unitLine));
-      const flag = new THREE.Mesh(cbox(3.2, 1.9, 0.14, 0.05), toonMat({ color: NEUTRAL }));
-      flag.position.set(p.x + 1.7, 8, p.y);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(3, 1.25, 0.27), toonMat({ color: NEUTRAL }));
+      flag.position.set(p.x + 1.65, 4.22, p.y);
       flag.castShadow = true;
       // Letter badge over the flag: a sprite whose small texture is redrawn only when the owner changes.
       const cv = document.createElement('canvas');
@@ -483,7 +484,7 @@ export class WarScene {
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true }));
-      badge.position.set(p.x, 11, p.y);
+      badge.position.set(p.x, 7.5, p.y);
       badge.scale.setScalar(BADGE);
       badge.renderOrder = 32;
       group.add(ring, fill, base, flag, badge);
@@ -782,7 +783,7 @@ export class WarScene {
       if (n >= MAX_MINES) break;
       const own = m.side === this.mySide;
       if (!own && Math.hypot(m.x - focus.x, m.y - focus.y) > 12) continue;
-      this.tmpM.compose(this.tmpV.set(m.x, 0.15, m.y), this.tmpQ.identity(), this.tmpS.set(1, 1, 1));
+      this.tmpM.compose(this.tmpV.set(m.x, 0.02, m.y), this.tmpQ.identity(), this.tmpS.set(1, 1, 1));
       this.mineMesh.setMatrixAt(n, this.tmpM);
       const blink = m.armed && Math.sin(this.time * 6 + m.id) > 0.6;
       this.mineMesh.setColorAt(n, this.tmpC.set(blink ? '#ffe14d' : own ? SIDE_COL[m.side] : '#4a1a14'));

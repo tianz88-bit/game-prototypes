@@ -4,9 +4,11 @@
 // Damage darkens a prop; when it goes, it squashes into a flattened wreck or a low rubble line
 // on its own footprint (the sim never spills prop rubble), with a puff of debris.
 import * as THREE from 'three';
-import { KIND_RULES, PROP_STYLE, type Building, type Kind } from '../../sim/map';
+import { PROP_STYLE, type Building, type Kind } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
-import { ball, cbox, cyl, ENV_LINE, mergeParts, mute, outlineMat, toonMat, type Part } from './toon';
+import { ENV_LINE, outlineMat, toonMat } from './toon';
+import { PAL, ROLE, build, type Kind as KitKind, type Part as KitPart } from './kit';
+import { mergeKit } from './kitGeo';
 
 type PropKind = Exclude<Kind, 'building'>;
 const FLAT: Record<PropKind, number> = { wall: 0.32, sandbag: 0.45, car: 0.38, fence: 0.12 };
@@ -16,97 +18,58 @@ const SQUASH_SEC = 0.35;
 // Road-adjacent greys first (Codex's "overcast civic" board), a few soft tints for variety.
 const CAR_COLOURS = ['#9fa29f', '#b7b9b5', '#8e918f', '#c8c8c1', '#a9a49a', '#7d7f7d', '#b3aa98', '#9aa39c'];
 
-/** Unit-footprint model (x and z in -0.5..0.5) of a given height. */
-function model(kind: PropKind, style: number): { parts: Part[]; outline: boolean } {
-  const h = KIND_RULES[kind].h;
+/** Flat side details the sheets model as thin parts: left out (modelling rule, owner 8 Dec 2026). */
+const DECALS = new Set(['glass band', 'door glass', 'empty window', 'rib', 'mesh upright']);
+
+/** A kit model at its sheet size (W x D x H m), stretched to a unit footprint (x along the prop). */
+function kitModel(kind: KitKind, W: number, D: number, H: number, v = 0, extra: (P: KitPart[]) => KitPart[] = (P) => P): KitPart[] {
+  return extra(build(kind, W, D, H, v))
+    .filter((p) => !DECALS.has(p.label))
+    .map((p) => ({ ...p, x: p.x / W, w: p.w / W, y: p.y / D, d: p.d / D }));
+}
+
+/** One colonnade pier of sheet 32 (a 4 m upright with a pale cap), on a unit footprint. */
+function pierModel(): { parts: KitPart[]; outline: boolean } {
+  return { outline: true, parts: [
+    { t: 'box', x: 0, y: 0, z: 0, w: 0.8, d: 0.8, h: 3.6, c: PAL[ROLE.wall], label: 'upright' },
+    { t: 'box', x: 0, y: 0, z: 3.6, w: 1, d: 1, h: 0.4, c: PAL[ROLE.trim], label: 'cap' },
+  ] };
+}
+
+/** Unit-footprint model (x and z in -0.5..0.5) in metres of height, from codex's sheets 41-52. */
+function model(kind: PropKind, style: number): { parts: KitPart[]; outline: boolean } {
   if (kind === 'wall') {
-    if (style === PROP_STYLE.wall.planter) {
-      return { outline: true, parts: [
-        { g: cbox(1, 0.9, 1, 0.06), c: '#c4bfb4', p: [0, 0.45, 0] },
-        { g: cbox(0.86, 0.1, 0.86, 0.02), c: '#5a4632', p: [0, 0.9, 0] },
-        ...[[-0.18, -0.15], [0.2, -0.1], [-0.05, 0.2], [0.22, 0.22]].map(([x, z], i): Part => ({ g: ball(0.26 + (i % 2) * 0.06, 7, 5), c: i % 2 ? '#6f8a54' : '#7f9a60', p: [x, 1.12 + (i % 2) * 0.08, z], s: [1, 0.85, 1] })),
-      ] };
-    }
+    if (style === PROP_STYLE.wall.planter) return { outline: true, parts: kitModel('planter', 3, 3, 1.6) };
     if (style === PROP_STYLE.wall.revetment) {
-      return { outline: true, parts: [
-        { g: cbox(1, h * 0.7, 1, 0.2), c: '#7d6c4e', p: [0, h * 0.35, 0] },
-        { g: cbox(0.92, 0.12, 0.8, 0.05), c: '#6f8a4e', p: [0, h * 0.7, 0] },
-      ] };
+      // Sheet 44's earth bank, as one sloped run (the map lays revetments as straight strips).
+      return { outline: true, parts: [{ t: 'wedge', x: 0, y: 0, z: 0, w: 1, d: 1, h: 1.7, c: PAL[ROLE.ground], label: 'bank' }] };
     }
-    if (style === PROP_STYLE.wall.concrete) {
-      // Jersey barrier: a wide foot, a sloped waist and a narrow top, with a dark slot near the foot.
-      return { outline: true, parts: [
-        { g: cbox(1, h * 0.28, 1, 0.03), c: '#c9c6bd', p: [0, h * 0.14, 0] },
-        { g: cbox(1, h * 0.42, 0.7, 0.03), c: '#c3c0b7', p: [0, h * 0.49, 0] },
-        { g: cbox(1, h * 0.3, 0.42, 0.04), c: '#d3d0c8', p: [0, h * 0.85, 0] },
-        ...[-0.3, 0.3].map((x): Part => ({ g: cbox(0.14, h * 0.1, 1.02, 0), c: '#6f6c66', p: [x, h * 0.08, 0] })),
-      ] };
-    }
-    const stone = style === PROP_STYLE.wall.stone;
-    return { outline: true, parts: [
-      { g: cbox(1, h * 0.88, 1, 0.04), c: stone ? '#b49c7c' : '#aaa69d', p: [0, h * 0.44, 0] },
-      { g: cbox(1, h * 0.12, 1.15, 0.03), c: stone ? '#8f7a5e' : '#c4c0b6', p: [0, h * 0.94, 0] },
-      ...(stone ? [] : [0.25, 0.5, 0.75].map((f): Part => ({ g: cbox(0.02, h * 0.8, 1.02, 0), c: '#8f8b83', p: [f - 0.5, h * 0.44, 0] }))),
-    ] };
+    if (style === PROP_STYLE.wall.concrete) return { outline: true, parts: kitModel('barrier', 3, 1, 1) };
+    return { outline: true, parts: kitModel('stone', 5, 1, 1.4) };
   }
-  if (kind === 'sandbag') {
-    const parts: Part[] = [];
-    for (let row = 0; row < 3; row++) {
-      const n = 4, off = row % 2 ? 0.125 : 0;
-      for (let i = 0; i < n; i++) {
-        const x = -0.5 + (i + 0.5) / n + off;
-        if (x > 0.5) continue;
-        parts.push({ g: ball(0.5, 8, 5), c: row % 2 ? '#b9a77e' : '#a89670', p: [x, 0.22 + row * 0.4, 0], s: [0.27, 0.45, 0.9] });
-      }
-    }
-    return { outline: true, parts };
-  }
+  if (kind === 'sandbag') return { outline: true, parts: kitModel('sandbag', 3, 1, 0.9) };
   if (kind === 'car') {
-    // Footprint: length along x, width along z. Body colour comes from the instance colour (white here).
-    const wheels = (xs: number[], sx: number): Part[] => xs.flatMap((x) => [-0.48, 0.48].map((z): Part => ({ g: cyl(0.34, 0.34, 0.12, 8).rotateX(Math.PI / 2), c: '#2a2b2e', p: [x, 0.34, z], s: [sx, 1, 1] })));
-    if (style === PROP_STYLE.car.sedan) {
-      // Hatchback: a rounded body, a tall cabin set back with a near-vertical tail.
-      return { outline: true, parts: [
-        { g: cbox(1, 0.4, 0.96, 0.16), c: '#ffffff', p: [0, 0.5, 0] },
-        { g: cbox(0.22, 0.12, 0.9, 0.05), c: '#ffffff', p: [0.38, 0.74, 0], r: [0, 0, -0.25] },
-        { g: cbox(0.62, 0.42, 0.86, 0.14), c: '#ffffff', p: [-0.12, 0.9, 0] },
-        { g: cbox(0.6, 0.24, 0.88, 0.05), c: '#58616a', p: [-0.1, 0.92, 0] },
-        { g: cbox(0.5, 0.05, 0.7, 0.02), c: '#ffffff', p: [-0.14, 1.12, 0] },
-        ...wheels([-0.3, 0.3], 0.24),
-      ] };
-    }
+    // The body (the kit's wall role) is white here and takes the instance colour.
+    const white = (P: KitPart[]) => P.map((p) => (p.c === PAL[ROLE.wall] ? { ...p, c: '#ffffff' } : p));
     if (style === PROP_STYLE.car.truck) {
-      // Box van: one tall body with a short sloped nose and a wide windscreen.
-      return { outline: true, parts: [
-        { g: cbox(0.78, 1.05, 0.96, 0.1), c: '#ffffff', p: [-0.1, 1.0, 0] },
-        { g: cbox(0.26, 0.62, 0.94, 0.1), c: '#ffffff', p: [0.38, 0.74, 0] },
-        { g: cbox(0.08, 0.42, 0.86, 0.03), c: '#58616a', p: [0.3, 1.2, 0], r: [0, 0, -0.35] },
-        { g: cbox(0.02, 0.25, 0.97, 0), c: '#58616a', p: [0.12, 1.22, 0] },
-        { g: cbox(0.74, 0.04, 0.92, 0.01), c: '#e4e2dc', p: [-0.1, 1.53, 0] },
-        ...wheels([-0.3, 0.3], 0.2),
-      ] };
+      return { outline: true, parts: white(kitModel('truck', 5.4, 2, 2.6, 0, (P) => [
+        ...P.filter((p) => p.label !== 'upper body'),
+        { t: 'box', x: -0.85, y: 0, z: 0.72, w: 3.4, d: 1.94, h: 1.88, c: PAL[ROLE.roof], label: 'cargo box' },
+        { t: 'chamfer', x: 1.75, y: 0, z: 0.55, w: 1.72, d: 1.91, h: 1.34, c: PAL[ROLE.wall], label: 'cab' },
+      ])) };
     }
-    const fuel = style === PROP_STYLE.car.fuel;
-    return { outline: true, parts: [
-      { g: cbox(0.3, 1.0, 0.96, 0.08), c: '#ffffff', p: [0.34, 0.95, 0] },
-      { g: cbox(0.26, 0.3, 0.98, 0.04), c: '#2c3440', p: [0.37, 1.18, 0] },
-      { g: cbox(1, 0.22, 0.9, 0.03), c: '#3a3d42', p: [0, 0.5, 0] },
-      fuel
-        ? { g: cyl(0.42, 0.42, 0.66, 12).rotateZ(Math.PI / 2), c: '#e3ded2', p: [-0.16, 1.05, 0], s: [1, 1.05, 1] }
-        : { g: cbox(0.66, 1.1, 0.96, 0.05), c: '#d9d4c7', p: [-0.16, 1.15, 0] },
-      ...[-0.34, 0.06, 0.36].flatMap((x) => [-0.46, 0.46].map((z): Part => ({ g: cyl(0.34, 0.34, 0.12, 8).rotateX(Math.PI / 2), c: '#1e1f22', p: [x, 0.34, z], s: [0.18, 1, 1] }))),
-    ] };
+    if (style === PROP_STYLE.car.fuel) {
+      return { outline: true, parts: white(kitModel('fuellorry', 5.4, 2, 2.7, 0, (P) => [
+        ...P.filter((p) => p.label !== 'rounded tank'),
+        { t: 'chamfer', x: -0.73, y: 0, z: 1.06, w: 3.78, d: 1.97, h: 1.64, c: PAL[ROLE.roof], label: 'faceted fuel tank' },
+      ])) };
+    }
+    return { outline: true, parts: white(kitModel('car', 5.4, 2, 1.6)) };
   }
   // Fences.
-  if (style === PROP_STYLE.fence.hedge) {
-    return { outline: true, parts: [{ g: cbox(1, h * 0.9, 1.6, 0.3), c: '#4f8a46', p: [0, h * 0.45, 0] }, { g: cbox(0.96, 0.2, 1.3, 0.08), c: '#63a352', p: [0, h * 0.9, 0] }] };
-  }
-  const mesh = style === PROP_STYLE.fence.mesh;
-  const parts: Part[] = [];
-  for (let i = 0; i <= 6; i++) parts.push({ g: cbox(0.03, h, 0.6, 0.01), c: mesh ? '#7d838a' : '#efe9dc', p: [-0.5 + i / 6, h / 2, 0] });
-  if (mesh) parts.push({ g: cbox(1, h * 0.86, 0.12, 0), c: '#a9b0b6', p: [0, h * 0.5, 0] });
-  else for (const y of [0.35, 0.75]) parts.push({ g: cbox(1, 0.1, 0.35, 0.01), c: '#e6dfd0', p: [0, h * y, 0] });
-  return { outline: false, parts };
+  if (style === PROP_STYLE.fence.hedge) return { outline: true, parts: kitModel('hedge', 4, 1.4, 1.3) };
+  if (style === PROP_STYLE.fence.mesh) return { outline: false, parts: kitModel('mesh', 4, 0.22, 1.8) };
+  return { outline: false, parts: kitModel('picket', 4, 0.25, 1) };
 }
 
 interface Slot { mesh: THREE.InstancedMesh; i: number }
@@ -134,7 +97,9 @@ export class PropsView {
     const groups = new Map<string, Building[]>();
     for (const b of city) {
       if (b.kind === 'building') continue;
-      const key = `${b.kind}:${b.style}`;
+      // Small square stone props are Arcade Lane's colonnade piers (sheet 32).
+      const pier = b.kind === 'wall' && b.style === PROP_STYLE.wall.stone && b.x1 - b.x0 < 2 && b.y1 - b.y0 < 2;
+      const key = pier ? 'wall:pier' : `${b.kind}:${b.style}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(b);
     }
@@ -144,8 +109,8 @@ export class PropsView {
     this.mats.push(mat, line);
     for (const [key, list] of groups) {
       const [kind, style] = key.split(':') as [PropKind, string];
-      const mdl = model(kind, Number(style));
-      const geo = mergeParts(mdl.parts.map((pt) => (pt.c === '#ffffff' ? pt : { ...pt, c: mute(pt.c) })));
+      const mdl = style === 'pier' ? pierModel() : model(kind, Number(style));
+      const geo = mergeKit(mdl.parts);
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.castShadow = kind !== 'fence';
       mesh.receiveShadow = true;

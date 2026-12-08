@@ -4,49 +4,24 @@
 import * as THREE from 'three';
 import { inRect, type GameMap, type Rect } from '../../sim/map';
 import { makeRng } from '../../sim/rng';
-import { ENV_LINE, cyl, mergeParts, mute, outlineMat, toonMat, type Part } from './toon';
+import { ENV_LINE, outlineMat, toonMat } from './toon';
+import { build } from './kit';
+import { mergeKit } from './kitGeo';
 
 type Kind = 'lamp' | 'bench' | 'bollard' | 'shelter';
 interface Item { kind: Kind; i: number; x: number; y: number; r: number; down: number; fx: number; fy: number }
 
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-const b = (c: string, s: [number, number, number], p: [number, number, number]): Part => ({ g: BOX, c: mute(c), s, p });
-
-/** Models face +z (towards the street). Origin at the foot, on the sidewalk. */
+/** Models face +z (towards the street). Origin at the foot, on the sidewalk. Codex's sheets 53-56. */
 function model(kind: Kind): THREE.BufferGeometry {
-  const metal = '#5d6463', wood = '#8a6f55';
   switch (kind) {
-    case 'lamp':
-      return mergeParts([
-        { g: cyl(0.16, 0.2, 0.4, 8), c: mute(metal), p: [0, 0.2, 0] },
-        { g: cyl(0.07, 0.09, 4.4, 6), c: mute(metal), p: [0, 2.4, 0] },
-        b(metal, [0.1, 0.1, 1.3], [0, 4.55, 0.6]),
-        b(metal, [0.34, 0.16, 0.6], [0, 4.5, 1.2]),
-        b('#f1ead2', [0.26, 0.04, 0.48], [0, 4.41, 1.2]),
-      ]);
-    case 'bench':
-      return mergeParts([
-        b(wood, [1.7, 0.08, 0.42], [0, 0.46, 0]),
-        b(wood, [1.7, 0.36, 0.07], [0, 0.72, -0.2]),
-        b(metal, [0.08, 0.46, 0.4], [-0.72, 0.23, 0]),
-        b(metal, [0.08, 0.46, 0.4], [0.72, 0.23, 0]),
-      ]);
-    case 'bollard':
-      return mergeParts([
-        { g: cyl(0.14, 0.16, 0.9, 8), c: mute('#4f5352'), p: [0, 0.45, 0] },
-        { g: cyl(0.145, 0.145, 0.1, 8), c: '#e4e0d6', p: [0, 0.72, 0] },
-      ]);
-    case 'shelter':
-      return mergeParts([
-        b('#6a706f', [3.4, 0.12, 1.6], [0, 2.45, 0]),
-        b('#a9b9b9', [3.2, 2.0, 0.06], [0, 1.35, -0.7]),
-        b('#a9b9b9', [0.06, 2.0, 1.2], [-1.6, 1.35, -0.1]),
-        b('#6a706f', [0.1, 2.4, 0.1], [-1.6, 1.2, 0.7]),
-        b('#6a706f', [0.1, 2.4, 0.1], [1.6, 1.2, 0.7]),
-        b('#6a706f', [0.1, 2.4, 0.1], [1.6, 1.2, -0.7]),
-        b(wood, [2.2, 0.08, 0.4], [0.2, 0.46, -0.45]),
-        b('#c9a24a', [0.9, 1.4, 0.05], [1.0, 1.4, -0.66]),
-      ]);
+    case 'lamp': {
+      // The pole stands at the origin and the arm reaches out over the street (+z).
+      const W = 1.8;
+      return mergeKit(build('lamp', W, 0.55, 5).map((p) => ({ ...p, x: p.x + 0.43 * W })), -Math.PI / 2);
+    }
+    case 'bench': return mergeKit(build('bench', 2.1, 0.75, 0.95));
+    case 'bollard': return mergeKit(build('bollard', 0.55, 0.55, 1));
+    case 'shelter': return mergeKit(build('shelter', 4.5, 1.8, 2.7));
   }
 }
 
