@@ -503,9 +503,9 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.street(70, 40, 78, 82); // V1: Avenue to Midtown
       g.street(126, 62, 134, 86); // Exchange Square to the Core
       g.street(BASE_CLEAR, 110, 46, 152); // V2, by the base
-      g.avenue(90, 112, 124, 156, 9); // Broadway: Midtown to Market Street (was the straight V3)
+      g.avenue(90, 112, 124, 156, 8); // Broadway: Midtown to Market Street (was the straight V3)
       // Towers turned square to Broadway on both sides of it (before the blocks, which give way).
-      alongAvenue(g, 90, 112, 124, 156, 9, [[0.18, 1, 11, 9, 18], [0.45, 1, 11, 8, 16], [0.3, -1, 12, 9, 22], [0.6, -1, 12, 9, 20]]);
+      alongAvenue(g, 90, 112, 124, 156, 8, [[0.18, 1, 12, 10, 18], [0.45, 1, 12, 9, 16], [0.3, -1, 13, 10, 22], [0.6, -1, 13, 10, 20]]);
       g.decor(92, 40, 136, 62, PLAZA); // Exchange Square (south of the Avenue)
       g.decor(78, 82, 104, 118, PLAZA); // Midtown crossing
       g.decor(46, 128, 84, 152, PLAZA); // Transit Plaza (north of Market Street)
@@ -559,8 +559,9 @@ export const DISTRICT_DEFS: DistrictDef[] = [
       g.street(BASE_CLEAR, LANES.south[0], LHALF, LANES.south[1]); // Arcade Lane
       g.street(142, 40, 150, 76); // Parade gate into the square
       g.street(BASE_CLEAR, 40, 40, LANES.south[0]); // west link by the base
-      g.avenue(46, 152, 88, 112, 10); // the Mall: a diagonal boulevard from Arcade Lane into the square
-      alongAvenue(g, 46, 152, 88, 112, 10, [[0.45, 1, 13, 8, 12], [0.7, -1, 13, 8, 14]]);
+      g.avenue(46, 152, 88, 112, 8); // the Mall: a diagonal boulevard from Arcade Lane into the square
+      // Ministries turned to face it, keeping the block about as solid as it was (bot rounds).
+      alongAvenue(g, 46, 152, 88, 112, 8, [[0.28, 1, 14, 10, 12], [0.6, 1, 14, 10, 12], [0.35, -1, 14, 10, 14], [0.7, -1, 14, 10, 14]]);
       g.decor(84, 76, 150, LANES.south[0], SQUARE); // Great Square
       g.decor(150, 78, LHALF, 114, SQUARE); // square opening onto C
       g.decor(40, 40, 80, 70, SQUARE); // Ministry Court
@@ -698,12 +699,12 @@ export const DISTRICT_DEFS: DistrictDef[] = [
         }
         if (x1 - x0 > 14 && y1 - y0 > 14) ring(g, 'fence', inset({ x0, y0, x1, y1 }, 0.5), 0.5, 10, g.rng() < 0.5 ? PROP_STYLE.fence.hedge : PROP_STYLE.fence.picket);
       };
-      estate(BASE_CLEAR, 0, 78, LANES.north[0]); estate(90, 0, 140, LANES.north[0], 20);
-      estate(BASE_CLEAR, LANES.north[0] + 10, 78, 90, -15);
+      estate(BASE_CLEAR, 0, 78, LANES.north[0]); estate(90, 0, 140, LANES.north[0]);
+      estate(BASE_CLEAR, LANES.north[0] + 10, 78, 90);
       alongAvenue(g, 40, 150, 80, 106, 8, [[0.2, 1, 8, 7, 5], [0.55, 1, 8, 7, 6], [0.35, -1, 8, 7, 5], [0.72, -1, 8, 7, 5]]);
       estate(BASE_CLEAR, 102, 78, LANES.south[0] - 2, -48);
       estate(90, 102, 98, LANES.south[0] - 2);
-      estate(BASE_CLEAR, LANES.south[1], 78, MAP_H); estate(90, LANES.south[1], 140, MAP_H, -20);
+      estate(BASE_CLEAR, LANES.south[1], 78, MAP_H); estate(90, LANES.south[1], 140, MAP_H);
       estate(134, 40, 140, 140);
       // Props: cars in driveways, sandbags at the points, a few hedges across the field.
       for (const x of [84]) carsAlongX(g, x, 12, 4, MAP_H - 4, 0.15);
