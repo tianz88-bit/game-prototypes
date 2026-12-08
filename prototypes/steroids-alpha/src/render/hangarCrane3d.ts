@@ -26,7 +26,7 @@ const SHADOW = { x: 0.3, y: 0.42 };
 const DEPTH = 0.5;
 const DECK_DEPTH = -2.4;
 /** Part size relative to the pad: broad blocks that still read on a folded phone. */
-const CHUNK = 1.7;
+const CHUNK = 2.3;
 
 /** True when the crane study can run: WebGL2 renderer and ?crane=1. */
 export function hangarCraneAvailable(scene: Phaser.Scene): boolean {
