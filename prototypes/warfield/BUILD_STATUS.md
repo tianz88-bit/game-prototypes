@@ -1,4 +1,13 @@
 ## Current milestone
+Latest (9 Dec 2026, owner requests): snap-freeze title intro, roof equipment masks, and more
+detailed parked vehicles. The intro is now a 0.5 s snap entry of the tank, APC, AA and heli into
+a frozen dynamic pose (explosion, smoke columns, muzzle blast, rocket trails, debris and sparks),
+then the WARFIELD logo lands and the game fades in. Codex's roof equipment masks
+(roof-<district>-<a|b>-mask.png) now tint roof equipment a cooler grey, and the revised Downtown
+and Industrial roof PNGs load from R2. Parked cars come in 14 muted paints with roof glass, lamps,
+roof racks or sunroofs; trucks get three cargo looks and fuel lorries a walkway and hatches.
+Render and UI only: sim, balance and protocol unchanged (v12).
+
 Latest (8 Dec 2026, owner request: depth at the rivers, and a title screen): river and dock
 banks and a title intro. The water now sits 1.6 m below the land behind bank walls (stone quays
 in Harbor, rough stone and earth on the river), with a light coping or grass lip along every
@@ -174,6 +183,21 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Intro rework (9 Dec 2026, src/render/intro.ts): four poses with yaw, roll and pitch on a pivot;
+  entry eases (1-(1-p)^4) over `intro.entrySec` 0.5 s, then the world creeps at 2.5% speed while
+  the camera drifts. Sprite effects with a soft puff texture and an additive glow: one explosion
+  with an orange point light, smoke columns, dust fans, tank muzzle flash and blast smoke, a
+  tracer, heli rocket trails and downwash dust, debris boxes and sparks. A white hit-flash on the
+  freeze and on the logo. Portrait uses its own camera (fov 62) and a higher logo.
+- Roof equipment masks (src/render/roofs.ts): `roofMaskAtlas()` packs codex's masks into an atlas
+  matching the roof atlas (black where a mask is missing); the roof shader mixes the tile colour
+  toward `EQUIP_TINT` #8e989f where the mask is white.
+- Parked vehicles (src/render/props.ts): CAR_COLOURS widened to 14 muted paints. Each vehicle draws
+  as two instanced meshes on one matrix buffer: the paint (per-instance colour) and the details
+  (windscreen and rear glass on the roof, head and tail lamps on bonnet and boot, roof rack and bag
+  or sunroof on sedans, cab windscreen and beacon, cargo box and roof ribs on trucks in white,
+  olive tarp or rust, silver tank with walkway, band and hatches on fuel lorries). Details keep
+  their colours and only darken with damage. Looks are a fixed hash of the prop id.
 - River banks (8 Dec 2026, src/render/riverbanks.ts): water at WATER_Y -1.6 m. A stencil mask
   over each water rect (bit 4, renderOrder -10) makes every ground layer skip the opening
   (`holeTest`), so nothing is cut out of the full-size floor boxes. Bank walls are textured quads
@@ -816,6 +840,15 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- `tune.json` intro keys: `driveSec` and `slowMo` are gone (the old slow-motion charge); the new
+  keys are `entrySec` 0.5 (owner's "0.5 s"), `logoSec`, `holdSec` and `fadeSec`.
+- Equipment tint #8e989f: the first pick (#b4b8ba) was invisible on pale roofs; a red test proved
+  the masks line up, then a cooler mid grey was chosen so equipment reads on every district.
+- Vehicle paint and details are separate instanced meshes so glass and lamps stay dark and pale
+  whatever the paint. Costs one extra draw call per vehicle look (about 7 more in total). Only
+  top-visible details are geometry; side glass stays out (modelling rule).
+- No taxi yellow or team-like reds and blues in car paints, so a car never reads as a unit or as
+  your highlight.
 - River depth uses a stencil hole, not cut geometry: the ground is many overlapping full-size
   boxes, and cutting each around every water rect would touch most of the ground code. Bank walls
   only face into the water, so back-face culling hides the near wall and the far wall shows, as
@@ -968,6 +1001,10 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
+  from owner requests in chat (9 Dec 2026). BRIEF.md may need updating to record them.
+- Codex also delivered a train-track texture (tex-train-track.png) and a water ripple
+  (tex-water-ripple.png). Not wired in: only the roof textures were asked for. Wire them in?
 - BRIEF.md does not mention a title screen, an intro animation or river banks; the owner asked for
   them in chat (8 Dec 2026). BRIEF.md may need updating to record them.
 - BRIEF.md does not mention diagonal streets or turned buildings; the owner's "1 a d 2" answer
@@ -1093,8 +1130,9 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
-- Intro shots in the software renderer run slow (frames are capped at 0.1 s), so the intro takes
-  longer there than the 5.5 s it takes on a real device. Not seen on hardware yet.
+- Intro shots in the software renderer run slow (frames are capped at 0.1 s), so the 0.5 s entry
+  was not seen at speed; only the frozen pose was checked. Not seen on hardware yet.
+- On a portrait phone the AA is partly hidden behind the tank's muzzle smoke in the freeze frame.
 - Explosions, scorch marks and splashes over water are still drawn at land height (they float
   about 1.6 m above the sunk water). Rare: nothing fights on the water.
 - Industrial | Old Town is lopsided (3-13) and Old Town wins 66-72% of its rounds; this is on
@@ -1192,6 +1230,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays a load on a phone: the intro's snap and freeze, the roof equipment tint, and the
+  parked vehicles from the play camera. Then decide on codex's train track and water ripple.
+
 - Tian plays a load on a phone: the intro's pacing and logo, and whether the river banks read
   from the play camera. Then codex's title logo and title UI (a0b9155f) and revised roof tiles.
 
