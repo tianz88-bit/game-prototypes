@@ -14,9 +14,17 @@ type PropKind = Exclude<Kind, 'building'>;
 const FLAT: Record<PropKind, number> = { wall: 0.32, sandbag: 0.45, car: 0.38, fence: 0.12 };
 const SQUASH_SEC = 0.35;
 // Parked cars stay in the world's palette: no team blue or red, and nothing near the yellow of your
-// own highlight ring, so a car never reads as a unit.
-// Road-adjacent greys first (Codex's "overcast civic" board), a few soft tints for variety.
-const CAR_COLOURS = ['#9fa29f', '#b7b9b5', '#8e918f', '#c8c8c1', '#a9a49a', '#7d7f7d', '#b3aa98', '#9aa39c'];
+// own highlight ring, so a car never reads as a unit. Greys and whites stay the most common (Codex's
+// "overcast civic" board), with muted everyday paints (maroon, olive, teal, sand, slate) for variety.
+const CAR_COLOURS = [
+  '#9fa29f', '#b7b9b5', '#c8c6be', '#d9d6cc', '#5f6467', '#7d7f7d',
+  '#7e5a56', '#8a6b58', '#6f8276', '#7c8a68', '#c2b38f', '#6d7a86', '#a8876a', '#55626b',
+];
+/** Truck cargo boxes: white box van, olive tarp, rust container. */
+const CARGO = ['#d6d2c6', '#6f7a5a', '#94654c'];
+/** Sedan looks: plain, roof rack, sunroof. */
+const SEDAN_LOOKS = 3;
+const GLASS = '#3b4750', LAMP = '#e9e3c9', TAIL = '#9c5049', RACK = '#4f5456', PAINT = '#ffffff';
 
 /** Flat side details the sheets model as thin parts: left out (modelling rule, owner 8 Dec 2026). */
 const DECALS = new Set(['glass band', 'door glass', 'empty window', 'rib', 'mesh upright']);
@@ -37,7 +45,7 @@ function pierModel(): { parts: KitPart[]; outline: boolean } {
 }
 
 /** Unit-footprint model (x and z in -0.5..0.5) in metres of height, from codex's sheets 41-52. */
-function model(kind: PropKind, style: number): { parts: KitPart[]; outline: boolean } {
+function model(kind: PropKind, style: number, look = 0): { parts: KitPart[]; outline: boolean } {
   if (kind === 'wall') {
     if (style === PROP_STYLE.wall.planter) return { outline: true, parts: kitModel('planter', 3, 3, 1.6) };
     if (style === PROP_STYLE.wall.revetment) {
@@ -48,36 +56,74 @@ function model(kind: PropKind, style: number): { parts: KitPart[]; outline: bool
     return { outline: true, parts: kitModel('stone', 5, 1, 1.4) };
   }
   if (kind === 'sandbag') return { outline: true, parts: kitModel('sandbag', 3, 1, 0.9) };
-  if (kind === 'car') {
-    // The body (the kit's wall role) is white here and takes the instance colour.
-    const white = (P: KitPart[]) => P.map((p) => (p.c === PAL[ROLE.wall] ? { ...p, c: '#ffffff' } : p));
-    if (style === PROP_STYLE.car.truck) {
-      return { outline: true, parts: white(kitModel('truck', 5.4, 2, 2.6, 0, (P) => [
-        ...P.filter((p) => p.label !== 'upper body'),
-        { t: 'box', x: -0.85, y: 0, z: 0.72, w: 3.4, d: 1.94, h: 1.88, c: PAL[ROLE.roof], label: 'cargo box' },
-        { t: 'chamfer', x: 1.75, y: 0, z: 0.55, w: 1.72, d: 1.91, h: 1.34, c: PAL[ROLE.wall], label: 'cab' },
-      ])) };
-    }
-    if (style === PROP_STYLE.car.fuel) {
-      return { outline: true, parts: white(kitModel('fuellorry', 5.4, 2, 2.7, 0, (P) => [
-        ...P.filter((p) => p.label !== 'rounded tank'),
-        { t: 'chamfer', x: -0.73, y: 0, z: 1.06, w: 3.78, d: 1.97, h: 1.64, c: PAL[ROLE.roof], label: 'faceted fuel tank' },
-      ])) };
-    }
-    return { outline: true, parts: white(kitModel('car', 5.4, 2, 1.6)) };
-  }
+  if (kind === 'car') return { outline: true, parts: vehicle(style, look) };
   // Fences.
   if (style === PROP_STYLE.fence.hedge) return { outline: true, parts: kitModel('hedge', 4, 1.4, 1.3) };
   if (style === PROP_STYLE.fence.mesh) return { outline: false, parts: kitModel('mesh', 4, 0.22, 1.8) };
   return { outline: false, parts: kitModel('picket', 4, 0.25, 1) };
 }
 
-interface Slot { mesh: THREE.InstancedMesh; i: number }
+/**
+ * A parked vehicle in metres (front at +x), stretched to a unit footprint. Parts in PAINT take the
+ * instance's paint colour; everything else (glass, lamps, racks, cargo) keeps its own colour.
+ * Only what reads from above is geometry: roof glass, lamps on the bonnet and boot, racks, ribs
+ * and hatches. Side glass stays out (modelling rule, owner 8 Dec 2026).
+ */
+function vehicle(style: number, look: number): KitPart[] {
+  const paint = (P: KitPart[]) => P.map((p) => (p.c === PAL[ROLE.wall] ? { ...p, c: PAINT } : p));
+  const flat = (label: string, c: string, x: number, y: number, z: number, w: number, d: number, h = 0.04): KitPart =>
+    ({ t: 'box', x, y, z, w, d, h, c, label });
+  const lamps = (front: number, back: number, z: number, half: number): KitPart[] => [
+    flat('headlamp', LAMP, front, -half, z, 0.16, 0.36, 0.05), flat('headlamp', LAMP, front, half, z, 0.16, 0.36, 0.05),
+    flat('tail lamp', TAIL, back, -half, z, 0.12, 0.3, 0.05), flat('tail lamp', TAIL, back, half, z, 0.12, 0.3, 0.05),
+  ];
+  if (style === PROP_STYLE.car.truck) {
+    const cargo = CARGO[look % CARGO.length];
+    const ribs = [-2.1, -1.4, -0.7, 0, 0.4].map((x) => flat('roof rib', cargo, x - 0.6, 0, 2.6, 0.1, 1.84, 0.05));
+    return kitModel('truck', 5.4, 2, 2.6, 0, (P) => [
+      ...paint(P.filter((p) => p.label !== 'upper body')),
+      { t: 'box', x: -0.85, y: 0, z: 0.72, w: 3.4, d: 1.94, h: 1.88, c: cargo, label: 'cargo box' },
+      ...ribs.map((p) => ({ ...p, c: look === 1 ? '#5d6749' : '#bdb9ae' })),
+      { t: 'chamfer', x: 1.75, y: 0, z: 0.55, w: 1.72, d: 1.91, h: 1.34, c: PAINT, label: 'cab' },
+      flat('windscreen', GLASS, 2.3, 0, 1.87, 0.5, 1.6),
+      flat('cab beacon', '#d08a3a', 1.7, 0, 1.89, 0.22, 0.5, 0.1),
+      ...lamps(2.62, -2.52, 0.62, 0.7),
+    ]);
+  }
+  if (style === PROP_STYLE.car.fuel) {
+    return kitModel('fuellorry', 5.4, 2, 2.7, 0, (P) => [
+      ...paint(P.filter((p) => p.label !== 'rounded tank')),
+      { t: 'chamfer', x: -0.73, y: 0, z: 1.06, w: 3.78, d: 1.97, h: 1.64, c: '#b9bdbc', label: 'faceted fuel tank' },
+      flat('tank band', '#c4813f', -0.73, 0, 2.7, 0.22, 1.2, 0.03),
+      flat('walkway', RACK, -0.73, 0, 2.7, 3.2, 0.36, 0.06),
+      ...[-2, -0.73, 0.55].map((x) => ({ t: 'cyl' as const, x, y: 0, z: 2.76, w: 0.42, d: 0.42, h: 0.1, c: '#8b9192', label: 'hatch' })),
+      flat('windscreen', GLASS, 2.1, 0, 2.02, 0.45, 1.5),
+      ...lamps(2.62, -2.55, 0.6, 0.7),
+    ]);
+  }
+  // Sedan: painted cabin roof between dark front and rear glass, lamps on bonnet and boot.
+  const extra: KitPart[] = [
+    flat('windscreen', GLASS, 1.55, 0, 1.6, 0.6, 1.36),
+    flat('rear glass', GLASS, -1.12, 0, 1.6, 0.42, 1.36),
+    ...lamps(2.55, -2.58, 0.74, 0.62),
+  ];
+  if (look === 1) {
+    extra.push(flat('rack rail', RACK, 0.2, -0.6, 1.62, 1.9, 0.1, 0.1), flat('rack rail', RACK, 0.2, 0.6, 1.62, 1.9, 0.1, 0.1),
+      flat('roof bag', '#5b5248', 0.15, 0, 1.64, 1.1, 0.9, 0.22));
+  } else if (look === 2) extra.push(flat('sunroof', GLASS, 0.2, 0, 1.61, 0.8, 0.9));
+  return kitModel('car', 5.4, 2, 1.6, 0, (P) => [
+    ...paint(P).map((p) => (p.label === 'upper body' ? { ...p, c: PAINT } : p)),
+    ...extra,
+  ]);
+}
+
+interface Slot { mesh: THREE.InstancedMesh; i: number; twin?: THREE.InstancedMesh }
 
 export class PropsView {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
   private readonly outlines: THREE.InstancedMesh[] = [];
+  private readonly twins: THREE.InstancedMesh[] = [];
   private readonly mats: THREE.Material[] = [];
   private readonly slot = new Map<number, Slot>();
   private readonly props = new Map<number, Building>();
@@ -99,7 +145,9 @@ export class PropsView {
       if (b.kind === 'building') continue;
       // Small square stone props are Arcade Lane's colonnade piers (sheet 32).
       const pier = b.kind === 'wall' && b.style === PROP_STYLE.wall.stone && b.x1 - b.x0 < 2 && b.y1 - b.y0 < 2;
-      const key = pier ? 'wall:pier' : `${b.kind}:${b.style}`;
+      // Vehicles also split by look (a fixed hash of the id, so a prop keeps its look across loads).
+      const look = b.kind === 'car' ? ((b.id * 2654435761) >>> 0) % (b.style === PROP_STYLE.car.truck ? CARGO.length : b.style === PROP_STYLE.car.sedan ? SEDAN_LOOKS : 1) : 0;
+      const key = pier ? 'wall:pier' : `${b.kind}:${b.style}:${look}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(b);
     }
@@ -108,10 +156,23 @@ export class PropsView {
     const line = outlineMat(ENV_LINE, 0.04);
     this.mats.push(mat, line);
     for (const [key, list] of groups) {
-      const [kind, style] = key.split(':') as [PropKind, string];
-      const mdl = style === 'pier' ? pierModel() : model(kind, Number(style));
+      const [kind, style, look] = key.split(':') as [PropKind, string, string?];
+      const mdl = style === 'pier' ? pierModel() : model(kind, Number(style), Number(look ?? 0));
       const geo = mergeKit(mdl.parts);
-      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      // Vehicles draw as two meshes on one set of matrices: the paint (tinted per instance) and the
+      // details (glass, lamps, cargo), which keep their colours and only darken with damage.
+      const painted = kind === 'car';
+      const paintGeo = painted ? mergeKit(mdl.parts.filter((p) => p.c === PAINT)) : geo;
+      const mesh = new THREE.InstancedMesh(paintGeo, mat, list.length);
+      let twin: THREE.InstancedMesh | undefined;
+      if (painted) {
+        twin = new THREE.InstancedMesh(mergeKit(mdl.parts.filter((p) => p.c !== PAINT)), mat, list.length);
+        twin.instanceMatrix = mesh.instanceMatrix;
+        twin.frustumCulled = false;
+        twin.castShadow = twin.receiveShadow = true;
+        mesh.add(twin);
+        this.twins.push(twin);
+      }
       mesh.castShadow = kind !== 'fence';
       mesh.receiveShadow = true;
       if (mdl.outline) {
@@ -123,7 +184,7 @@ export class PropsView {
       }
       mesh.frustumCulled = false;
       list.forEach((b, i) => {
-        this.slot.set(b.id, { mesh, i });
+        this.slot.set(b.id, { mesh, i, twin });
         this.props.set(b.id, b);
         const col = new THREE.Color(kind === 'car' ? CAR_COLOURS[Math.floor(rng() * CAR_COLOURS.length)] : '#ffffff');
         this.base.set(b.id, col);
@@ -160,10 +221,11 @@ export class PropsView {
     const down = (this.fall.get(id) ?? -1) >= 0;
     this.c.copy(this.base.get(id)!).multiplyScalar(down ? 0.5 : 0.6 + 0.4 * hp);
     sl.mesh.setColorAt(sl.i, this.c);
+    if (sl.twin) sl.twin.setColorAt(sl.i, this.c.setScalar(down ? 0.5 : 0.6 + 0.4 * hp));
   }
 
   private flush() {
-    for (const m of this.meshes) {
+    for (const m of [...this.meshes, ...this.twins]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
@@ -207,13 +269,14 @@ export class PropsView {
     if (dirty) for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
   }
 
-  get drawGroups(): number { return this.meshes.length; }
+  get drawGroups(): number { return this.meshes.length + this.twins.length; }
 
   /** Outlines on props (Low graphics turns them off: they double the props' triangles). */
   setOutlines(on: boolean) { for (const o of this.outlines) o.visible = on; }
 
   dispose() {
-    for (const m of this.meshes) { m.geometry.dispose(); m.dispose(); }
+    for (const m of [...this.meshes, ...this.twins]) { m.geometry.dispose(); m.dispose(); }
+    for (const o of this.outlines) o.geometry.dispose();
     for (const m of this.mats) m.dispose();
   }
 }
