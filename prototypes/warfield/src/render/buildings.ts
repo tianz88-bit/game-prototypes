@@ -44,6 +44,8 @@ interface Chunk {
   b: number;
   /** Index into SHAPES. */
   s: number;
+  /** Index into the view's meshes: one per shape per map tile (see TILE). */
+  g: number;
   sx: number; sy: number; sz: number;
   px: number; py: number; pz: number;
   ex: number; ey: number; ez: number;
@@ -86,6 +88,9 @@ const ROOF = '#c7c5c4';
 /** Old Town's warm roofs (sheet 24: "warm roofs and irregular setbacks unify the narrow streets"). */
 const WARM_ROOFS = ['#b49a86', '#a98f7c', '#bca592'];
 const FALL_SEC = 1.7;
+/** Map tile size (m). Each shape gets one instanced mesh per tile that has any of it, so the
+ *  camera skips the tiles off screen instead of drawing every building on the map. */
+const TILE = 96;
 /** Chunk size when a big part is split: bay width and storey height (m). */
 const BAY = 5, STOREY = 4.2;
 
@@ -104,7 +109,10 @@ export class BuildingsView {
   readonly rubble = new RubbleView();
   /** Wall colour per building id (tints its heap). */
   private wallCol: THREE.Color[] = [];
-  /** Instance slot per chunk within its shape's mesh: chunks are drawn highest first. */
+  /** Meshes whose instance matrices or colours changed since the last upload. */
+  private dirtyM = new Set<number>();
+  private dirtyC = new Set<number>();
+  /** Instance slot per chunk within its mesh: chunks are drawn highest first. */
   private slot = new Int32Array(0);
   /** First chunk index and count per building. */
   private ranges: [number, number][] = [];
@@ -164,13 +172,21 @@ export class BuildingsView {
     this.mat.customProgramCacheKey = () => 'facade-bounce';
     this.plainMat.onBeforeCompile = (sh) => { roofShader(sh); wallBounce(sh); };
     this.plainMat.customProgramCacheKey = () => 'roof-bounce';
-    SHAPES.forEach((shape, si) => {
-      const ids = this.chunks.map((_, i) => i).filter((i) => this.chunks[i].s === si);
+    // Group chunks by shape and by the map tile of their building's centre.
+    const groups = new Map<number, number[]>();
+    const tileOf = (b: Building) => Math.floor((b.x0 + b.x1) / 2 / TILE) * 64 + Math.floor((b.y0 + b.y1) / 2 / TILE);
+    this.chunks.forEach((k, i) => {
+      const key = k.s * 4096 + tileOf(this.city[k.b]);
+      const list = groups.get(key);
+      if (list) list.push(i); else groups.set(key, [i]);
+    });
+    for (const [key, ids] of [...groups].sort((a, b) => a[0] - b[0])) {
+      const si = Math.floor(key / 4096), shape = SHAPES[si], gi = this.meshes.length;
       ids.sort((a, b) => (this.chunks[b].py + this.chunks[b].sy / 2) - (this.chunks[a].py + this.chunks[a].sy / 2));
-      ids.forEach((ci, k) => { this.slot[ci] = k; });
+      ids.forEach((ci, k) => { this.slot[ci] = k; this.chunks[ci].g = gi; });
       const geo = (shape === 'box' ? boxGeometry() : unitGeo(shape).clone()) as THREE.BufferGeometry;
       if (shape === 'box') {
-        const plain = new Float32Array(Math.max(1, ids.length)), cell = new Float32Array(Math.max(1, ids.length) * 3);
+        const plain = new Float32Array(ids.length), cell = new Float32Array(ids.length * 3);
         ids.forEach((ci, k) => {
           const c = this.chunks[ci].cell;
           plain[k] = c ? 0 : 1;
@@ -179,33 +195,42 @@ export class BuildingsView {
         geo.setAttribute('aPlain', new THREE.InstancedBufferAttribute(plain, 1));
         geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 3));
       } else {
-        const roof = new Float32Array(Math.max(1, ids.length) * 2).fill(-1);
+        const roof = new Float32Array(ids.length * 2).fill(-1);
         ids.forEach((ci, k) => { const r = this.chunks[ci].roof; if (r) roof.set(r, k * 2); });
         geo.setAttribute('aRoof', new THREE.InstancedBufferAttribute(roof, 2));
       }
-      const mesh = new THREE.InstancedMesh(geo, shape === 'box' ? this.mat : this.plainMat, Math.max(1, ids.length));
-      mesh.count = ids.length;
+      const mesh = new THREE.InstancedMesh(geo, shape === 'box' ? this.mat : this.plainMat, ids.length);
+      // Culling bounds: every chunk's box, widened by how far a collapse can throw it (about its
+      // building's height into the street).
+      const box = new THREE.Box3();
+      let reach = 0;
+      for (const ci of ids) {
+        const k = this.chunks[ci], r = Math.hypot(k.sx, k.sy, k.sz) / 2;
+        box.expandByPoint(this.v.set(k.px - r, 0, k.pz - r)).expandByPoint(this.v.set(k.px + r, k.py + r, k.pz + r));
+        reach = Math.max(reach, this.city[k.b].h);
+      }
+      box.expandByVector(this.v.set(reach + 4, 2, reach + 4));
+      mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      mesh.boundingBox = box;
       // The outline shell shares the chunk transforms, so it falls with the rubble for free.
-      const outline = new THREE.InstancedMesh(geo, this.outlineMat, Math.max(1, ids.length));
+      const outline = new THREE.InstancedMesh(geo, this.outlineMat, ids.length);
       outline.instanceMatrix = mesh.instanceMatrix;
-      outline.count = ids.length;
-      outline.frustumCulled = false;
+      outline.boundingSphere = mesh.boundingSphere;
+      outline.boundingBox = box;
       mesh.add(outline);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      mesh.visible = ids.length > 0;
       this.geos.push(geo);
       this.meshes.push(mesh);
       this.outlines.push(outline);
       this.mesh.add(mesh);
-    });
+    }
     this.mesh.add(this.rubble.mesh);
     for (let i = 0; i < this.chunks.length; i++) {
       this.placeStanding(i);
-      this.meshes[this.chunks[i].s].setColorAt(this.slot[i], this.chunks[i].base);
+      this.meshes[this.chunks[i].g].setColorAt(this.slot[i], this.chunks[i].base);
     }
-    this.dirty(true);
+    this.dirty(true, true);
   }
 
   /**
@@ -343,7 +368,7 @@ export class BuildingsView {
       }
       const k = 0.995;
       this.chunks.push({
-        b: id, s: si,
+        b: id, s: si, g: 0,
         sx: (p.w / nx) * (nx > 1 ? k : 1), sy: (p.h / ny) * (ny > 1 ? k : 1), sz: (p.d / nd) * (nd > 1 ? k : 1),
         px: pl.cx + lx, py: ly, pz: pl.cz + lz,
         ex: 0, ey: 0, ez: 0, rx: 0, ry: 0, rz: 0, es: 1, delay: 0, ty: pl.yaw,
@@ -352,18 +377,21 @@ export class BuildingsView {
     }
   }
 
-  private dirty(colours = false) {
-    for (const m of this.meshes) {
-      m.instanceMatrix.needsUpdate = true;
-      if (colours && m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+  /** Upload what changed: only the meshes marked since the last call, or all of them. */
+  private dirty(colours = false, all = false) {
+    if (all) this.meshes.forEach((_, g) => { this.dirtyM.add(g); if (colours) this.dirtyC.add(g); });
+    for (const g of this.dirtyM) this.meshes[g].instanceMatrix.needsUpdate = true;
+    for (const g of this.dirtyC) { const c = this.meshes[g].instanceColor; if (c) c.needsUpdate = true; }
+    this.dirtyM.clear();
+    this.dirtyC.clear();
   }
 
   private placeStanding(i: number) {
     const k = this.chunks[i];
     this.e.set(0, k.ty, 0);
     this.m.compose(this.v.set(k.px, k.py, k.pz), this.q.setFromEuler(this.e), this.s.set(k.sx, k.sy, k.sz));
-    this.meshes[k.s].setMatrixAt(this.slot[i], this.m);
+    this.meshes[k.g].setMatrixAt(this.slot[i], this.m);
+    this.dirtyM.add(k.g);
   }
 
   /** Rubble targets for a building falling toward `dir`. */
@@ -411,7 +439,7 @@ export class BuildingsView {
       }
       this.tint(id);
     }
-    this.dirty(true);
+    this.dirty(true, true);
   }
 
   dispose() {
@@ -448,7 +476,8 @@ export class BuildingsView {
     const f = this.fall[id] >= 0 ? 0.62 : 0.55 + 0.45 * this.hp[id];
     for (let i = start; i < start + n; i++) {
       this.c.copy(this.chunks[i].base).multiplyScalar(f);
-      this.meshes[this.chunks[i].s].setColorAt(this.slot[i], this.c);
+      this.meshes[this.chunks[i].g].setColorAt(this.slot[i], this.c);
+      this.dirtyC.add(this.chunks[i].g);
     }
   }
 
@@ -466,7 +495,8 @@ export class BuildingsView {
     const sc = (1 + (k.es - 1) * u) * fade;
     this.s.set(k.sx * sc, k.sy * sc, k.sz * sc);
     this.m.compose(this.v, this.q, this.s);
-    this.meshes[k.s].setMatrixAt(this.slot[i], this.m);
+    this.meshes[k.g].setMatrixAt(this.slot[i], this.m);
+    this.dirtyM.add(k.g);
   }
 
   update(dt: number) {

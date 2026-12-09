@@ -170,10 +170,13 @@ export class WarScene {
   private creepPoses: { mesh: THREE.InstancedMesh; line: THREE.InstancedMesh }[] = [];
   private creepAct = new Map<number, CreepAct>();
   private lastCreeps: { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }[] = [];
-  private trees: THREE.InstancedMesh | null = null;
-  private treeLines: THREE.InstancedMesh | null = null;
+  /** Trees, one instanced mesh (and outline) per map tile so the camera skips those off screen. */
+  private trees: THREE.InstancedMesh[] = [];
+  private readonly viewFrustum = new THREE.Frustum();
+  private readonly tmpSphere = new THREE.Sphere();
+  private treeLines: THREE.InstancedMesh[] = [];
   private furniture: FurnitureView | null = null;
-  private treeList: { x: number; y: number; s: number; r: number; down: number; fx: number; fy: number }[] = [];
+  private treeList: { x: number; y: number; s: number; r: number; down: number; fx: number; fy: number; m: number; k: number }[] = [];
   private wrecks: Wreck[] = [];
   private shots: ShotFx[] = [];
   private tracers: Tracer[] = [];
@@ -199,6 +202,18 @@ export class WarScene {
   private water: THREE.ShaderMaterial | null = null;
   /** The vehicle currently wearing the player-yellow outline. */
   private outlined = -1;
+  /** What a tap on the fire button would shoot (main.ts sets it each frame): a vehicle wears a red
+   *  outline, a soldier a red ring. */
+  private target: { x: number; y: number; id: number; creep: boolean } | null = null;
+  private targeted = -1;
+  private readonly targetLine = stencilWrite(outlineMat('#ff3b30', 0.3), 2);
+  private readonly targetRing = (() => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.9, depthWrite: false }));
+    m.renderOrder = 8;
+    m.visible = false;
+    return m;
+  })();
   private camPos = new THREE.Vector3(160, 60, 126);
   private camLook = new THREE.Vector3(160, 0, 96);
   private shake = 0;
@@ -377,7 +392,7 @@ export class WarScene {
   setQuality(high: boolean) {
     this.high = high;
     this.props?.setOutlines(high);
-    if (this.treeLines) this.treeLines.visible = high;
+    for (const l of this.treeLines) l.visible = high;
     this.furniture?.setOutlines(high);
     this.sun.castShadow = high;
     // With sun shadows on, the contact blob only grounds the tracks, so the two never stack into one
@@ -559,26 +574,38 @@ export class WarScene {
       const n = Math.min(6, Math.floor(((d.x1 - d.x0) * (d.y1 - d.y0)) / 60));
       for (let i = 0; i < n; i++) {
         const x = d.x0 + 1.5 + rng() * (d.x1 - d.x0 - 3), y = d.y0 + 1.5 + rng() * (d.y1 - d.y0 - 3);
-        if (!blocked(x, y)) list.push({ x, y, s: 0.8 + rng() * 0.5, r: rng() * 6.28, down: 0, fx: 0, fy: 0 });
+        if (!blocked(x, y)) list.push({ x, y, s: 0.8 + rng() * 0.5, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
       }
     }
     // A broken tree line just outside the map frames the battlefield.
-    for (let x = -6; x < MAP_W + 6; x += 5 + rng() * 4) for (const y of [-5 - rng() * 3, MAP_H + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0 });
-    for (let y = -2; y < MAP_H + 2; y += 5 + rng() * 4) for (const x of [-5 - rng() * 3, MAP_W + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0 });
+    for (let x = -6; x < MAP_W + 6; x += 5 + rng() * 4) for (const y of [-5 - rng() * 3, MAP_H + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
+    for (let y = -2; y < MAP_H + 2; y += 5 + rng() * 4) for (const x of [-5 - rng() * 3, MAP_W + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
     this.treeList = list.slice(0, MAX_TREES);
     const geo = mergeKit(build('tree', 4, 4, 7)); // codex's sheet 57, round crown
-    this.trees = new THREE.InstancedMesh(geo, toonMat({ vertexColors: true, env: true }), Math.max(1, this.treeList.length));
-    this.trees.castShadow = true;
-    this.trees.frustumCulled = false;
-    const lines = new THREE.InstancedMesh(geo, outlineMat(ENV_LINE, 0.07), Math.max(1, this.treeList.length));
-    lines.instanceMatrix = this.trees.instanceMatrix;
-    lines.frustumCulled = false;
-    lines.visible = this.high;
-    this.treeLines = lines;
-    this.trees.add(lines);
+    const mat = toonMat({ vertexColors: true, env: true }), lineMat = outlineMat(ENV_LINE, 0.07);
+    const TILE = 96, tiles = new Map<number, typeof this.treeList>();
+    for (const t of this.treeList) {
+      const key = Math.floor((t.x + 16) / TILE) * 64 + Math.floor((t.y + 16) / TILE);
+      const l = tiles.get(key); if (l) l.push(t); else tiles.set(key, [t]);
+    }
+    this.trees = []; this.treeLines = [];
+    for (const list of tiles.values()) {
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      mesh.castShadow = true;
+      const lines = new THREE.InstancedMesh(geo, lineMat, list.length);
+      lines.instanceMatrix = mesh.instanceMatrix;
+      lines.visible = this.high;
+      // Culling bounds: the trunks' spots, widened by a crown (and a felled tree's length).
+      const box = new THREE.Box3();
+      for (const t of list) box.expandByPoint(this.tmpV.set(t.x - 8, 0, t.y - 8)).expandByPoint(this.tmpV.set(t.x + 8, 13, t.y + 8));
+      mesh.boundingBox = lines.boundingBox = box;
+      mesh.boundingSphere = lines.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      list.forEach((t, k) => { t.m = this.trees.length; t.k = k; });
+      mesh.add(lines);
+      this.trees.push(mesh); this.treeLines.push(lines);
+      group.add(mesh);
+    }
     this.treeList.forEach((t, i) => this.placeTree(i, t));
-    this.trees.count = lines.count = this.treeList.length;
-    group.add(this.trees);
   }
 
   private placeTree(i: number, t: (typeof this.treeList)[number]) {
@@ -586,7 +613,8 @@ export class WarScene {
     this.tmpQ.setFromEuler(e);
     const s = t.s * (1 - t.down * 0.25);
     this.tmpM.compose(this.tmpV.set(t.x, 0, t.y), this.tmpQ, this.tmpS.set(s, s, s));
-    this.trees!.setMatrixAt(i, this.tmpM);
+    this.trees[t.m].setMatrixAt(t.k, this.tmpM);
+    this.trees[t.m].instanceMatrix.needsUpdate = true;
   }
 
   private makePoints(map: GameMap, group: THREE.Group) {
@@ -1238,9 +1266,40 @@ export class WarScene {
     }
   }
 
+  setTarget(t: { x: number; y: number; id: number; creep: boolean } | null) { this.target = t; }
+  get currentTarget() { return this.target ? { id: this.target.id, creep: this.target.creep } : null; }
+
+  /** Swaps the target vehicle's dark outline for the red one, and returns the last one to normal.
+   *  Checked each frame, as a rebuilt vehicle comes back plain. */
+  private setTargeted(id: number) {
+    const swap = (vid: number, from: THREE.Material, to: THREE.Material, on: boolean) => {
+      const g = this.vehicles.get(vid)?.group;
+      if (!g || !!g.userData.target === on) return;
+      g.userData.target = on;
+      g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material === from) m.material = to; });
+    };
+    if (this.targeted !== id) { swap(this.targeted, this.targetLine, this.unitLine, false); this.targeted = id; }
+    if (id >= 0) swap(id, this.unitLine, this.targetLine, true);
+  }
+
   private drawUnits(snap: Snapshot, myVehicle: number, dt: number, focus: { x: number; y: number }) {
     const seen = new Set<number>();
     this.setOutlined(myVehicle);
+    const t = this.target;
+    this.setTargeted(t && !t.creep && t.id !== myVehicle ? t.id : -1);
+    // A ring on the ground under the target too (a soldier has no outline of its own), sized to it;
+    // the outline pulses red to white so it reads on red and blue vehicles alike.
+    const tc = t?.creep ? snap.creeps.find((c) => c.id === t.id) : undefined;
+    const tv = t && !t.creep ? snap.vehicles.find((v) => v.id === t.id && v.type !== 'heli') : undefined;
+    const at = tc ?? tv;
+    this.targetRing.visible = !!at;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 9);
+    (this.targetLine.uniforms.uColor.value as THREE.Color).set('#ff3b30').lerp(this.tmpC.set('#ffffff'), pulse * 0.6);
+    if (at) {
+      if (!this.targetRing.parent) this.scene.add(this.targetRing);
+      this.targetRing.position.set(at.x, 0.12, at.y);
+      this.targetRing.scale.setScalar((tv ? stats(tv.type).radius * 1.25 : 1) * (1 + 0.08 * pulse));
+    }
     const near = (x: number, y: number) => Math.abs(x - focus.x) < 80 && Math.abs(y - focus.y) < 60;
     for (const v of snap.vehicles) {
       seen.add(v.id);
@@ -1338,8 +1397,13 @@ export class WarScene {
     const C = TUNE.creeps;
     const meshes = [this.creeps, this.creepPoses[0].mesh, this.creepPoses[1].mesh];
     const counts = [0, 0, 0];
+    // Soldiers off screen are left out of the batch (the pool is drawn whole). The camera is last
+    // frame's, so the test sphere is padded well past a soldier's size.
+    this.camera.updateMatrixWorld();
+    this.viewFrustum.setFromProjectionMatrix(this.tmpM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     for (const c of snap.creeps) {
       if (counts[0] + counts[1] + counts[2] >= MAX_CREEPS) break;
+      if (!this.viewFrustum.intersectsSphere(this.tmpSphere.set(this.tmpV.set(c.x, 1, c.y), 6))) continue;
       const act = this.creepAct.get(c.id);
       // Pose: kneeling for a javelin launch, rifle shouldered while shooting, else carrying.
       const pose = act && !c.moving ? (act.kind === 1 && act.age < C.kneelSec ? 2 : act.age < C.aimHoldSec ? 1 : 0) : 0;
@@ -1364,8 +1428,7 @@ export class WarScene {
   }
 
   private flattenTrees(x: number, y: number, heading: number) {
-    if (!this.trees) return;
-    let dirty = false;
+    if (!this.trees.length) return;
     for (let i = 0; i < this.treeList.length; i++) {
       const t = this.treeList[i];
       if (t.down > 0 || Math.abs(t.x - x) > 3 || Math.abs(t.y - y) > 3) continue;
@@ -1373,9 +1436,7 @@ export class WarScene {
       t.fx = Math.cos(heading); t.fy = Math.sin(heading);
       this.placeTree(i, t);
       this.fx.burst(t.x, 2, t.y, 3, { col: '#63a352', life: 0.6, s0: 0.3, s1: 0.8, speed: 3, up: 0.5, drag: 3, rise: -1 });
-      dirty = true;
     }
-    if (dirty) this.trees.instanceMatrix.needsUpdate = true;
   }
 
   private drawPoints(points: PointState[]) {

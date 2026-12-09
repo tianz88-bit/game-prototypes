@@ -9,7 +9,7 @@ import { build } from './kit';
 import { mergeKit } from './kitGeo';
 
 type Kind = 'lamp' | 'bench' | 'bollard' | 'shelter';
-interface Item { kind: Kind; i: number; x: number; y: number; r: number; down: number; fx: number; fy: number }
+interface Item { kind: Kind; i: number; mesh?: THREE.InstancedMesh; x: number; y: number; r: number; down: number; fx: number; fy: number }
 
 /** Models face +z (towards the street). Origin at the foot, on the sidewalk. Codex's sheets 53-56. */
 function model(kind: Kind): THREE.BufferGeometry {
@@ -31,7 +31,7 @@ const MAX = 900;
 export class FurnitureView {
   readonly group = new THREE.Group();
   private readonly items: Item[] = [];
-  private readonly meshes = new Map<Kind, THREE.InstancedMesh>();
+  private readonly meshes: THREE.InstancedMesh[] = [];
   private readonly lines: THREE.InstancedMesh[] = [];
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -82,21 +82,34 @@ export class FurnitureView {
         }
       }
     }
+    // One mesh per kind per map tile, so the camera skips the tiles off screen.
+    const TILE = 96;
     for (const kind of KINDS) {
-      const list = this.items.filter((it) => it.kind === kind);
-      if (!list.length) continue;
+      const tiles = new Map<number, Item[]>();
+      for (const it of this.items) {
+        if (it.kind !== kind) continue;
+        const t = Math.floor(it.x / TILE) * 64 + Math.floor(it.y / TILE);
+        const l = tiles.get(t); if (l) l.push(it); else tiles.set(t, [it]);
+      }
+      if (!tiles.size) continue;
       const geo = model(kind);
-      const mesh = new THREE.InstancedMesh(geo, toonMat({ vertexColors: true, env: true }), list.length);
-      mesh.castShadow = true;
-      mesh.frustumCulled = false;
-      const line = new THREE.InstancedMesh(geo, outlineMat(ENV_LINE, 0.05), list.length);
-      line.instanceMatrix = mesh.instanceMatrix;
-      line.frustumCulled = false;
-      mesh.add(line);
-      this.lines.push(line);
-      list.forEach((it, i) => { it.i = i; this.place(mesh, it); });
-      this.meshes.set(kind, mesh);
-      this.group.add(mesh);
+      const mat = toonMat({ vertexColors: true, env: true }), lineMat = outlineMat(ENV_LINE, 0.05);
+      for (const list of tiles.values()) {
+        const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+        mesh.castShadow = true;
+        const line = new THREE.InstancedMesh(geo, lineMat, list.length);
+        line.instanceMatrix = mesh.instanceMatrix;
+        // Culling bounds: the items' spots, widened by a fallen lamp's length.
+        const box = new THREE.Box3();
+        for (const it of list) box.expandByPoint(this.v.set(it.x - 6, 0, it.y - 6)).expandByPoint(this.v.set(it.x + 6, 7, it.y + 6));
+        mesh.boundingBox = line.boundingBox = box;
+        mesh.boundingSphere = line.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+        mesh.add(line);
+        this.lines.push(line);
+        list.forEach((it, i) => { it.i = i; it.mesh = mesh; this.place(mesh, it); });
+        this.meshes.push(mesh);
+        this.group.add(mesh);
+      }
     }
   }
 
@@ -118,7 +131,7 @@ export class FurnitureView {
       if (it.down || Math.abs(it.x - x) > 2.6 || Math.abs(it.y - y) > 2.6) continue;
       it.down = 1;
       it.fx = Math.cos(heading); it.fy = Math.sin(heading);
-      const mesh = this.meshes.get(it.kind)!;
+      const mesh = it.mesh!;
       this.place(mesh, it);
       mesh.instanceMatrix.needsUpdate = true;
       onHit(it.x, it.y);
@@ -126,7 +139,10 @@ export class FurnitureView {
   }
 
   dispose() {
-    for (const m of this.meshes.values()) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
-    for (const l of this.lines) { (l.material as THREE.Material).dispose(); l.dispose(); }
+    // Tiles of one kind share a geometry and materials; dispose each once.
+    const seen = new Set<{ dispose(): void }>();
+    const once = (x: { dispose(): void }) => { if (!seen.has(x)) { seen.add(x); x.dispose(); } };
+    for (const m of this.meshes) { once(m.geometry); once(m.material as THREE.Material); m.dispose(); }
+    for (const l of this.lines) { once(l.material as THREE.Material); l.dispose(); }
   }
 }

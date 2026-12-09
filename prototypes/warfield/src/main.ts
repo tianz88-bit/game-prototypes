@@ -380,6 +380,22 @@ const threats = new Map<number, number>();
 /** The last vehicle a tap picked, kept while it stays a good target (no flip-flopping). */
 let tapTarget = 0;
 
+/** Your shots in flight (ids), so their impacts can show a hit marker. */
+const myShotIds = new Set<number>();
+
+/** One of your rounds ended here: a hit marker if it landed on an enemy unit, armoured or not
+ *  (owner, 9 Dec 2026). The impact sits on the hull, so a unit within its own size of it was hit. */
+function noteHit(e: { x: number; y: number; air: boolean }, side: number, snap: Snapshot) {
+  for (const v of snap.vehicles) {
+    if (v.side === side || (v.type === 'heli') !== e.air) continue;
+    const vs = TUNE.vehicles[v.type];
+    const reach = Math.max(vs.hullFront ?? vs.radius, vs.hullBack ?? vs.radius, vs.radius) + 0.6;
+    if (Math.hypot(v.x - e.x, v.y - e.y) <= reach) { hud.hitMark(e.x, e.y, v.type === 'heli' ? (TUNE.vehicles.heli.altitude ?? 14) : 2); return; }
+  }
+  if (e.air) return;
+  for (const c of snap.creeps) if (c.side !== side && Math.hypot(c.x - e.x, c.y - e.y) <= 1.4) { hud.hitMark(e.x, e.y, 1.2); return; }
+}
+
 /** No standing building between two ground points (client copy of the sim's rule). */
 function clearLine(x0: number, y0: number, x1: number, y1: number): boolean {
   if (!map) return true;
@@ -406,19 +422,19 @@ function noteThreat(e: { side: number; x: number; y: number; dx: number; dy: num
  * target you tapped last. Anything behind a standing building is skipped (helis see over them).
  * Splash weapons count the infantry bunched around a soldier.
  */
-function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot, now: number): { x: number; y: number } | null {
-  let best: { x: number; y: number } | null = null, bs = 0, bestId = 0;
+function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot, now: number, commit = true): { x: number; y: number; id: number; creep: boolean } | null {
+  let best: { x: number; y: number; id: number; creep: boolean } | null = null, bs = 0, bestId = 0;
   const turnOf = (x: number, y: number) => {
     const a = Math.atan2(y - me.y, x - me.x) - me.turret;
     return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / Math.PI;
   };
-  const consider = (x: number, y: number, eff: number, hp: number, threat: boolean, sticky: boolean, air: boolean, id: number) => {
+  const consider = (x: number, y: number, eff: number, hp: number, threat: boolean, sticky: boolean, air: boolean, id: number, creep = false) => {
     if (eff <= 0) return;
     const d = Math.hypot(x - me.x, y - me.y);
     if (d > W.range || d < 2) return;
     if (!air && me.type !== 'heli' && !clearLine(me.x, me.y, x, y)) return;
     const score = eff * (threat ? 2.5 : 1) * (1 + 0.8 * (1 - hp)) * (1 - 0.4 * (d / W.range)) * (1 - 0.35 * turnOf(x, y)) * (sticky ? 1.3 : 1);
-    if (score > bs) { bs = score; best = { x, y }; bestId = id; }
+    if (score > bs) { bs = score; best = { x, y, id, creep }; bestId = creep ? 0 : id; }
   };
   for (const v of snap.vehicles) {
     if (v.side === st.me.side) continue;
@@ -432,10 +448,10 @@ function autoTarget(me: VVehicle, W: WeaponStats, st: GameState, snap: Snapshot,
       if (c.side === st.me.side) continue;
       let n = 1;
       if (W.splash > 0) for (const o of snap.creeps) if (o !== c && o.side === c.side && Math.hypot(o.x - c.x, o.y - c.y) < W.splash) n++;
-      consider(c.x, c.y, W.vsCreep * (1 + 0.3 * (n - 1)), 1, false, false, false, 0);
+      consider(c.x, c.y, W.vsCreep * (1 + 0.3 * (n - 1)), 1, false, false, false, c.id, true);
     }
   }
-  tapTarget = bestId;
+  if (commit) tapTarget = bestId;
   return best;
 }
 
@@ -551,13 +567,21 @@ function frame(t?: number) {
     scene.applyEvent(e, focus.x, focus.y);
     if (e.k === 'collapse') fallen.add(e.id);
     if (e.k === 'shot' && st && me && e.side !== st.me.side) noteThreat(e, me, snap, now);
-    if (e.k === 'shot' && st && me && e.side === st.me.side && myWeapons(me).some((W) => W.key === e.weapon) && Math.hypot(e.x - focus.x, e.y - focus.y) < 4) myShots++;
+    if (e.k === 'shot' && st && me && e.side === st.me.side && myWeapons(me).some((W) => W.key === e.weapon) && Math.hypot(e.x - focus.x, e.y - focus.y) < 4) {
+      myShots++;
+      myShotIds.add(e.id);
+      if (myShotIds.size > 64) myShotIds.delete(myShotIds.values().next().value!);
+    }
+    if (e.k === 'boom' && e.shot !== undefined && myShotIds.delete(e.shot) && st && snap) noteHit(e, st.me.side, snap);
     hud.onEvent(e, st, snap);
     if (meInfo) sfx.event(e, meInfo, buildingAt);
     if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
   const aiming = me && stickAim ? aimShape(me, myWeapons(me)[intents.aimSlot], intents.aimSlot, stickAim) : null;
+  // On touch, the target a tap on the fire button would shoot wears a red outline (owner, 9 Dec 2026).
+  const W0 = me ? myWeapons(me)[0] : null;
+  scene.setTarget(intents.touch && me && st && snap && W0 && !stickAim && !unaimed(W0) ? autoTarget(me, W0, st, snap, now, false) : null);
   const ammo = me && st ? { mag: myWeapons(me)[0].mag, ammo: st.me.ammo[0] } : null;
   scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
   renderer.info.reset();
@@ -606,6 +630,7 @@ function buildingAt(id: number) {
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
     own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y } : null; })(),
+    target: scene.currentTarget, hitMarks: hud.hitCount,
     perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
 };
