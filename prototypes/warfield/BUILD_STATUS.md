@@ -3,7 +3,9 @@ Latest (9 Dec 2026, owner: hits that "puncture" with no damage; infantry attack 
 shots now hit the drawn hull, not just the smaller movement circle (PR #760); a drawn round stops
 where the sim's shot ended instead of flying on through the target (PR #761); infantry shoulder
 their rifles to shoot and kneel with a launcher to fire a javelin, which pops up, climbs and dives
-onto the vehicle's roof (visual only, damage unchanged; javelins still never target air).
+onto the vehicle's roof (javelins still never target air). Follow-up (owner, 9 Dec 2026): the
+javelin's damage now lands when the missile does, `creeps.javelinFlightSec` after launch, instead
+of at launch.
 
 Latest (9 Dec 2026, owner: "try the 2D", and yes to codex's track and ripple): a 2D convoy title
 intro is now the default, on trial. Codex's painted boulevard with the tank, APC, AA and heli as
@@ -196,6 +198,10 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Delayed javelin damage (sim/world.ts `javelins`): a launch queues the hit; it lands after
+  `creeps.javelinFlightSec` (the same time the drawn missile flies) from the launch side, and only
+  if the target still lives and is out of its yard. Online the health drop shows about 110 ms after
+  the strike (snapshot interpolation).
 - Hull hit boxes (sim/world.ts `segHull`): a shot tests each enemy vehicle's box along its
   heading (`hullFront`, `hullBack`, `hullHalf` per vehicle in tune.json, measured from the models at
   the 1.2 draw scale) as well as its movement circle, and takes the nearer hit. Movement collision
@@ -1049,8 +1055,6 @@ Brief history kept from the owner's notes:
 ## Open questions
 - BRIEF.md says nothing about infantry attack animations or the javelin's top attack; both came
   from the owner in chat (9 Dec 2026). BRIEF.md may need updating to record them.
-- Should the javelin's damage land when the missile does? The sim still deals it on launch, so the
-  vehicle's health bar drops about 0.75 s before the visible strike.
 - BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
   from owner requests in chat (9 Dec 2026). BRIEF.md may need updating to record them.
 - 2D or 3D intro? The 2D convoy is the default on trial; the owner picks one and the other goes.
@@ -1293,7 +1297,7 @@ Brief history kept from the owner's notes:
 
 ## Next proposed step
 - Tian plays: do shells now hit what they visibly cross and stop there? Watch infantry fire and
-  javelin dives; say whether the javelin damage should wait for the impact.
+  javelin dives; check the health drop now lands with the javelin strike.
 
 - Tian plays a load on a phone and desktop: 2D convoy (default) against `?intro=3d`, and the new
   track and water. Then pick an intro, and approve or change codex's title design.
