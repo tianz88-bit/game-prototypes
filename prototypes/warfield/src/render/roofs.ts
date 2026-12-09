@@ -5,6 +5,11 @@
 // roof's own colour (its instance tint) still sets the tone. Codex's tex-roof-<district>-<a|b> PNGs
 // replace the code-drawn cells when they load; they are painted on a #D8D8D8 base, which is
 // divided out so they stay tintable.
+//
+// Equipment masks (codex, 8 Dec 2026): tex-roof-<district>-<a|b>-mask.png, linear grayscale on the
+// same UVs, black = roof, white = equipment (vents, plant, panels). A second atlas carries them; the
+// roof's own colour tints only the roof, and equipment takes EQUIP_TINT, so vents read as metal on
+// any roof colour. A missing mask is all roof (black), which is how the code-drawn cells look.
 import * as THREE from 'three';
 import { onTexArt, texImage } from './texArt';
 
@@ -14,6 +19,8 @@ const NAMES = ['harbor', 'industrial', 'old-town', 'downtown', 'civic', 'riversi
 /** Metres of roof one cell covers. */
 const TILE = 9;
 const ART_BASE = 0xd8;
+/** Tint for roof equipment (mask white): a cool steel grey, darker than every roof tone, the same on every roof colour. */
+const EQUIP_TINT = '#8e989f';
 
 type Ctx = CanvasRenderingContext2D;
 const rect = (c: Ctx, col: string, x: number, y: number, w: number, h: number) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
@@ -106,6 +113,29 @@ function drawCell(c: Ctx, row: number, col: number) {
 }
 
 let atlas: THREE.CanvasTexture | null = null;
+let maskAtlas: THREE.CanvasTexture | null = null;
+
+/** The shared equipment-mask atlas, same layout as the roof atlas; black where there is no mask. */
+export function roofMaskAtlas(): THREE.CanvasTexture {
+  if (maskAtlas) return maskAtlas;
+  const cv = document.createElement('canvas');
+  cv.width = ROOF_VARIANTS * CELL; cv.height = ROWS * CELL;
+  const c = cv.getContext('2d')!;
+  const draw = () => {
+    for (let r = 0; r < ROWS; r++) for (let k = 0; k < ROOF_VARIANTS; k++) {
+      const png = texImage(`roof-${NAMES[r]}-${k ? 'b' : 'a'}-mask`);
+      if (png) c.drawImage(png, k * CELL, r * CELL, CELL, CELL); else rect(c, '#000', k * CELL, r * CELL, CELL, CELL);
+    }
+  };
+  draw();
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.NoColorSpace; // linear data, not colour
+  t.generateMipmaps = false; // same filtering as the albedo atlas
+  t.minFilter = THREE.LinearFilter;
+  onTexArt(() => { draw(); t.needsUpdate = true; });
+  maskAtlas = t;
+  return t;
+}
 
 /** The shared roof atlas (built once, redrawn when codex's PNGs arrive). */
 export function roofAtlas(): THREE.CanvasTexture {
@@ -132,6 +162,8 @@ export function roofAtlas(): THREE.CanvasTexture {
  */
 export function roofShader(sh: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) {
   sh.uniforms.uRoofAtlas = { value: roofAtlas() };
+  sh.uniforms.uRoofMask = { value: roofMaskAtlas() };
+  sh.uniforms.uEquipTint = { value: new THREE.Color(EQUIP_TINT) }; // Color() converts to linear
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec2 aRoof;\nvarying vec2 vRoofUv;\nvarying vec3 vRoofCell;')
     .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -142,11 +174,13 @@ export function roofShader(sh: { vertexShader: string; fragmentShader: string; u
         vRoofCell = vec3(aRoof, up);
       }`);
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform sampler2D uRoofAtlas;\nvarying vec2 vRoofUv;\nvarying vec3 vRoofCell;')
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uRoofAtlas;\nuniform sampler2D uRoofMask;\nuniform vec3 uEquipTint;\nvarying vec2 vRoofUv;\nvarying vec3 vRoofCell;')
     .replace('#include <color_fragment>', `#include <color_fragment>
       if (vRoofCell.z > 0.5) {
         vec2 f = 0.004 + 0.992 * fract(vRoofUv);
         vec2 uv = vec2((vRoofCell.y + f.x) / ${ROOF_VARIANTS.toFixed(1)}, (${(ROWS - 1).toFixed(1)} - vRoofCell.x + f.y) / ${ROWS.toFixed(1)});
-        diffuseColor.rgb *= texture2D(uRoofAtlas, uv).rgb;
+        // diffuseColor holds the roof's tint here (once); equipment swaps it for uEquipTint.
+        float m = texture2D(uRoofMask, uv).r;
+        diffuseColor.rgb = texture2D(uRoofAtlas, uv).rgb * mix(diffuseColor.rgb, uEquipTint, m);
       }`);
 }
