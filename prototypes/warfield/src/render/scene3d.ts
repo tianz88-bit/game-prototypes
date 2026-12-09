@@ -21,12 +21,13 @@ import { shapePath } from './shapes';
 import { onUiArt, uiTexture, UI_TINT } from './uiArt';
 import { Fx } from './fx';
 import { roundMesh, tracerFraction } from './rounds';
-import { loadTexArt } from './texArt';
+import { loadTexArt, onTexArt, texImage } from './texArt';
 import { groundSkin } from './groundTex';
 import { DressingView } from './dressing';
 import { groundingMesh } from './grounding';
 import { build } from './kit';
 import { mergeKit } from './kitGeo';
+import { findTracks, trackGeometry, trackMap } from './railtrack';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, WALL_BOUNCE, WALL_BOUNCE_HIGH, WALL_BOUNCE_LOW, edgeRimMat, withBevel, withSmoothNormals } from './toon';
 
@@ -116,6 +117,36 @@ function blobTexture(): THREE.CanvasTexture {
   c.fillStyle = g;
   c.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(cv);
+}
+
+/** Metres per ripple tile. */
+const RIPPLE_M = 9;
+
+/** Codex's water ripple tile, its average linear colour, and whether it has loaded. */
+function rippleTexture(): { tex: THREE.Texture; avg: THREE.Color; has: { value: number } } {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const c = cv.getContext('2d', { willReadFrequently: true })!;
+  c.fillStyle = '#808080'; c.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const avg = new THREE.Color(0.5, 0.5, 0.5), has = { value: 0 };
+  const load = () => {
+    const img = texImage('water-ripple');
+    if (!img || has.value) return;
+    c.drawImage(img, 0, 0, 256, 256);
+    const d = c.getImageData(0, 0, 256, 256).data;
+    const sum = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) sum[j] += d[i + j];
+    const n = d.length / 4;
+    avg.setRGB(sum[0] / n / 255, sum[1] / n / 255, sum[2] / n / 255, THREE.SRGBColorSpace);
+    tex.needsUpdate = true;
+    has.value = 1;
+  };
+  load();
+  onTexArt(load);
+  return { tex, avg, has };
 }
 
 export class WarScene {
@@ -383,7 +414,10 @@ export class WarScene {
     // step of each other at this camera distance, so they flickered.
     const placed: { r: Rect; level: number }[] = [];
     const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    // Track stripes in the decor become textured track strips (railtrack.ts), laid after the rest.
+    const { tracks, replaced } = findTracks(map.decor);
     for (const d of map.decor) {
+      if (replaced.has(d)) continue;
       if (isFloor(d)) { flat(d, d.color, 0, 0.2, d.color === ROAD_COLOR); continue; }
       let level = 0;
       for (const p of placed) if (p.level >= level && overlaps(p.r, d)) level = p.level + 1;
@@ -394,6 +428,15 @@ export class WarScene {
         mat.polygonOffset = true;
         mat.polygonOffsetUnits = -6 * (level - 4);
       }
+    }
+    for (const t of tracks) {
+      let level = 0;
+      for (const p of placed) if (p.level >= level && overlaps(p.r, t.r)) level = p.level + 1;
+      placed.push({ r: t.r, level });
+      const m = new THREE.Mesh(trackGeometry(t), toonMat({ map: trackMap(), env: true }));
+      m.position.set((t.r.x0 + t.r.x1) / 2, 0.05 + Math.min(level, 4) * 0.022 + 0.1, (t.r.y0 + t.r.y1) / 2);
+      m.receiveShadow = true;
+      group.add(m);
     }
     for (const m of streetMeshes(map.layout)) group.add(m);
     this.water = null;
@@ -451,14 +494,24 @@ export class WarScene {
 
   private waterMesh(r: Rect): THREE.Mesh {
     if (!this.water) {
+      // Codex's ripple tile (loose/tex-water-ripple.png, 9 Dec 2026) adds detail on top of the
+      // animated bands: two samples drifting apart, divided by the tile's average colour so the
+      // water keeps its tone. Without the PNG uHasRipple is 0 and the water looks as before.
+      const ripple = rippleTexture();
       this.water = new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: 0 }, uDeep: { value: new THREE.Color('#47677f') }, uShallow: { value: new THREE.Color('#5a7f99') }, uFoam: { value: new THREE.Color('#b7c8d0') } },
+        uniforms: {
+          uTime: { value: 0 }, uDeep: { value: new THREE.Color('#47677f') }, uShallow: { value: new THREE.Color('#5a7f99') }, uFoam: { value: new THREE.Color('#b7c8d0') },
+          uRipple: { value: ripple.tex }, uRippleAvg: { value: ripple.avg }, uHasRipple: ripple.has,
+        },
         vertexShader: 'varying vec2 vXZ; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
         fragmentShader: `
-          uniform float uTime; uniform vec3 uDeep, uShallow, uFoam; varying vec2 vXZ;
+          uniform float uTime, uHasRipple; uniform vec3 uDeep, uShallow, uFoam, uRippleAvg; uniform sampler2D uRipple; varying vec2 vXZ;
           void main(){
             float a = sin(vXZ.x * 0.21 + uTime * 0.9) + sin(vXZ.y * 0.17 - uTime * 0.7) + sin((vXZ.x + vXZ.y) * 0.11 + uTime * 0.5);
             vec3 col = mix(uDeep, uShallow, step(0.9, a));
+            vec3 r1 = texture2D(uRipple, vXZ / ${RIPPLE_M.toFixed(1)} + vec2(uTime * 0.012, uTime * 0.007)).rgb;
+            vec3 r2 = texture2D(uRipple, vXZ / ${(RIPPLE_M * 1.37).toFixed(2)} + vec2(-uTime * 0.008, uTime * 0.011)).rgb;
+            col *= mix(vec3(1.0), (r1 + r2) / (2.0 * uRippleAvg), uHasRipple);
             col = mix(col, uFoam, step(2.35, a) * 0.8);
             gl_FragColor = linearToOutputTexel(vec4(col, 1.0));
           }`,
