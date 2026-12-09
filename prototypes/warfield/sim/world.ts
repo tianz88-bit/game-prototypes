@@ -9,6 +9,7 @@ import {
 } from './map';
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
 import { Nav } from './nav';
+import { RectGrid } from './grid';
 import { makeRng } from './rng';
 import {
   ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, unaimed, weapon, weaponOf,
@@ -190,6 +191,8 @@ export class World {
   round = 1;
   tickets: Record<Side, number> = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
   buildings: Building[] = [];
+  /** Spatial index over `buildings` (see grid.ts); rebuilt with the map. */
+  private grid = new RectGrid([], 1, 1);
   map!: GameMap;
   campaign: Campaign;
   /** The last round's result, shown while the round is over. */
@@ -247,6 +250,7 @@ export class World {
     const [left, right] = roundPair(this.campaign);
     this.map = buildMap(left, right);
     this.buildings = this.map.buildings;
+    this.grid = new RectGrid(this.buildings, MAP_W, MAP_H);
     // Old Town starts with some buildings already down: rubble cover from earlier fighting.
     for (const b of this.buildings) {
       if (!b.ruin) continue;
@@ -640,7 +644,8 @@ export class World {
   /** A ground vehicle driving into a car or fence flattens it (and loses a little speed). */
   private crushProps(v: Vehicle) {
     const r = v.st.radius * 0.8;
-    for (const b of this.buildings) {
+    for (const i of [...this.near(v.x, v.y, r)]) { // a copy: a collapse below may query again
+      const b = this.buildings[i];
       if (b.collapsed || !KIND_RULES[b.kind].crush || !inRect(b, v.x, v.y, r)) continue;
       this.damageBuilding(b, b.hp + 1, Math.cos(v.heading), Math.sin(v.heading));
       v.speed *= TUNE.props.crushSlow;
@@ -652,7 +657,9 @@ export class World {
   collideStatic(p: { x: number; y: number }, rad: number, vehicle: boolean): boolean {
     let hit = false;
     for (const w of this.map.water) if (inRect(w, p.x, p.y, rad) && pushOut(p, rad, w)) hit = true;
-    for (const b of this.buildings) {
+    // A push can carry the body a little way, so look a margin past its radius.
+    for (const i of this.near(p.x, p.y, rad + 3)) {
+      const b = this.buildings[i];
       if (!b.collapsed) {
         if (vehicle && b.kind !== 'building') continue; // props are slow ground, not walls, to vehicles
         if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true;
@@ -930,7 +937,8 @@ export class World {
       // Buildings stop shots fired from the ground. A heli's rounds come down from above, so only
       // towers taller than its flight height stop them.
       {
-        for (const b of this.buildings) {
+        for (const i of this.grid.query(s.x, s.y, x1, y1)) {
+          const b = this.buildings[i];
           if (b.collapsed || !KIND_RULES[b.kind].shots || (s.air && !isTower(b))) continue;
           const t = segRect(s.x, s.y, x1, y1, b);
           if (t >= 0 && t < best) { best = t; hitB = b; }
@@ -1093,7 +1101,8 @@ export class World {
 
   /** Infantry hugging a standing wall or sandbag line take less fire. */
   inCover(x: number, y: number): boolean {
-    for (const b of this.buildings) {
+    for (const i of this.near(x, y, 2.2)) {
+      const b = this.buildings[i];
       if (!b.collapsed && (b.kind === 'wall' || b.kind === 'sandbag') && inRect(b, x, y, 2.2)) return true;
     }
     return false;
@@ -1102,8 +1111,16 @@ export class World {
   /** True when no standing building blocks the line between two ground points. Props are low:
    *  troops see and fire over them (and the props give cover instead, see inCover). */
   lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
-    for (const b of this.buildings) if (!b.collapsed && b.kind === 'building' && segRect(x0, y0, x1, y1, b) >= 0) return false;
+    for (const i of this.grid.query(x0, y0, x1, y1)) {
+      const b = this.buildings[i];
+      if (!b.collapsed && b.kind === 'building' && segRect(x0, y0, x1, y1, b) >= 0) return false;
+    }
     return true;
+  }
+
+  /** Buildings and props whose box comes within `r` of a point (ascending, as a full scan). */
+  private near(x: number, y: number, r: number): readonly number[] {
+    return this.grid.query(x - r, y - r, x + r, y + r);
   }
 
   /** Rebuild the flow fields: all at once on a new round, else spread over the next ticks (a
@@ -1154,17 +1171,19 @@ export class World {
       }
       if (q.goal < 0 && k.goal >= 0) q.goal = k.goal;
       // Engage the nearest visible enemy in range.
-      let tx = 0, ty = 0, tgt: Creep | Vehicle | null = null, best = c.range;
+      let tx = 0, ty = 0, tgt: Creep | Vehicle | null = null, best2 = c.range * c.range;
       for (const o of all) {
-        if (o.side === k.side || !this.creeps.has(o.id) || inYard(o.side, o.x)) continue;
-        const d = Math.hypot(o.x - k.x, o.y - k.y);
-        if (d < best) { best = d; tgt = o; tx = o.x; ty = o.y; }
+        if (o.side === k.side) continue;
+        const dx = o.x - k.x, dy = o.y - k.y, d2 = dx * dx + dy * dy;
+        if (d2 >= best2 || !this.creeps.has(o.id) || inYard(o.side, o.x)) continue;
+        best2 = d2; tgt = o; tx = o.x; ty = o.y;
       }
       for (const v of this.vehicles.values()) {
         if (v.side === k.side || inYard(v.side, v.x)) continue;
-        const d = Math.hypot(v.x - k.x, v.y - k.y);
-        if (d < best) { best = d; tgt = v; tx = v.x; ty = v.y; }
+        const dx = v.x - k.x, dy = v.y - k.y, d2 = dx * dx + dy * dy;
+        if (d2 < best2) { best2 = d2; tgt = v; tx = v.x; ty = v.y; }
       }
+      const best = Math.sqrt(best2);
       if (tgt && !this.lineOfSight(k.x, k.y, tx, ty)) tgt = null;
       k.moving = !tgt;
       if (k.jav > 0) k.jav -= dt;

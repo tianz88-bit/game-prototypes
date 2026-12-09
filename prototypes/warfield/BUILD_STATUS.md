@@ -1,4 +1,11 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: "framerate is choppy again, any more optimisation?"): perf pass, part 1.
+The sim now finds nearby buildings through a spatial grid (sim/grid.ts) instead of scanning all
+~2,500 buildings and props for every infantry collision, sight line, shot, crush and cover check.
+Same results bit for bit (a 4-minute bot war ends in the identical state), sim step ~30% faster.
+The sim is only ~0.3-0.5 ms a tick on desktop, so this alone will not cure phone choppiness:
+frame time is dominated by drawing (see Known issues and Next proposed step).
+
 Latest (9 Dec 2026, owner: "Do B and C"): online netcode. Your own vehicle now moves the moment
 you steer (client-side prediction with server reconciliation), and human shots are judged against
 where targets were on the shooter's screen (lag compensation, 110 ms), so a hit you see is a hit.
@@ -1214,6 +1221,12 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Perf (9 Dec 2026): on Low quality a portrait phone view draws ~200k triangles in ~95 calls. All
+  ~2,500 building/prop instances (59k triangles with outlines), the trees and the kerbside cars
+  are one instanced mesh each and are drawn whole even though the screen shows a part of the map.
+  The full-screen HUD canvas (780x1688 at 2x) is re-uploaded up to 30 times a second while
+  anything on it animates (fights, low health). Which of these limits real phones is not measured
+  yet: needs the ?debug=1 perf numbers from the owner's phone.
 - Other players see an online human vehicle move in small uneven steps when its commands arrive
   bunched (several applied in one tick); the 110 ms interpolation hides most of it.
 - Lag compensation favours the shooter: a target that has just driven behind cover can still be
