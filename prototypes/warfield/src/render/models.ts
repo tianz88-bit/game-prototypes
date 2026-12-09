@@ -377,6 +377,24 @@ function buildAlt2(type: VehicleType, t: Colours): VehicleModel {
 
 /** The creep soldier, after codex's sheet 62: boots, a team-paint coat, a helmet and an abstract
  *  carried prop, facing +x. White parts take the team colour from the instance colour. */
-export function creepModel(): THREE.BufferGeometry {
-  return mergeKit(kitBuild('soldier', 0.82, 0.9, 1.8).map((p) => (p.label === 'coat' ? { ...p, c: '#ffffff' } : p)));
+/** Infantry poses: 'carry' on the move, 'aim' with the rifle shouldered forward, 'kneel' with a
+ *  javelin launcher over the shoulder. Local +X faces the soldier's heading. */
+export type CreepPose = 'carry' | 'aim' | 'kneel';
+
+export function creepModel(pose: CreepPose = 'carry'): THREE.BufferGeometry {
+  let P = kitBuild('soldier', 0.82, 0.9, 1.8).map((p) => (p.label === 'coat' ? { ...p, c: '#ffffff' } : p));
+  if (pose === 'carry') return mergeKit(P);
+  const gun = P.find((p) => p.label === 'carried toy prop')!;
+  P = P.filter((p) => p !== gun);
+  if (pose === 'aim') {
+    // Rifle shouldered and pointed along the heading, off the right shoulder.
+    P.push({ ...gun, x: 0.5, y: -0.2, z: 1.08, w: 0.95, d: 0.13, h: 0.13 });
+    P.push({ ...gun, label: 'stock', x: 0.08, y: -0.2, z: 1.06, w: 0.2, d: 0.16, h: 0.16 });
+    return mergeKit(P);
+  }
+  // Kneeling: the body sinks, the launcher tube rides the right shoulder, the sight box beside it.
+  P = P.map((p) => ({ ...p, z: p.z * 0.68, h: p.h * (p.label === 'boot' ? 0.6 : 0.8) }));
+  P.push({ ...gun, t: 'chamfer', label: 'launcher', x: 0.05, y: -0.24, z: 0.86, w: 1.35, d: 0.26, h: 0.26, c: '#6e7258' });
+  P.push({ ...gun, label: 'sight', x: 0.22, y: -0.02, z: 0.9, w: 0.26, d: 0.2, h: 0.18, c: '#3d4034' });
+  return mergeKit(P);
 }

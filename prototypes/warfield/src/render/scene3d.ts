@@ -102,7 +102,11 @@ const AIM_PTS = 48;
 
 interface ShotFx { id: number; mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
-interface Tracer { age: number; x: number; z: number; dx: number; dz: number; javelin: boolean; smokeStep: number; detailed: boolean }
+interface Tracer { age: number; x: number; z: number; dx: number; dz: number; javelin: boolean; smokeStep: number; detailed: boolean;
+  /** Javelin only: the vehicle it dives onto (followed in flight), its apex height and flight time. */
+  tgt: number; apex: number; dur: number }
+/** A soldier's last attack: 0 rifle, 1 javelin; age in seconds. */
+interface CreepAct { kind: 0 | 1; age: number }
 interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
 
 /** Radial falloff used for the vehicles' contact shadows. */
@@ -162,6 +166,10 @@ export class WarScene {
   private vehicles = new Map<number, VehicleMesh>();
   private creeps: THREE.InstancedMesh;
   private creepLines: THREE.InstancedMesh;
+  /** Attack poses: the rifle shouldered, and kneeling with the javelin launcher. */
+  private creepPoses: { mesh: THREE.InstancedMesh; line: THREE.InstancedMesh }[] = [];
+  private creepAct = new Map<number, CreepAct>();
+  private lastCreeps: { id: number; side: Side; x: number; y: number; heading: number; moving: boolean }[] = [];
   private trees: THREE.InstancedMesh | null = null;
   private treeLines: THREE.InstancedMesh | null = null;
   private furniture: FurnitureView | null = null;
@@ -182,6 +190,8 @@ export class WarScene {
   private mySide: Side | 0 = 0;
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpV = new THREE.Vector3();
+  private readonly tmpX = new THREE.Vector3();
+  private readonly tmpJ = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
   private readonly tmpS = new THREE.Vector3();
   private readonly tmpC = new THREE.Color();
@@ -287,6 +297,17 @@ export class WarScene {
     this.creepLines.frustumCulled = false;
     this.creepLines.count = 0;
     this.scene.add(this.creeps, this.creepLines, this.fx.group);
+    for (const pose of ['aim', 'kneel'] as const) {
+      const g = creepModel(pose);
+      const mesh = new THREE.InstancedMesh(g, this.unitMat, MAX_CREEPS);
+      mesh.castShadow = true;
+      const line = new THREE.InstancedMesh(g, outlineMat('#16181d', 0.09), MAX_CREEPS);
+      line.instanceMatrix = mesh.instanceMatrix;
+      mesh.frustumCulled = line.frustumCulled = false;
+      mesh.count = line.count = 0;
+      this.scene.add(mesh, line);
+      this.creepPoses.push({ mesh, line });
+    }
 
     for (const batch of this.tracerBatches) {
       batch.count = 0;
@@ -990,8 +1011,34 @@ export class WarScene {
       }
       case 'tracer': {
         if (this.tracers.length >= 400) break;
+        const near = Math.hypot(e.x1 - meX, e.y1 - meY) < 70;
+        const C = TUNE.creeps;
+        let tgt = 0;
+        if (e.j) {
+          let bd = 36;
+          for (const [id, v] of this.vehicles) {
+            const d = (v.lx - e.x1) ** 2 + (v.ly - e.y1) ** 2;
+            if (v.type !== 'heli' && d < bd) { bd = d; tgt = id; }
+          }
+        }
+        const dist = Math.hypot(e.x1 - e.x0, e.y1 - e.y0);
         this.tracers.push({ age: 0, x: e.x0, z: e.y0, dx: e.x1 - e.x0, dz: e.y1 - e.y0,
-          javelin: !!e.j, smokeStep: 1, detailed: !!e.j && Math.hypot(e.x1 - meX, e.y1 - meY) < 70 });
+          javelin: !!e.j, smokeStep: 0, detailed: !!e.j && near, tgt,
+          apex: Math.min(C.javelinApex, 4 + dist * 0.6), dur: C.javelinFlightSec });
+        // The shooter's attack pose, a rifle flash, or the javelin's soft-launch puff.
+        let shooter: number | null = null, sd = 4;
+        for (const c of this.lastCreeps) {
+          if (c.side !== e.side) continue;
+          const d = (c.x - e.x0) ** 2 + (c.y - e.y0) ** 2;
+          if (d < sd) { sd = d; shooter = c.id; }
+        }
+        if (shooter !== null) this.creepAct.set(shooter, { kind: e.j ? 1 : 0, age: 0 });
+        if (near && dist > 0.1) {
+          const ux = (e.x1 - e.x0) / dist, uy = (e.y1 - e.y0) / dist;
+          if (e.j) {
+            this.fx.puff(e.x0 - ux * 1.2, 1.2, e.y0 - uy * 1.2, -ux * 3, 0.4, -uy * 3, { col: '#e4ddd0', life: 0.6, s0: 0.4, s1: 1.2, drag: 3, rise: 0.4 });
+          } else this.fx.flash(e.x0 + ux * 1.9, 1.4, e.y0 + uy * 1.9, 0.6, '#ffe39a');
+        }
         break;
       }
       case 'boom': {
@@ -1260,19 +1307,33 @@ export class WarScene {
     }
     for (const id of [...this.vehicles.keys()]) if (!seen.has(id)) this.dropVehicle(id);
     this.drawReveals(snap);
-    let n = 0;
+    this.lastCreeps = snap.creeps;
+    const C = TUNE.creeps;
+    const meshes = [this.creeps, this.creepPoses[0].mesh, this.creepPoses[1].mesh];
+    const counts = [0, 0, 0];
     for (const c of snap.creeps) {
-      if (n >= MAX_CREEPS) break;
+      if (counts[0] + counts[1] + counts[2] >= MAX_CREEPS) break;
+      const act = this.creepAct.get(c.id);
+      // Pose: kneeling for a javelin launch, rifle shouldered while shooting, else carrying.
+      const pose = act && !c.moving ? (act.kind === 1 && act.age < C.kneelSec ? 2 : act.age < C.aimHoldSec ? 1 : 0) : 0;
       const step = c.moving ? Math.sin(this.time * 10 + c.id) : 0;
-      this.tmpQ.setFromEuler(this.tmpE.set(0, -c.heading, step * 0.08));
-      this.tmpM.compose(this.tmpV.set(c.x, Math.abs(step) * 0.18, c.y), this.tmpQ, this.tmpS.set(1.3, 1.3, 1.3));
-      this.creeps.setMatrixAt(n, this.tmpM);
-      this.creeps.setColorAt(n, this.tmpC.set(TEAM[c.side].body));
-      n++;
+      // A kick back on each shot: a short rifle recoil, a bigger rock as the javelin leaves.
+      const kick = !act || pose === 0 ? 0 : pose === 1 ? Math.max(0, 1 - act.age / C.rifleKickSec) * 0.18
+        : Math.max(0, 1 - act.age / 0.3) * 0.3;
+      const ch = Math.cos(c.heading), sh = Math.sin(c.heading);
+      this.tmpQ.setFromEuler(this.tmpE.set(0, -c.heading, step * 0.08 + kick));
+      this.tmpM.compose(this.tmpV.set(c.x - ch * kick * 0.8, Math.abs(step) * 0.18, c.y - sh * kick * 0.8), this.tmpQ, this.tmpS.set(1.3, 1.3, 1.3));
+      const m = meshes[pose], n = counts[pose]++;
+      m.setMatrixAt(n, this.tmpM);
+      m.setColorAt(n, this.tmpC.set(TEAM[c.side].body));
     }
-    this.creeps.count = this.creepLines.count = n;
-    this.creeps.instanceMatrix.needsUpdate = true;
-    if (this.creeps.instanceColor) this.creeps.instanceColor.needsUpdate = true;
+    this.creeps.count = this.creepLines.count = counts[0];
+    this.creepPoses.forEach((p, i) => { p.mesh.count = p.line.count = counts[i + 1]; });
+    for (const m of meshes) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    for (const [id, a] of this.creepAct) if (a.age > Math.max(C.kneelSec, C.aimHoldSec)) this.creepAct.delete(id);
   }
 
   private flattenTrees(x: number, y: number, heading: number) {
@@ -1355,6 +1416,49 @@ export class WarScene {
     });
   }
 
+  /** A javelin's top attack: it pops up off the shoulder, climbs steeply, then dives almost
+   *  straight down onto the target's roof (following the target as it moves). Render only: the
+   *  sim has already dealt the damage. Returns false once it has struck. */
+  private drawJavelin(t: Tracer, dt: number): boolean {
+    t.age += dt;
+    const u = Math.min(1, t.age / t.dur);
+    const v = t.tgt ? this.vehicles.get(t.tgt) : undefined;
+    if (v) { t.dx = v.lx - t.x; t.dz = v.ly - t.z; }
+    const ex = t.x + t.dx, ez = t.z + t.dz, roof = 2.2;
+    // Cubic Bezier: launch (1.4 m), a control point up and a little forward, one high over the
+    // target, then the roof. The second control point straight above the target gives the dive.
+    const p = (k: number, a: number, b: number, c: number, d: number) => {
+      const q = 1 - k;
+      return q * q * q * a + 3 * q * q * k * b + 3 * q * k * k * c + k * k * k * d;
+    };
+    const ax = t.x + t.dx * 0.12, az = t.z + t.dz * 0.12;
+    const at = (k: number) => this.tmpV.set(p(k, t.x, ax, ex, ex), p(k, 1.4, t.apex * 1.25, t.apex * 1.25, roof), p(k, t.z, az, ez, ez));
+    // Slow off the shoulder (soft launch), then the motor lights and it races in.
+    const k = u < 0.12 ? u * 0.5 : 0.06 + (u - 0.12) / 0.88 * 0.94;
+    const pos = this.tmpJ.copy(at(k));
+    const ahead = at(Math.min(1, k + 0.02)).sub(pos);
+    if (ahead.lengthSq() < 1e-6) ahead.set(0, -1, 0);
+    const obj = this.tracerTransform;
+    obj.position.copy(pos);
+    obj.quaternion.setFromUnitVectors(this.tmpX.set(1, 0, 0), ahead.normalize());
+    obj.updateMatrix();
+    const batch = this.tracerBatches[1];
+    batch.setMatrixAt(batch.count++, obj.matrix);
+    if (t.detailed && u > 0.12) {
+      t.smokeStep -= dt;
+      if (t.smokeStep <= 0) {
+        t.smokeStep = 0.045;
+        this.fx.puff(pos.x, pos.y, pos.z, 0, 0.2, 0, { col: '#d4cfc5', life: 0.8, s0: 0.25, s1: 0.9, drag: 2, rise: 0.3 });
+      }
+    }
+    if (u < 1) return true;
+    if (t.detailed) {
+      this.fx.flash(ex, roof, ez, 2.6, '#ffb35a');
+      this.fx.burst(ex, roof, ez, 8, { col: '#5d5852', life: 0.8, s0: 0.35, s1: 1.1, speed: 3.5, up: 2, drag: 2, rise: 0.8 });
+    }
+    return false;
+  }
+
   private drawShots(dt: number) {
     const keep: ShotFx[] = [];
     for (const s of this.shots) {
@@ -1394,26 +1498,19 @@ export class WarScene {
     for (const batch of this.tracerBatches) batch.count = 0;
     const obj = this.tracerTransform;
     let live = 0;
+    for (const a of this.creepAct.values()) a.age += dt;
     for (const t of this.tracers) {
-      const u = tracerFraction(t.age + dt * .5, t.javelin);
+      if (t.javelin) {
+        if (this.drawJavelin(t, dt)) this.tracers[live++] = t;
+        continue;
+      }
+      const u = tracerFraction(t.age + dt * .5, false);
       t.age += dt;
-      const batch = this.tracerBatches[t.javelin ? 1 : 0];
-      obj.position.set(t.x + t.dx * u, t.javelin ? 1.4 + u : 1.25, t.z + t.dz * u);
+      const batch = this.tracerBatches[0];
+      obj.position.set(t.x + t.dx * u, 1.25, t.z + t.dz * u);
       obj.rotation.set(0, -Math.atan2(t.dz, t.dx), 0);
       obj.updateMatrix();
       batch.setMatrixAt(batch.count++, obj.matrix);
-      if (t.detailed) {
-        while (t.smokeStep <= 5 && t.smokeStep / 6 <= u) {
-          const f = t.smokeStep++ / 6;
-          this.fx.puff(t.x + t.dx * f, 1.4 + f, t.z + t.dz * f, 0, 0.3, 0,
-            { col: '#c9c4ba', life: 0.7, s0: 0.25, s1: 0.8, drag: 2, rise: 0.4 });
-        }
-        if (u === 1) {
-          this.fx.flash(t.x + t.dx, 1.6, t.z + t.dz, 2.2, '#ffb35a');
-          this.fx.burst(t.x + t.dx, 1.4, t.z + t.dz, 6,
-            { col: '#5d5852', life: 0.7, s0: 0.35, s1: 1, speed: 3, up: 1.2, drag: 2, rise: 0.6 });
-        }
-      }
       if (u < 1) this.tracers[live++] = t;
     }
     this.tracers.length = live;
