@@ -20,6 +20,8 @@ prediction and bots all follow).
 - Sim tests: the counter-triangle test now checks every damaging weapon chips off-role but stays
   at or below a quarter of its best multiplier; mines vs tank side 4 -> 3 hits. A 4-minute bot
   war's median vehicle life fell 28.7 -> 22.9 s (more damage lands everywhere).
+- Controls test (scripts/test-warfield-controls.mjs) brought up to the fire-button layout from
+  the previous PR: it now taps the fire, alternate and ability buttons where they are drawn.
 
 Latest (9 Dec 2026, owner: "culling and optimisations", fire button, noob-friendly auto aim, hit
 markers, target outline, commander on the right): one PR.
