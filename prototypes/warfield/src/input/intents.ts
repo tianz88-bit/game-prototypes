@@ -15,12 +15,13 @@
 //             'tap:0|1' (an aim stick tapped: fire that weapon at the nearest target, infantry first)
 // PC: WASD / arrows move, mouse aims, left click (or Space) fires the main weapon, right click or Q
 // the alternate, E / Shift ability, 1-4 choose, Esc or P menu, M sound, L loadout, C commander.
-// Touch (drag to aim, release to fire): left half is a floating move stick; right half is a floating
-// aim stick for the main weapon; the alt button (HUD hit 'altstick') starts an aim stick for the
-// alternate weapon. A quick tap (under TUNE.aim.tapMs, never leaving the centre) fires at the
-// nearest target instead; any other release inside the centre dead zone cancels. The aim stick's
-// base stays where the thumb landed (pushing past the rim only holds full throw), so the aim does
-// not drift. Taps on HUD buttons go to `hitTest` first.
+// Touch (Mobile Legends style, owner 9 Dec 2026): the left half is a floating move stick. The fire
+// button (HUD hit 'firestick') starts an aim stick for the main weapon and the alt button
+// ('altstick') one for the alternate; empty ground on the right does nothing. A press that never
+// leaves the centre fires at the auto target when released (a tap, however long); a drag aims by
+// hand and fires on release; dragging out and back into the centre cancels. The aim stick's base
+// stays where the thumb landed (pushing past the rim only holds full throw), so the aim does not
+// drift. Taps on HUD buttons go to `hitTest` first.
 import { TUNE } from '../../sim/tune';
 
 export interface Intents {
@@ -128,14 +129,15 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
     const p = local(e);
     const hit = hitTest(p.x, p.y);
     const s: Stick = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y, far: false, at: e.timeStamp };
-    if (hit === 'altstick' && e.pointerType !== 'mouse') {
+    if ((hit === 'altstick' || hit === 'firestick') && e.pointerType !== 'mouse') {
       intents.touch = true;
-      if (!sticks.alt) sticks.alt = s;
+      if (hit === 'altstick' && !sticks.alt) sticks.alt = s;
+      if (hit === 'firestick' && !sticks.aim) sticks.aim = s;
       el.setPointerCapture?.(e.pointerId);
       e.preventDefault();
       return;
     }
-    if (hit !== null && hit !== 'altstick') { actionQueue.push(hit); e.preventDefault(); return; }
+    if (hit !== null && hit !== 'altstick' && hit !== 'firestick') { actionQueue.push(hit); e.preventDefault(); return; }
     if (e.pointerType === 'mouse') {
       intents.touch = false;
       intents.aimScreen = { x: p.x, y: p.y };
@@ -143,8 +145,9 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       if (e.button === 2) mouseAlt = true;
     } else {
       intents.touch = true;
+      // The left half is the move stick; the main weapon fires from its button (owner, 9 Dec 2026).
       if (p.x < p.w / 2) { if (!sticks.move) sticks.move = s; }
-      else if (!sticks.aim) sticks.aim = s;
+      else { e.preventDefault(); return; }
     }
     el.setPointerCapture?.(e.pointerId);
     updateFire();
@@ -183,7 +186,9 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       if (e.type === 'pointerup') {
         const inside = Math.hypot(st.x - st.ox, st.y - st.oy) <= STICK_R * dead();
         if (!inside) actionQueue.push(`fire:${slot}`);
-        else if (!st.far && e.timeStamp - st.at < TUNE.aim.tapMs) actionQueue.push(`tap:${slot}`);
+        // Any press that never left the centre is a tap, however long it was held (owner, 9 Dec
+        // 2026: Mobile Legends style, a tap always shoots).
+        else if (!st.far) actionQueue.push(`tap:${slot}`);
       }
       if (!sticks.aim && !sticks.alt) intents.aimDir = null;
     }

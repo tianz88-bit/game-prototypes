@@ -207,6 +207,19 @@ export class Hud {
   private readonly qId = new THREE.Quaternion();
   private readonly vp = new THREE.Vector3();
   private readonly vs = new THREE.Vector3();
+  /** Last frame's world-to-screen projection and input kind (the GPU layer places marks with them). */
+  private project: ((x: number, y: number, h: number) => { x: number; y: number; visible: boolean }) | null = null;
+  private touch = false;
+  private gpuAt = 0;
+  /** GPU-layer pieces that animate every frame, so the HUD canvas need not re-upload for them. */
+  private readonly edge: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly hpBar: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
+  private readonly markPool: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly markTex: { kill: THREE.Texture; rear: THREE.Texture; hit: THREE.Texture };
+  /** Your shots that landed on an enemy: a small cross for a moment (owner, 9 Dec 2026). */
+  private hitMarks: { x: number; y: number; h: number; at: number }[] = [];
+  /** Hit markers shown so far (the test hook reads it). */
+  hitCount = 0;
 
   constructor() {
     this.tex.colorSpace = THREE.SRGBColorSpace;
@@ -231,6 +244,12 @@ export class Hud {
     this.deadParts = [new THREE.Mesh(deadRing, flat('#ffffff', 0.3)), new THREE.Mesh(deadRing, flat('#ffffff', 0.3))];
     for (const m of [...this.stickParts, ...this.deadParts]) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
     this.scene.add(this.dots, ...this.stickParts, ...this.deadParts);
+    // Red screen edge (damage taken, low health), the health bar, and kill / rear / hit marks.
+    const layer = (m: THREE.Mesh, order: number) => { m.renderOrder = order; m.frustumCulled = false; m.visible = false; m.matrixAutoUpdate = false; this.scene.add(m); return m; };
+    this.edge = layer(new THREE.Mesh(this.unit, new THREE.MeshBasicMaterial({ map: edgeTexture(), color: '#ff281e', transparent: true, depthTest: false, depthWrite: false })), 1) as typeof this.edge;
+    this.hpBar = ['#000000', '#fff0dc', UI_TINT.self, '#ffffff'].map((c) => layer(new THREE.Mesh(this.unit, flat(c)), 1) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>);
+    this.markTex = { kill: crossTexture('#ffe14d', 2.5), hit: crossTexture('#ffffff', 2), rear: rearTexture() };
+    for (let i = 0; i < 24; i++) this.markPool.push(layer(new THREE.Mesh(this.unit, new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false })), 1) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>);
     // Codex's UI sprites, when the art is present; until each loads the code-drawn HUD shows.
     onUiArt(() => { this.dirty = true; this.stickArt(); });
     loadUiArt();
@@ -294,6 +313,14 @@ export class Hud {
     return null;
   }
 
+  /** One of your shots landed on an enemy at (x, y), height h: a small hit cross there. */
+  hitMark(x: number, y: number, h: number) {
+    const now = performance.now();
+    this.hitCount++;
+    if (this.hitMarks.length >= 12) this.hitMarks.shift();
+    this.hitMarks.push({ x, y, h, at: now });
+  }
+
   /** World events that the HUD reports: kills, point changes, collapses (for the minimap). */
   onEvent(e: WorldEvent, st: GameState | null, snap: Snapshot | null) {
     const now = performance.now();
@@ -337,6 +364,8 @@ export class Hud {
   draw(st: GameState | null, snap: Snapshot | null, map: GameMap | null, project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, touch: boolean, pointer: { x: number; y: number } | null = null) {
     const c = this.ctx, W = this.w, H = this.h;
     const now = performance.now();
+    this.project = project;
+    this.touch = touch;
     if (this.title) { this.drawGpuLayer(null, null); this.drawTitle(this.title, touch); return; }
     if (this.titleWas) {
       // The game fades in; the round's battle banner starts over so it is not lost under the intro.
@@ -408,24 +437,10 @@ export class Hud {
       this.hpDisp = this.hpTrail = meV?.hp ?? 1;
     }
     this.lastVehicle = st.me.vehicle;
-    this.hurt = Math.max(0, this.hurt - this.dt * 1.8);
-    if (this.hurt > 0.01 && hasUi('damage-vignette')) {
-      this.busy = true;
-      this.alpha(Math.min(1, this.hurt * 1.1));
-      sprite(c, 'damage-vignette', 0, 0, W, H);
-      this.alpha(1);
-    } else if (this.hurt > 0.01) {
-      this.busy = true;
-      const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.35, mid, H / 2, Math.max(W, H) * 0.75);
-      g.addColorStop(0, 'rgba(255,40,30,0)');
-      g.addColorStop(1, `rgba(255,40,30,${0.45 * this.hurt})`);
-      c.fillStyle = g;
-      c.fillRect(0, 0, W, H);
-    }
+    // The red edge itself is drawn on the GPU layer (drawGpuLayer), so it never re-uploads the canvas.
 
     // Health bars and point badges over the world are drawn in 3D (scene3d.ts).
-    this.drawKillMarks(project, toPx);
-    this.drawRearMarks(project, toPx);
+    // Kill, rear-hit and hit marks are drawn on the GPU layer (drawGpuLayer).
 
     // Top-centre (owner, 6 Dec 2026: back in the centre, kept small): one compact strip, the point
     // badges with both sides' ticket bars just under them, numbers inside the bars.
@@ -531,33 +546,9 @@ export class Hud {
       ty += t.big ? (hasUi('toast-big') ? 32 : 26) : hasUi('toast') ? 24 : 20;
     }
 
-    // Bottom-centre: your health as a small bar (owner, 6 Dec 2026: back in the centre).
+    // Bottom-centre: your health bar is drawn on the GPU layer (drawGpuMarks); its row anchors the widgets.
     if (meV) {
       const sh = touch ? 8 : 9, hw = Math.round(Math.min(260, Math.max(150, W * (touch ? 0.4 : 0.22)))), hx = mid - hw / 2, y = H - sh - (touch ? 10 : 12);
-      // Health eases to its value; a light trail shows the damage just taken, then drains.
-      const hp = clamp01(meV.hp);
-      if (Math.abs(hp - this.hpDisp) > 0.002 || this.hpTrail > hp + 0.002) this.busy = true;
-      this.hpDisp += (hp - this.hpDisp) * follow(this.dt, 16);
-      if (hp >= this.hpTrail) { this.hpTrail = hp; this.hpHold = 0.35; }
-      else if ((this.hpHold -= this.dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - this.dt * 0.7);
-      const low = hp <= 0.35 ? 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 4) : 0;
-      if (low) this.busy = true;
-      c.fillStyle = 'rgba(0,0,0,0.6)';
-      c.fillRect(hx - 2, y - 2, hw + 4, sh + 4);
-      c.fillStyle = 'rgba(255,240,220,0.85)';
-      c.fillRect(hx + hw * this.hpDisp, y, hw * Math.max(0, this.hpTrail - this.hpDisp), sh);
-      c.fillStyle = hp > 0.35 ? UI_TINT.self : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`;
-      c.fillRect(hx, y, hw * this.hpDisp, sh);
-      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
-      c.strokeRect(hx - 1.5, y - 1.5, hw + 3, sh + 3);
-      // Low health: the screen edge glows red as well, so it reads without looking down.
-      if (low) {
-        const g = c.createRadialGradient(mid, H / 2, Math.min(W, H) * 0.42, mid, H / 2, Math.max(W, H) * 0.72);
-        g.addColorStop(0, 'rgba(255,40,30,0)');
-        g.addColorStop(1, `rgba(255,40,30,${0.12 + 0.1 * low})`);
-        c.fillStyle = g;
-        c.fillRect(0, 0, W, y);
-      }
       // Home yard (owner, 6 Dec 2026): safe ground where a changed loadout swaps in at once.
       if (inYard(meV.side, meV.x)) this.yardRow(st, touch, small, y - 2 - (touch ? 6 : 8));
       this.abilityWidget(st, meV.cmd, touch, small, y - 8);
@@ -680,7 +671,7 @@ export class Hud {
     }
 
     if (now < this.hintUntil && !dead && !(meV && inYard(meV.side, meV.x)) && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
-      const hint = touch ? 'Left thumb: drive · Right thumb: drag to aim, release to fire · tap: nearest target' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
+      const hint = touch ? 'Left thumb: drive · Fire button: tap to shoot the red target, drag to aim' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
       this.label(mid, H - (small ? 42 : 44), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
     if (this.status) this.label(mid, top + 66, this.status, 12, '#ffd27a', 'center');
@@ -787,46 +778,6 @@ export class Hud {
     this.alpha(1);
   }
 
-  /** Your kills: a cross that snaps in where the target died, then fades. */
-  private drawKillMarks(project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
-    const now = performance.now(), c = this.ctx;
-    this.killMarks = this.killMarks.filter((m) => now - m.at < 900);
-    if (this.killMarks.length) this.busy = true;
-    for (const m of this.killMarks) {
-      const p = project(m.x, m.y, m.h);
-      if (!p.visible) continue;
-      const s = toPx(p), age = now - m.at;
-      const k = 11 * easeBack(age / 200), r0 = 4;
-      this.alpha(1 - clamp01((age - 450) / 450));
-      if (spriteAt(c, 'kill-marker', s.x, s.y, (r0 * 2 + k * 2) / 24, UI_TINT.player)) continue;
-      c.lineCap = 'round';
-      for (const [w, col] of [[5, 'rgba(0,0,0,0.6)'], [2.5, '#ffe14d']] as const) {
-        c.strokeStyle = col; c.lineWidth = w;
-        c.beginPath();
-        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(s.x + dx * r0, s.y + dy * r0); c.lineTo(s.x + dx * (r0 + k), s.y + dy * (r0 + k)); }
-        c.stroke();
-      }
-      c.lineCap = 'butt';
-    }
-    this.alpha(1);
-  }
-
-  /** "Rear hit": rises and fades over the target you hit from behind. */
-  private drawRearMarks(project: (x: number, y: number, h: number) => { x: number; y: number; visible: boolean }, toPx: (p: { x: number; y: number }) => { x: number; y: number }) {
-    const now = performance.now();
-    this.rearMarks = this.rearMarks.filter((m) => now - m.at < 800);
-    if (this.rearMarks.length) this.busy = true;
-    for (const m of this.rearMarks) {
-      const p = project(m.x, m.y, 5);
-      if (!p.visible) continue;
-      const s = toPx(p), age = now - m.at;
-      this.alpha(1 - clamp01((age - 450) / 350));
-      spriteAt(this.ctx, 'rear-hit-marker', s.x, s.y - 30 - 16 * easeOut(age / 800), 1, '#ff9a5a');
-      this.label(s.x, s.y - 14 - 16 * easeOut(age / 800), 'REAR HIT', 12 + 3 * (1 - clamp01(age / 150)), '#ff9a5a', 'center');
-    }
-    this.alpha(1);
-  }
-
   /** Ammo pips: full ones bright, the one refilling drawn in part. */
   private pips(x: number, y: number, W: WeaponStats, ammo: number, pw: number, ph: number) {
     const c = this.ctx;
@@ -861,10 +812,10 @@ export class Hud {
     if (key !== this.lastPips) { this.lastPips = key; this.dirty = true; }
     // Weapon rows on the right. Desktop: both, bottom-right. Phone: the main weapon only, above the
     // alternate weapon's button (which shows its own ammo).
-    const r = small ? 32 : 36;
-    const cx = W - r - 22, cy = Math.min(H - r - 30, H * 0.5 + (small ? 30 : 34) + r + 22);
-    const keys = touch ? ['', ''] : ['LMB', 'RMB'];
-    for (let i = 0; i < (touch ? 1 : 2); i++) {
+    const L = touchPads(W, H, small);
+    const r = L.altR, cx = L.altX, cy = L.altY;
+    const keys = ['LMB', 'RMB'];
+    for (let i = 0; i < (touch ? 0 : 2); i++) {
       const Wp = wpn[i], y = touch ? cy - r - 34 : bottom - (2 - i) * 18;
       const rw = touch ? 152 : 210, x0 = W - 8 - rw;
       const name = `${keys[i] ? keys[i] + ' ' : ''}${Wp.name}`;
@@ -879,6 +830,29 @@ export class Hud {
       if (t) this.label(x0 + rw - 6, y, t, 10, t === 'LOCKED' ? '#A6F03A' : 'rgba(255,255,255,0.8)', 'right');
     }
     if (!touch) return;
+    // Phone: the main weapon's fire button, bottom-right (owner, 9 Dec 2026: Mobile Legends style).
+    // Tap: one shot at the target outlined in red. Press and drag: aim by hand, release to fire.
+    {
+      const P = wpn[0], a = ammo[0], ready = a >= 1, held = !!sticks.aim, R = L.fireR, fx = L.fireX, fy = L.fireY;
+      c.fillStyle = held ? 'rgba(70,60,20,0.9)' : ready ? 'rgba(20,24,30,0.82)' : 'rgba(20,24,30,0.6)';
+      c.beginPath(); c.arc(fx, fy, R, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 3;
+      c.beginPath(); c.arc(fx, fy, R, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.45)'; c.lineWidth = 4;
+      c.beginPath(); c.arc(fx, fy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (a >= P.mag ? 1 : a % 1)); c.stroke();
+      // Crosshair icon.
+      const k = R * 0.34;
+      c.strokeStyle = ready ? '#ffffff' : 'rgba(255,255,255,0.5)'; c.lineWidth = 3; c.lineCap = 'round';
+      c.beginPath(); c.arc(fx, fy - R * 0.12, k, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(fx + dx * k * 0.55, fy - R * 0.12 + dy * k * 0.55); c.lineTo(fx + dx * k * 1.5, fy - R * 0.12 + dy * k * 1.5); }
+      c.stroke(); c.lineCap = 'butt';
+      const pw = P.mag > 4 ? 6 : 9;
+      this.pips(fx - (P.mag * (pw + 3) - 3) / 2, fy + R * 0.42, P, a, pw, 6);
+      const t = this.refillText(P, a);
+      this.label(fx, fy + R + 4, t ? `${P.name} ${t}` : P.name, 10, '#ffffff', 'center');
+      const pad = 14;
+      this.buttons.push({ r: { x: fx - R - pad, y: fy - R - pad, w: R * 2 + pad * 2, h: R * 2 + pad * 2 }, a: 'firestick' });
+    }
     // Phone: the alternate weapon's button. Press and drag to aim, release to fire; tap: nearest target.
     const A = wpn[1], a = ammo[1], ready = a >= 1;
     const held = !!sticks.alt;
@@ -910,7 +884,7 @@ export class Hud {
     const pw = Math.min(340, W - 32);
     const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help', ...(this.room ? ['room:copy', 'room:leave'] : [])];
     const helpLines = touch
-      ? ['Left thumb: drive', 'Right thumb: drag to aim, release to fire; tap: nearest target', 'Orange button: alternate weapon (drag or tap)', 'Round button (left): commander ability', 'Pick your next vehicle on the respawn screen']
+      ? ['Left thumb: drive', 'Big fire button: tap to shoot the red-outlined target; drag to aim by hand', 'Orange button: alternate weapon (drag or tap)', 'Round button above: commander ability', 'Pick your next vehicle on the respawn screen']
       : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle (shown when you respawn) · L: loadout · C: commander · M: sound'];
     const rules = [
       'Hold capture points (A-E) with your infantry.',
@@ -1235,8 +1209,8 @@ export class Hud {
     if (fu >= 0 && fu < 1) this.busy = true;
     const breathe = 0.5 + 0.5 * Math.sin((now / 1000) * Math.PI * (on ? 4 : 1.6));
     if (touch) {
-      const r = small ? 30 : 34;
-      const cx = r + 22, cy = H * 0.5;
+      // Right side with the fire buttons (owner, 9 Dec 2026), above them.
+      const L = touchPads(W, H, small), r = L.abR, cx = L.abX, cy = L.abY;
       const k = (r * 2) / 68;
       if (spriteAt(c, 'ability-socket', cx, cy, k)) {
         // The portrait sits in a circle inside the socket; the rings sweep around it.
@@ -1459,6 +1433,84 @@ export class Hud {
       (dz.material as THREE.MeshBasicMaterial).opacity = s.far && d <= r ? 0.8 : 0.3;
     });
     this.deadParts.forEach((m, j) => { m.visible = !![sticks.aim, sticks.alt][j]; });
+    this.drawGpuMarks(st, snap, put);
+  }
+
+  /** Every frame on the GPU layer: the red screen edge, your health bar and the world marks. */
+  private drawGpuMarks(st: GameState | null, snap: Snapshot | null, put: (x: number, y: number, sx: number, sy: number) => THREE.Matrix4) {
+    const W = this.w, H = this.h, now = performance.now();
+    const dt = this.gpuAt ? Math.min(0.1, (now - this.gpuAt) / 1000) : 0;
+    this.gpuAt = now;
+    const meV = st && snap ? snap.vehicles.find((v) => v.id === st.me.vehicle) : undefined;
+    const panel = this.ov.a > 0.01 || !!this.title;
+    // Health: eases to its value; a light trail shows the damage just taken, then drains.
+    const hp = meV ? clamp01(meV.hp) : 1;
+    this.hpDisp += (hp - this.hpDisp) * follow(dt, 16);
+    if (hp >= this.hpTrail) { this.hpTrail = hp; this.hpHold = 0.35; }
+    else if ((this.hpHold -= dt) <= 0) this.hpTrail = Math.max(hp, this.hpTrail - dt * 0.7);
+    const low = meV && hp <= 0.35 ? 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 4) : 0;
+    const showHp = !!meV && !panel;
+    this.hpBar.forEach((m) => { m.visible = showHp; });
+    if (showHp) {
+      const touch = this.touch, mid = W / 2;
+      const sh = touch ? 8 : 9, hw = Math.round(Math.min(260, Math.max(150, W * (touch ? 0.4 : 0.22)))), hx = mid - hw / 2, y = H - sh - (touch ? 10 : 12);
+      const [bg, trail, fillM, rim] = this.hpBar;
+      rim.material.opacity = 0.35;
+      rim.matrix.copy(put(mid, y + sh / 2, hw + 4, sh + 4));
+      bg.material.opacity = 0.75;
+      bg.matrix.copy(put(mid, y + sh / 2, hw + 2, sh + 2));
+      const tw = hw * Math.max(0, this.hpTrail - this.hpDisp);
+      trail.visible = tw > 0.5;
+      trail.material.opacity = 0.85;
+      trail.matrix.copy(put(hx + hw * this.hpDisp + tw / 2, y + sh / 2, tw, sh));
+      const fw = hw * this.hpDisp;
+      fillM.visible = fw > 0.5;
+      fillM.material.color.set(hp > 0.35 ? UI_TINT.self : `rgb(255,${Math.round(90 + 60 * low)},${Math.round(77 + 40 * low)})`);
+      fillM.matrix.copy(put(hx + fw / 2, y + sh / 2, fw, sh));
+    }
+    // The red edge: a hit you just took, and a steady pulse while health is low.
+    this.hurt = Math.max(0, this.hurt - dt * 1.8);
+    const edgeA = panel || !meV ? 0 : Math.max(0.45 * this.hurt * 2, low ? 0.24 + 0.2 * low : 0);
+    this.edge.visible = edgeA > 0.01;
+    if (this.edge.visible) {
+      // Codex's vignette sprite when it has loaded, else the code-drawn mask tinted red.
+      const art = uiTexture('damage-vignette');
+      if (art && this.edge.material.map !== art) { this.edge.material.map = art; this.edge.material.color.set('#ffffff'); this.edge.material.needsUpdate = true; }
+      this.edge.material.opacity = Math.min(1, edgeA);
+      this.edge.matrix.copy(put(W / 2, H / 2, W, H));
+    }
+    // World marks: your kills (a cross that snaps in), rear hits (rising), your hits (a small cross).
+    let n = 0;
+    const proj = this.project;
+    const mark = (tex: THREE.Texture, x: number, y: number, h: number, size: number, a: number, dy = 0, tint = '#ffffff') => {
+      if (!proj || n >= this.markPool.length || a <= 0.01) return;
+      const p = proj(x, y, h);
+      if (!p.visible) return;
+      const m = this.markPool[n++];
+      m.visible = true;
+      if (m.material.map !== tex) { m.material.map = tex; m.material.needsUpdate = true; }
+      m.material.opacity = a;
+      m.material.color.set(tint);
+      const img = tex.image as { width: number; height: number };
+      m.matrix.copy(put((p.x + 1) / 2 * W, (1 - p.y) / 2 * H + dy, size, size * img.height / img.width));
+    };
+    if (!panel) {
+      this.killMarks = this.killMarks.filter((m) => now - m.at < 900);
+      const killArt = uiTexture('kill-marker'), rearArt = uiTexture('rear-hit-marker');
+      for (const m of this.killMarks) {
+        const age = now - m.at;
+        mark(killArt ?? this.markTex.kill, m.x, m.y, m.h, 8 + 22 * easeBack(Math.min(1, age / 200)), 1 - clamp01((age - 450) / 450), 0, killArt ? UI_TINT.player : '#ffffff');
+      }
+      this.rearMarks = this.rearMarks.filter((m) => now - m.at < 800);
+      for (const m of this.rearMarks) {
+        const age = now - m.at;
+        if (rearArt) mark(rearArt, m.x, m.y, 5, 24, 1 - clamp01((age - 450) / 350), -38 - 16 * easeOut(age / 800), '#ff9a5a');
+        mark(this.markTex.rear, m.x, m.y, 5, 84 * (1 + 0.2 * (1 - clamp01(age / 150))), 1 - clamp01((age - 450) / 350), -22 - 16 * easeOut(age / 800));
+      }
+      this.hitMarks = this.hitMarks.filter((m) => now - m.at < 320);
+      for (const m of this.hitMarks) { const age = now - m.at; mark(this.markTex.hit, m.x, m.y, m.h, 16 + 6 * (1 - clamp01(age / 90)), 1 - clamp01((age - 160) / 160)); }
+    }
+    for (let i = n; i < this.markPool.length; i++) this.markPool[i].visible = false;
   }
 
   /** The macro map: the 8-district chain, coloured by owner, with the front marked; and the tally. */
@@ -1695,4 +1747,67 @@ export class Hud {
       c.fillText(sub, r.x + r.w / 2, showIcon ? r.y + r.h * 0.78 : r.y + r.h * 0.7);
     }
   }
+}
+
+/** A soft red-edge mask (white, tinted by the material): clear in the middle, strong at the rim. */
+function edgeTexture(): THREE.Texture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d')!;
+  const g = c.createRadialGradient(64, 64, 64 * 0.62, 64, 64, 64 * 1.42);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(1, 'rgba(255,255,255,1)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** A hit / kill cross: four strokes round an open centre, with a dark edge so it reads on any ground. */
+function crossTexture(color: string, width: number): THREE.Texture {
+  const S = 64, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d')!;
+  c.lineCap = 'round';
+  const k = S / 24;
+  for (const [w, col] of [[width + 2.5, 'rgba(0,0,0,0.6)'], [width, color]] as const) {
+    c.strokeStyle = col; c.lineWidth = w * k;
+    c.beginPath();
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(S / 2 + dx * 3.5 * k, S / 2 + dy * 3.5 * k); c.lineTo(S / 2 + dx * 9.5 * k, S / 2 + dy * 9.5 * k); }
+    c.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** "REAR HIT" in orange with a dark outline, drawn once at 3x for sharp text on any screen. */
+function rearTexture(): THREE.Texture {
+  const k = 3, cv = document.createElement('canvas');
+  cv.width = 84 * k; cv.height = 22 * k;
+  const c = cv.getContext('2d')!;
+  c.scale(k, k);
+  c.font = '700 14px system-ui, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,0.7)'; c.lineJoin = 'round';
+  c.strokeText('REAR HIT', 42, 11);
+  c.fillStyle = '#ff9a5a';
+  c.fillText('REAR HIT', 42, 11);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Phone layout of the action buttons, bottom-right like Mobile Legends (owner, 9 Dec 2026): the
+ *  big fire button in the corner, the alternate weapon to its left, the commander ability above. */
+function touchPads(W: number, H: number, small: boolean) {
+  const fireR = small ? 38 : 44, altR = small ? 28 : 32, abR = small ? 26 : 30;
+  const fireX = W - fireR - 18, fireY = H - fireR - (small ? 96 : 104);
+  const at = (r: number, deg: number, gap: number) => {
+    const a = (deg * Math.PI) / 180, d = fireR + r + gap;
+    return [fireX + Math.cos(a) * d, fireY + Math.sin(a) * d];
+  };
+  const [altX, altY] = at(altR, 196, 16), [abX, abY] = at(abR, 258, 22);
+  return { fireR, fireX, fireY, altR, altX, altY, abR, abX, abY };
 }

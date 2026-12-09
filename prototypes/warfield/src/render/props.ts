@@ -119,6 +119,9 @@ function vehicle(style: number, look: number): KitPart[] {
 
 interface Slot { mesh: THREE.InstancedMesh; i: number; twin?: THREE.InstancedMesh }
 
+/** Map tile size (m) for culling: each prop look gets one mesh per tile it appears in. */
+const TILE = 96;
+
 export class PropsView {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
@@ -131,6 +134,10 @@ export class PropsView {
   private readonly tilt = new Map<number, [number, number]>();
   /** Seconds into the squash (-1 standing, Infinity settled). */
   private readonly fall = new Map<number, number>();
+  /** Meshes whose matrices or colours changed since the last flush. */
+  private readonly dirtyM = new Set<THREE.InstancedMesh>();
+  private readonly dirtyC = new Set<THREE.InstancedMesh>();
+  private readonly twinOf = new Map<THREE.InstancedMesh, THREE.InstancedMesh>();
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
@@ -147,7 +154,9 @@ export class PropsView {
       const pier = b.kind === 'wall' && b.style === PROP_STYLE.wall.stone && b.x1 - b.x0 < 2 && b.y1 - b.y0 < 2;
       // Vehicles also split by look (a fixed hash of the id, so a prop keeps its look across loads).
       const look = b.kind === 'car' ? ((b.id * 2654435761) >>> 0) % (b.style === PROP_STYLE.car.truck ? CARGO.length : b.style === PROP_STYLE.car.sedan ? SEDAN_LOOKS : 1) : 0;
-      const key = pier ? 'wall:pier' : `${b.kind}:${b.style}:${look}`;
+      // And by map tile, so the camera skips the tiles off screen.
+      const tile = Math.floor((b.x0 + b.x1) / 2 / TILE) * 64 + Math.floor((b.y0 + b.y1) / 2 / TILE);
+      const key = (pier ? 'wall:pier' : `${b.kind}:${b.style}:${look}`) + `:${tile}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(b);
     }
@@ -156,8 +165,10 @@ export class PropsView {
     const line = outlineMat(ENV_LINE, 0.04);
     this.mats.push(mat, line);
     for (const [key, list] of groups) {
-      const [kind, style, look] = key.split(':') as [PropKind, string, string?];
-      const mdl = style === 'pier' ? pierModel() : model(kind, Number(style), Number(look ?? 0));
+      const parts = key.split(':');
+      const [kind, style] = parts as [PropKind, string];
+      const look = style === 'pier' ? 0 : Number(parts[2]);
+      const mdl = style === 'pier' ? pierModel() : model(kind, Number(style), look);
       const geo = mergeKit(mdl.parts);
       // Vehicles draw as two meshes on one set of matrices: the paint (tinted per instance) and the
       // details (glass, lamps, cargo), which keep their colours and only darken with damage.
@@ -168,21 +179,24 @@ export class PropsView {
       if (painted) {
         twin = new THREE.InstancedMesh(mergeKit(mdl.parts.filter((p) => p.c !== PAINT)), mat, list.length);
         twin.instanceMatrix = mesh.instanceMatrix;
-        twin.frustumCulled = false;
         twin.castShadow = twin.receiveShadow = true;
         mesh.add(twin);
         this.twins.push(twin);
+        this.twinOf.set(mesh, twin);
       }
       mesh.castShadow = kind !== 'fence';
       mesh.receiveShadow = true;
       if (mdl.outline) {
         const o = new THREE.InstancedMesh(geo, line, list.length);
         o.instanceMatrix = mesh.instanceMatrix;
-        o.frustumCulled = false;
         mesh.add(o);
         this.outlines.push(o);
       }
-      mesh.frustumCulled = false;
+      // Culling bounds: the props' footprints (a squashed prop only spreads a little).
+      const box = new THREE.Box3();
+      for (const b of list) box.expandByPoint(this.v.set(b.x0 - 1, 0, b.y0 - 1)).expandByPoint(this.v.set(b.x1 + 1, 6, b.y1 + 1));
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      for (const m of [mesh, ...mesh.children as THREE.InstancedMesh[]]) { m.boundingSphere = sphere; m.boundingBox = box; }
       list.forEach((b, i) => {
         this.slot.set(b.id, { mesh, i, twin });
         this.props.set(b.id, b);
@@ -214,21 +228,28 @@ export class PropsView {
     this.v.set((b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2);
     this.m.compose(this.v, this.q, this.s);
     sl.mesh.setMatrixAt(sl.i, this.m);
+    this.dirtyM.add(sl.mesh);
   }
 
   private tint(id: number, hp: number) {
     const sl = this.slot.get(id)!;
+    this.dirtyC.add(sl.mesh);
     const down = (this.fall.get(id) ?? -1) >= 0;
     this.c.copy(this.base.get(id)!).multiplyScalar(down ? 0.5 : 0.6 + 0.4 * hp);
     sl.mesh.setColorAt(sl.i, this.c);
     if (sl.twin) sl.twin.setColorAt(sl.i, this.c.setScalar(down ? 0.5 : 0.6 + 0.4 * hp));
   }
 
+  /** Upload the meshes changed since the last flush (a twin shares its mesh's matrices). */
   private flush() {
-    for (const m of [...this.meshes, ...this.twins]) {
-      m.instanceMatrix.needsUpdate = true;
+    for (const m of this.dirtyM) m.instanceMatrix.needsUpdate = true;
+    for (const m of this.dirtyC) {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      const twin = this.twinOf.get(m);
+      if (twin?.instanceColor) twin.instanceColor.needsUpdate = true;
     }
+    this.dirtyM.clear();
+    this.dirtyC.clear();
   }
 
   reset(hp: number[], dir: number[]) {
@@ -266,7 +287,7 @@ export class PropsView {
       this.fall.set(id, u >= 1 ? Infinity : t);
       dirty = true;
     }
-    if (dirty) for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
+    if (dirty) this.flush();
   }
 
   get drawGroups(): number { return this.meshes.length + this.twins.length; }

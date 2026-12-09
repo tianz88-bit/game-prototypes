@@ -1,4 +1,24 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: "culling and optimisations", fire button, noob-friendly auto aim, hit
+markers, target outline, commander on the right): one PR.
+- Culling: buildings (per shape), props, parked cars, street furniture and trees are now one
+  instanced mesh per 96 m map tile instead of one per kind for the whole map, with hand-set
+  bounds (widened by how far a collapse throws chunks), so off-screen tiles are skipped. Infantry
+  off screen are left out of their batch. Only meshes that changed re-upload (a hit on one
+  building used to re-upload all ~2,500). Measured, Playwright 390x844: Low (phone default)
+  ~190k -> ~85k triangles and 83 -> ~70 draw calls; High in the city 428k -> 234k triangles
+  (draw calls 128 -> ~170 there: shadows draw each tile twice). Screenshots before/after match.
+- HUD: the health bar, the red damage / low-health edge, kill marks, rear-hit marks and the new
+  hit markers moved from the HUD canvas to the GPU layer, so fights no longer force full-screen
+  HUD re-uploads for them. Not measurable in the headless browser (15 fps); verify with ?debug=1.
+- Controls (phone, Mobile Legends style, owner 9 Dec 2026): a big fire button bottom-right. Tap:
+  one shot at the auto target; press and drag: aim by hand, release to fire. Any press released in
+  the centre counts as a tap (no time limit). Empty ground on the right no longer starts an aim
+  stick. The alternate weapon sits left of it and the commander ability above (moved from the left).
+- The target a tap would shoot is outlined (pulsing red to white, so it reads on red vehicles too)
+  with a red ground ring; a targeted soldier gets the ring.
+- Hit marker: a small white cross where any of your rounds lands on an enemy unit, armoured or not.
+
 Latest (9 Dec 2026, owner: "Implement the effects"): codex's four effects merged (PR #768,
 authored by codex): 2D intro convoy wakes, spinning rotor and rotor wash; capture-point pulse ring;
 rotor wash under helis; track/tyre wakes by distance moved; rear-vent smoke and fire on damaged
@@ -1095,6 +1115,11 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- tune.json aim.tapMs is no longer read: the fire and alt buttons treat any press released in the
+  centre as a tap (owner asked for tap-to-shoot, no hold). Remove the key, or keep a time limit?
+  BRIEF.md may need updating to cover the Mobile Legends style fire button.
+- AA gun does 0 damage to tanks and APCs (vsGround 0) and the Heavy MG chips them (8.8 a round,
+  ~5% of a tank per mag). Answered the owner's question; values unchanged pending a decision.
 - BRIEF.md says nothing about infantry attack animations or the javelin's top attack; both came
   from the owner in chat (9 Dec 2026). BRIEF.md may need updating to record them.
 - BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
