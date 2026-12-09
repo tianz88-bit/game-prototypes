@@ -153,7 +153,7 @@ export type WorldEvent =
   | { k: 'squad'; side: Side; x: number; y: number }
   | { k: 'swap'; player: number; v: number; x: number; y: number }
   | { k: 'smoke'; side: Side; x: number; y: number }
-  | { k: 'boom'; x: number; y: number; size: number; air: boolean; cannon?: true; armorAngle?: number }
+  | { k: 'boom'; x: number; y: number; size: number; air: boolean; cannon?: true; armorAngle?: number; /** The shot that ended here, so the drawn round stops at this point. */ shot?: number }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
   | { k: 'bhit'; id: number; hp: number }
   | { k: 'collapse'; id: number; dir: number }
@@ -874,7 +874,7 @@ export class World {
         continue;
       }
       s.x = x1; s.y = y1; s.left -= step;
-      if (stopped) { this.events.push({ k: 'boom', x: s.x, y: s.y, size: 1, air: s.air }); continue; }
+      if (stopped) { this.events.push({ k: 'boom', x: s.x, y: s.y, size: 1, air: s.air, shot: s.id }); continue; }
       if (s.left <= 0.01) {
         // End of flight: aimed weapons burst at the aim point (and can hit the roof below).
         if (st.toAimPoint) {
@@ -912,7 +912,7 @@ export class World {
       }
     }
     const air = !!v && v.type === 'heli';
-    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air, ...(s.weapon === 'cannon' ? { cannon: true as const } : {}),
+    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air, shot: s.id, ...(s.weapon === 'cannon' ? { cannon: true as const } : {}),
       ...(s.weapon === 'cannon' && v && !air ? { armorAngle: Math.atan2(y - v.y, x - v.x) } : {}) });
   }
 

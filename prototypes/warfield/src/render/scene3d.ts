@@ -100,7 +100,7 @@ export interface Aiming {
 /** Most points in one aim footprint outline. */
 const AIM_PTS = 48;
 
-interface ShotFx { mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
+interface ShotFx { id: number; mesh: THREE.Mesh; weapon: WeaponKey; x: number; y: number; dx: number; dy: number; speed: number; left: number; total: number; h0: number; h1: number; trail: number; home: number }
 interface Pulse { mesh: THREE.Mesh; age: number; x: number; y: number }
 interface Tracer { age: number; x: number; z: number; dx: number; dz: number; javelin: boolean; smokeStep: number; detailed: boolean }
 interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
@@ -973,7 +973,7 @@ export class WarScene {
         this.scene.add(mesh);
         const fromAir = f.from === 'heli';
         const h0 = fromAir ? alt - 1 : f.from === 'aa' ? 3.5 : 2;
-        this.shots.push({ mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: w.shotSpeed, left: e.dist, total: e.dist, h0, h1: f.h1, trail: 0, home: e.home ?? 0 });
+        this.shots.push({ id: e.id, mesh, weapon: e.weapon, x: e.x, y: e.y, dx: e.dx, dy: e.dy, speed: w.shotSpeed, left: e.dist, total: e.dist, h0, h1: f.h1, trail: 0, home: e.home ?? 0 });
         // Muzzle flash and recoil on the vehicle that fired (the nearest of that type and side).
         const v = this.nearestVehicle(e.x, e.y, f.from, e.side);
         const model = vehicleModel(f.from, e.side, v?.skin ?? 0);
@@ -995,6 +995,11 @@ export class WarScene {
         break;
       }
       case 'boom': {
+        // The drawn round ends where the sim's shot ended, instead of flying on through the target.
+        if (e.shot) {
+          const s = this.shots.find((q) => q.id === e.shot);
+          if (s) s.left = Math.min(s.left, Math.max(0, (e.x - s.x) * s.dx + (e.y - s.y) * s.dy));
+        }
         const alt = e.air ? stats('heli').altitude ?? 14 : 0.8;
         const big = e.size >= 4;
         if (e.armorAngle !== undefined) {
