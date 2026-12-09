@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-09 claude crane gripper height fix, cargo lift on the title (preview)
+DID: Owner 9 Dec (phone check: "the crane is not picking up the crates accurately", and "the crates picked up need to go somewhere, a chute or an elevator with a gate"). Fix, shipped in #764: the gripper height was counted from the wrist hub instead of the deck, so it sat 44 units low on every screen (not a phone resolution issue; horizontal aim measured exact at all sizes). Preview: the ore transfer bin is replaced by a cargo lift (deck frame round an open shaft, guide posts, control box, two hazard-striped gate leaves, a steel platform). The crane now unloads and reloads the ship: clamp to lift, the lift sinks, the gate shuts, holds, opens and rises with a fresh load, the crane returns it to the clamp, then does the other clamp. The ore tray comes back empty and its crystals reappear one by one in the clamp.
+FILES: src/render/hangarCrane3d.ts.
+SEAM: none. Render-only.
+CROSS: Menu presentation is Codex's lane; owner request.
+FOR codex: the lift is a code blockout; review its look against your hangar-prop reference if you like.
+
 ## 2026-12-08 claude docking clamps and ore transfer bin on the title (preview)
 DID: Owner 8 Dec ("Yes" to Codex handoff 3896c8af: model the docking clamp and removable ore tray from the hangar-prop reference). The two pad cradles are now docking clamps: a socket plate flush to the deck with a centre pad, a separate chamfered collar, and two ochre jaws on hinge drums that swing open as the crane comes in and shut on a seated payload's ends (clear of the crane's claws, which close on its long sides). The bay lift is now an ore transfer bin: low fixed rim, rust corner plates, hazard stripes, cyan indicators and a front ramp. The steel fuel cassette is replaced by a removable ribbed ore tray with small gold crystals. Jobs pick a random fitting move (the cassette never goes in the bin) and avoid undoing the last move. Seat height follows each socket and payload; the claws reach shorter for the shallow tray. The bay's corner posts and old mineral bin were removed; crates moved either side of the ramp.
 FILES: src/render/hangarCrane3d.ts.
@@ -97,10 +104,3 @@ FILES: src/audio/sfx.ts (new), client.tune.json audio.*, src/scenes/flight.ts (p
 SEAM: NetFx gains landed and collected (sound only; flight skips them for visuals). New clientTune.audio group.
 CROSS: none beyond flight.ts (shared). Gates pass; browser: sounds fire (voice count), Settings SOUND tab, Arena Leave two-tap to lobby, kill feed, no new console errors.
 FOR codex: audio recipes live in src/audio/sfx.ts by name; real sound files can replace a recipe later (R2 loose/audio) without touching callers.
-
-## 2026-12-01 claude handling epoch 8: mine range, slower turning
-DID: Owner 1 Dec. Mines track from further away (mine.seekRange 260 to 400; seek speed unchanged). Fighters turn slower: Sparrow/Falcon ship.turnRate 3.2 to 2.7, Bat 5.44 to 4.2. Evolutions turn much slower: Battlecruiser 1.76 to 1.1, Missile Cruiser 1.4 to 0.9 (its missiles' homing turn 4.2 unchanged). Balance epoch 8 (shop.balanceVersion 8) applies these to published live configs on deploy.
-FILES: tune.json, sim/liveConfig.ts (epoch 8 take-list), scripts/test-steroids-progression-balance.mjs (Bat faster than Falcon but under 1.7x; capitals at most 0.45x fighter turn).
-SEAM: none.
-CROSS: none. Gates pass except test-steroids-speed-grip.mjs (lab), which already fails on main ("fast flight has substantially more drift than cruise").
-FOR codex: the lab speed-grip test fails on main before this change; worth a look when you next touch the lab.
