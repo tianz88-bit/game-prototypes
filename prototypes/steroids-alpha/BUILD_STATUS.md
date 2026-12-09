@@ -1,5 +1,7 @@
 ## Current milestone
 
+Missile counterplay (owner, 9 December 2026): one main-gun hit destroys any missile (drones still need 3 hits), and the Threats lesson now launches its missile from the launcher's side at 900 units, so a mine dropped after it appears, turning to shoot it, or dashing all work. See HANDOFF 2026-12-09.
+
 Hangar title (owner, 8 December 2026), now the default title with no flags. A Three.js crane beside the title Sparrow unloads and reloads the docked ship: it takes a cargo cassette or the removable ore tray out of a docking clamp (hinged jaws open for the crane and shut on the payload) and sets it on a cargo lift beside the pad, which sinks, closes its gate and comes back up with a fresh load (the ore tray comes back empty and refills in its clamp); the crane then returns it and does the other clamp. On 9 December the gripper height was fixed (it sat below the payload on every screen size); the cargo lift is a preview on its branch. Around it, the lit hangar: warm key light and navy edges, a long ship shadow, a muted background palette, and launch, cargo and ore-intake areas built from 3D parts. WebGL1 gets the lighting only; the Canvas recovery renderer keeps the plain title. See HANDOFF 2026-12-08.
 
 Shop and UI pass (owner, 8 December 2026): the Hangar is three tabs (SHIPS, STYLE, EXTRAS) with sub-chips, credits and an earn hint top right, clearer prices, and a phone layout with stats beside the ship. Your first new ship costs 500 credits (was 1500). The RIG REVIEW button is gone from the Hangar (?rigReview=1 still works). What's new card refreshed. See HANDOFF 2026-12-08. Follow-up the same day: emblem cards (flames, shields, kill FX, badges, names, extras) are tall with a big emblem when the screen has room; lesson 2 names the white diamond.
@@ -98,6 +100,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- BRIEF.md does not state that one gun hit destroys a missile while drones need 3 (owner, 9 December 2026), nor the Threats lesson's launch distance; the brief may need updating.
 - BRIEF.md does not describe the title hangar crane or the lit hangar set (owner decisions, 8 December 2026); the brief may need updating.
 
 - BRIEF.md does not describe the three-tab shop or the 500-credit first ship (owner decisions, 8 December 2026); the brief may need updating.

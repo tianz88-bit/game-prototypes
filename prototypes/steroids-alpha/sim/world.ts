@@ -603,7 +603,8 @@ export class World {
           if (o.owner === b.owner) continue;
           const r = o.kind === 'missile' ? t.missile.radius*(o.heavy?t.missileCruiser.radiusFactor:1) : t.mine.radius;
           if (!hits(b.x, b.y, o.x, o.y, r + t.weapon.bulletRadius)) continue;
-          o.hp -= b.ordnanceDamage ?? b.damage;
+          // One main-gun hit downs any missile (owner, 9 December 2026); drones and towers chip at its hp.
+          o.hp -= o.kind === 'missile' && b.aimed ? o.hp : b.ordnanceDamage ?? b.damage;
           if (o.hp <= 0) {
             this.ordnance.delete(o.id);
             this.events.blasts.push({ x: o.x, y: o.y, r: r * 2, kind: o.kind, shot: true });

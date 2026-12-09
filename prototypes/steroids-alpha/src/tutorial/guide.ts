@@ -40,7 +40,7 @@ function controls() {
  return { steer: marker ? 'Point the mouse to steer' : 'Use A/D to steer', brake: 'hold S to brake', fire: 'Hold SPACE or left click', dash: 'SHIFT to dash', mine: 'E drops a mine', buy: 'Click a level card, or press 1–3', warp: 'Press R' };
 }
 const METHOD: Record<Exclude<MissileOutcome, 'hit'>, [string, string]> = {
- shot: ['SHOT DOWN', 'Missiles are fragile: a few hits destroy one before it reaches you.'],
+ shot: ['SHOT DOWN', 'Missiles are fragile: one gun hit destroys one before it reaches you.'],
  mined: ['MINED', 'A mine left behind you blows up missiles chasing you.'],
  outran: ['OUTRAN IT', 'Missiles burn out after 2 seconds. A dash or a sharp turn buys the time.'],
 };
@@ -238,8 +238,11 @@ export class TutorialGuide {
    if (!launcher || launcher.hp <= 0) { this.fail(s, 'Launcher down. Now beat its missile.'); return; }
    if (!this.missile) {
     if (now >= this.launchAt) {
-     // Launch from just behind the pilot wherever they flew during the warning, so doing nothing gets hit.
-     const p = ahead(s, -560);
+     // Launch from the launcher's side, close enough that doing nothing gets hit and far enough to react
+     // after it appears: turn to face it and shoot, drop a mine (it needs time to arm) or dash aside.
+     const W = TUNE.world.width, H = TUNE.world.height;
+     const bearing = Math.atan2(wrapDelta(launcher.y, s.y, H), wrapDelta(launcher.x, s.x, W));
+     const p = { x: wrap(s.x + Math.cos(bearing) * 900, W), y: wrap(s.y + Math.sin(bearing) * 900, H) };
      Object.assign(launcher, { x: p.x, y: p.y, kx: 0, ky: 0 });
      this.missile = this.world.spawnTutorialMissile(this.enemy, id);
      this.missileLife = this.world.ordnance.get(this.missile)?.life ?? 0;
@@ -269,7 +272,7 @@ export class TutorialGuide {
   if (L === 0) return `${k.steer} into the ring. Turning hard? ${k.brake[0].toUpperCase() + k.brake.slice(1)} to turn tighter.`;
   if (L === 1) return s.overheated || (this.overheatSeen && s.heat > .5) ? 'Overheated! Let go of fire to cool the gun.' : `Aim at the white diamond ahead of the enemy. ${k.fire} in short bursts.`;
   if (L === 2) return this.cardsReady() ? `Level up! ${k.buy}.` : 'Fly through the gold minerals to collect them.';
-  if (L === 3) return this.missile ? `Missile! Shoot it, ${k.mine}, or ${k.dash} aside.` : `A missile is coming from behind. Get ready: ${k.mine}, shoot it, or ${k.dash}.`;
+  if (L === 3) return this.missile ? `Missile! Shoot it, ${k.mine}, or ${k.dash} aside.` : `A missile is coming from behind. Turn to face it and shoot, ${k.mine}, or ${k.dash} aside.`;
   if (s.warping) return 'Keep flying until the warp completes.';
   return this.enemy ? `A hunter! ${k.warp} to warp out and keep your minerals, or fight it.` : 'Collect the minerals. You carry them until you warp out.';
  }
