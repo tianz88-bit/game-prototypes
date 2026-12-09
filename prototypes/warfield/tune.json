@@ -489,6 +489,7 @@
     "offlineTickHz": 60,
     "snapshotHz": 20,
     "interpDelayMs": 110,
+    "predictBlend": 12,
     "connectTimeoutMs": 3500
   },
   "fx": {

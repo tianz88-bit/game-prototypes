@@ -116,6 +116,8 @@ export interface Shot {
   airMult: number;
   /** Vehicle id this shot homes on (Flak's lock-on burst), or 0. */
   homing: number;
+  /** Lag compensation: ticks back in time the shot tests targets at (what its human shooter saw). */
+  rewind?: number;
 }
 
 export interface Player {
@@ -138,6 +140,10 @@ export interface Player {
   diedX: number;
   diedY: number;
   input: PlayerInput;
+  /** Online humans: movement commands queued from the client, one per client tick, each moved
+   *  once (so the client's prediction replays exactly), and the last one applied (ack). */
+  cmds?: { input: PlayerInput; seq: number; trig: -1 | Slot }[];
+  ack?: number;
   brain: Brain | null;
   kills: number;
   deaths: number;
@@ -146,14 +152,14 @@ export interface Player {
 export interface PointState { owner: 0 | Side; /** -1 (Blue) .. 1 (Red) */ progress: number; contested: boolean }
 
 export type WorldEvent =
-  | { k: 'shot'; id: number; weapon: WeaponKey; side: Side; x: number; y: number; dx: number; dy: number; dist: number; home?: number }
+  | { k: 'shot'; id: number; weapon: WeaponKey; side: Side; x: number; y: number; dx: number; dy: number; dist: number; home?: number; /** Lag-compensated: draw on arrival. */ lc?: 1 }
   | { k: 'rear'; x: number; y: number; by: number }
   | { k: 'ability'; v: number; c: number; side: Side; x: number; y: number }
   | { k: 'tracer'; side: Side; x0: number; y0: number; x1: number; y1: number; j?: 1 }
   | { k: 'squad'; side: Side; x: number; y: number }
   | { k: 'swap'; player: number; v: number; x: number; y: number }
   | { k: 'smoke'; side: Side; x: number; y: number }
-  | { k: 'boom'; x: number; y: number; size: number; air: boolean; cannon?: true; armorAngle?: number; /** The shot that ended here, so the drawn round stops at this point. */ shot?: number }
+  | { k: 'boom'; x: number; y: number; size: number; air: boolean; cannon?: true; armorAngle?: number; /** The shot that ended here, so the drawn round stops at this point. */ shot?: number; lc?: 1 }
   | { k: 'kill'; x: number; y: number; side: Side; type: VehicleType | 'creep'; victim: number; killer: number }
   | { k: 'bhit'; id: number; hp: number }
   | { k: 'collapse'; id: number; dir: number }
@@ -168,6 +174,13 @@ export const wrapAngle = (a: number): number => {
   if (a < 0) a += TAU;
   return a - Math.PI;
 };
+
+/** Online command queue: at most this many held, and applied per server tick (catching up after a
+ *  gap without letting a client move faster than the clock). */
+const MAX_CMD_QUEUE = 8;
+const MAX_CMDS_PER_TICK = 3;
+/** Lag compensation reaches at most this far back (0.4 s at 20 Hz). */
+const MAX_REWIND_TICKS = 8;
 
 export class World {
   tick = 0;
@@ -188,6 +201,10 @@ export class World {
   vehicles = new Map<number, Vehicle>();
   creeps = new Map<number, Creep>();
   shots: Shot[] = [];
+  /** Server only: human shots test targets where that player saw them (TUNE.net.interpDelayMs ago). */
+  lagComp = false;
+  /** Recent positions for lag compensation, newest last: vehicles [x, y, heading], creeps [x, y]. */
+  private hist: { tick: number; v: Map<number, [number, number, number]>; c: Map<number, [number, number]> }[] = [];
   /** Javelins in flight: the damage lands when the missile does (owner, 9 Dec 2026). */
   javelins: { target: number; left: number; x: number; y: number }[] = [];
   mines: Mine[] = [];
@@ -340,6 +357,27 @@ export class World {
     if (p && !p.bot) p.input = input;
   }
 
+  /** An online client's movement command (seq counts up by one per client tick). */
+  queueCmd(playerId: number, input: PlayerInput, seq: number, trig: -1 | Slot = -1) {
+    const p = this.players.get(playerId);
+    if (!p || p.bot) return;
+    p.cmds ??= [];
+    p.cmds.push({ input, seq, trig });
+    if (p.cmds.length > MAX_CMD_QUEUE) p.cmds.splice(0, p.cmds.length - MAX_CMD_QUEUE);
+  }
+
+  /** Apply up to MAX_CMDS_PER_TICK queued commands: each moves the vehicle one client tick. */
+  private runCmds(p: Player, v: Vehicle | undefined, dt: number) {
+    const cmds = p.cmds!.splice(0, MAX_CMDS_PER_TICK);
+    for (const c of cmds) {
+      p.input = c.input;
+      p.ack = c.seq;
+      if (!v || !this.vehicles.has(v.id)) continue;
+      if (c.trig !== -1) this.trigger(p.id, c.trig);
+      this.moveVehicle(v, c.input, dt);
+    }
+  }
+
   // ------------------------------------------------------------------ step
 
   step() {
@@ -353,15 +391,20 @@ export class World {
     this.spawnWaves();
     for (const p of this.players.values()) {
       const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
-      if (!v) continue;
+      if (!v) { if (p.cmds) this.runCmds(p, undefined, dt); continue; }
       if (p.bot && p.brain) p.input = botInput(this, p, v, p.brain);
-      if (!p.bot && this.swapAtHome(p, v)) continue;
+      if (!p.bot && this.swapAtHome(p, v)) { if (p.cmds) this.runCmds(p, undefined, dt); continue; }
       this.stepAbility(p, v, dt);
       this.stepRepair(v, dt);
-      this.driveVehicle(v, p.input, dt);
+      if (p.cmds) {
+        // Online: movement per command (none this tick if none arrived), weapons per tick.
+        this.runCmds(p, v, dt);
+        this.stepWeapons(v, p.input, dt);
+      } else this.driveVehicle(v, p.input, dt);
     }
     this.separateVehicles();
     this.stepCreeps(dt);
+    if (this.lagComp) this.record();
     this.stepShots(dt);
     this.stepMines();
     if (this.smokes.length) this.smokes = this.smokes.filter((m) => this.tick < m.until);
@@ -462,6 +505,12 @@ export class World {
 
   /** Apply one tick of input to a vehicle: movement, turret, fire. Shared by humans and bots. */
   driveVehicle(v: Vehicle, input: PlayerInput, dt: number) {
+    this.moveVehicle(v, input, dt);
+    this.stepWeapons(v, input, dt);
+  }
+
+  /** Movement only: the part an online client predicts for its own vehicle. */
+  moveVehicle(v: Vehicle, input: PlayerInput, dt: number) {
     const st = v.st;
     const spd = st.speed * (this.active(v, 'blitz') ? TUNE.commanders.blitz.speedMult : 1);
     const mag = Math.min(1, Math.hypot(input.mx, input.my));
@@ -509,6 +558,10 @@ export class World {
       v.vy = (v.y - oy) / dt;
       v.turret = turnToward(v.turret, aimA, st.turretRate * dt);
     }
+  }
+
+  private stepWeapons(v: Vehicle, input: PlayerInput, dt: number) {
+    const aimA = Math.atan2(input.ay - v.y, input.ax - v.x);
     // The gun only fires once it points at the aim (within TUNE.aim.fireCone); see fireRound.
     const onTarget = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone;
     // Weapons are safe inside your home yard (you are invulnerable there, so no firing out of it).
@@ -672,8 +725,10 @@ export class World {
       const x = v.x + dx * v.st.radius, y = v.y + dy * v.st.radius;
       // A lock-on missile climbs after its aircraft, so (like a heli's rounds) only towers stop it.
       const s: Shot = { id: this.id(), side: v.side, weapon: W.key, air: v.type === 'heli' || W.lockSec > 0, owner: v.id, x, y, dx, dy, left: dist, dmg, bmult, airMult, homing };
+      if (this.lagComp && !this.players.get(v.player)?.bot) s.rewind = Math.min(this.hist.length - 1, TUNE.net.interpDelayMs / 1000 * this.hz);
       this.shots.push(s);
-      this.events.push(homing ? { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist, home: homing } : { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist });
+      const lc = s.rewind ? { lc: 1 as const } : {};
+      this.events.push(homing ? { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist, home: homing, ...lc } : { k: 'shot', id: s.id, weapon: W.key, side: v.side, x, y, dx, dy, dist, ...lc });
     }
   }
 
@@ -818,6 +873,37 @@ export class World {
 
   // ------------------------------------------------------------------ shots
 
+  /** Store this tick's positions for lag compensation (a short window, MAX_REWIND_TICKS + 1). */
+  private record() {
+    const v = new Map<number, [number, number, number]>(), c = new Map<number, [number, number]>();
+    for (const o of this.vehicles.values()) v.set(o.id, [o.x, o.y, o.heading]);
+    for (const o of this.creeps.values()) c.set(o.id, [o.x, o.y]);
+    this.hist.push({ tick: this.tick, v, c });
+    if (this.hist.length > MAX_REWIND_TICKS + 1) this.hist.shift();
+  }
+
+  /** Interpolated history entry `ago` ticks back (fractional): [older, newer, blend]. */
+  private past(ago: number) {
+    const h = this.hist, at = h.length - 1 - ago;
+    if (at <= 0) return { a: h[0], b: h[0], k: 0 };
+    const i = Math.floor(at);
+    return { a: h[i], b: h[Math.min(h.length - 1, i + 1)], k: at - i };
+  }
+
+  private pastVehicle(v: Vehicle, ago: number): [number, number, number] {
+    const { a, b, k } = this.past(ago);
+    const p = a?.v.get(v.id), q = b?.v.get(v.id);
+    if (!p || !q) return [v.x, v.y, v.heading];
+    return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + wrapAngle(q[2] - p[2]) * k];
+  }
+
+  private pastCreep(c: Creep, ago: number): [number, number] {
+    const { a, b, k } = this.past(ago);
+    const p = a?.c.get(c.id), q = b?.c.get(c.id);
+    if (!p || !q) return [c.x, c.y];
+    return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+  }
+
   private stepShots(dt: number) {
     const keep: Shot[] = [];
     for (const s of this.shots) {
@@ -859,15 +945,17 @@ export class World {
         const r = vs.radius + (air && st.proximity && !this.active(v, 'ace') ? st.proximity : 0);
         // The drawn hull is longer than the movement circle: shots test the hull's box too, so a
         // shell crossing the nose, tail or a corner hits (owner, 9 Dec 2026).
-        const tc = segCircle(s.x, s.y, x1, y1, v.x, v.y, r);
-        const tb = segHull(s.x, s.y, x1, y1, v.x, v.y, v.heading, vs.hullFront, vs.hullBack, vs.hullHalf);
+        const [vx, vy, vh] = s.rewind ? this.pastVehicle(v, s.rewind) : [v.x, v.y, v.heading];
+        const tc = segCircle(s.x, s.y, x1, y1, vx, vy, r);
+        const tb = segHull(s.x, s.y, x1, y1, vx, vy, vh, vs.hullFront, vs.hullBack, vs.hullHalf);
         const t = tc < 0 ? tb : tb < 0 ? tc : Math.min(tc, tb);
         if (t >= 0 && t < best) { best = t; hitV = v; hitB = null; }
       }
       if (st.vsCreep > 0) {
         for (const c of this.creeps.values()) {
           if (c.side === s.side) continue;
-          const t = segCircle(s.x, s.y, x1, y1, c.x, c.y, TUNE.creeps.radius + 0.4);
+          const [cx, cy] = s.rewind ? this.pastCreep(c, s.rewind) : [c.x, c.y];
+          const t = segCircle(s.x, s.y, x1, y1, cx, cy, TUNE.creeps.radius + 0.4);
           if (t >= 0 && t < best) { best = t; hitC = c; hitV = null; hitB = null; }
         }
       }
@@ -877,7 +965,7 @@ export class World {
         continue;
       }
       s.x = x1; s.y = y1; s.left -= step;
-      if (stopped) { this.events.push({ k: 'boom', x: s.x, y: s.y, size: 1, air: s.air, shot: s.id }); continue; }
+      if (stopped) { this.events.push({ k: 'boom', x: s.x, y: s.y, size: 1, air: s.air, shot: s.id, ...(s.rewind ? { lc: 1 as const } : {}) }); continue; }
       if (s.left <= 0.01) {
         // End of flight: aimed weapons burst at the aim point (and can hit the roof below).
         if (st.toAimPoint) {
@@ -915,7 +1003,7 @@ export class World {
       }
     }
     const air = !!v && v.type === 'heli';
-    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air, shot: s.id, ...(s.weapon === 'cannon' ? { cannon: true as const } : {}),
+    this.events.push({ k: 'boom', x, y, size: st.splash > 0 ? st.splash : 1, air, shot: s.id, ...(s.rewind ? { lc: 1 as const } : {}), ...(s.weapon === 'cannon' ? { cannon: true as const } : {}),
       ...(s.weapon === 'cannon' && v && !air ? { armorAngle: Math.atan2(y - v.y, x - v.x) } : {}) });
   }
 
@@ -963,6 +1051,15 @@ export class World {
     this.tickets[c.side] -= TUNE.round.creepDeathCost;
     const killer = this.vehicles.get(by);
     this.events.push({ k: 'kill', x: c.x, y: c.y, side: c.side, type: 'creep', victim: 0, killer: killer?.player ?? 0 });
+  }
+
+  /** Client prediction: copy a collapse the server reported (no damage, no events). */
+  mirrorCollapse(id: number, dir: number) {
+    const b = this.buildings[id];
+    if (!b || b.collapsed) return;
+    b.hp = 0; b.collapsed = true; b.dir = dir;
+    if (b.kind === 'building') b.spill = spillRect(b, b.dir);
+    this.rebuildNav(false);
   }
 
   damageBuilding(b: Building, dmg: number, dx: number, dy: number) {

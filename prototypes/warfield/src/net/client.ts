@@ -1,10 +1,11 @@
 // Online war: one WebSocket to a room on the Warfield Worker (/room/<CODE>/ws). Snapshots are drawn TUNE.net.interpDelayMs in
 // the past (server clock), interpolated. If the socket does not open and welcome us within
 // TUNE.net.connectTimeoutMs, or drops, `onFail` hands the player to the offline war.
-import { PROTOCOL_VERSION, decodeSnapshot, type SnapshotMsg } from '../../sim/protocol';
+import { PROTOCOL_VERSION, decodeSnapshot, parseInput, type SnapshotMsg } from '../../sim/protocol';
 import { TUNE, type VehicleType } from '../../sim/tune';
 import type { PlayerInput, WorldEvent } from '../../sim/world';
 import { SnapshotBuffer, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from '../view';
+import { Predictor } from './predict';
 import { newCampaign, parseCampaign, type Campaign, type RoundResult } from '../../sim/campaign';
 
 /** The server address: ?server=ws://... for local testing, else the one baked in at build time. */
@@ -46,7 +47,12 @@ export class NetGame implements GameSource {
   private failed = false;
   /** Server ms minus local ms, smoothed. */
   private offset = NaN;
-  private lastSend = 0;
+  /** Own-vehicle prediction, stepped once per client tick (TUNE.net.tickHz), one command each. */
+  private pred = new Predictor();
+  private acc = 0;
+  private lastUpdate = NaN;
+  /** Lag-compensated events (human shots and their impacts): drawn as they arrive, not delayed. */
+  private nowEvents: WorldEvent[] = [];
   private timer: ReturnType<typeof setTimeout>;
 
   /** `bots` only matters if this connection creates the room; an existing room keeps its own. */
@@ -78,6 +84,7 @@ export class NetGame implements GameSource {
       // Track the fastest-arriving packets: the offset only ratchets up quickly, and drifts down slowly.
       this.offset = Number.isNaN(this.offset) || off > this.offset ? off : this.offset + (off - this.offset) * 0.02;
       this.last = s;
+      this.pred.reconcile(s.me, s.vehicles.find((v) => v.id === s.me.vehicle), this.acc * TUNE.net.tickHz / 1000);
       const snap: Snapshot = { t: serverMs, vehicles: s.vehicles, creeps: s.creeps, mines: s.mines, smokes: s.smokes };
       this.buf.push(snap);
       return;
@@ -92,16 +99,23 @@ export class NetGame implements GameSource {
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
       this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
+      this.pred.reset(this.reset);
       this.send({ t: 'c', v: this.choice.type, p: this.choice.perk, s: this.choice.skin, k: this.choice.commander, a: this.choice.alt });
     } else if (m.t === 'reset') {
       this.campaign = parseCampaign(m.c);
       this.result = null;
       this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
+      this.pred.reset(this.reset);
     } else if (m.t === 'campaign') {
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
     } else if (m.t === 'ev') {
-      this.events.push({ t: Number(m.k) * (1000 / TUNE.net.tickHz), e: m.e as WorldEvent[] });
+      const all = m.e as WorldEvent[], later: WorldEvent[] = [];
+      for (const e of all) {
+        if (e.k === 'collapse') this.pred.collapse(e.id, e.dir);
+        if ((e.k === 'shot' || e.k === 'boom') && e.lc) this.nowEvents.push(e); else later.push(e);
+      }
+      if (later.length) this.events.push({ t: Number(m.k) * (1000 / TUNE.net.tickHz), e: later });
     }
   }
 
@@ -109,12 +123,24 @@ export class NetGame implements GameSource {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
   }
 
+  /** One command per client tick, at the server's tick rate: the server applies each exactly once,
+   *  so replaying the unacknowledged ones reproduces its movement. */
   update(nowMs: number, input: PlayerInput) {
-    if (!this.welcomed || nowMs - this.lastSend < 1000 / TUNE.net.tickHz) return;
-    this.lastSend = nowMs;
+    const tickMs = 1000 / TUNE.net.tickHz;
+    const dt = Number.isNaN(this.lastUpdate) ? 0 : Math.min(250, nowMs - this.lastUpdate);
+    this.lastUpdate = nowMs;
+    this.pred.decay(dt / 1000);
+    if (!this.welcomed) return;
+    this.acc += dt;
     const r = (v: number) => Math.round(v * 100) / 100;
-    this.send({ t: 'i', mx: r(input.mx), my: r(input.my), ax: r(input.ax), ay: r(input.ay), f: input.fire ? 1 : 0, g: input.alt ? 1 : 0 });
-    if (this.pendingTrigger >= 0) { this.send({ t: 'f', s: this.pendingTrigger }); this.pendingTrigger = -1; }
+    while (this.acc >= tickMs) {
+      this.acc -= tickMs;
+      // The command carries exactly what the prediction moves with (rounded as sent).
+      const m: Record<string, unknown> = { t: 'i', mx: r(input.mx), my: r(input.my), ax: r(input.ax), ay: r(input.ay), f: input.fire ? 1 : 0, g: input.alt ? 1 : 0 };
+      m.q = this.pred.step(parseInput(m));
+      if (this.pendingTrigger >= 0) { m.r = this.pendingTrigger; this.pendingTrigger = -1; }
+      this.send(m);
+    }
   }
 
   choose(l: Loadout) {
@@ -128,7 +154,6 @@ export class NetGame implements GameSource {
 
   /** Sends the latest input first, so the trigger fires at the aim the player released on. */
   trigger(slot: 0 | 1) {
-    this.lastSend = 0;
     this.pendingTrigger = slot;
   }
   private pendingTrigger: 0 | 1 | -1 = -1;
@@ -136,7 +161,11 @@ export class NetGame implements GameSource {
   sample(nowMs: number): Snapshot | null {
     if (Number.isNaN(this.offset)) return null;
     this.renderT = nowMs + this.offset - TUNE.net.interpDelayMs;
-    return this.buf.sample(this.renderT);
+    const snap = this.buf.sample(this.renderT);
+    // The own vehicle is drawn where the prediction has it, not 110 ms in the past.
+    if (!snap || !this.pred.active) return snap;
+    const p = this.pred.draw(this.acc * TUNE.net.tickHz / 1000);
+    return { ...snap, vehicles: snap.vehicles.map((v) => (v.id === p.id ? { ...v, x: p.x, y: p.y, heading: p.heading, turret: p.turret } : v)) };
   }
 
   state(): GameState | null {
@@ -148,7 +177,7 @@ export class NetGame implements GameSource {
   takeEvents(): WorldEvent[] {
     let n = 0;
     while (n < this.events.length && this.events[n].t <= this.renderT) n++;
-    return this.events.splice(0, n).flatMap((x) => x.e);
+    return [...this.nowEvents.splice(0), ...this.events.splice(0, n).flatMap((x) => x.e)];
   }
 
   takeMapReset() {

@@ -29,7 +29,7 @@ import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_T
 import { COMMANDER_COUNT } from './commanders';
 import type { Phase, PlayerInput, PointState, Vehicle, World } from './world';
 
-export const PROTOCOL_VERSION = 12; // v12: diagonal avenues and turned buildings in Downtown, Civic Plaza, Suburbs and Airfield (client and server must build the same map)
+export const PROTOCOL_VERSION = 13; // v13: own-vehicle prediction (input commands with seq, exact own state + ack in snapshots) and lag-compensated human shots. v12: v12: diagonal avenues and turned buildings in Downtown, Civic Plaza, Suburbs and Airfield (client and server must build the same map)
 export const SNAPSHOT = 1;
 /** One human per seat: both sides full. */
 export const MAX_HUMANS = TUNE.bots.vehiclesPerSide * 2;
@@ -41,7 +41,9 @@ export interface SnapshotMsg {
   round: number;
   tickets: Record<Side, number>;
   overLeft: number;
-  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number]; alt: number; lock: number; lockT: number };
+  me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number]; alt: number; lock: number; lockT: number;
+    /** Last movement command the server applied, and the own vehicle's exact movement state then. */
+    ack: number; own: { x: number; y: number; heading: number; turret: number; speed: number; vx: number; vy: number } | null };
   humans: Record<Side, number>;
   points: PointState[];
   vehicles: { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number; cmd: number; active: boolean }[];
@@ -57,7 +59,7 @@ const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
 export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const p = w.players.get(playerId);
   const nV = w.vehicles.size, nC = w.creeps.size, nM = w.mines.length, nS = w.smokes.length;
-  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 4 + 4 + 5 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8 + 2 + nM * 7 + 2 + nS * 8;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 4 + 4 + 5 + 5 + 28 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8 + 2 + nM * 7 + 2 + nS * 8;
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -77,6 +79,8 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   u16((mine?.ws[0].ammo ?? 0) * 100); u16((mine?.ws[1].ammo ?? 0) * 100);
   const lk = mine ? lockOf(mine) : { lock: 0, lockT: 0 };
   u8(p?.alt ?? 0); u16(lk.lock); u8(lk.lockT * 255);
+  u32(p?.ack ?? 0); u8(mine ? 1 : 0);
+  for (const f of mine ? [mine.x, mine.y, mine.heading, mine.turret, mine.speed, mine.vx, mine.vy] : [0, 0, 0, 0, 0, 0, 0]) f32(f);
   let h1 = 0, h2 = 0;
   for (const q of w.players.values()) if (!q.bot) { if (q.side === 1) h1++; else h2++; }
   u8(h1); u8(h2);
@@ -114,7 +118,11 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const round = u16();
   const tickets = { 1: f32(), 2: f32() } as Record<Side, number>;
   const overLeft = u16() / 10;
-  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16(), commander: u8(), abilityCd: u16() / 10, abilityLeft: u16() / 10, ammo: [u16() / 100, u16() / 100] as [number, number], alt: u8(), lock: u16(), lockT: u8() / 255 };
+  const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16(), commander: u8(), abilityCd: u16() / 10, abilityLeft: u16() / 10, ammo: [u16() / 100, u16() / 100] as [number, number], alt: u8(), lock: u16(), lockT: u8() / 255, ack: 0, own: null as SnapshotMsg['me']['own'] };
+  me.ack = u32();
+  const hasOwn = u8() === 1;
+  const own = { x: f32(), y: f32(), heading: f32(), turret: f32(), speed: f32(), vx: f32(), vy: f32() };
+  me.own = hasOwn ? own : null;
   const humans = { 1: u8(), 2: u8() } as Record<Side, number>;
   const points: PointState[] = Array.from({ length: POINT_COUNT }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
   const vehicles: SnapshotMsg['vehicles'] = [];
