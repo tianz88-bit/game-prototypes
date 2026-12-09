@@ -51,7 +51,7 @@ function loadArt() {
 /** How many intro layers have loaded (tests read it). */
 export const convoyArtCount = () => art.size;
 
-interface Puff { x: number; y: number; r: number; vx: number; vy: number; grow: number; a: number; dark: boolean; t0: number }
+interface Puff { x: number; y: number; r: number; vx: number; vy: number; grow: number; a: number; dark: boolean; t0: number; follow?: Name; side?: number }
 
 const easeOut = (p: number) => 1 - Math.pow(1 - p, 3);
 
@@ -73,9 +73,15 @@ export class ConvoyIntro {
     const rnd = () => { k = (k * 16807) % 2147483647; return k / 2147483647; };
     for (let i = 0; i < 10; i++) this.puffs.push({ x: 0.12 + rnd() * 0.2, y: 0.5 - i * 0.035, r: 0.06 + rnd() * 0.05, vx: 0.004, vy: -0.01, grow: 0.025, a: 0.75, dark: true, t0: i * 0.12 });
     for (let i = 0; i < 8; i++) this.puffs.push({ x: 0.78 + rnd() * 0.12, y: 0.53 - i * 0.03, r: 0.04 + rnd() * 0.03, vx: -0.003, vy: -0.008, grow: 0.022, a: 0.65, dark: true, t0: 0.3 + i * 0.15 });
-    for (const n of ['tank', 'apc', 'aa'] as Name[]) for (let i = 0; i < 5; i++) {
-      this.puffs.push({ x: NaN, y: NaN, r: 0.03 + rnd() * 0.03, vx: (rnd() - 0.5) * 0.02, vy: -0.006, grow: 0.03, a: 0.6, dark: false, t0: i * 0.5 + (n === 'tank' ? 0 : 0.2) });
-      (this.puffs[this.puffs.length - 1] as Puff & { follow?: Name }).follow = n;
+    // Sample equal travel distances. Invert the eased approach to get each emission time.
+    for (const n of ['tank', 'apc', 'aa'] as const) {
+      for (let distance = rnd() * 0.06; distance < 1; distance += 0.09 + rnd() * 0.06) {
+        const t0 = TUNE.intro.growSec * (1 - Math.cbrt(1 - distance));
+        for (const side of [-1, 1]) this.puffs.push({
+          x: 0, y: 0, r: n === 'apc' ? 0.012 : 0.019, vx: side * (0.009 + rnd() * 0.008),
+          vy: -0.008, grow: 0.022, a: 0.26 + rnd() * 0.12, dark: false, t0, follow: n, side,
+        });
+      }
     }
   }
 
@@ -122,30 +128,48 @@ export class ConvoyIntro {
     }
     c.restore();
 
-    const place = (n: Name) => {
+    const place = (n: Name, time = this.t) => {
+      const g = 0.6 + 0.4 * easeOut(Math.min(1, time / TUNE.intro.growSec));
       const s = slots[n];
       let x = VP.x + (s.x - VP.x) * g, y = VP.y + (s.y - VP.y) * g;
-      if (n === 'heli') { x += Math.sin(this.t * 1.3) * 0.006; y += Math.sin(this.t * 1.9 + 1) * 0.008; }
+      if (n === 'heli') { x += Math.sin(time * 1.3) * 0.006; y += Math.sin(time * 1.9 + 1) * 0.008; }
       const img = art.get(n);
       const w = s.w * g * W, h = img ? (w * img.naturalHeight) / img.naturalWidth : w * STAND_IN[n][1];
       return { x: x * W, y: y * H, w, h, img };
     };
 
     // Smoke and dust (soft round puffs that rise and spread).
-    for (const p of this.puffs as (Puff & { follow?: Name })[]) {
+    for (const p of this.puffs) {
       const age = this.t - p.t0;
-      if (age < 0) continue;
+      if (age < 0 || (p.follow && age > 0.95)) continue;
       let x = p.x * W, y = p.y * H;
-      if (p.follow) { const v = place(p.follow); x = v.x - v.w * 0.25 + (p.vx * age) * W; y = v.y - v.h * 0.1 + p.vy * age * H; }
+      if (p.follow) { const v = place(p.follow, p.t0); x = v.x + (p.side ?? 1) * v.w * 0.31 + (p.vx * age) * W; y = v.y - v.h * 0.1 + p.vy * age * H; }
       else { x += p.vx * age * W; y += p.vy * age * H; }
       const r = (p.r + p.grow * age) * Math.min(W, H) * (p.follow ? g : 1);
-      const a = p.a * Math.max(0, 1 - age / 7) * Math.min(1, age * 3);
+      const a = p.a * Math.max(0, 1 - age / (p.follow ? 0.95 : 7)) * Math.min(1, age * 3);
       if (a <= 0.01) continue;
+      c.save();
+      if (p.follow) { c.translate(x, y); c.scale(1, 0.42); x = 0; y = 0; }
       const grad = c.createRadialGradient(x, y, 0, x, y, r);
       const col = p.dark ? '40,38,36' : '150,132,110';
       grad.addColorStop(0, `rgba(${col},${a.toFixed(3)})`); grad.addColorStop(1, `rgba(${col},0)`);
       c.fillStyle = grad;
       c.fillRect(x - r, y - r, r * 2, r * 2);
+      c.restore();
+    }
+
+    const heli = place('heli');
+    const roadY = H * (VP.y + (slots.tank.y - VP.y) * g * 0.72);
+    const lift = Math.max(0, (roadY - heli.y) / H);
+    for (let i = 0; i < 7; i++) {
+      const u = (this.t * 1.15 + i / 7) % 1;
+      const angle = i * 2.4 + Math.floor(this.t * 1.15 + i / 7) * 0.8;
+      const reach = heli.w * (0.32 + u * 0.7);
+      c.fillStyle = `rgba(183,169,150,${Math.max(0, 0.38 - lift) * Math.sin(Math.PI * u)})`;
+      c.beginPath();
+      c.ellipse(heli.x + Math.cos(angle) * reach, roadY + Math.sin(angle) * reach * 0.23,
+        heli.w * (0.06 + u * 0.11), heli.w * 0.018, 0, 0, Math.PI * 2);
+      c.fill();
     }
 
     // Contact shadows, drawn apart from the vehicles so they stay on the road.
@@ -157,7 +181,30 @@ export class ConvoyIntro {
     }
     for (const n of ORDER) {
       const v = place(n);
-      if (v.img) c.drawImage(v.img, v.x - v.w / 2, v.y - v.h, v.w, v.h);
+      if (v.img && n === 'heli') {
+        // Clip the static blades from the source illustration, retaining the mast and fuselage.
+        c.save();
+        c.translate(v.x - v.w / 2, v.y - v.h);
+        c.scale(v.w, v.h);
+        c.save();
+        c.beginPath();
+        c.moveTo(0, 0.59); c.lineTo(0.29, 0.41); c.lineTo(0.45, 0.37);
+        c.lineTo(0.45, 0.32); c.lineTo(0.54, 0.32); c.lineTo(0.55, 0.37);
+        c.lineTo(0.66, 0.48); c.lineTo(0.73, 0.59); c.lineTo(0.77, 0.485);
+        c.lineTo(0.805, 0.50); c.lineTo(0.82, 0.58); c.lineTo(1, 0.58);
+        c.lineTo(1, 1); c.lineTo(0, 1); c.closePath(); c.clip();
+        c.drawImage(v.img, 0, 0, 1, 1);
+        c.restore();
+        c.translate(0.50, 0.312); c.scale(1, 0.26);
+        c.rotate(this.t * 19);
+        for (let blade = 0; blade < 4; blade++) {
+          c.rotate(Math.PI / 2);
+          c.fillStyle = '#303040'; c.beginPath(); c.moveTo(0, -0.026);
+          c.lineTo(0.48, -0.045); c.lineTo(0.49, 0.018); c.lineTo(0, 0.028); c.fill();
+          c.fillStyle = '#d5ad78'; c.fillRect(0.43, -0.035, 0.035, 0.05);
+        }
+        c.restore();
+      } else if (v.img) c.drawImage(v.img, v.x - v.w / 2, v.y - v.h, v.w, v.h);
       else {
         c.fillStyle = STAND_IN[n][0];
         c.fillRect(v.x - v.w / 2, v.y - v.h, v.w, v.h * (n === 'heli' ? 0.6 : 0.8));
