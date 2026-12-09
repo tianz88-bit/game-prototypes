@@ -470,14 +470,16 @@
     "fireCone": 0.06,
     "tapMs": 220,
     "deadZone": 0.3,
-    "lockCos": 0.8
+    "lockCos": 0.8,
+    "releaseSec": 0.4
   },
   "intro": {
     "growSec": 3.6,
     "entrySec": 0.5,
     "logoSec": 0.3,
     "holdSec": 2.2,
-    "fadeSec": 0.5
+    "fadeSec": 0.5,
+    "artWaitSec": 3
   },
   "camera": {
     "height": 96,

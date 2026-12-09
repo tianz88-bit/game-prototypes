@@ -1,4 +1,19 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: turrets and the heli "randomly rotate and face the wrong side" when
+steering with the left stick only and tapping fire; the 2D intro "shows 3 boxes in a glitchy
+scene"): one PR, client only (no sim or protocol change).
+- Aim bug: a tap held the target's old ground spot for a flat 2 s, so the turret (and a heli's
+  whole body) swung toward empty ground as you drove past, then snapped back. A tap now follows
+  the tapped unit (vehicle or soldier) and lets go `aim.releaseSec` (0.4 s, new) after the burst.
+- Left stick only, ground vehicles (owner said yes, 9 Dec 2026): the turret follows the outlined
+  auto target; with none it faces the way you drive. The heli still faces where it flies.
+  Measured on a phone viewport next to an enemy: turret within 0.02 rad of the target (median),
+  7 of 7 fire-button taps fired.
+- Intro: on a slow connection the convoy started before its art arrived and played as flat blue
+  placeholder boxes. It now holds on black ("Tap to skip") until every layer is in, up to
+  `intro.artWaitSec` (3 s, new); if the art is still missing then, the intro is dropped and the game
+  starts. Reproduced and checked in Playwright with the vehicle PNGs delayed 4 s and 1.5 s.
+
 Latest (9 Dec 2026, owner: "All weapons should chip at its least effective state", "mines more
 menacing", "vehicles more fluid to control"): one PR, sim and tune.json (server, offline war,
 prediction and bots all follow).
@@ -1139,6 +1154,9 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- Should the heli also face the auto target when only the left stick is used (it would fly
+  sideways while facing the enemy)? Ground vehicles only for now. BRIEF.md may need updating to
+  record the left-stick turret tracking.
 - tune.json aim.tapMs is no longer read: the fire and alt buttons treat any press released in the
   centre as a tap (owner asked for tap-to-shoot, no hold). Remove the key, or keep a time limit?
   BRIEF.md may need updating to cover the Mobile Legends style fire button.
