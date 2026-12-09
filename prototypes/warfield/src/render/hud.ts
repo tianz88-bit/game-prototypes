@@ -1511,7 +1511,8 @@ export class Hud {
       const e = o.logo, back = 1 + 2.2 * Math.pow(1 - e, 3) - 0.06 * Math.sin(e * Math.PI);
       const shake = o.flash * 6;
       c.save();
-      c.translate(W / 2 + (Math.random() - 0.5) * shake, H * 0.44 + (Math.random() - 0.5) * shake);
+      // Portrait: the logo sits in the sky above the vehicles; landscape: across the middle.
+      c.translate(W / 2 + (Math.random() - 0.5) * shake, H * (H > W ? 0.27 : 0.44) + (Math.random() - 0.5) * shake);
       c.scale(back, back);
       c.globalAlpha = Math.min(1, e * 1.6);
       // A dark band behind the logo keeps it readable over the vehicles.
