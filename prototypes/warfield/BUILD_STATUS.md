@@ -1,4 +1,26 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: "All weapons should chip at its least effective state", "mines more
+menacing", "vehicles more fluid to control"): one PR, sim and tune.json (server, offline war,
+prediction and bots all follow).
+- Chip damage: every damaging weapon now does a small amount to the targets it used to pass
+  through. Shots used to skip any unit whose multiplier was 0; those units now take the hit.
+  New multipliers: cannon vsAir 0.4; ATM vsAir 0.25, vsCreep 0.25; gun pod vsAir 0.3; rockets
+  vsAir 0.25; AA gun vsGround 0.55, buildingMult 0.05; AA missile vsGround 0.4, vsCreep 0.25,
+  buildingMult 0.05; SAM vsGround 0.35, vsCreep 0.25, buildingMult 0.05; mines vsCreep 0.5.
+  Off-role, a full mag does 1-5% of a vehicle. Mines stay 0 against helis (they never trigger
+  under air). Smoke and squad drop do no damage, unchanged.
+- Mines: damage 300 -> 450, trigger radius 3 -> 4.5 m, blast 3 -> 4.5 m, and the blast now also
+  hits other enemy ground vehicles inside it (half damage) and infantry (vsCreep 0.5). A tank
+  side-on now dies to 3 mines (was 4).
+- Handling: ground vehicles keep `turnCarry` (0.45) of their speed through a turn and arc instead
+  of stopping to pivot. turnRate tank 1.8 -> 2.5, APC 2.4 -> 3.3, AA 2.2 -> 3.1; accel tank
+  10 -> 13, APC 14 -> 18, AA 12 -> 16, heli 16 -> 24. Measured (sim, open ground, full speed):
+  a 90 degree turn takes tank 0.87 -> 0.63 s, APC 0.67 -> 0.47 s, AA 0.70 -> 0.50 s, and the
+  slowest point in the turn is 67-72% of top speed (was 51-60%). Top speeds unchanged.
+- Sim tests: the counter-triangle test now checks every damaging weapon chips off-role but stays
+  at or below a quarter of its best multiplier; mines vs tank side 4 -> 3 hits. A 4-minute bot
+  war's median vehicle life fell 28.7 -> 22.9 s (more damage lands everywhere).
+
 Latest (9 Dec 2026, owner: "culling and optimisations", fire button, noob-friendly auto aim, hit
 markers, target outline, commander on the right): one PR.
 - Culling: buildings (per shape), props, parked cars, street furniture and trees are now one
@@ -1118,8 +1140,9 @@ Brief history kept from the owner's notes:
 - tune.json aim.tapMs is no longer read: the fire and alt buttons treat any press released in the
   centre as a tap (owner asked for tap-to-shoot, no hold). Remove the key, or keep a time limit?
   BRIEF.md may need updating to cover the Mobile Legends style fire button.
-- AA gun does 0 damage to tanks and APCs (vsGround 0) and the Heavy MG chips them (8.8 a round,
-  ~5% of a tank per mag). Answered the owner's question; values unchanged pending a decision.
+- Off-role chip values (9 Dec 2026) and the shorter vehicle life (median 28.7 -> 22.9 s in a bot
+  war) need a play test: is the chip noticeable but not a counter? BRIEF.md's counter triangle
+  ("beats") still holds, but BRIEF.md may need updating to say off-role weapons chip.
 - BRIEF.md says nothing about infantry attack animations or the javelin's top attack; both came
   from the owner in chat (9 Dec 2026). BRIEF.md may need updating to record them.
 - BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
@@ -1376,6 +1399,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays a phone round in each ground vehicle: do turns feel fluid now, or still stiff (raise
+  `turnCarry` / turnRate) or slidey (lower them)? Lay mines on a lane and see if they feel menacing.
+
 - Turn the live server on and play an online room on a phone: does steering feel instant, do
   corrections show as jumps, and do hits match what you see?
 
