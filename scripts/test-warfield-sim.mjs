@@ -22,11 +22,29 @@ const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect } = S;
+const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect, segHull, segCircle } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
 };
+
+test('shots hit the drawn hull box: nose, tail and corners outside the old circle', () => {
+  const st = stats('tank');
+  // A shell crossing 3 m ahead of a tank facing +x misses the 2.6 m circle but clips the nose.
+  assert.equal(segCircle(-10, 3.2 - 10, 10, 3.2 - 10, 0, 0, st.radius), -1);
+  assert.equal(segCircle(3.2, -10, 3.2, 10, 0, 0, st.radius), -1);
+  const t = segHull(3.2, -10, 3.2, 10, 0, 0, 0, st.hullFront, st.hullBack, st.hullHalf);
+  assert.ok(t > 0 && Math.abs(-10 + 20 * t + st.hullHalf) < 1e-6, `enters at the hull side, t=${t}`);
+  // Turned 90 degrees, the same line passes the side, which is narrower than the nose reach.
+  assert.equal(segHull(3.2, -10, 3.2, 10, 0, 0, Math.PI / 2, st.hullFront, st.hullBack, st.hullHalf), -1);
+  // The heli's tail boom reaches far behind it.
+  const h = stats('heli');
+  assert.ok(segHull(-6, -10, -6, 10, 0, 0, 0, h.hullFront, h.hullBack, h.hullHalf) > 0);
+  assert.equal(segHull(-8, -10, -8, 10, 0, 0, 0, h.hullFront, h.hullBack, h.hullHalf), -1);
+  // Starting inside is a hit at 0; parallel misses stay misses.
+  assert.equal(segHull(0, 0, 5, 0, 0, 0, 0.3, 3, 3, 2), 0);
+  assert.equal(segHull(-10, 5, 10, 5, 0, 0, 0, 3, 3, 2), -1);
+});
 
 test('every front map: 5 points, all reachable by vehicles and infantry from both bases', () => {
   for (let front = 0; front <= 6; front++) {

@@ -852,8 +852,13 @@ export class World {
         const air = v.type === 'heli';
         if (air ? st.vsAir <= 0 : st.vsGround <= 0) continue;
         // Flares (Ace) spoof proximity fuses: only a direct hit counts.
-        const r = stats(v.type).radius + (air && st.proximity && !this.active(v, 'ace') ? st.proximity : 0);
-        const t = segCircle(s.x, s.y, x1, y1, v.x, v.y, r);
+        const vs = stats(v.type);
+        const r = vs.radius + (air && st.proximity && !this.active(v, 'ace') ? st.proximity : 0);
+        // The drawn hull is longer than the movement circle: shots test the hull's box too, so a
+        // shell crossing the nose, tail or a corner hits (owner, 9 Dec 2026).
+        const tc = segCircle(s.x, s.y, x1, y1, v.x, v.y, r);
+        const tb = segHull(s.x, s.y, x1, y1, v.x, v.y, v.heading, vs.hullFront, vs.hullBack, vs.hullHalf);
+        const t = tc < 0 ? tb : tb < 0 ? tc : Math.min(tc, tb);
         if (t >= 0 && t < best) { best = t; hitV = v; hitB = null; }
       }
       if (st.vsCreep > 0) {
@@ -1189,6 +1194,26 @@ export function turnToward(a: number, target: number, maxStep: number): number {
 }
 
 /** Segment against a circle: entry fraction 0..1 or -1. */
+/** Where a segment first enters a vehicle's hull box (front/back along the heading, half-width
+ *  across), as a fraction of the segment; 0 if it starts inside; -1 if it misses. */
+export function segHull(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, heading: number,
+  front: number, back: number, half: number): number {
+  const c = Math.cos(heading), sn = Math.sin(heading);
+  const lx = (x: number, y: number) => (x - cx) * c + (y - cy) * sn;
+  const ly = (x: number, y: number) => -(x - cx) * sn + (y - cy) * c;
+  const ax = lx(x0, y0), ay = ly(x0, y0), dx = lx(x1, y1) - ax, dy = ly(x1, y1) - ay;
+  let t0 = 0, t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+    else { if (t < t0) return false; if (t < t1) t1 = t; }
+    return true;
+  };
+  if (!clip(-dx, ax + back) || !clip(dx, front - ax) || !clip(-dy, ay + half) || !clip(dy, half - ay)) return -1;
+  return t0 <= t1 ? t0 : -1;
+}
+
 export function segCircle(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): number {
   const dx = x1 - x0, dy = y1 - y0;
   const fx = x0 - cx, fy = y0 - cy;
