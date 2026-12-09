@@ -349,7 +349,15 @@ const fireQueue: string[] = [];
 /** After a trigger, the turret keeps aiming at the released point until the shot can leave. */
 /** A tap's aim, held a moment so the turret can come round. `id` follows a vehicle (a lock-on
  *  missile has to keep its target in front while the lock builds). */
-let aimLock: { x: number; y: number; until: number; id?: number } | null = null;
+/** Where a tap aims until its shot (and burst) has left: it follows the tapped unit (`id`, a creep
+ *  when `creep`), and lets go TUNE.aim.releaseSec after the burst instead of holding a fixed point. */
+let aimLock: { x: number; y: number; until: number; id?: number; creep?: boolean; slot?: Slot; ammo?: number; fired?: boolean } | null = null;
+
+/** Where unit `id` is now (a vehicle, or a creep when `creep`), or undefined once it is gone. */
+function unitAt(snap: Snapshot | null, id: number, creep: boolean): { x: number; y: number } | undefined {
+  if (!snap) return undefined;
+  return creep ? snap.creeps.find((c) => c.id === id) : snap.vehicles.find((v) => v.id === id);
+}
 /** Your alternate weapon pick (0 standard, 1 the sidegrade), from the game state. */
 let myAlt = 0;
 /** The last drawn snapshot (for the test hook). */
@@ -473,11 +481,16 @@ function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, s
   const W = myWeapons(me)[slot];
   // Empty: a dry click and nothing queued (an empty pull used to fire later on its own).
   if (st.me.ammo[slot] < 1) { sfx.dry(); return; }
-  let at: { x: number; y: number } | null = null;
+  let at: { x: number; y: number; id?: number; creep?: boolean } | null = null;
   if (a.startsWith('fire:')) at = stickAim;
   else if (!unaimed(W)) at = autoTarget(me, W, st, snap, now) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
-  // A lock-on missile keeps the aim on the tapped aircraft until it locks and fires.
-  if (at) aimLock = W.lockSec > 0 && tapTarget ? { x: at.x, y: at.y, until: now + (W.lockSec + 1) * 1000, id: tapTarget } : { x: at.x, y: at.y, until: now + 2000 };
+  // The aim follows the tapped unit until the shot has gone (a lock-on missile: until it locks and
+  // fires). It used to hold the unit's old spot for 2 s, so the turret (and a heli's whole body)
+  // swung toward empty ground as you drove past it, then snapped back.
+  if (at) aimLock = {
+    x: at.x, y: at.y, until: now + (W.lockSec > 0 ? W.lockSec + 1 : 2) * 1000,
+    id: at.id || undefined, creep: !!at.creep, slot, ammo: st.me.ammo[slot],
+  };
   source.trigger(slot);
 }
 
@@ -495,11 +508,24 @@ function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: n
       ax = meX + d.x * reach; ay = meY + d.y * reach;
       stickAim = { x: ax, y: ay, locked: false };
     } else if (aimLock && now < aimLock.until) {
-      const t = aimLock.id ? snap?.vehicles.find((v) => v.id === aimLock!.id) : undefined;
+      const t = aimLock.id ? unitAt(snap, aimLock.id, !!aimLock.creep) : undefined;
       if (t) { aimLock.x = t.x; aimLock.y = t.y; }
+      // Once the pip has left, keep the aim for the rest of the burst plus releaseSec, then let go.
+      if (!aimLock.fired && st && aimLock.slot !== undefined && aimLock.ammo !== undefined && st.me.ammo[aimLock.slot] <= aimLock.ammo - 0.5 && me) {
+        const W = myWeapons(me)[aimLock.slot];
+        aimLock.fired = true;
+        aimLock.until = Math.min(aimLock.until, now + ((W.burst - 1) * W.burstGap + TUNE.aim.releaseSec) * 1000);
+      }
       ax = aimLock.x; ay = aimLock.y;
+    } else {
+      // Left stick only (owner, 9 Dec 2026): a ground vehicle's turret follows the outlined auto
+      // target, so a tap fires without the turret coming round; with no target it faces the way you
+      // drive. The heli faces where it flies (its whole body turns with the aim).
+      const tg = me && me.type !== 'heli' ? scene.currentTarget : null;
+      const t = tg ? unitAt(snap, tg.id, tg.creep) : undefined;
+      if (t) { ax = t.x; ay = t.y; }
+      else if (Math.hypot(mv.x, mv.y) > 0.1) { ax = meX + mv.x * 20; ay = meY + mv.y * 20; }
     }
-    else if (Math.hypot(mv.x, mv.y) > 0.1) { ax = meX + mv.x * 20; ay = meY + mv.y * 20; }
   } else if (intents.aimScreen) {
     const r = renderer.domElement.getBoundingClientRect();
     const g = scene.groundAt((intents.aimScreen.x / r.width) * 2 - 1, -(intents.aimScreen.y / r.height) * 2 + 1);
@@ -629,7 +655,7 @@ function buildingAt(id: number) {
     intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
-    own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y } : null; })(),
+    own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y, turret: v.turret, heading: v.heading } : null; })(),
     target: scene.currentTarget, hitMarks: hud.hitCount,
     perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };

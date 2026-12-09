@@ -1267,7 +1267,7 @@ export class WarScene {
   }
 
   setTarget(t: { x: number; y: number; id: number; creep: boolean } | null) { this.target = t; }
-  get currentTarget() { return this.target ? { id: this.target.id, creep: this.target.creep } : null; }
+  get currentTarget() { return this.target ? { id: this.target.id, creep: this.target.creep, x: this.target.x, y: this.target.y } : null; }
 
   /** Swaps the target vehicle's dark outline for the red one, and returns the last one to normal.
    *  Checked each frame, as a rebuilt vehicle comes back plain. */

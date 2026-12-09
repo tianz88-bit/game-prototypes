@@ -29,6 +29,8 @@ const STAND_IN: Record<Name, [string, number]> = { tank: ['#3f6fb0', 0.69], apc:
 
 const art = new Map<string, HTMLImageElement>();
 let loading = false;
+/** True once the manifest is read and every listed intro layer has loaded or failed. */
+let settled = false;
 
 /** Loads the intro layers listed in the packed art manifest (once). */
 function loadArt() {
@@ -37,15 +39,20 @@ function loadArt() {
   fetch('assets/manifest.json', { cache: 'no-cache' })
     .then((r) => (r.ok ? r.json() : []))
     .then((list: { path: string; hash?: string }[]) => {
+      let pending = 0;
+      const done = () => { if (--pending === 0) settled = true; };
       for (const e of Array.isArray(list) ? list : []) {
         const m = /^loose\/intro-([a-z]+)\.(png|webp)$/.exec(e.path);
         if (!m) continue;
+        pending++;
         const img = new Image();
-        img.onload = () => art.set(m[1], img);
+        img.onload = () => { art.set(m[1], img); done(); };
+        img.onerror = done;
         img.src = `assets/${e.path}${e.hash ? `?v=${e.hash.slice(0, 10)}` : ''}`;
       }
+      if (pending === 0) settled = true;
     })
-    .catch(() => { /* placeholders stay */ });
+    .catch(() => { settled = true; /* placeholders stay */ });
 }
 
 /** How many intro layers have loaded (tests read it). */
@@ -60,6 +67,9 @@ export class ConvoyIntro {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 10);
   private t = 0;
+  /** Seconds spent waiting for the art before the convoy starts (it holds on black meanwhile). */
+  private wait = 0;
+  private started = false;
   private outT: number | null = null;
   private done = false;
   private portrait = false;
@@ -97,6 +107,15 @@ export class ConvoyIntro {
   update(dt: number) {
     if (this.done) return;
     const I = TUNE.intro;
+    // Hold on black until every layer has arrived, so a slow phone connection never plays the
+    // convoy as half placeholder boxes. If the art is still missing after artWaitSec the intro
+    // is dropped and the game starts. With no art listed at all, the placeholders play.
+    if (!this.started) {
+      this.wait += dt;
+      if (settled) this.started = true;
+      else if (this.wait >= I.artWaitSec) { this.done = true; return; }
+      if (this.outT === null) return;
+    }
     this.t += dt;
     if (this.outT === null && this.t >= I.growSec + I.logoSec + I.holdSec) this.outT = 0;
     if (this.outT !== null) { this.outT += dt; if (this.outT >= I.fadeSec) this.done = true; }
@@ -220,6 +239,7 @@ export class ConvoyIntro {
     const logo = after < 0 ? 0 : Math.min(1, after / I.logoSec);
     const logoHit = after < I.logoSec ? 0 : Math.max(0, 1 - (after - I.logoSec) / 0.3) * 0.7;
     const cutIn = Math.max(0, 1 - this.t / 0.25);
+    if (!this.started) return { logo: 0, flash: 0, black: 1, bars: 1, logoY: 0.37, backdrop: () => {} };
     const black = this.outT === null ? cutIn : Math.min(1, this.outT / I.fadeSec);
     return { logo, flash: logoHit, black, bars: 1, logoY: 0.37, backdrop: (c, W, H) => this.paint(c, W, H) };
   }
