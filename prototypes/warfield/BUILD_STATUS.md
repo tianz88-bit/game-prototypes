@@ -1,4 +1,11 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: "try the 2D", and yes to codex's track and ripple): a 2D convoy title
+intro is now the default, on trial. Codex's painted boulevard with the tank, APC, AA and heli as
+separate layers grow from 60% to full size about the vanishing point over 3.6 s, with contact
+shadows, heli drift, smoke columns and dust, then the WARFIELD logo lands and the game fades in.
+`?intro=3d` plays the 3D snap-and-freeze intro instead (kept for comparison); `?intro=0` skips
+both. Rail lines now use codex's track texture (PR #758) and the water codex's ripple tile.
+
 Latest (9 Dec 2026, owner requests): snap-freeze title intro, roof equipment masks, and more
 detailed parked vehicles. The intro is now a 0.5 s snap entry of the tank, APC, AA and heli into
 a frozen dynamic pose (explosion, smoke columns, muzzle blast, rocket trails, debris and sparks),
@@ -183,6 +190,17 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- 2D convoy intro (src/render/intro2d.ts, `ConvoyIntro`, same interface as `TitleIntro`): loads
+  loose/intro-boulevard.webp and loose/intro-{tank,apc,aa,heli}.png from the art manifest and
+  paints them into the HUD canvas through a new `TitleOverlay.backdrop` hook, under the logo.
+  Codex's layout (bottom-centre x, y and width as screen fractions); portrait phones use wider
+  flankers and a tank about a third of the screen wide. The boulevard covers the screen keeping
+  its vanishing point (.5, .61) and pushes in 6%. Logo at 0.37 of the height (`TitleOverlay.logoY`).
+  Flat coloured stand-ins draw when the art is missing. Test hook: `introT`.
+- Rail track (src/render/railtrack.ts): rail-stripe pairs 1.4 m apart and rows of sleepers in the
+  map decor become one 3.2 m textured strip per track; those stripes are no longer drawn.
+- Water ripple (scene3d.ts water shader): two drifting samples of codex's tile, divided by its
+  average colour, multiply the existing banded water.
 - Intro rework (9 Dec 2026, src/render/intro.ts): four poses with yaw, roll and pitch on a pivot;
   entry eases (1-(1-p)^4) over `intro.entrySec` 0.5 s, then the world creeps at 2.5% speed while
   the camera drifts. Sprite effects with a soft puff texture and an additive glow: one explosion
@@ -840,6 +858,13 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- New tune key `intro.growSec` 3.6 (codex's timing for the 2D grow). It is longer than the 0.5 s
+  snap the owner asked for on the 3D intro; it is in the debug panel to try shorter.
+- The 2D intro is drawn in the HUD canvas (repo rule: UI in the canvas, no DOM); the WebGL view
+  behind it renders an empty black scene.
+- The 3D intro stays in the code behind `?intro=3d` until the owner picks one.
+- Codex's logo PNGs (ui-title-logo.png) are not on R2 yet (awaiting the owner's approval of codex's
+  title design), so the code-drawn logo is used.
 - `tune.json` intro keys: `driveSec` and `slowMo` are gone (the old slow-motion charge); the new
   keys are `entrySec` 0.5 (owner's "0.5 s"), `logoSec`, `holdSec` and `fadeSec`.
 - Equipment tint #8e989f: the first pick (#b4b8ba) was invisible on pale roofs; a red test proved
@@ -1003,8 +1028,9 @@ Brief history kept from the owner's notes:
 ## Open questions
 - BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
   from owner requests in chat (9 Dec 2026). BRIEF.md may need updating to record them.
-- Codex also delivered a train-track texture (tex-train-track.png) and a water ripple
-  (tex-water-ripple.png). Not wired in: only the roof textures were asked for. Wire them in?
+- 2D or 3D intro? The 2D convoy is the default on trial; the owner picks one and the other goes.
+- Codex's title design (52467b5d: logo PNGs, letterbox .065h, hold 1.4 s) awaits the owner's
+  approval before codex uploads it. BRIEF.md may need updating to record the chosen intro.
 - BRIEF.md does not mention a title screen, an intro animation or river banks; the owner asked for
   them in chat (8 Dec 2026). BRIEF.md may need updating to record them.
 - BRIEF.md does not mention diagonal streets or turned buildings; the owner's "1 a d 2" answer
@@ -1130,6 +1156,10 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- 2D intro on portrait phones: the landscape boulevard is cropped to its middle, so the shot is
+  mostly sky and road; the side buildings are cut off.
+- The test browser is too slow to catch the start of the grow (first shot at about 1.6 s in); the
+  layout at full size and the logo were checked, the motion itself only through the code.
 - Intro shots in the software renderer run slow (frames are capped at 0.1 s), so the 0.5 s entry
   was not seen at speed; only the frozen pose was checked. Not seen on hardware yet.
 - On a portrait phone the AA is partly hidden behind the tank's muzzle smoke in the freeze frame.
@@ -1230,6 +1260,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays a load on a phone and desktop: 2D convoy (default) against `?intro=3d`, and the new
+  track and water. Then pick an intro, and approve or change codex's title design.
+
 - Tian plays a load on a phone: the intro's snap and freeze, the roof equipment tint, and the
   parked vehicles from the play camera. Then decide on codex's train track and water ripple.
 

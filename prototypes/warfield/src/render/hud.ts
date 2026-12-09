@@ -22,7 +22,13 @@ import { shapePath } from './shapes';
 import { fill, hasUi, loadUiArt, nine, onUiArt, sprite, spriteAt, sweep, uiTexture, UI_SPEC, UI_TINT, type UiName } from './uiArt';
 
 /** The title intro's overlay state (intro.ts TitleIntro.overlay). */
-export interface TitleOverlay { logo: number; flash: number; black: number; bars: number }
+export interface TitleOverlay {
+  logo: number; flash: number; black: number; bars: number;
+  /** Logo centre height as a fraction of the screen (default: in the sky on portrait, mid-screen otherwise). */
+  logoY?: number;
+  /** Paints a 2D intro under the logo (logical pixels). */
+  backdrop?: (c: CanvasRenderingContext2D, W: number, H: number) => void;
+}
 /** The game fading in from black after the title intro. */
 const FADE_IN_MS = 450;
 
@@ -1500,6 +1506,7 @@ export class Hud {
     c.globalAlpha = 1;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, W, H);
+    o.backdrop?.(c, W, H);
     this.buttons = [{ r: { x: 0, y: 0, w: W, h: H }, a: 'intro:skip' }];
     this.panel = null;
     const bar = Math.round(H * 0.085 * o.bars);
@@ -1512,7 +1519,7 @@ export class Hud {
       const shake = o.flash * 6;
       c.save();
       // Portrait: the logo sits in the sky above the vehicles; landscape: across the middle.
-      c.translate(W / 2 + (Math.random() - 0.5) * shake, H * (H > W ? 0.27 : 0.44) + (Math.random() - 0.5) * shake);
+      c.translate(W / 2 + (Math.random() - 0.5) * shake, H * (o.logoY ?? (H > W ? 0.27 : 0.44)) + (Math.random() - 0.5) * shake);
       c.scale(back, back);
       c.globalAlpha = Math.min(1, e * 1.6);
       // A dark band behind the logo keeps it readable over the vehicles.

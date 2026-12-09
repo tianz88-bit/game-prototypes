@@ -453,6 +453,7 @@
     "lockCos": 0.8
   },
   "intro": {
+    "growSec": 3.6,
     "entrySec": 0.5,
     "logoSec": 0.3,
     "holdSec": 2.2,
