@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-09 claude turrets lead their target; Lawless gang grows with the top pilot's level
+DID: Owner 9 Dec ("turrets seem too weak especially on evolution ships"; "maybe the accuracy of the turrets is a problem"; "the gang should scale from 2 to 3 to 4 based on highest player level, even if he chooses not to evolve"; picked levels 8/12/16). Drones and evolution-ship CIWS now aim where the target will be (its current velocity and the shot's flight time) instead of where it is. Headless hit rate against ships only (no rocks): drones 17% to 56%, CIWS 43% to 86%. No damage numbers changed. Lawless gang: 2 bots hunt the top pilot from level 8, 3 from level 12, 4 (every bot) from level 16, evolved or not; tune.json botThreat.gangSize and gangThreat are replaced by gangLevels [8, 12, 16] (old live records gain it on upgrade). Flank slots spread by the current gang size.
+FILES: sim/world.ts, sim/bots.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-bot-threat.mjs, scripts/test-steroids-counterplay.mjs.
+SEAM: none; no protocol change.
+CROSS: none.
+FOR codex: nothing to draw.
+
 ## 2026-12-09 claude one gun hit downs a missile; Threats lesson made beatable
 DID: Owner 9 Dec ("mines don't detonate missiles and it's impossible to clear the tutorial with gun as the missile hits from behind"; "stick to 1 hit flat, but turrets will need 3 hits"). Rule: any main-gun bullet destroys any enemy missile (heavy too) in one hit, everywhere; drones (12 a hit, 3 hits) and CIWS keep chipping at missile hp; mines unchanged. Lesson 4: the missile now launches 900 away from the launcher's real side (was always 560 straight behind the nose, so turning round never helped and it arrived about 1.0 s after appearing, before a fresh mine could arm). Headless: a mine dropped up to 0.6 s after launch stops it, facing and firing within 0.6 s shoots it down, doing nothing still gets hit. Warning text: "Turn to face it and shoot, E drops a mine, or SHIFT to dash aside."; success text says one gun hit.
 FILES: sim/world.ts, src/tutorial/guide.ts, scripts/test-steroids-counterplay.mjs.
@@ -97,10 +104,3 @@ FILES: server/migrations/0003_errors_arena.sql, server/src/reports.ts (new), ser
 SEAM: new public routes POST/GET /errors and GET /arena/results; D1 migration 0003 (applied by the Worker deploy).
 CROSS: none. Gates pass; local server + D1: card shown once, a thrown error stored, lobby results drawn on phone.
 FOR codex: nothing.
-
-## 2026-12-06 claude dogfight QoL, shorter range, missile counterplay, phone fire modes
-DID: Owner 6 Dec. Range epoch 9 (shop.balanceVersion 9): bullet range 720 to 540 (weapon.bulletLifeSteps 18; assistRange 540), missile flight 3.5 to 2 s and lock range 900 to 700, Missile Cruiser heavy missile 7 to 4.5 s. Counterplay: drone and CIWS shots deal turret/ciws.ordnanceDamage (12/9) to missiles and mines (3 drone hits stop a missile); a mine detonates when an enemy missile comes within trigger range and destroys enemy missiles in its blast. HUD: lead marker on the nearest enemy ahead in gun range, hit ticks and kill X, red edge arrows to enemies within 1600, red arcs toward hits on you, "+1 KILL · name", cyan ring on ships in drop-in protection, camera look-ahead. Phone FIRE modes in Settings > CONTROLS: HOLD (default), TOGGLE, AUTO (fires when aim help has a target; hold forces).
-FILES: tune.json, client.tune.json camera.* dogfight.*, sim/world.ts (ordnanceDamage, mine vs missile), sim/liveConfig.ts (epoch 9, ranges), src/scenes/flight.ts (noteCombat, drawDogfightAids, look-ahead, fire label), src/input/intents.ts (fireMode, latch, autoFireReady), src/save.ts, src/net/client.ts (landed carries target and point), src/scenes/menu.ts, scripts/test-steroids-counterplay.mjs.
-SEAM: NetFx landed gains id/x/y. New clientTune camera and dogfight groups.
-CROSS: none beyond flight.ts. Respawn protection already blocks firing (drop-in arrival), so "drops when you fire" needed no rule change; only the ring is new.
-FOR codex: dogfight aids are plain lines/text in drawDogfightAids; art polish welcome. Your VFX branch will need a merge in flight.ts around the fx loop.
