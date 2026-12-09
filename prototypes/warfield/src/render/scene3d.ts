@@ -180,7 +180,7 @@ export class WarScene {
   private readonly tracerBatches = [roundMesh('rifle'), roundMesh('javelin')].map(
     mesh => new THREE.InstancedMesh(mesh.geometry, mesh.material, 400));
   private readonly tracerTransform = new THREE.Object3D();
-  private pointMarks: { ring: THREE.Mesh; fill: THREE.Mesh; flag: THREE.Mesh; owner: number; badge: THREE.Sprite; tex: THREE.CanvasTexture; cv: HTMLCanvasElement; key: string; name: string }[] = [];
+  private pointMarks: { ring: THREE.Mesh; pulse: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; capturedAt: number; fill: THREE.Mesh; flag: THREE.Mesh; owner: number; badge: THREE.Sprite; tex: THREE.CanvasTexture; cv: HTMLCanvasElement; key: string; name: string }[] = [];
   private readonly barGeo = new THREE.PlaneGeometry(1, 1);
   private readonly barBg = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
   private readonly barMats = new Map<string, THREE.MeshBasicMaterial>();
@@ -618,8 +618,12 @@ export class WarScene {
       badge.position.set(p.x, 7.5, p.y);
       badge.scale.setScalar(BADGE);
       badge.renderOrder = 32;
-      group.add(ring, fill, base, flag, badge);
-      this.pointMarks.push({ ring, fill, flag, owner: -1, badge, tex, cv, key: '', name: p.name });
+      const pulse = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48),
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      pulse.rotation.x = -Math.PI / 2;
+      pulse.visible = false;
+      group.add(ring, fill, base, flag, badge, pulse);
+      this.pointMarks.push({ ring, pulse, capturedAt: -Infinity, fill, flag, owner: -1, badge, tex, cv, key: '', name: p.name });
     }
     this.applyUiArt();
   }
@@ -1268,20 +1272,43 @@ export class WarScene {
         m.body.rotation.z = Math.sin(this.time * 30 + v.id) * 0.004 * Math.min(1, m.speed / 5);
       }
       if (near(v.x, v.y)) {
-        const back = air ? 0 : 2.6;
-        const bx = v.x - Math.cos(v.heading) * back, by = v.y - Math.sin(v.heading) * back;
-        // Track dust from moving ground vehicles; rotor wash under low helis.
-        m.dust -= dt;
-        if (m.speed > 3 && m.dust <= 0 && !air) {
-          m.dust = FX.treadDustSec;
-          this.fx.puff(bx, 0.6, by, (Math.random() - 0.5) * 1.5, 0.6, (Math.random() - 0.5) * 1.5, { col: '#b5ab98', life: 0.9, s0: 0.35, s1: 1.2, drag: 2, rise: 0.3 });
+        const dx = Math.cos(v.heading), dz = Math.sin(v.heading);
+        const bx = v.x - dx * 2.2, bz = v.y - dz * 2.2;
+        const height = air ? (stats('heli').altitude ?? 14) + m.body.position.y * UNIT_SCALE : 1.6;
+        const random = THREE.MathUtils.randFloat;
+        if (air) {
+          // Expanding low wisps beneath a hovering aircraft; thin them as the rotor climbs.
+          const strength = THREE.MathUtils.clamp(1 - height / 24, 0, 1);
+          m.dust -= dt;
+          if (m.dust <= 0 && strength > 0.02) {
+            m.dust = random(0.10, 0.16) / (strength * this.fx.budget);
+            const angle = random(0, Math.PI * 2), x = Math.cos(angle), z = Math.sin(angle);
+            this.fx.puff(v.x + x * 2.8, 0.25, v.y + z * 2.8, x * 7, 0.15, z * 7,
+              { col: '#b2aa9d', life: 0.8, s0: 0.35, s1: 1 + strength, heightScale: 0.23, drag: 1, rise: 0.1 });
+          }
+        } else if (moved > 0 && moved < 8) {
+          m.dust -= moved;
+          if (m.dust <= 0) {
+            const wheeled = m.type === 'apc';
+            m.dust = random(1.7, 2.6) / this.fx.budget;
+            for (const side of [-1, 1]) {
+              const offset = side * (wheeled ? 1.1 : 1.5);
+              this.fx.puff(bx - dz * offset, 0.28, bz + dx * offset, -dx - dz * side, 0.3, -dz + dx * side,
+                { col: '#b5aa99', life: random(0.48, 0.85), s0: 0.25, s1: wheeled ? 0.7 : random(0.95, 1.35), heightScale: 0.45 });
+            }
+            if (Math.random() < this.fx.budget * 0.6) this.fx.puff(bx, 0.3, bz, -dx * 2.5, 1.4, -dz * 2.5,
+              { col: '#8e8476', life: 0.32, s0: 0.16, s1: 0.09, rise: -5 });
+          }
         }
-        // Damaged vehicles smoke; badly damaged ones burn.
         m.smoke -= dt;
-        if (v.hp < FX.smokeBelowHp && m.smoke <= 0) {
-          m.smoke = 0.12;
-          const h = air ? (stats('heli').altitude ?? 14) : 2.2;
-          this.fx.puff(v.x, h, v.y, 0, 2.5, 0, { col: v.hp < 0.2 ? '#2e2a28' : '#57524d', life: 1.4, s0: 0.4, s1: 1.6, drag: 1, rise: 1.5, heat: v.hp < 0.2 ? 0.8 : 0 });
+        if (hp > 0 && hp < FX.smokeBelowHp && m.smoke <= 0) {
+          const critical = hp < 0.2;
+          m.smoke = (critical ? random(0.10, 0.17) : random(0.32, 0.52)) / this.fx.budget;
+          const ventX = bx - dz * 0.55, ventZ = bz + dx * 0.55;
+          this.fx.puff(ventX, height, ventZ, random(0.2, 0.8), random(1.6, 2.5), random(-0.4, 0.4),
+            { col: critical ? '#423e40' : '#79736c', life: critical ? 1.35 : 0.9, s0: 0.27, s1: critical ? 1.3 : 0.75, rise: 1.2 });
+          if (critical) this.fx.puff(ventX, height, ventZ, 0, 0.8, 0,
+            { col: '#b85d33', heat: random(0.5, 0.95), life: 0.2, s0: random(0.34, 0.55), s1: 0.16 });
         }
         if (!air) {
           this.flattenTrees(v.x, v.y, v.heading);
@@ -1357,12 +1384,26 @@ export class WarScene {
       if (!r) continue;
       const owner = ps.owner ? SIDE_COL[ps.owner] : NEUTRAL;
       (r.ring.material as THREE.MeshBasicMaterial).color.set(ps.contested && Math.sin(this.time * 10) > 0 ? '#ffe14d' : owner);
-      if (r.owner !== ps.owner) { (r.flag.material as THREE.MeshToonMaterial).color.set(ps.owner ? TEAM[ps.owner].body : NEUTRAL); r.owner = ps.owner; }
+      if (r.owner !== ps.owner) {
+        r.capturedAt = r.owner >= 0 && ps.owner ? this.time : -Infinity;
+        r.pulse.material.color.set(owner);
+        (r.flag.material as THREE.MeshToonMaterial).color.set(ps.owner ? TEAM[ps.owner].body : NEUTRAL);
+        r.owner = ps.owner;
+      }
       const lean: Side | 0 = ps.progress < 0 ? 1 : ps.progress > 0 ? 2 : 0;
       (r.fill.material as THREE.MeshBasicMaterial).color.set(lean ? SIDE_COL[lean] : NEUTRAL);
       r.fill.scale.setScalar(Math.max(0.02, Math.abs(ps.progress)));
       r.flag.position.y = 2.2 + Math.abs(ps.progress) * 7;
       r.flag.rotation.y = Math.sin(this.time * 2.3 + i) * 0.25;
+      const elapsed = this.time - r.capturedAt;
+      r.pulse.visible = elapsed < 0.95;
+      if (r.pulse.visible) {
+        const ground = elapsed < 0.48;
+        const u = ground ? elapsed / 0.48 : (elapsed - 0.48) / 0.47;
+        r.pulse.position.set(r.ring.position.x, ground ? 0.32 : 0.45 + u * r.flag.position.y, r.ring.position.z);
+        r.pulse.scale.setScalar(ground ? TUNE.capture.radius * (0.70 + u * 0.38) : 1.8 - u * 0.6);
+        r.pulse.material.opacity = 0.85 * (1 - u * u);
+      }
       const key = `${ps.owner}`;
       if (key !== r.key) { r.key = key; this.paintBadge(r.cv, r.name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#d8d8d8'); r.tex.needsUpdate = true; }
       r.badge.scale.setScalar(BADGE * (ps.contested ? 1 + 0.1 * (0.5 + 0.5 * Math.sin(this.time * Math.PI * 3)) : 1));

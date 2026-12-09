@@ -41,6 +41,7 @@ export interface PuffOpts {
   life: number;
   s0: number;
   s1: number;
+  heightScale?: number;
   heat?: number;
   drag?: number;
   rise?: number;
@@ -74,6 +75,7 @@ export class Fx {
   private age = new Float32Array(MAX_PUFFS); private life = new Float32Array(MAX_PUFFS);
   private s0 = new Float32Array(MAX_PUFFS); private s1 = new Float32Array(MAX_PUFFS);
   private heat = new Float32Array(MAX_PUFFS); private drag = new Float32Array(MAX_PUFFS); private rise = new Float32Array(MAX_PUFFS);
+  private heightScale = new Float32Array(MAX_PUFFS);
   private seed = new Float32Array(MAX_PUFFS);
   private cr = new Float32Array(MAX_PUFFS); private cg = new Float32Array(MAX_PUFFS); private cb = new Float32Array(MAX_PUFFS);
   /** Fraction of the puff budget in use, scaled down on low quality. */
@@ -126,6 +128,7 @@ export class Fx {
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
     this.age[i] = 0; this.life[i] = o.life; this.s0[i] = o.s0; this.s1[i] = o.s1;
     this.heat[i] = o.heat ?? 0; this.drag[i] = o.drag ?? 2; this.rise[i] = o.rise ?? 0.6;
+    this.heightScale[i] = o.heightScale ?? 1;
     this.seed[i] = Math.random() * 50;
     this.c.set(o.col);
     this.cr[i] = this.c.r; this.cg[i] = this.c.g; this.cb[i] = this.c.b;
@@ -215,6 +218,7 @@ export class Fx {
       const damp = Math.exp(-this.drag[i] * dt);
       const vx = this.vx[i] * damp, vz = this.vz[i] * damp, vy = this.vy[i] * damp + this.rise[i] * dt;
       if (w !== i) {
+        this.heightScale[w] = this.heightScale[i];
         this.s0[w] = this.s0[i]; this.s1[w] = this.s1[i]; this.life[w] = this.life[i];
         this.heat[w] = this.heat[i]; this.drag[w] = this.drag[i]; this.rise[w] = this.rise[i]; this.seed[w] = this.seed[i];
         this.cr[w] = this.cr[i]; this.cg[w] = this.cg[i]; this.cb[w] = this.cb[i];
@@ -224,7 +228,7 @@ export class Fx {
       this.px[w] = this.px[i] + vx * dt; this.py[w] = Math.max(0.2, this.py[i] + vy * dt); this.pz[w] = this.pz[i] + vz * dt;
       const t = age / this.life[w];
       const sc = this.s0[w] + (this.s1[w] - this.s0[w]) * (1 - Math.pow(1 - t, 3));
-      this.m.makeScale(sc, sc, sc).setPosition(this.px[w], this.py[w], this.pz[w]);
+      this.m.makeScale(sc, sc * this.heightScale[w], sc).setPosition(this.px[w], this.py[w], this.pz[w]);
       this.puffs.setMatrixAt(w, this.m);
       col[w * 3] = this.cr[w]; col[w * 3 + 1] = this.cg[w]; col[w * 3 + 2] = this.cb[w];
       prm[w * 3] = Math.max(0, (t - 0.35) / 0.65) * 1.02;
