@@ -31,7 +31,12 @@
     "rubbleCover": 0.5,
     "javelinDamage": 500,
     "javelinReloadSec": 3.5,
-    "crushMinSpeed": 1.5
+    "crushMinSpeed": 1.5,
+    "aimHoldSec": 1.2,
+    "rifleKickSec": 0.14,
+    "kneelSec": 1.3,
+    "javelinFlightSec": 0.75,
+    "javelinApex": 14
   },
   "vehicles": {
     "tank": {

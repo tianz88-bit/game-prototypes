@@ -1,4 +1,10 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: hits that "puncture" with no damage; infantry attack animations):
+shots now hit the drawn hull, not just the smaller movement circle (PR #760); a drawn round stops
+where the sim's shot ended instead of flying on through the target (PR #761); infantry shoulder
+their rifles to shoot and kneel with a launcher to fire a javelin, which pops up, climbs and dives
+onto the vehicle's roof (visual only, damage unchanged; javelins still never target air).
+
 Latest (9 Dec 2026, owner: "try the 2D", and yes to codex's track and ripple): a 2D convoy title
 intro is now the default, on trial. Codex's painted boulevard with the tank, APC, AA and heli as
 separate layers grow from 60% to full size about the vanishing point over 3.6 s, with contact
@@ -190,6 +196,21 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Hull hit boxes (sim/world.ts `segHull`): a shot tests each enemy vehicle's box along its
+  heading (`hullFront`, `hullBack`, `hullHalf` per vehicle in tune.json, measured from the models at
+  the 1.2 draw scale) as well as its movement circle, and takes the nearer hit. Movement collision
+  is unchanged. 4-seed bot war vs main: kills 487 -> 493, same rounds.
+- `boom` events carry the ending shot's id (`shot`); scene3d shortens that round's drawn flight to
+  the impact point. Optional field, no protocol bump.
+- Infantry poses (models.ts `creepModel(pose)`): carry, aim (rifle shouldered forward) and kneel
+  (body lowered, launcher tube on the right shoulder). Two extra instanced meshes with outlines.
+  scene3d matches each `tracer` event to the nearest same-side soldier and holds the pose
+  (`creeps.aimHoldSec`, `kneelSec`), with a recoil kick (`rifleKickSec`), a rifle flash and a
+  javelin back-blast puff.
+- Javelin top attack (scene3d `drawJavelin`): a cubic Bezier from the shoulder, up to
+  `creeps.javelinApex` (capped by range), down almost vertically onto the target's roof, following
+  the target vehicle as it moves; slow soft launch, then the motor and a smoke trail; flash and
+  debris on the roof. Flight time `creeps.javelinFlightSec`.
 - 2D convoy intro (src/render/intro2d.ts, `ConvoyIntro`, same interface as `TitleIntro`): loads
   loose/intro-boulevard.webp and loose/intro-{tank,apc,aa,heli}.png from the art manifest and
   paints them into the HUD canvas through a new `TitleOverlay.backdrop` hook, under the logo.
@@ -1026,6 +1047,10 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- BRIEF.md says nothing about infantry attack animations or the javelin's top attack; both came
+  from the owner in chat (9 Dec 2026). BRIEF.md may need updating to record them.
+- Should the javelin's damage land when the missile does? The sim still deals it on launch, so the
+  vehicle's health bar drops about 0.75 s before the visible strike.
 - BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
   from owner requests in chat (9 Dec 2026). BRIEF.md may need updating to record them.
 - 2D or 3D intro? The 2D convoy is the default on trial; the owner picks one and the other goes.
@@ -1156,6 +1181,13 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Online, vehicles are drawn 110 ms in the past while hits are checked on the present, so a moving
+  target can still look up to 1-2 m off where the server hit it (left as is: lag compensation is a
+  bigger job).
+- The drawn-round stop was checked by a sim test and code review only; screenshots are too slow to
+  catch a shell mid-flight.
+- Kneel pose is a squashed standing model plus the tube; it reads from above as "launcher on the
+  shoulder" rather than a true kneel.
 - 2D intro on portrait phones: the landscape boulevard is cropped to its middle, so the shot is
   mostly sky and road; the side buildings are cut off.
 - The test browser is too slow to catch the start of the grow (first shot at about 1.6 s in); the
@@ -1260,6 +1292,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays: do shells now hit what they visibly cross and stop there? Watch infantry fire and
+  javelin dives; say whether the javelin damage should wait for the impact.
+
 - Tian plays a load on a phone and desktop: 2D convoy (default) against `?intro=3d`, and the new
   track and water. Then pick an intro, and approve or change codex's title design.
 
