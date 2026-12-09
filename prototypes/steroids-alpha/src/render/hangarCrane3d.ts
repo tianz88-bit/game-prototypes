@@ -183,7 +183,7 @@ export class HangarCrane3D {
 
   /** Current pose for checks: gripper height and whether the cassette is held. */
   state(): { held: boolean; z: number; open: number } {
-    return { held: this.cassettes.some(c => c.parent === this.gripper), z: this.gripper.position.z + 44 * this.s, open: this.claws[0]?.position.y ?? 0 };
+    return { held: this.cassettes.some(c => c.parent === this.gripper), z: this.gripper.position.z, open: this.claws[0]?.position.y ?? 0 };
   }
 
   private own<T extends { dispose(): void }>(o: T): T { this.owned.push(o); return o; }
@@ -624,7 +624,7 @@ export class HangarCrane3D {
     this.wrist.rotation.z = -(yaw + this.link2.rotation.z);
     // Gripper hangs below the wrist; the cable stretches between them.
     const wristZ = 44 * s;
-    this.gripper.position.z = z - gripHalf - wristZ;
+    this.gripper.position.z = z - gripHalf;
     this.cable.position.z = this.gripper.position.z + 5 * s;
     this.cable.scale.z = Math.max(.01, wristZ - (this.gripper.position.z + 5 * s));
     // Claws reach down the payload's sides: shorter for the shallow tray.
