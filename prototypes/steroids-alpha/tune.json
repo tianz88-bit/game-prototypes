@@ -230,8 +230,11 @@
     "missileChanceMax": 0.08,
     "dashChanceMax": 0.05,
     "peelBelow": 1,
-    "gangSize": 3,
-    "gangThreat": 0.8,
+    "gangLevels": [
+      8,
+      12,
+      16
+    ],
     "flankRange": 700,
     "flankRadius": 320,
     "spawnLevelShare": 0.5

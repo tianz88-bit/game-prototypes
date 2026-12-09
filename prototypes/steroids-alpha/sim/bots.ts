@@ -196,7 +196,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
     // A hunter still far off closes in on its own side of the prey (slots spread around it), so the
     // gang arrives from several directions instead of in a line.
     if (prey && enemy.d > T.flankRange) {
-      const side = Math.atan2(-seen.dy, -seen.dx) + ((huntSlot ?? 0) - (T.gangSize - 1) / 2) * ((Math.PI * 2) / Math.max(1, T.gangSize));
+      const side = Math.atan2(-seen.dy, -seen.dx) + ((huntSlot ?? 0) - (world.botThreat.gang - 1) / 2) * ((Math.PI * 2) / Math.max(1, world.botThreat.gang));
       input.aim = Math.atan2(seen.dy + Math.sin(side) * T.flankRadius, seen.dx + Math.cos(side) * T.flankRadius);
       input.thrust = 1;
       if (s.dashCd <= 0 && Math.abs(angleDelta(input.aim, s.heading)) < 0.3 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;

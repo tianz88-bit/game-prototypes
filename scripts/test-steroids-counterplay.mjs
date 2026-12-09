@@ -68,4 +68,13 @@ for (const heavy of [false, true]) {
   for (let i = 0; i < 3; i++) { w.stepShip(1, idle); w.step(); w.drain(); }
   assert.ok(w.ordnance.get(9004)?.hp === T.missile.hp - T.turret.ordnanceDamage, 'a drone hit only chips the missile');
 }
-console.log('PASS counterplay: bullet range 540, one gun hit downs a missile, aim help within range, drones shoot missiles down, mines detonate on incoming missiles and destroy them');
+// Drones lead a crossing ship (owner, 9 December 2026: they used to aim where it was, and missed).
+{
+  const w = world(); w.tune.ship.minSpeed = 0;
+  const a = ship(w, 1, 1000, 1000); Object.assign(a, { turrets: 1, speed: 0 });
+  const b = ship(w, 2, 1300, 900, Math.PI / 2); Object.assign(b, { speed: 250, travelHeading: Math.PI / 2 });
+  let hit = 0;
+  for (let i = 0; i < hz * 1.2; i++) { w.stepShip(1, idle); w.stepShip(2, { ...idle, thrust: 0 }); w.step(); hit += w.drain().hits.filter((h) => h.id === 2 && h.by === 1).length; }
+  assert.ok(hit >= 2, `a drone lands shots on a crossing ship (${hit})`);
+}
+console.log('PASS counterplay: bullet range 540, one gun hit downs a missile, drones lead moving targets, aim help within range, drones shoot missiles down, mines detonate on incoming missiles and destroy them');

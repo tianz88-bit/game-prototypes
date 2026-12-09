@@ -170,9 +170,10 @@ export class World {
    * Lawless bot threat (owner, 7 December 2026): set from the strongest human on the planet by
    * updateBotThreat; 0 leaves every bot on its ordinary (beatable) settings. level eases toward the
    * target (up over botThreat.riseSeconds, down over fadeSeconds); hunters maps the bots ganging up
-   * on an evolved top pilot to their flank slot.
+   * on the top pilot to their flank slot, and gang is how many may (owner, 9 December 2026: 2, 3 and 4
+   * bots from the top pilot's level at each botThreat.gangLevels step, evolved or not).
    */
-  readonly botThreat = { level: 0, topId: 0, topLevel: 0, hunters: new Map<number, number>() };
+  readonly botThreat = { level: 0, topId: 0, topLevel: 0, gang: 0, hunters: new Map<number, number>() };
 
   /** Lawless rooms call this every tick. Off (or with no live human) the threat fades to 0. */
   updateBotThreat(dt: number, on = true): void {
@@ -189,15 +190,19 @@ export class World {
     th.level = target > th.level ? Math.min(target, th.level + rate * dt) : Math.max(target, th.level - rate * dt);
     th.topId = top?.id ?? 0;
     th.topLevel = top?.level ?? 0;
-    // The gang: once the top pilot has evolved, the nearest bots (botThreat.gangSize) hunt it together.
-    if (!top || !top.evolved || th.level < T.gangThreat) { th.hunters.clear(); return; }
+    // The gang: from the first gangLevels step the nearest bots hunt the top pilot together, one more
+    // bot at each further step, whether or not it has evolved.
+    const steps = top ? T.gangLevels.filter((l) => top!.level >= l).length : 0;
+    th.gang = steps ? steps + 1 : 0;
+    if (!top || !th.gang) { th.hunters.clear(); return; }
     for (const id of [...th.hunters.keys()]) if (!this.ships.get(id) || (this.ships.get(id)!.hp <= 0)) th.hunters.delete(id);
+    for (const [id, slot] of [...th.hunters]) if (slot >= th.gang) th.hunters.delete(id);
     const W = this.tune.world.width, H = this.tune.world.height, t = top.s;
     const free = [...this.botIds].filter((id) => !th.hunters.has(id) && (this.ships.get(id)?.hp ?? 0) > 0)
       .map((id) => { const s = this.ships.get(id)!; return { id, d: Math.hypot(wrapDelta(s.x, t.x, W), wrapDelta(s.y, t.y, H)) }; })
       .sort((a, b) => a.d - b.d);
     for (const f of free) {
-      if (th.hunters.size >= T.gangSize) break;
+      if (th.hunters.size >= th.gang) break;
       const used = new Set(th.hunters.values());
       let slot = 0; while (used.has(slot)) slot++;
       th.hunters.set(f.id, slot);
@@ -825,18 +830,18 @@ export class World {
         const at = turretPosition(s, i, t),capital=isCapital(s.chassis),c=t.ciws,tt=capital?{...normal,range:c.range,turnRate:c.turnRate,fireIntervalSteps:Math.max(1,Math.round(c.intervalSeconds*t.net.tickHz)),bulletSpeed:c.speed,damage:c.damage}:normal;
         st.left[i]??=0;st.lock[i]??='';
         // Priority: incoming missiles, then ships, then mines, then asteroids; nearest within a class.
-        type Target = { dx: number; dy: number; d: number; prio: number;key:string };
+        type Target = { dx: number; dy: number; d: number; prio: number;key:string; vx: number; vy: number };
         let best = null as Target | null;
-        const consider = (x: number, y: number, r: number, prio: number,key:string): void => {
+        const consider = (x: number, y: number, r: number, prio: number,key:string, vx = 0, vy = 0): void => {
           if(capital&&st.left[i]>0&&st.lock[i]!==key)return;
           const dx = wrapDelta(x, at.x, W);
           const dy = wrapDelta(y, at.y, H);
           const d = Math.hypot(dx, dy);
           if (d - r > tt.range) return;
-          if (!best || prio > best.prio || (prio === best.prio && d < best.d)) best = { dx, dy, d, prio,key };
+          if (!best || prio > best.prio || (prio === best.prio && d < best.d)) best = { dx, dy, d, prio,key, vx, vy };
         };
-        for (const o of this.ordnance.values()) if (o.owner !== id) consider(o.x, o.y, 0, o.kind === 'missile' ? 3 : 1,'o'+o.id);
-        for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !this.allies(id, oid)) consider(o.x, o.y, 0, 2,'s'+oid);
+        for (const o of this.ordnance.values()) if (o.owner !== id) consider(o.x, o.y, 0, o.kind === 'missile' ? 3 : 1,'o'+o.id, Math.cos(o.heading) * o.speed, Math.sin(o.heading) * o.speed);
+        for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !this.allies(id, oid)) { const v = shipVelocity(o); consider(o.x, o.y, 0, 2,'s'+oid, v.vx, v.vy); }
         for (const a of this.asteroids.values()) {
           const p = pos.get(a.id);
           if (p) consider(p.x, p.y, asteroidRadius(a, t), 0,'a'+a.id);
@@ -844,7 +849,15 @@ export class World {
         const target = best as Target | null;
         if(capital&&!target&&st.left[i]>0){st.left[i]=0;st.lock[i]='';st.cd[i]=Math.ceil(c.pauseSeconds*t.net.tickHz);}
         if(capital&&target&&st.cd[i]===0&&st.left[i]===0){st.left[i]=c.shots;st.lock[i]=target.key;}
-        const want = target ? Math.atan2(target.dy, target.dx) : s.heading;
+        // Lead (owner, 9 December 2026: drones missed moving ships): aim where the target will be when the
+        // shot arrives, from its current velocity. Falls back to aiming straight at it if no intercept.
+        let want = s.heading;
+        if (target) {
+          const { dx, dy, vx, vy } = target, bs = tt.bulletSpeed;
+          const a = vx * vx + vy * vy - bs * bs, b = 2 * (dx * vx + dy * vy), c = dx * dx + dy * dy, disc = b * b - 4 * a * c;
+          const lead = a < 0 && disc >= 0 ? (-b - Math.sqrt(disc)) / (2 * a) : 0;
+          want = Math.atan2(dy + vy * Math.max(0, lead), dx + vx * Math.max(0, lead));
+        }
         const diff = angleDelta(want, st.angle[i]);
         const step = tt.turnRate * this.dt;
         st.angle[i] = angleDelta(st.angle[i] + Math.max(-step, Math.min(step, diff)), 0);
