@@ -62,6 +62,7 @@ export class WarRoom {
   private war(): World {
     if (!this.world) {
       const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined);
+      w.lagComp = true;
       w.onCampaign = (c) => void this.state.storage.put('campaign', c);
       w.botsOn = this.bots !== false;
       w.fillBots();
@@ -126,7 +127,13 @@ export class WarRoom {
     if (typeof data !== 'string' || data.length > 512 || !this.world) return;
     let m: Record<string, unknown>;
     try { m = JSON.parse(data); } catch { return; }
-    if (m.t === 'i') this.world.setInput(conn.player, parseInput(m));
+    if (m.t === 'i') {
+      // A movement command (seq q, optional trigger r) is applied once, in order; the client
+      // predicts its own vehicle by replaying the ones the server has not acknowledged yet.
+      const q = m.q;
+      if (typeof q === 'number' && Number.isInteger(q) && q >= 0) this.world.queueCmd(conn.player, parseInput(m), q, m.r === 0 ? 0 : m.r === 1 ? 1 : -1);
+      else this.world.setInput(conn.player, parseInput(m));
+    }
     else if (m.t === 'c') {
       // Unlocks live in the player's browser (no accounts, per BRIEF.md), so the server takes the
       // loadout as sent. Perks are sidegrades, so a forged unlock buys a trade-off, not an edge.

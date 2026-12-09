@@ -605,6 +605,7 @@ function buildingAt(id: number) {
     intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
+    own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y } : null; })(),
     perf: { ...perf }, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, puffs: scene.fx.puffCount, shadows: scene.qualityHigh,
   };
 };

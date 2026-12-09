@@ -335,6 +335,63 @@ function arena(seed = 21) {
   return { w, add };
 }
 
+test('online commands: each moves once, in order, and a client replay lands exactly where the server did', () => {
+  const { w, add } = arena();
+  const { p, v } = add(1, 'tank', 'wrench', 100, 96);
+  v.heading = 0; v.turret = 0;
+  const start = { x: v.x, y: v.y, heading: v.heading, turret: v.turret, speed: v.speed, vx: v.vx, vy: v.vy };
+  const cmds = [];
+  for (let i = 1; i <= 30; i++) cmds.push(parseInput({ mx: 1, my: Math.sin(i * 0.2) * 0.5, ax: 140, ay: 80 + i, f: 0, g: 0 }));
+  // Arrival jitter: none, one, or several per tick; the server must apply each exactly once.
+  const burst = [1, 0, 2, 1, 1, 0, 3, 1, 0, 2, 1, 1, 1, 0, 4, 1, 2, 1, 0, 1, 1, 1, 2, 1, 1, 1, 1];
+  let sent = 0;
+  for (const b of burst) {
+    for (let j = 0; j < b && sent < cmds.length; j++, sent++) w.queueCmd(p.id, cmds[sent], sent + 1);
+    w.step();
+  }
+  while (sent < cmds.length) { w.queueCmd(p.id, cmds[sent], sent + 1); sent++; w.step(); }
+  for (let i = 0; i < 4; i++) w.step();
+  assert.equal(p.ack, 30, 'all commands acknowledged');
+  // The client's copy: a fresh world (same map), the same start, the same commands.
+  const pw = new World(1);
+  const c = { ...v, ...start, st: loadoutStats('tank', 0, COMMANDER_KEYS.indexOf('wrench')) };
+  for (const cmd of cmds) pw.moveVehicle(c, cmd, 1 / w.hz);
+  assert.ok(Math.hypot(c.x - v.x, c.y - v.y) < 1e-6 && Math.abs(c.heading - v.heading) < 1e-9, `replay matches (${c.x.toFixed(3)},${c.y.toFixed(3)} vs ${v.x.toFixed(3)},${v.y.toFixed(3)})`);
+  assert.ok(Math.hypot(v.x - start.x, v.y - start.y) > 5, `it drove (${Math.hypot(v.x - start.x, v.y - start.y).toFixed(2)} m)`);
+  // The snapshot carries the ack and the exact own state.
+  const snap = decodeSnapshot(encodeSnapshot(w, p.id));
+  assert.equal(snap.me.ack, 30);
+  assert.ok(Math.abs(snap.me.own.x - v.x) < 1e-3 && Math.abs(snap.me.own.speed - v.speed) < 1e-4);
+});
+
+test('lag compensation: a human shot tests targets where they were 110 ms ago', () => {
+  const run = (rewind) => {
+    const { w, add } = arena();
+    w.lagComp = true;
+    add(1, 'tank', 'wrench', 100, 96);
+    const { v: b } = add(2, 'tank', 'wrench', 120, 96);
+    for (let i = 0; i < 4; i++) { b.x = 120; b.y = 96; b.heading = 0; w.step(); }
+    b.y = 106; w.step();
+    const hp = b.hp;
+    w.shots.push({ id: 999, side: 1, weapon: 'cannon', air: false, owner: 0, x: 114, y: 96, dx: 1, dy: 0, left: 30, dmg: 100, bmult: 1, airMult: 1, homing: 0, rewind });
+    w.step();
+    const boom = w.takeEvents().find((e) => e.k === 'boom' && e.shot === 999);
+    return { hit: b.hp < hp, boom };
+  };
+  const lc = run(TUNE.net.interpDelayMs / 1000 * TUNE.net.tickHz), now = run(undefined);
+  assert.ok(lc.hit && lc.boom?.lc === 1, 'rewound: hits where the target was');
+  assert.ok(!now.hit, 'not rewound: the target has moved on');
+  // Human shots are flagged for lag compensation, bots' are not.
+  const { w, add } = arena();
+  w.lagComp = true;
+  const { p, v } = add(1, 'tank', 'wrench', 100, 96);
+  for (let i = 0; i < 10; i++) w.step();
+  w.setInput(p.id, { mx: 0, my: 0, ax: v.x + 20, ay: v.y, fire: true, alt: false });
+  let flagged = false;
+  for (let i = 0; i < w.sec(3) && !flagged; i++) { w.step(); flagged = w.takeEvents().some((e) => e.k === 'shot' && e.lc === 1); }
+  assert.ok(flagged, 'a human shot is lag-compensated');
+});
+
 test('commanders: 8 to pick, passives change the vehicle', () => {
   assert.equal(COMMANDERS.length, 8);
   assert.equal(new Set(COMMANDERS.map((c) => c.name)).size, 8);

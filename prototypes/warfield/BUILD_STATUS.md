@@ -1,4 +1,9 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: "Do B and C"): online netcode. Your own vehicle now moves the moment
+you steer (client-side prediction with server reconciliation), and human shots are judged against
+where targets were on the shooter's screen (lag compensation, 110 ms), so a hit you see is a hit.
+Protocol v13 (server and client must both update).
+
 Latest (9 Dec 2026, owner: hits that "puncture" with no damage; infantry attack animations):
 shots now hit the drawn hull, not just the smaller movement circle (PR #760); a drawn round stops
 where the sim's shot ended instead of flying on through the target (PR #761); infantry shoulder
@@ -198,6 +203,24 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- Input commands (sim/world.ts `queueCmd`, `runCmds`): online clients send one numbered command
+  per client tick (20 Hz); the server applies each exactly once, in order (up to 3 per tick to
+  catch up, 8 queued at most), moving the vehicle by one tick per command; weapons still step per
+  server tick. `driveVehicle` split into `moveVehicle` (what the client predicts) and weapons.
+  Offline play and bots are unchanged.
+- Snapshots carry the last applied command (`me.ack`) and the own vehicle's exact movement state
+  (f32 x, y, heading, turret, speed, vx, vy).
+- Client prediction (src/net/predict.ts `Predictor`): a local World built from the same map (kept
+  in step with collapse events) runs `moveVehicle` for the own vehicle each client tick. On each
+  snapshot it resets to the server state at `ack` and replays the unacknowledged commands; any
+  remaining difference is blended out (`net.predictBlend`, new in tune.json). The own vehicle is
+  drawn from the prediction, interpolated between client ticks.
+- Lag compensation (`World.lagComp`, on in the server room only): positions of vehicles and
+  infantry are kept for the last 8 ticks; a human's shot tests targets `net.interpDelayMs` back,
+  interpolated. Those shots and their impacts carry `lc` and are drawn on arrival instead of
+  through the 110 ms interpolation delay, so the drawn round meets the target where the server
+  hit it.
+- Test hook `own` (own vehicle drawn position) in `window.__warfield()`.
 - Delayed javelin damage (sim/world.ts `javelins`): a launch queues the hit; it lands after
   `creeps.javelinFlightSec` (the same time the drawn missile flies) from the launch side, and only
   if the target still lives and is out of its yard. Online the health drop shows about 110 ms after
@@ -885,6 +908,12 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- Prediction replays commands rather than smoothing toward the server: the server moves a human
+  once per command (not per tick), so the client's replay lands exactly where the server did when
+  nothing else interferes (sim test checks this to 1e-6 m). Other vehicles, rams and collapses are
+  not predicted; they show as small blended corrections.
+- Lag compensation favours the shooter by a fixed `interpDelayMs` (the client's view delay
+  relative to event arrival), so no client-reported time is trusted.
 - New tune key `intro.growSec` 3.6 (codex's timing for the 2D grow). It is longer than the 0.5 s
   snap the owner asked for on the 3D intro; it is in the debug panel to try shorter.
 - The 2D intro is drawn in the HUD canvas (repo rule: UI in the canvas, no DOM); the WebGL view
@@ -1185,6 +1214,13 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- Other players see an online human vehicle move in small uneven steps when its commands arrive
+  bunched (several applied in one tick); the 110 ms interpolation hides most of it.
+- Lag compensation favours the shooter: a target that has just driven behind cover can still be
+  hit for about 0.1 s.
+- Measured in a slow headless browser with 300 ms added each way: own vehicle moves on screen after
+  about 0.24 s with prediction against about 2.8 s without (both inflated by the test browser's
+  ~10 fps). Not yet felt on a real phone over a real connection.
 - Online, vehicles are drawn 110 ms in the past while hits are checked on the present, so a moving
   target can still look up to 1-2 m off where the server hit it (left as is: lag compensation is a
   bigger job).
@@ -1296,6 +1332,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Turn the live server on and play an online room on a phone: does steering feel instant, do
+  corrections show as jumps, and do hits match what you see?
+
 - Tian plays: do shells now hit what they visibly cross and stop there? Watch infantry fire and
   javelin dives; check the health drop now lands with the javelin strike.
 
