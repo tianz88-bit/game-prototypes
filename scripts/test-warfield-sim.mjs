@@ -747,6 +747,23 @@ test('infantry: waves are squads of 4 that keep together; javelins hit ground ve
   assert.ok(four / one > 2.5 && four / one < 5, `four do about four times one (armour facing varies), no group bonus (${four.toFixed(0)} vs ${one.toFixed(0)})`);
 });
 
+test('infantry: a javelin\'s damage lands when the missile does, not at launch', () => {
+  const C = TUNE.creeps;
+  const { w, add } = arena();
+  w['waveIn'] = { 1: 1e9, 2: 1e9 };
+  const { v } = add(2, 'tank', 'wrench', 160, 40);
+  w.creeps.clear();
+  w.creeps.set(9000, { id: 9000, side: 1, x: 150, y: 40, hp: 1e9, heading: 0, reload: 1e9, goal: -1, think: 1e9, moving: false, squad: 1, jav: 0 });
+  const hp0 = v.hp, dt = 1 / w.hz;
+  w['stepCreeps'](dt);
+  assert.equal(w.javelins.length, 1, 'a javelin is in flight');
+  for (let t = 1; t < w.sec(C.javelinFlightSec) - 1; t++) { w['stepCreeps'](dt); v.x = 160; v.y = 40; }
+  assert.equal(v.hp, hp0, 'no damage while it flies');
+  for (let t = 0; t < 3; t++) w['stepCreeps'](dt);
+  assert.ok(v.hp < hp0 - C.javelinDamage * 0.4, `damage on impact (${hp0 - v.hp})`);
+  assert.equal(w.javelins.length, 0);
+});
+
 test('weapons: a trigger pulled while empty is ignored, not fired later when a pip refills', () => {
   const { w, add } = arena();
   const { p, v } = add(1, 'tank', 'wrench', 100, 96);

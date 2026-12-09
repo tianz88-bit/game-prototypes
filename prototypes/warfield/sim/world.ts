@@ -188,6 +188,8 @@ export class World {
   vehicles = new Map<number, Vehicle>();
   creeps = new Map<number, Creep>();
   shots: Shot[] = [];
+  /** Javelins in flight: the damage lands when the missile does (owner, 9 Dec 2026). */
+  javelins: { target: number; left: number; x: number; y: number }[] = [];
   mines: Mine[] = [];
   smokes: Smoke[] = [];
   players = new Map<number, Player>();
@@ -240,6 +242,7 @@ export class World {
     this.vehicles.clear();
     this.creeps.clear();
     this.shots = [];
+    this.javelins = [];
     this.mines = [];
     this.smokes = [];
     this.phase = 'battle';
@@ -1018,6 +1021,19 @@ export class World {
 
   private stepCreeps(dt: number) {
     const c = TUNE.creeps;
+    // Javelins land: the damage is dealt on impact, from the launch side, if the target still lives.
+    if (this.javelins.length) {
+      this.javelins = this.javelins.filter((j) => {
+        j.left -= dt;
+        if (j.left > 0) return true;
+        const v = this.vehicles.get(j.target);
+        if (v && !inYard(v.side, v.x)) {
+          const d = Math.hypot(v.x - j.x, v.y - j.y) || 1;
+          this.damageVehicle(v, c.javelinDamage, 0, (v.x - j.x) / d, (v.y - j.y) / d);
+        }
+        return false;
+      });
+    }
     const all = [...this.creeps.values()];
     // Squad centres and goals: a squad shares its first thinker's goal and closes up while moving.
     const sq = new Map<number, { x: number; y: number; n: number; goal: number }>();
@@ -1062,7 +1078,7 @@ export class World {
         if ('type' in tgt && tgt.type !== 'heli' && k.jav <= 0) {
           k.jav = c.javelinReloadSec * (0.85 + this.rng() * 0.3);
           this.events.push({ k: 'tracer', side: k.side, x0: k.x, y0: k.y, x1: tx, y1: ty, j: 1 });
-          this.damageVehicle(tgt, c.javelinDamage, 0, (tx - k.x) / best, (ty - k.y) / best);
+          this.javelins.push({ target: tgt.id, left: c.javelinFlightSec, x: k.x, y: k.y });
           continue;
         }
         if (k.reload <= 0) {
