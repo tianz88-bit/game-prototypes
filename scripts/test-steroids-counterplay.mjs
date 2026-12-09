@@ -49,4 +49,23 @@ assert.ok(T.turret.ordnanceDamage * 3 >= T.missile.hp, 'three drone hits stop a 
   assert.ok(gone, 'drones shoot the missile down');
   assert.ok(a.hp === S.hullCapacity(a, T) || true);
 }
-console.log('PASS counterplay: bullet range 540, aim help within range, drones shoot missiles down, mines detonate on incoming missiles and destroy them');
+// One main-gun hit downs a missile (owner, 9 December 2026), heavy or not; drone hits only chip at it.
+for (const heavy of [false, true]) {
+  const w = world();
+  const a = ship(w, 1, 1000, 1000);
+  ship(w, 2, 2500, 2500);
+  w.ordnance.set(9003, { id: 9003, kind: 'missile', heavy, owner: 2, x: 1200, y: 1000, heading: Math.PI, speed: 0, hp: T.missile.hp * 4, life: 200, armAt: 999999, target: 0, damage: T.missile.damage, blast: 0, turn: 0 });
+  w.bullets.push({ owner: 1, damage: 1, x: 1175, y: 1000, vx: 900, vy: 0, life: 5, aimed: true });
+  for (let i = 0; i < 3; i++) { w.stepShip(1, idle); w.step(); w.drain(); }
+  assert.ok(!w.ordnance.has(9003), `one gun hit downs a ${heavy ? 'heavy ' : ''}missile`);
+  void a;
+}
+{
+  const w = world();
+  ship(w, 1, 1000, 1000); ship(w, 2, 2500, 2500);
+  w.ordnance.set(9004, { id: 9004, kind: 'missile', heavy: false, owner: 2, x: 1200, y: 1000, heading: Math.PI, speed: 0, hp: T.missile.hp, life: 200, armAt: 999999, target: 0, damage: T.missile.damage, blast: 0, turn: 0 });
+  w.bullets.push({ owner: 1, damage: 16, x: 1175, y: 1000, vx: 900, vy: 0, life: 5, ordnanceDamage: T.turret.ordnanceDamage });
+  for (let i = 0; i < 3; i++) { w.stepShip(1, idle); w.step(); w.drain(); }
+  assert.ok(w.ordnance.get(9004)?.hp === T.missile.hp - T.turret.ordnanceDamage, 'a drone hit only chips the missile');
+}
+console.log('PASS counterplay: bullet range 540, one gun hit downs a missile, aim help within range, drones shoot missiles down, mines detonate on incoming missiles and destroy them');
