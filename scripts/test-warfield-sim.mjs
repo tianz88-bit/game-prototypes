@@ -46,6 +46,21 @@ test('shots hit the drawn hull box: nose, tail and corners outside the old circl
   assert.equal(segHull(-10, 5, 10, 5, 0, 0, 0, 3, 3, 2), -1);
 });
 
+test('a shot that hits sends its id with the boom, so the drawn round stops there', () => {
+  const w = new World(7);
+  w.fillBots();
+  const fired = new Set();
+  let matched = 0;
+  for (let i = 0; i < TUNE.net.tickHz * 60 && matched < 20; i++) {
+    w.step();
+    for (const e of w.takeEvents()) {
+      if (e.k === 'shot') fired.add(e.id);
+      if (e.k === 'boom' && e.shot !== undefined) { assert.ok(fired.has(e.shot), 'boom names a fired shot'); matched++; }
+    }
+  }
+  assert.ok(matched >= 20, `booms carry shot ids (${matched})`);
+});
+
 test('every front map: 5 points, all reachable by vehicles and infantry from both bases', () => {
   for (let front = 0; front <= 6; front++) {
     const w = new World(1, { front, tally: { 1: 0, 2: 0 }, number: 1 });
