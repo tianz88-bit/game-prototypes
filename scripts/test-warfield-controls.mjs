@@ -4,9 +4,9 @@
 // Desktop: WASD drives, mouse aims and fires, right click fires the alternate weapon, 1-4 and the HUD row pick the vehicle, Esc / the menu
 // button open the menu, its rows toggle sound / graphics / help and persist, clicks on an open menu
 // never fire, the debug self-destruct shows the death screen and a redeploy in the chosen vehicle.
-// Phone (touch): both sticks at once drive and fire on release, a tap fires at the nearest target,
-// letting go in the aim stick's centre (a hold, or a drag out and back) does not fire,
-// the alternate weapon button aims and fires, taps on the menu and ability buttons work.
+// Phone (touch): the drive stick and fire button work at once, a tap on the fire button shoots the
+// auto target, empty ground on the right and a drag out and back do not fire, the alternate weapon
+// button aims and fires, taps on the menu and ability buttons work.
 // Fails on any console error. Saves screenshots of the menu, help, death and phone views.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -276,6 +276,11 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const cdp = await ctx.newCDPSession(page);
   // `timestamp` (s) sets the event time: this headless browser can take a second between two
   // events, so a quick tap gives its own times rather than reading as a long hold.
+  // Touch pads on small screens (hud.ts touchPads): fire radius 38 at (W - 56, H - 134); the
+  // alternate weapon at 196 degrees and the commander ability at 258 degrees around it.
+  const fireX = W - 56, fireY = H - 134;
+  const pad = (r, deg, gap) => [fireX + Math.cos(deg * Math.PI / 180) * (38 + r + gap), fireY + Math.sin(deg * Math.PI / 180) * (38 + r + gap)];
+  const [altX, altY] = pad(28, 196, 16), [abX, abY] = pad(26, 258, 22);
   const touch = (type, pts, timestamp) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })), ...(timestamp ? { timestamp } : {}) });
 
   await check('phone defaults to low graphics', async () => {
@@ -297,23 +302,23 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     return `moved ${moved.toFixed(0)} m, ${b.myShots - a.myShots} shots`;
   });
 
-  await check('a quick tap on the right half fires at the nearest target', async () => {
+  await check('a tap on the fire button fires at the auto target', async () => {
     const a = await waitFor(page, (x) => x.state.me.vehicle > 0 && x.state.me.ammo[0] >= 1, 'main ammo');
     const ts = Date.now() / 1000;
-    await touch('touchStart', [[300, 650, 30]], ts); await touch('touchEnd', [], ts + 0.08);
+    await touch('touchStart', [[fireX, fireY, 30]], ts); await touch('touchEnd', [], ts + 0.08);
     const b = await waitFor(page, (x) => x.myShots > a.myShots, 'a shot from the tap');
     return `${b.myShots - a.myShots} shots`;
   });
 
-  await check('letting go inside the aim stick centre does not fire (a hold, or a drag out and back)', async () => {
+  await check('empty ground on the right does not fire, nor a drag out and back into the fire button', async () => {
     await waitFor(page, (x) => x.state.me.vehicle > 0 && x.state.me.ammo[0] >= 1, 'main ammo');
     await page.waitForTimeout(2500); // let any earlier burst finish
     const a = await state(page);
     const ts = Date.now() / 1000;
-    await touch('touchStart', [[300, 650, 31]], ts); await touch('touchEnd', [], ts + 0.6);
-    await touch('touchStart', [[300, 650, 32]]);
-    for (let i = 1; i <= 6; i++) { await touch('touchMove', [[300, 650 - i * 8, 32]]); await page.waitForTimeout(25); }
-    await touch('touchMove', [[302, 648, 32]]);
+    await touch('touchStart', [[300, 500, 31]], ts); await touch('touchEnd', [], ts + 0.08);
+    await touch('touchStart', [[fireX, fireY, 32]]);
+    for (let i = 1; i <= 6; i++) { await touch('touchMove', [[fireX, fireY - i * 8, 32]]); await page.waitForTimeout(25); }
+    await touch('touchMove', [[fireX + 2, fireY - 2, 32]]);
     await touch('touchEnd', []);
     await page.waitForTimeout(2500);
     const b = await state(page);
@@ -323,8 +328,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   });
 
   await check('drag from the alternate weapon button, release to fire it', async () => {
-    // Small screens: radius 32 at (W - 54, min(H - 62, H / 2 + 84)).
-    const cx = W - 54, cy = Math.min(H - 62, H / 2 + 84);
+    const cx = altX, cy = altY;
     for (let k = 0; k < 3; k++) {
       const a = await waitFor(page, (x) => x.state.me.vehicle > 0 && x.state.me.ammo[1] >= 1, 'alternate ammo');
       await touch('touchStart', [[cx, cy, 40 + k]]);
@@ -350,10 +354,10 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   });
 
   await check('tap the ability button', async () => {
-    // Small screens: a round button, radius 30, on the left at (52, H / 2).
+    // Small screens: radius 26, above the fire button.
     for (let k = 0; k < 3; k++) {
       await waitFor(page, (x) => x.state.me.vehicle > 0, 'a vehicle for the ability tap');
-      await touch('touchStart', [[52, H / 2, 20 + k]]); await touch('touchEnd', []);
+      await touch('touchStart', [[abX, abY, 20 + k]]); await touch('touchEnd', []);
       await page.waitForTimeout(250);
       if ((await state(page)).state.me.abilityCd > 0) break;
     }

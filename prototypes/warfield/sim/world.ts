@@ -541,8 +541,9 @@ export class World {
         let dir = 1;
         if (Math.abs(wrapAngle(want - v.heading)) > 2.2) { want = wrapAngle(want + Math.PI); dir = -1; }
         v.heading = turnToward(v.heading, want, st.turnRate * dt);
-        const align = Math.cos(wrapAngle(want - v.heading));
-        target = dir * mag * spd * Math.max(0, align) * (dir < 0 ? 0.6 : 1);
+        // Keep turnCarry of the speed through a turn so the vehicle arcs instead of stopping to pivot.
+        const align = Math.cos(wrapAngle(want - v.heading)), carry = st.turnCarry ?? 0;
+        target = dir * mag * spd * (carry + (1 - carry) * Math.max(0, align)) * (dir < 0 ? 0.6 : 1);
       }
       // Rubble, spills and props: ground vehicles cross at rubbleSpeedMult (half speed).
       if (this.nav.slow('veh', v.x, v.y) || this.onObstacle(v.x, v.y, st.radius * 0.6)) target *= TUNE.buildings.rubbleSpeedMult;
@@ -801,6 +802,17 @@ export class World {
         if (v.side === m.side || v.type === 'heli') continue;
         if (Math.hypot(v.x - m.x, v.y - m.y) > M.triggerRadius + v.st.radius * 0.5) continue;
         this.damageVehicle(v, W.damage * W.vsGround, m.owner);
+        // The blast also hits other enemy ground vehicles (half) and infantry within the splash.
+        for (const o of [...this.vehicles.values()]) {
+          if (o === v || o.side === m.side || o.type === 'heli') continue;
+          const d = Math.hypot(o.x - m.x, o.y - m.y);
+          if (d < W.splash + o.st.radius) this.damageVehicle(o, W.damage * W.vsGround * 0.5, m.owner, (o.x - m.x) / (d || 1), (o.y - m.y) / (d || 1));
+        }
+        for (const c of [...this.creeps.values()]) {
+          if (c.side === m.side) continue;
+          const d = Math.hypot(c.x - m.x, c.y - m.y);
+          if (d < W.splash) this.damageCreep(c, W.damage * W.vsCreep * (1 - d / W.splash * 0.5), m.owner);
+        }
         this.events.push({ k: 'boom', x: m.x, y: m.y, size: W.splash, air: false });
         return false;
       }

@@ -1,7 +1,7 @@
 // Rules test for Warfield's shared simulation (prototypes/warfield/sim): the map and flow fields,
 // all 8 districts and every front's map, the campaign (territory shift, campaign win and reset),
 // a full bot war (rounds end on tickets, points change hands, buildings collapse and block lanes),
-// the counter triangle, human seats replacing bots, the snapshot wire format, destructible props
+// the counter triangle (off-role weapons only chip), human seats replacing bots, the snapshot wire format, destructible props
 // (crushed cars and fences, walls that stop vehicles, cover, lanes), perk / skin loadouts, and the
 // 8 commanders' actives and passives, and weapons: main and alternate per vehicle, ammo pips,
 // bursts and triggers, AT mines, armour facing, out-of-combat regeneration and point repair.
@@ -112,9 +112,16 @@ test('bots fill every seat per side; a human takes a bot seat', () => {
   assert.equal(count(h.side), TUNE.bots.vehiclesPerSide, 'a bot takes the seat back');
 });
 
-test('counter triangle: tank cannot hit helis, AA cannot hit ground, heli shreds tanks', () => {
-  assert.equal(weapon(stats('tank').main).vsAir, 0, 'the tank cannon cannot hit helis');
-  assert.equal(weapon(stats('aa').main).vsGround, 0, 'the AA gun cannot hurt vehicles on the ground');
+test('counter triangle: off-role weapons only chip, heli shreds tanks', () => {
+  // Every damaging weapon chips at its least effective state, but far below its intended role.
+  for (const [k, W] of Object.entries(TUNE.weapons)) {
+    if (!W.damage) continue;
+    const vs = [W.vsGround, W.vsAir, W.vsCreep];
+    for (const [i, x] of vs.entries()) if (!(k === 'mines' && i === 1)) assert.ok(x > 0, `${k} chips (${['vsGround', 'vsAir', 'vsCreep'][i]})`);
+    assert.ok(Math.min(...vs.filter((x) => x > 0)) <= Math.max(...vs) * 0.25, `${k} off-role is only a chip`);
+  }
+  assert.ok(weapon(stats('tank').main).vsAir < weapon(stats('tank').main).vsGround * 0.1, 'the tank cannon only chips helis');
+  assert.ok(weapon(stats('aa').main).vsGround < weapon(stats('aa').main).vsAir * 0.1, 'the AA gun only chips vehicles on the ground');
   // Sustained damage a second from both aimed weapons (mines are not aimed).
   const dps = (a, vs) => [0, 1].map((i) => weaponOf(stats(a), i)).filter((W) => !W.mine).reduce((n, W) => n + pipDamage(W, vs) / W.refillSec, 0);
   const ttk = (a, t) => stats(t).hp / dps(a, t === 'heli' ? 'vsAir' : 'vsGround');
@@ -724,7 +731,7 @@ test('vehicle weapons kill in Battlefield-like hit counts (direct hits, front / 
   const table = [
     ['cannon', 'tank', F, 5], ['cannon', 'tank', SIDE, 4], ['cannon', 'tank', R, 3], ['cannon', 'apc', F, 5],
     ['atm', 'tank', F, 4], ['atm', 'tank', SIDE, 3], ['atm', 'tank', R, 2],
-    ['mines', 'tank', SIDE, 4],
+    ['mines', 'tank', SIDE, 3],
     ['rockets', 'tank', F, 11], ['gunpod', 'tank', F, 30],
     ['autocannon', 'tank', F, 108], ['autocannon', 'heli', F, 18],
     ['hmg', 'heli', F, 62], ['aagun', 'heli', F, 25],
