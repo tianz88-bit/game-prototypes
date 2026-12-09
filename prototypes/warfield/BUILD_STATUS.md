@@ -1,4 +1,10 @@
 ## Current milestone
+Latest (9 Dec 2026, owner: "Implement the effects"): codex's four effects merged (PR #768,
+authored by codex): 2D intro convoy wakes, spinning rotor and rotor wash; capture-point pulse ring;
+rotor wash under helis; track/tyre wakes by distance moved; rear-vent smoke and fire on damaged
+vehicles. All new puffs scale with the existing Low/High effect budget. The 3D intro is kept in
+the code but unused (2D is the default; only ?intro=3d plays it).
+
 Latest (9 Dec 2026, owner: "framerate is choppy again, any more optimisation?"): perf pass, part 1.
 The sim now finds nearby buildings through a spatial grid (sim/grid.ts) instead of scanning all
 ~2,500 buildings and props for every infantry collision, sight line, shot, crush and cover check.
