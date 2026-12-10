@@ -1,4 +1,17 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: "add in the basic tutorial"): tutorial, PR 2 of 4.
+- Landing entry "Tutorial": a practice ground on the offline map (tank, no bots, no infantry
+  waves, tickets that never run out). Six steps, each worded for the device in use, moving on by
+  itself once done: drive out of the yard; tap-fire at an outlined still tank; aim by hand
+  (drag the fire button, or the mouse) at a still APC; fire the alternate weapon; use the
+  commander ability; capture the nearest point. Then "Training complete" with Play Conquest or
+  Main menu. A Skip button is always on the step card; nothing blocks play.
+- Practice targets are still enemy vehicles at 35% health that never respawn (`World.addDummy`,
+  `wavesOn`); in the tutorial they give no XP and do not count on the career.
+- New tests: scripts/test-warfield-landing.mjs (preview server: every landing page on phone,
+  landscape phone and desktop, war paused on the landing, Main menu returns) and
+  scripts/test-warfield-tutorial.mjs (dev server: all six steps with touch input).
+
 Latest (10 Dec 2026, owner: "add the missing menu elements like landing, game modes, dont jump
 straight to the game", a campaign page, a separate career page, how to play): landing menu, PR 1
 of 4 (then the tutorial, TDM private rooms with a lobby, and one test-and-fix round).

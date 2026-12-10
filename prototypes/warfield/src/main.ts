@@ -19,6 +19,8 @@ import { mountDebugPanel, type PerfStats } from './debug/panel';
 import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings, loadHinted, saveHinted } from './save';
 import { COMMANDER_COUNT, loadoutStats } from '../sim/commanders';
 import { careerFor, levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
+import { Tutorial } from './tutorial';
+import { newCampaign } from '../sim/campaign';
 import { sfx } from './audio/sfx';
 import type { GameSource, GameState, Snapshot, VVehicle } from './view';
 
@@ -80,7 +82,22 @@ let myShots = 0;
 /** Your vehicle as the game reports it (read by the tests). */
 let mine: { type: string; perk: number; skin: number; cmd: number; hp: number; heading: number } | null = null;
 
+/** The basic tutorial while it runs (its own practice ground, see tutorial.ts). */
+let tutorial: Tutorial | null = null;
+
+function startTutorial() {
+  source?.dispose();
+  const game = new LocalGame(Math.floor(Math.random() * 1e9), loadoutFor(progress, 'tank', commander), newCampaign(), () => {}, { tutorial: true });
+  source = game;
+  tutorial = new Tutorial(game);
+  if (import.meta.env.DEV) (window as unknown as { __warfieldWorld: unknown }).__warfieldWorld = game.world;
+  hud.status = '';
+  hud.startOpen = false;
+  setTyping(false);
+}
+
 function startOffline(note = '') {
+  tutorial = null;
   source?.dispose();
   // ?front=0..6 starts the offline war at that front (playtesting a district pair); it is not saved
   // until a round there ends.
@@ -254,7 +271,12 @@ function handleAction(a: string) {
       hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false;
       break;
     case 'help': hud.helpOpen = !hud.helpOpen; break;
-    case 'start:solo': hud.startOpen = false; setTyping(false); break;
+    case 'start:solo':
+      // From the tutorial (or its end screen): a fresh offline war.
+      if (tutorial || (source instanceof LocalGame && source.tutorial)) startOffline();
+      hud.startOpen = false; setTyping(false); break;
+    case 'start:tutorial': startTutorial(); break;
+    case 'tut:skip': case 'tut:menu': startOffline(); openLanding(); break;
     case 'start:war':
       hud.notify('Join the War opens once big battles run smoothly. Play Conquest or a private room for now.');
       break;
@@ -267,8 +289,9 @@ function handleAction(a: string) {
     case 'page:prev': hud.pageAt = Math.max(0, hud.pageAt - 1); break;
     case 'page:next': hud.pageAt++; break;
     case 'home':
-      // Pause menu: back to the landing. A room is left; the offline war is kept as it stands.
+      // Pause menu: back to the landing. A room or the tutorial is left; the offline war is kept.
       if (hud.room) { hud.room = ''; setRoomParam(''); startOffline(); }
+      else if (tutorial) startOffline();
       openLanding();
       break;
     case 'room:bots': hud.roomBots = !hud.roomBots; break;
@@ -507,7 +530,7 @@ function handleFire(a: string, me: VVehicle | undefined, st: GameState | null, s
   // Empty: a dry click and nothing queued (an empty pull used to fire later on its own).
   if (st.me.ammo[slot] < 1) { sfx.dry(); return; }
   let at: { x: number; y: number; id?: number; creep?: boolean } | null = null;
-  if (a.startsWith('fire:')) at = stickAim;
+  if (a.startsWith('fire:')) { at = stickAim; if (slot === 0) tutorial?.noteManual(); }
   else if (!unaimed(W)) at = autoTarget(me, W, st, snap, now) ?? { x: me.x + Math.cos(me.turret) * W.range * 0.6, y: me.y + Math.sin(me.turret) * W.range * 0.6 };
   // The aim follows the tapped unit until the shot has gone (a lock-on missile: until it locks and
   // fires). It used to hold the unit's old spot for 2 s, so the turret (and a heli's whole body)
@@ -627,8 +650,10 @@ function frame(t?: number) {
     if (e.k === 'boom' && e.shot !== undefined && myShotIds.delete(e.shot) && st && snap) noteHit(e, st.me.side, snap);
     hud.onEvent(e, st, snap);
     if (meInfo) sfx.event(e, meInfo, buildingAt);
-    if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
-    if (meInfo) tallyCareer(careerFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
+    tutorial?.onEvent(e);
+    // Practice targets in the tutorial give no XP and do not count on the career.
+    if (meInfo && !tutorial) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
+    if (meInfo && !tutorial) tallyCareer(careerFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
   const aiming = me && stickAim ? aimShape(me, myWeapons(me)[intents.aimSlot], intents.aimSlot, stickAim) : null;
@@ -652,6 +677,12 @@ function frame(t?: number) {
     renderer.render(view, eye);
   }
   hud.title = intro?.overlay() ?? null;
+  if (tutorial && st) {
+    // Desktop: every mouse shot is aimed by hand.
+    if (!intents.touch && intents.primary) tutorial.noteManual();
+    tutorial.update(st, me, map);
+  }
+  hud.tutorial = tutorial ? tutorial.prompt(intents.touch, map) : null;
   hud.draw(st, snap, map, (x, y, h) => scene.project(x, y, h), intents.touch, intents.touch ? null : intents.aimScreen);
   renderer.clearDepth();
   renderer.render(hud.scene, hud.camera);
@@ -686,7 +717,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
-    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, buttons: hud.buttonList, paused: source instanceof LocalGame && source.paused, simT: source instanceof LocalGame ? source.simTime : 0, room: hud.room, codeEntry: hud.codeEntry,
+    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, buttons: hud.buttonList, paused: source instanceof LocalGame && source.paused, tutorial: hud.tutorial, simT: source instanceof LocalGame ? source.simTime : 0, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
     own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y, turret: v.turret, heading: v.heading } : null; })(),
