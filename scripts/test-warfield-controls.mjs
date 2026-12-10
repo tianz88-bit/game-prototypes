@@ -120,23 +120,21 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(!(await state(page)).menuOpen, 'P closes it');
   });
 
-  // Menu rows (Resume, Loadout, Commander, Sound, Graphics, How to play) under the campaign map and
-  // level (58 px): panel h = 84 + 58 + 6 * 50 = 442, centred; rows start at y + 130, 50 apart, 40 tall.
-  const py = (H - 442) / 2;
-  const row = (i) => [W / 2, py + 130 + i * 50 + 20];
   await check('menu rows toggle sound and graphics, open help, and persist', async () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
-    await page.mouse.click(...row(3));
+    // Rows by name (hud buttons), not by position: the menu gains rows over time.
+    const at = async (a) => { const b = (await state(page)).buttons.find((x) => x.a === a); assert.ok(b, `menu row ${a}`); return [b.x, b.y]; };
+    await page.mouse.click(...(await at('sound')));
     await page.waitForTimeout(150);
     let s = await state(page);
     assert.equal(s.settings.sound, false, 'sound off');
-    await page.mouse.click(...row(4));
+    await page.mouse.click(...(await at('quality')));
     await page.waitForTimeout(250);
     s = await state(page);
     assert.equal(s.settings.quality, 'low');
     assert.equal(s.shadows, false, 'shadows off on low');
-    await page.mouse.click(...row(5));
+    await page.mouse.click(...(await at('help')));
     await page.waitForTimeout(150);
     assert.ok((await state(page)).helpOpen, 'help open');
     await shot(page, 'warfield-help.png');
@@ -158,7 +156,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   await check('death screen names the killer flow, picks a vehicle, redeploys in it', async () => {
     // Back to high graphics for the death screenshot and a draw-call reading.
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    await page.mouse.click(...row(4)); await page.waitForTimeout(250);
+    { const b = (await state(page)).buttons.find((x) => x.a === 'quality'); await page.mouse.click(b.x, b.y); } await page.waitForTimeout(250);
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
     const hi = await state(page);
     await page.getByText('Warfield tune').click(); // the debug pane starts collapsed

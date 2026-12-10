@@ -88,11 +88,30 @@ export function perkSummary(type: VehicleType, perk: number): string {
   return parts.join(', ');
 }
 
-export interface ProgressState { xp: number; loadouts: Record<VehicleType, { perk: number; skin: number; alt: number }> }
+/** Lifetime career numbers for the Career page (owner, 10 Dec 2026). */
+export interface CareerStats { kills: number; infantry: number; deaths: number; captures: number; rounds: number; wins: number }
+export const CAREER_KEYS: (keyof CareerStats)[] = ['kills', 'infantry', 'deaths', 'captures', 'rounds', 'wins'];
+
+export interface ProgressState { xp: number; loadouts: Record<VehicleType, { perk: number; skin: number; alt: number }>; stats: CareerStats }
 
 export function defaultProgress(): ProgressState {
   const lo = () => ({ perk: 0, skin: 0, alt: 0 });
-  return { xp: 0, loadouts: { tank: lo(), apc: lo(), heli: lo(), aa: lo() } };
+  return { xp: 0, loadouts: { tank: lo(), apc: lo(), heli: lo(), aa: lo() }, stats: { kills: 0, infantry: 0, deaths: 0, captures: 0, rounds: 0, wins: 0 } };
+}
+
+/** What one world event adds to your career numbers, or null. Same rules as the XP. */
+export function careerFor(e: WorldEvent, me: { player: number; side: Side }, pos: { x: number; y: number } | null, points: PointDef[] | null): keyof CareerStats | (keyof CareerStats)[] | null {
+  if (e.k === 'kill') {
+    if (e.killer === me.player && e.side !== me.side) return e.type === 'creep' ? 'infantry' : 'kills';
+    if (e.type !== 'creep' && e.victim === me.player) return 'deaths';
+    return null;
+  }
+  if (e.k === 'point' && e.owner === me.side && pos && points) {
+    const p = points[e.id];
+    return p && Math.hypot(p.x - pos.x, p.y - pos.y) <= TUNE.capture.radius + 2 ? 'captures' : null;
+  }
+  if (e.k === 'round') return e.winner === me.side ? ['rounds', 'wins'] : 'rounds';
+  return null;
 }
 
 /** Clean a stored progress blob: unknown or locked picks fall back to the standard loadout. */
@@ -101,6 +120,8 @@ export function parseProgress(raw: unknown): ProgressState {
   if (!raw || typeof raw !== 'object') return out;
   const r = raw as Record<string, unknown>;
   out.xp = typeof r.xp === 'number' && Number.isFinite(r.xp) && r.xp > 0 ? Math.floor(r.xp) : 0;
+  const st = (r.stats ?? {}) as Record<string, unknown>;
+  for (const k of CAREER_KEYS) { const v = Number(st[k]); if (Number.isFinite(v) && v > 0) out.stats[k] = Math.floor(v); }
   const level = levelOf(out.xp).level;
   const lo = (r.loadouts ?? {}) as Record<string, { perk?: unknown; skin?: unknown; alt?: unknown }>;
   for (const t of VEHICLE_TYPES) {

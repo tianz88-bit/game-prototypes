@@ -1,4 +1,24 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: "add the missing menu elements like landing, game modes, dont jump
+straight to the game", a campaign page, a separate career page, how to play): landing menu, PR 1
+of 4 (then the tutorial, TDM private rooms with a lobby, and one test-and-fix round).
+- Landing on every load, after the intro (?offline=1 still goes straight in, for tests): Join the
+  War (shown disabled, "coming soon": the persistent war waits until big battles run smoothly,
+  owner 10 Dec 2026), Conquest vs bots, Private room (disabled when the build has no server),
+  Campaign, Career, How to play, and Sound / Graphics toggles. The offline war is built behind it
+  and holds still (no sim time passes) until a mode is picked; the battle HUD is hidden under it.
+- Campaign page: the 8-district chain with owners, the two front districts, the next battle,
+  districts held and campaigns won; "Fight this battle" starts Conquest.
+- Career page: level, XP bar, lifetime numbers (vehicles destroyed, infantry, deaths, points
+  captured, rounds, rounds won; new `stats` in the save, same key, old saves read as zeros) and
+  the full unlock track, owned / next / locked, paged on short screens.
+- How to play page: controls for the device in use, the round, the vehicles, the modes (two
+  columns on a landscape phone).
+- Pause menu gains "Main menu" (leaves a room if in one).
+- Fix: a tap on an open panel used to go to a battle button drawn under it first (the pause menu's
+  bottom row over the fire button on a landscape phone). The topmost button now wins.
+- Controls test presses menu rows by name instead of fixed positions (test hook: `buttons`).
+
 Latest (9 Dec 2026, owner: turrets and the heli "randomly rotate and face the wrong side" when
 steering with the left stick only and tapping fire; the 2D intro "shows 3 boxes in a glitchy
 scene"): one PR, client only (no sim or protocol change).
@@ -1154,6 +1174,9 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- BRIEF.md says "no lobby, the war is already happening" and its success test is "fighting within
+  10 seconds of load"; the owner chose a full landing menu with Join the War disabled for now
+  (10 Dec 2026). BRIEF.md needs updating for the landing, the modes and the disabled persistent war.
 - Should the heli also face the auto target when only the left stick is used (it would fly
   sideways while facing the enemy)? Ground vehicles only for now. BRIEF.md may need updating to
   record the left-stick turret tracking.
