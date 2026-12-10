@@ -431,6 +431,8 @@ export class Hud {
     c.fillText(VERSION_STAMP, 4, 3);
     if (landing) {
       this.drawOverlay(st!, touch, small);
+      // Notices on a landing page sit along the bottom edge, clear of the title.
+      this.drawToasts(now, small, H - 30);
       this.drawPress(now);
       this.flush();
       return;
@@ -543,40 +545,7 @@ export class Hud {
     }
     this.alpha(1);
 
-    // Toasts: points changing hands, your kills.
-    // Toasts drop in, reflow smoothly and fade; level-ups pop in larger.
-    this.toasts = this.toasts.filter((t) => t.until > now);
-    const ty0 = H * (small ? 0.24 : 0.2);
-    let ty = ty0;
-    for (const t of this.toasts) {
-      if (now - t.born < 600 || t.until - now < 350 || Math.abs(t.y - ty) > 0.5) this.busy = true;
-      t.y = t.y < 0 ? ty : t.y + (ty - t.y) * follow(this.dt, 14);
-      const age = now - t.born, ain = easeOut(age / 220);
-      const k = t.big ? 0.6 + 0.4 * easeBack(age / 380) : 1;
-      c.save();
-      c.translate(mid, t.y - (1 - ain) * 12);
-      c.scale(k, k);
-      this.alpha(ain * clamp01((t.until - now) / 350));
-      if (!t.big && hasUi('toast')) {
-        c.font = '600 14px system-ui, sans-serif';
-        const w = c.measureText(t.text).width + 28;
-        nine(c, 'toast', -w / 2, -3, w, 22);
-      }
-      if (t.big) {
-        c.font = '600 16px system-ui, sans-serif';
-        const w = c.measureText(t.text).width + 28;
-        if (!nine(c, 'toast-big', -w / 2, -6, w, 30)) {
-          c.fillStyle = 'rgba(20,16,4,0.6)';
-          c.fillRect(-w / 2, -3, w, 24);
-        }
-        c.fillStyle = `rgba(255,225,77,${0.9 * (1 - clamp01(age / 600))})`;
-        c.fillRect(-w / 2, -3, w * easeOut(age / 400), 2);
-      }
-      this.label(0, 0, t.text, t.big ? 16 : 14, t.color, 'center');
-      c.restore();
-      this.alpha(1);
-      ty += t.big ? (hasUi('toast-big') ? 32 : 26) : hasUi('toast') ? 24 : 20;
-    }
+    this.drawToasts(now, small);
 
     // Bottom-centre: your health bar is drawn on the GPU layer (drawGpuMarks); its row anchors the widgets.
     if (meV) {
@@ -747,6 +716,45 @@ export class Hud {
 
   /** Set the alpha for what is drawn next, on top of the current layer's fade. */
   private alpha(a: number) { this.ctx.globalAlpha = this.ga * a; }
+
+  /** Toasts: points changing hands, your kills, notices (also over the landing pages). */
+  private drawToasts(now: number, small: boolean, y0?: number) {
+    const c = this.ctx, H = this.h, mid = this.w / 2;
+    // Toasts drop in, reflow smoothly and fade; level-ups pop in larger.
+    this.toasts = this.toasts.filter((t) => t.until > now);
+    // From the bottom (y0 given), a stack grows upward so every toast stays on screen.
+    const ty0 = y0 !== undefined ? y0 - (this.toasts.length - 1) * 24 : H * (small ? 0.24 : 0.2);
+    let ty = ty0;
+    for (const t of this.toasts) {
+      if (now - t.born < 600 || t.until - now < 350 || Math.abs(t.y - ty) > 0.5) this.busy = true;
+      t.y = t.y < 0 ? ty : t.y + (ty - t.y) * follow(this.dt, 14);
+      const age = now - t.born, ain = easeOut(age / 220);
+      const k = t.big ? 0.6 + 0.4 * easeBack(age / 380) : 1;
+      c.save();
+      c.translate(mid, t.y - (1 - ain) * 12);
+      c.scale(k, k);
+      this.alpha(ain * clamp01((t.until - now) / 350));
+      if (!t.big && hasUi('toast')) {
+        c.font = '600 14px system-ui, sans-serif';
+        const w = c.measureText(t.text).width + 28;
+        nine(c, 'toast', -w / 2, -3, w, 22);
+      }
+      if (t.big) {
+        c.font = '600 16px system-ui, sans-serif';
+        const w = c.measureText(t.text).width + 28;
+        if (!nine(c, 'toast-big', -w / 2, -6, w, 30)) {
+          c.fillStyle = 'rgba(20,16,4,0.6)';
+          c.fillRect(-w / 2, -3, w, 24);
+        }
+        c.fillStyle = `rgba(255,225,77,${0.9 * (1 - clamp01(age / 600))})`;
+        c.fillRect(-w / 2, -3, w * easeOut(age / 400), 2);
+      }
+      this.label(0, 0, t.text, t.big ? 16 : 14, t.color, 'center');
+      c.restore();
+      this.alpha(1);
+      ty += t.big ? (hasUi('toast-big') ? 32 : 26) : hasUi('toast') ? 24 : 20;
+    }
+  }
 
   /**
    * The open panel (menu, help, loadout, commander) scales and fades in over a light dim, and fades
