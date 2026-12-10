@@ -1050,5 +1050,45 @@ test('sidegrades: bots use every sidegrade in a bot war', () => {
   for (const k of ['smoke', 'squaddrop', 'aamissile', 'sam']) assert.ok(seen.has(k), `bots used ${k}`);
 });
 
+test('tdm: no waves or capture, squads cost no tickets, a death costs one ticket, the campaign stays put', () => {
+  const w = new World(7, newCampaign(), TUNE.net.tickHz, 'tdm');
+  w.fillBots();
+  const front = w.campaign.front;
+  assert.equal(w.tickets[1], TUNE.tdm.tickets);
+  assert.ok(w.points.every((p) => p.owner === 0), 'points start neutral');
+  let kills = 0, roundEv = null;
+  for (let i = 0; i < w.sec(240) && w.phase === 'battle'; i++) {
+    w.step();
+    for (const e of w.takeEvents()) { if (e.k === 'kill' && e.type !== 'creep') kills++; if (e.k === 'round') roundEv = e; }
+    for (const k of w.creeps.values()) assert.ok(k.pin >= 0, 'no infantry waves in TDM (only APC-dropped squads)');
+    assert.ok(w.points.every((p) => p.owner === 0 && p.progress === 0), 'points never change');
+  }
+  assert.ok(kills > 0, 'bots fight in TDM');
+  if (w.phase === 'battle') assert.equal(TUNE.tdm.tickets * 2 - w.tickets[1] - w.tickets[2], kills, 'one ticket per vehicle lost');
+  else assert.ok(roundEv && roundEv.taken === -1 && w.result === null);
+  assert.equal(w.campaign.front, front, 'the district war does not move');
+  // The clock: past timeSec, the side with more tickets wins; equal is a draw.
+  w.phase = 'battle'; w.tickets = { 1: 5, 2: 3 }; w.endsAt = w.tick + 1;
+  w.step(); w.step();
+  assert.equal(w.phase, 'over'); assert.equal(w.winner, 1);
+  const ev = w.takeEvents().find((e) => e.k === 'round');
+  assert.ok(ev && ev.winner === 1 && ev.taken === -1);
+  w.phase = 'battle'; w.tickets = { 1: 4, 2: 4 }; w.endsAt = w.tick;
+  w.step();
+  assert.equal(w.winner, 0, 'a level clock is a draw');
+  // The snapshot carries the mode and the clock.
+  const t = new World(8, newCampaign(), TUNE.net.tickHz, 'tdm');
+  const p = t.addPlayer('A', false);
+  for (let i = 0; i < 20; i++) t.step();
+  const snap = decodeSnapshot(encodeSnapshot(t, p.id));
+  assert.equal(snap.mode, 'tdm');
+  assert.ok(Math.abs(snap.timeLeft - t.timeLeft) < 0.11, `clock ${snap.timeLeft} vs ${t.timeLeft}`);
+  const c = new World(9);
+  const q = c.addPlayer('B', false);
+  c.step();
+  const cs = decodeSnapshot(encodeSnapshot(c, q.id));
+  assert.equal(cs.mode, 'conquest'); assert.equal(cs.timeLeft, 0);
+});
+
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }
 console.log('Warfield sim: all tests passed');

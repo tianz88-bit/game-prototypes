@@ -167,9 +167,11 @@ export type WorldEvent =
   | { k: 'bhit'; id: number; hp: number }
   | { k: 'collapse'; id: number; dir: number }
   | { k: 'point'; id: number; owner: 0 | Side }
-  | { k: 'round'; winner: Side; taken: number; campaignWon: boolean };
+  /** winner 0: a TDM draw. taken -1: no district changed hands (TDM). */
+  | { k: 'round'; winner: 0 | Side; taken: number; campaignWon: boolean };
 
 export type Phase = 'battle' | 'over';
+export type GameMode = 'conquest' | 'tdm';
 
 const TAU = Math.PI * 2;
 export const wrapAngle = (a: number): number => {
@@ -190,6 +192,12 @@ export class World {
   phase: Phase = 'battle';
   phaseUntil = 0;
   winner: 0 | Side = 0;
+  /** 'conquest': points, tickets, creep waves; the winner takes a district. 'tdm': vehicles only,
+   *  a death costs one ticket, the round ends at zero tickets or when the clock runs out, and the
+   *  campaign does not move. Takes effect at the next resetRound(). */
+  mode: GameMode = 'conquest';
+  /** TDM: the tick the round's clock runs out. */
+  endsAt = 0;
   round = 1;
   tickets: Record<Side, number> = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
   buildings: Building[] = [];
@@ -229,8 +237,9 @@ export class World {
    *  (faster, so your own vehicle answers the controls sooner). Fixed for the World's life. */
   readonly hz: number;
 
-  constructor(seed = 1, campaign: Campaign = newCampaign(), hz = TUNE.net.tickHz) {
+  constructor(seed = 1, campaign: Campaign = newCampaign(), hz = TUNE.net.tickHz, mode: GameMode = 'conquest') {
     this.hz = hz;
+    this.mode = mode;
     this.rng = makeRng(seed);
     this.campaign = campaign;
     this.resetRound();
@@ -260,8 +269,12 @@ export class World {
     }
     this.rebuildNav();
     this.result = null;
-    this.points = this.map.points.map((p) => ({ owner: p.start, progress: p.start === 1 ? -1 : p.start === 2 ? 1 : 0, contested: false }));
-    this.tickets = { 1: TUNE.round.tickets, 2: TUNE.round.tickets };
+    const tdm = this.mode === 'tdm';
+    // TDM points are neutral and never change hands: bots still use them as places to fight over.
+    this.points = this.map.points.map((p) => (tdm ? { owner: 0, progress: 0, contested: false } : { owner: p.start, progress: p.start === 1 ? -1 : p.start === 2 ? 1 : 0, contested: false }));
+    const t = tdm ? TUNE.tdm.tickets : TUNE.round.tickets;
+    this.tickets = { 1: t, 2: t };
+    this.endsAt = this.tick + this.sec(TUNE.tdm.timeSec);
     this.vehicles.clear();
     this.creeps.clear();
     this.shots = [];
@@ -427,8 +440,11 @@ export class World {
     this.stepShots(dt);
     this.stepMines();
     if (this.smokes.length) this.smokes = this.smokes.filter((m) => this.tick < m.until);
-    this.stepPoints(dt);
-    this.stepTickets(dt);
+    if (this.mode === 'tdm') this.stepTdm();
+    else {
+      this.stepPoints(dt);
+      this.stepTickets(dt);
+    }
     if (this.navDirty && this.tick - this.navAt >= this.sec(TUNE.props.navRebuildSec)) this.rebuildNav(false);
     this.nav.work(1);
   }
@@ -501,7 +517,7 @@ export class World {
   }
 
   private spawnWaves() {
-    if (!this.wavesOn) return;
+    if (!this.wavesOn || this.mode === 'tdm') return;
     const c = TUNE.creeps;
     for (const s of [1, 2] as Side[]) {
       if (--this.waveIn[s] > 0) continue;
@@ -1073,7 +1089,7 @@ export class World {
       p.diedX = v.x; p.diedY = v.y;
       p.respawnAt = this.tick + this.sec(TUNE.round.respawnSeconds);
     }
-    this.tickets[v.side] -= TUNE.round.vehicleDeathCost;
+    this.tickets[v.side] -= this.mode === 'tdm' ? 1 : TUNE.round.vehicleDeathCost;
     this.events.push({ k: 'kill', x: v.x, y: v.y, side: v.side, type: v.type, victim: v.player, killer: kp?.id ?? 0 });
     this.events.push({ k: 'boom', x: v.x, y: v.y, size: 5, air: v.type === 'heli' });
   }
@@ -1084,7 +1100,7 @@ export class World {
     c.hp -= dmg;
     if (c.hp > 0) return;
     this.creeps.delete(c.id);
-    this.tickets[c.side] -= TUNE.round.creepDeathCost;
+    if (this.mode !== 'tdm') this.tickets[c.side] -= TUNE.round.creepDeathCost;
     const killer = this.vehicles.get(by);
     this.events.push({ k: 'kill', x: c.x, y: c.y, side: c.side, type: 'creep', victim: 0, killer: killer?.player ?? 0 });
   }
@@ -1323,6 +1339,23 @@ export class World {
       this.events.push({ k: 'round', winner: this.winner, taken: this.result.taken, campaignWon: this.result.campaignWon });
       break;
     }
+  }
+
+  /** TDM: a side at zero tickets loses; when the clock runs out, more tickets wins (equal: a draw). */
+  private stepTdm() {
+    const t = this.tickets, out = t[1] <= 0 || t[2] <= 0;
+    if (!out && this.tick < this.endsAt) return;
+    t[1] = Math.max(0, t[1]); t[2] = Math.max(0, t[2]);
+    this.winner = t[1] > t[2] ? 1 : t[2] > t[1] ? 2 : 0;
+    this.phase = 'over';
+    this.phaseUntil = this.tick + this.sec(TUNE.round.overSeconds);
+    this.result = null;
+    this.events.push({ k: 'round', winner: this.winner, taken: -1, campaignWon: false });
+  }
+
+  /** TDM: seconds left on the round clock (0 in Conquest or once the round is over). */
+  get timeLeft(): number {
+    return this.mode === 'tdm' && this.phase === 'battle' ? Math.max(0, (this.endsAt - this.tick) / this.hz) : 0;
   }
 
   takeEvents(): WorldEvent[] {

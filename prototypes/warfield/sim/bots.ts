@@ -59,6 +59,20 @@ function chooseGoal(w: World, v: Vehicle, role: number): number {
     }
     return best;
   };
+  // TDM: no points to win, so hunt. Front bots and raiders head for the point nearest an enemy
+  // vehicle (raiders pick one further off); defenders hold the middle point.
+  if (w.mode === 'tdm') {
+    if (role === 2) return Math.floor(points.length / 2);
+    const foes = [...w.vehicles.values()].filter((o) => o.side !== v.side);
+    if (!foes.length) return Math.floor(points.length / 2);
+    const prey = foes[role === 1 ? Math.floor(w.rng() * foes.length) : 0];
+    let near = foes[0], nd = Infinity;
+    if (role !== 1) for (const o of foes) { const d = Math.hypot(o.x - v.x, o.y - v.y); if (d < nd) { nd = d; near = o; } }
+    const t = role === 1 ? prey : near;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < points.length; i++) { const d = Math.hypot(points[i].x - t.x, points[i].y - t.y); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
   const ps = w.points;
   let goal = -1;
   if (role === 2) goal = pick((i) => ps[i].owner === v.side && (ps[i].contested || w.underAttack(i, v.side)));

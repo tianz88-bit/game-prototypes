@@ -3,7 +3,8 @@
 // TUNE.net.connectTimeoutMs, or drops, `onFail` hands the player to the offline war.
 import { PROTOCOL_VERSION, decodeSnapshot, parseInput, type SnapshotMsg } from '../../sim/protocol';
 import { TUNE, type VehicleType } from '../../sim/tune';
-import type { PlayerInput, WorldEvent } from '../../sim/world';
+import type { GameMode, PlayerInput, WorldEvent } from '../../sim/world';
+import type { Side } from '../../sim/map';
 import { SnapshotBuffer, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from '../view';
 import { Predictor } from './predict';
 import { newCampaign, parseCampaign, type Campaign, type RoundResult } from '../../sim/campaign';
@@ -31,7 +32,14 @@ export function parseRoomCode(t: string | null): string | null {
   return /^[A-Z]{4}$/.test(c) ? c : null;
 }
 
+/** A private room's lobby, as the server sends it (see room.ts). */
+export interface LobbyState { you: number; host: number; mode: GameMode; bots: boolean; perSide: number; players: { id: number; name: string; side: Side }[] }
+
 export class NetGame implements GameSource {
+  /** The lobby while the room waits for its host to start; null once the war is on. */
+  lobby: LobbyState | null = null;
+  /** The room's mode (from the welcome). */
+  mode: GameMode = 'conquest';
   /** Whether this room fills empty seats with bots (from the server's welcome). */
   bots = true;
   private ws: WebSocket;
@@ -44,6 +52,8 @@ export class NetGame implements GameSource {
   private campaign: Campaign = newCampaign();
   private result: RoundResult | null = null;
   private welcomed = false;
+  /** True once the server has put us in the war (welcomed). */
+  get started(): boolean { return this.welcomed; }
   private failed = false;
   /** Server ms minus local ms, smoothed. */
   private offset = NaN;
@@ -60,9 +70,9 @@ export class NetGame implements GameSource {
     const name = 'Player';
     this.ws = new WebSocket(`${url.replace(/\/$/, '')}/room/${room}/ws?name=${encodeURIComponent(name)}&v=${PROTOCOL_VERSION}&bots=${bots ? 1 : 0}&c=${choice.type}&p=${choice.perk}&s=${choice.skin}&k=${choice.commander}&a=${choice.alt}`);
     this.ws.binaryType = 'arraybuffer';
-    this.timer = setTimeout(() => { if (!this.welcomed) this.fail('timeout'); }, TUNE.net.connectTimeoutMs);
+    this.timer = setTimeout(() => { if (!this.welcomed && !this.lobby) this.fail('timeout'); }, TUNE.net.connectTimeoutMs);
     this.ws.onmessage = (e) => this.onMessage(e.data);
-    this.ws.onclose = (e) => this.fail(e.code === 4002 ? 'version mismatch' : e.code === 4001 ? 'room full' : this.welcomed ? 'disconnected' : 'unreachable');
+    this.ws.onclose = (e) => this.fail(e.code === 4002 ? 'version mismatch' : e.code === 4001 ? 'room full' : this.welcomed || this.lobby ? 'disconnected' : 'unreachable');
     this.ws.onerror = () => this.fail('unreachable');
   }
 
@@ -92,10 +102,16 @@ export class NetGame implements GameSource {
     if (typeof data !== 'string') return;
     let m: { t?: string; [k: string]: unknown };
     try { m = JSON.parse(data); } catch { return; }
-    if (m.t === 'welcome') {
+    if (m.t === 'lobby') {
+      clearTimeout(this.timer);
+      this.lobby = m as unknown as LobbyState;
+      this.bots = this.lobby.bots;
+    } else if (m.t === 'welcome') {
       this.welcomed = true;
+      this.lobby = null;
       clearTimeout(this.timer);
       this.bots = m.bots !== false;
+      this.mode = m.mode === 'tdm' ? 'tdm' : 'conquest';
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
       this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
@@ -152,6 +168,12 @@ export class NetGame implements GameSource {
     this.send({ t: 'a' });
   }
 
+  /** Lobby: swap team; host only: set the mode or bots, start the war. */
+  lobbyTeam(s: Side) { this.send({ t: 'team', s }); }
+  lobbyMode(m: GameMode) { this.send({ t: 'mode', m }); }
+  lobbyBots(b: boolean) { this.send({ t: 'bots', b: b ? 1 : 0 }); }
+  lobbyStart() { this.send({ t: 'start' }); }
+
   /** Sends the latest input first, so the trigger fires at the aim the player released on. */
   trigger(slot: 0 | 1) {
     this.pendingTrigger = slot;
@@ -171,7 +193,7 @@ export class NetGame implements GameSource {
   state(): GameState | null {
     const s = this.last;
     if (!s) return null;
-    return { points: s.points, tickets: s.tickets, phase: s.phase, winner: s.winner, round: s.round, overLeft: s.overLeft, me: s.me, humans: s.humans, online: true, campaign: this.campaign, result: s.phase === 'over' ? this.result : null };
+    return { points: s.points, tickets: s.tickets, phase: s.phase, winner: s.winner, round: s.round, overLeft: s.overLeft, mode: s.mode, timeLeft: s.timeLeft, me: s.me, humans: s.humans, online: true, campaign: this.campaign, result: s.phase === 'over' ? this.result : null };
   }
 
   takeEvents(): WorldEvent[] {

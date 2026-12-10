@@ -1,19 +1,23 @@
-// One multiplayer room: a World ticking at TUNE.net.tickHz while anyone is connected. The player
-// who creates the room picks whether bots fill the seats humans do not take (`?bots=1`) or the room
-// is humans only (`?bots=0`); later joiners get the room as it was set up. The round in progress
-// lives in memory; the room's campaign and bots setting are stored in Durable Object storage. When
+// One multiplayer room. It opens as a lobby (owner, 10 Dec 2026): everyone who joins is listed with
+// their team, the first in is the host, players can swap teams, and the host picks the mode
+// (Conquest or TDM) and whether bots fill the seats humans do not take, then starts the war. From
+// then on it is a World ticking at TUNE.net.tickHz while anyone is connected; later joiners go
+// straight into the war. The first player's `?bots=` is the lobby's starting bots setting. The round
+// in progress lives in memory; the campaign, bots and mode are stored in Durable Object storage. When
 // the last human leaves, the war pauses and an alarm fires 30 s later: if nobody came back, the room
 // deletes its storage and drops the war, so the next use of that code starts a new room.
 import { MAX_HUMANS, PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseChoice, parseInput } from '../../sim/protocol';
 import { TUNE } from '../../sim/tune';
-import { World } from '../../sim/world';
+import { World, type GameMode } from '../../sim/world';
+import type { Side } from '../../sim/map';
 import { parseCampaign, type Campaign } from '../../sim/campaign';
 
 /** A Cloudflare server-side socket (accepted here, not hibernated: the war ticks continuously). */
 interface CfSocket extends WebSocket { accept(): void }
 declare const WebSocketPair: { new (): { 0: CfSocket; 1: CfSocket } };
 
-interface Conn { ws: CfSocket; player: number }
+/** A connection: in the lobby `player` is 0 and `side` and `loadout` wait for the start. */
+interface Conn { ws: CfSocket; id: number; player: number; name: string; side: Side; loadout: ReturnType<typeof parseChoice> }
 interface Storage {
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
@@ -35,11 +39,20 @@ export class WarRoom {
   private campaign: Campaign | null = null;
   /** Bots fill empty seats; null until the room is created. */
   private bots: boolean | null = null;
+  private mode: GameMode = 'conquest';
+  /** 'lobby' until the host starts the war. */
+  private stage: 'lobby' | 'war' = 'lobby';
+  /** The lobby host's connection id (the first in; passed on if they leave). */
+  private host = 0;
+  private nextConn = 1;
 
   /** TEST_TICKETS: testing only (a `--var` on `wrangler dev`), short rounds so a round end can be checked. Unset in production. */
-  constructor(private state: { storage: Storage }, env: { TEST_TICKETS?: string }) {
+  /** TEST_TDM_SEC likewise: a short TDM clock. */
+  constructor(private state: { storage: Storage }, env: { TEST_TICKETS?: string; TEST_TDM_SEC?: string }) {
     const t = Number(env.TEST_TICKETS);
-    if (Number.isFinite(t) && t > 0) TUNE.round.tickets = t;
+    if (Number.isFinite(t) && t > 0) { TUNE.round.tickets = t; TUNE.tdm.tickets = t; }
+    const s = Number(env.TEST_TDM_SEC);
+    if (Number.isFinite(s) && s > 0) TUNE.tdm.timeSec = s;
   }
 
   private async load(): Promise<void> {
@@ -47,6 +60,7 @@ export class WarRoom {
     this.campaign = parseCampaign(await this.state.storage.get<Campaign>('campaign'));
     const b = await this.state.storage.get<boolean>('bots');
     this.bots = typeof b === 'boolean' ? b : null;
+    this.mode = (await this.state.storage.get<GameMode>('mode')) === 'tdm' ? 'tdm' : 'conquest';
   }
 
   /** The empty-room alarm: shut the room down unless a human came back. */
@@ -56,12 +70,15 @@ export class WarRoom {
     this.world = null;
     this.campaign = null;
     this.bots = null;
+    this.mode = 'conquest';
+    this.stage = 'lobby';
+    this.host = 0;
     await this.state.storage.deleteAll();
   }
 
   private war(): World {
     if (!this.world) {
-      const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined);
+      const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined, TUNE.net.tickHz, this.mode);
       w.lagComp = true;
       w.onCampaign = (c) => void this.state.storage.put('campaign', c);
       w.botsOn = this.bots !== false;
@@ -77,7 +94,7 @@ export class WarRoom {
     await this.load();
     if (url.pathname.endsWith('/status')) {
       const w = this.world;
-      return Response.json({ players: this.conns.size, round: w?.round ?? 0, tickets: w ? [Math.ceil(w.tickets[1]), Math.ceil(w.tickets[2])] : null, campaign: w?.campaign ?? this.campaign, bots: this.bots }, { headers: { 'Access-Control-Allow-Origin': '*' } });
+      return Response.json({ players: this.conns.size, stage: this.stage, mode: this.mode, round: w?.round ?? 0, tickets: w ? [Math.ceil(w.tickets[1]), Math.ceil(w.tickets[2])] : null, campaign: w?.campaign ?? this.campaign, bots: this.bots }, { headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('expected websocket', { status: 426 });
     const pair = new WebSocketPair();
@@ -95,38 +112,88 @@ export class WarRoom {
         await this.state.storage.put('bots', this.bots);
       }
       await this.state.storage.deleteAlarm();
-      this.join(server, q.get('name') ?? 'Player', parseChoice({ v: q.get('c'), p: Number(q.get('p')), s: Number(q.get('s')), k: Number(q.get('k')), a: Number(q.get('a')) }));
+      this.connect(server, q.get('name') ?? 'Player', parseChoice({ v: q.get('c'), p: Number(q.get('p')), s: Number(q.get('s')), k: Number(q.get('k')), a: Number(q.get('a')) }));
     }
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
-  private join(ws: CfSocket, rawName: string, loadout: ReturnType<typeof parseChoice>) {
-    const w = this.war();
+  /** A new connection: into the lobby, or straight into the war once it has started. */
+  private connect(ws: CfSocket, rawName: string, loadout: ReturnType<typeof parseChoice>) {
+    const id = this.nextConn++;
     const name = rawName.replace(/[^\w .-]/g, '').slice(0, 16) || 'Player';
-    const p = w.addPlayer(name, false);
-    if (loadout) { p.choice = loadout.type; p.perk = loadout.perk; p.skin = loadout.skin; p.commander = loadout.commander; p.alt = loadout.alt; }
-    const conn: Conn = { ws, player: p.id };
+    const count = (s: Side) => [...this.conns].filter((c) => c.side === s).length;
+    const conn: Conn = { ws, id, player: 0, name: name === 'Player' ? `Player ${id}` : name, side: count(1) <= count(2) ? 1 : 2, loadout };
     this.conns.add(conn);
-    ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w), bots: w.botsOn }));
+    if (!this.host) this.host = id;
     ws.addEventListener('message', (e: MessageEvent) => this.onMessage(conn, e.data));
     const leave = () => {
       if (!this.conns.delete(conn)) return;
-      this.world?.removePlayer(conn.player);
+      if (conn.player) this.world?.removePlayer(conn.player);
+      if (this.host === id) this.host = [...this.conns][0]?.id ?? 0;
       if (!this.conns.size) {
         // Nobody left: pause the war and give everyone EMPTY_ROOM_MS to come back.
         this.stop();
         void this.state.storage.setAlarm(Date.now() + EMPTY_ROOM_MS);
-      }
+      } else if (this.stage === 'lobby') this.sendLobby();
     };
     ws.addEventListener('close', leave);
     ws.addEventListener('error', leave);
+    if (this.stage === 'war') this.enterWar(conn);
+    else this.sendLobby();
+  }
+
+  /** The lobby as everyone sees it (`you` differs per connection). */
+  private sendLobby() {
+    const players = [...this.conns].map((c) => ({ id: c.id, name: c.name, side: c.side }));
+    for (const c of this.conns) {
+      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, bots: this.bots !== false, perSide: TUNE.bots.vehiclesPerSide, players })); } catch { /* closing */ }
+    }
+  }
+
+  /** Puts a connection's player into the running war and welcomes them. */
+  private enterWar(conn: Conn) {
+    const w = this.war();
+    const p = w.addPlayer(conn.name, false, conn.side);
+    const l = conn.loadout;
+    if (l) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; p.commander = l.commander; p.alt = l.alt; }
+    conn.player = p.id;
+    conn.side = p.side;
+    conn.ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w), bots: w.botsOn, mode: w.mode }));
     this.startTicking();
   }
 
+  /** Lobby messages: anyone may change team (if that team has a free seat); the host sets the
+   *  mode and bots and starts the war. */
+  private onLobby(conn: Conn, m: Record<string, unknown>) {
+    const host = conn.id === this.host;
+    if (m.t === 'team') {
+      const s: Side = m.s === 2 ? 2 : 1;
+      if (s === conn.side || [...this.conns].filter((c) => c.side === s).length >= TUNE.bots.vehiclesPerSide) return;
+      conn.side = s;
+    } else if (m.t === 'mode' && host) {
+      this.mode = m.m === 'tdm' ? 'tdm' : 'conquest';
+      void this.state.storage.put('mode', this.mode);
+    } else if (m.t === 'bots' && host) {
+      this.bots = m.b !== 0 && m.b !== false;
+      void this.state.storage.put('bots', this.bots);
+    } else if (m.t === 'start' && host) {
+      this.stage = 'war';
+      this.world = null;
+      for (const c of this.conns) this.enterWar(c);
+      return;
+    } else if (m.t === 'c') {
+      conn.loadout = parseChoice(m) ?? conn.loadout;
+      return;
+    } else return;
+    this.sendLobby();
+  }
+
   private onMessage(conn: Conn, data: unknown) {
-    if (typeof data !== 'string' || data.length > 512 || !this.world) return;
+    if (typeof data !== 'string' || data.length > 512) return;
     let m: Record<string, unknown>;
     try { m = JSON.parse(data); } catch { return; }
+    if (this.stage === 'lobby') { this.onLobby(conn, m); return; }
+    if (!this.world || !conn.player) return;
     if (m.t === 'i') {
       // A movement command (seq q, optional trigger r) is applied once, in order; the client
       // predicts its own vehicle by replaying the ones the server has not acknowledged yet.
