@@ -1,4 +1,15 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: "Move the big attack button to a more centralised place so people can
+drag and shoot. Also give space to secondary aim button space. Then the commander button on the
+side. Reference from MOBAs"; owner picked the MOBA arc layout): phone action buttons re-laid.
+Client only.
+- The fire button is pulled in from the corner so a full aim drag (STICK_R) plus a thumb's margin
+  fits on every side (portrait centre about 78 px from the right edge, was 62).
+- The alternate weapon sits on an arc up and to the left of fire, further out (a 40 px gap, 30 on
+  small screens), so each has its own drag room.
+- The commander ability is smaller and moves to the right edge, above the fire button.
+- One function places all three (`touchPads` in hud.ts); input hit areas follow the drawn buttons.
+
 Latest (10 Dec 2026, owner answers): Harbor and Suburbs stay Conquest-only (not TDM arenas).
 BRIEF.md now records the landing menu, tutorial, private room lobby and TDM (owner said yes to
 updating it). The failed #777 Pages counter step was not re-run: re-running the job would first

@@ -2183,15 +2183,16 @@ function rearTexture(): THREE.Texture {
   return t;
 }
 
-/** Phone layout of the action buttons, bottom-right like Mobile Legends (owner, 9 Dec 2026): the
- *  big fire button in the corner, the alternate weapon to its left, the commander ability above. */
+/** Phone layout of the action buttons, a MOBA arc (owner, 10 Dec 2026): the big fire button pulled
+ *  in from the corner so a full aim drag fits on every side, the alternate weapon on an arc up and
+ *  to the left with its own drag room, and the commander ability small on the right edge above. */
 function touchPads(W: number, H: number, small: boolean) {
-  const fireR = small ? 38 : 44, altR = small ? 28 : 32, abR = small ? 26 : 30;
-  const fireX = W - fireR - 18, fireY = H - fireR - (small ? 96 : 104);
-  const at = (r: number, deg: number, gap: number) => {
-    const a = (deg * Math.PI) / 180, d = fireR + r + gap;
-    return [fireX + Math.cos(a) * d, fireY + Math.sin(a) * d];
-  };
-  const [altX, altY] = at(altR, 196, 16), [abX, abY] = at(abR, 258, 22);
+  const fireR = small ? 38 : 44, altR = small ? 28 : 32, abR = small ? 24 : 28;
+  // A drag reaches STICK_R from the button's centre; keep that plus a thumb's margin on screen.
+  const reach = STICK_R + 16;
+  const fireX = W - Math.max(fireR + 18, reach), fireY = H - Math.max(fireR + (small ? 96 : 104), reach + 40);
+  const a = (215 * Math.PI) / 180, d = fireR + altR + (small ? 30 : 40);
+  const altX = fireX + Math.cos(a) * d, altY = fireY + Math.sin(a) * d;
+  const abX = W - abR - 12, abY = fireY - fireR - abR - (small ? 34 : 46);
   return { fireR, fireX, fireY, altR, altX, altY, abR, abX, abY };
 }
