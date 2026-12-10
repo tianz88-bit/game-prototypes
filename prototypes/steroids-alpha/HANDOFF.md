@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude fix: kills in multiplayer skipped the death animation; unnamed pilots counted up
+DID: Owner 10 Dec ("ships killed in multiplayer and the animation doesn't play; just sync that the ship is dead and simulate the animation locally"; "an unnamed pilot gets a count-up number each time"). Death: the server sent 'deaths' and then, in the same tick, a snapshot that still held the dead ship (removal happens after), so clients re-created it as a live remote and drew it alive over its own wreck until the 1.5 s remote timeout. Server snapshots now skip ships at 0 hull; the client also ignores 0-hull ships and any ship it heard die in the last 2 s (client.tune.json net.deadIgnoreMs), so death is synced once and the collapse plays locally. Room test reproduces the old failure. Names: the server's fallback was "Pilot <join id>", and every respawn is a new join. The client now flies an unnamed pilot as one stand-in "Pilot NNNN", made once and kept in the save (autoName); the menu name field stays empty.
+FILES: server/src/room.ts, src/net/client.ts, client.tune.json, src/save.ts, src/scenes/flight.ts, src/scenes/arenaLobby.ts, scripts/test-steroids-alpha-sim.mjs.
+SEAM: save.ts pilotName(); no protocol change.
+CROSS: none.
+FOR codex: nothing to draw.
+
 ## 2026-12-10 claude repair pods: "HULL FULL" prompt and fewer drops at full hull
 DID: Owner 10 Dec ("we need clearer health full pickup prompt; reduce drop rates for health when you are full health"; chose to leave pods on the ground rather than consume them). At full hull your repair pods now look unavailable (dim, no glow, glint, wobble or streak, like fuel that is not yours) and the nearest one within 150 units shows a green "HULL FULL" tag on its far side from your ship, fading in and out; once damaged they light up again. Rule: a rock broken by a pilot at full hull drops a repair pod at tune.json asteroid.healthDropChanceFullHull 0.05 instead of healthDropChance 0.15; damaged pilots and rocks broken by nobody keep 0.15. Pickup rule unchanged (pods still need a damaged hull).
 FILES: sim/world.ts, sim/liveConfig.ts, tune.json, src/scenes/flight.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: tune.json botThreat.*, sim/world.ts (botThreat, updateBotThreat, removeSh
 SEAM: none on the wire. Threat 0 leaves every bot exactly as before; Arena, Warzone and tutorial bots never get a threat.
 CROSS: none.
 FOR codex: nothing.
-
-## 2026-12-07 claude hit feel: lag compensation, hit feedback, punchier sounds
-DID: Owner 7 Dec ("my bullets are hitting but nothing happens"; approved A+B+C). A: the server checks a pilot's own gun bullets against where that pilot saw each ship (lag compensation), rewinding at most tune.net.lagCompMaxMs (200 ms = 6 ticks); aim assist uses the same seen positions. Drones, turrets, missiles and mines are not rewound. Clients send their view lag (draw delay + smoothed RTT + input buffer) in PING. The lead marker and predicted-shot assist went back to drawn positions (the #723 present-time aim is removed, since the server now judges against what you saw). B: every landed shot draws a cel burst at the impact point (white for shields, bigger and red-hot for hull), the hit ship flashes white for 70 ms, and the lead diamond pops bigger and filled with four spokes. C: new synthesized recipes: hitShield ting, hitHull thud, kill sting on our kills, a glassier shield break and a heavier gunshot ('landed' sound removed).
-FILES: sim/world.ts (aimed bullets, viewLagTicks, trail, seenAt), sim/protocol.ts (PING_LAG_BYTES 11, viewLagMs), server/src/room.ts (PING lag, size check, config lagComp:1), src/net/client.ts (serverLagComp, view-lag ping, landed hull/broke), src/scenes/flight.ts (noteCombat, drawDogfightAids, shipFlash, playSounds), src/render/shipView.ts + partFFD.ts (flash), src/audio/sfx.ts, tune.json net.lagCompMaxMs, client.tune.json dogfight.hitMarkMs/hitFlashMs and audio.sounds, sim/liveConfig.ts (bounds), scripts/test-steroids-lagcomp.mjs (new).
-SEAM: PING may be 11 bytes; clients only send it after the server's config message carries lagComp:1, so a new client never trips an old Worker's size check. NetFx landed gains hull/broke. audio.sounds: landed replaced by hitShield, hitHull, kill.
-CROSS: Codex HUD code in drawDogfightAids (impact tick and lead diamond hit state) rewritten in the same cel style; shipView gains a flash placement flag.
-FOR codex: please restyle the impact burst, diamond pop and ship flash if they clash with the cel look; numbers are in clientTune.dogfight.

@@ -60,7 +60,7 @@ import { PlanetGround } from '../render/planetGround';
 import { buildingStackLean, towerMuzzle, towerLaunchWeight } from '../render/buildingGeometry';
 import { drawClanBase, styleClanBanner } from '../render/clanBaseArt';
 import { Explosion } from '../render/explosion';
-import { loadSave, recordRun } from '../save';
+import { loadSave, recordRun, pilotName } from '../save';
 import type { ShipPlacement } from '../render/shipView';
 import { missileLock,missileStructureLock } from '../../sim/ordnance';
 import { UI, css, panel, flightButton, flightControlFace, controlClearRight } from '../render/ui';
@@ -218,7 +218,7 @@ export class FlightScene extends Phaser.Scene {
     this.mobilePanel = null;
     this.ships.clear();
     // The tutorial planet plays against a room running in this page (src/tutorial).
-    this.net = this.planet === TUTORIAL ? new NetClient(this.planet, loadSave().name ?? '', 0, localTransport) : this.arenaSeat ? new NetClient(this.planet, loadSave().name ?? '', this.arenaSeat.side, undefined, this.arenaSeat) : new NetClient(this.planet, loadSave().name ?? '', loadSave().clan ?? 0);
+    this.net = this.planet === TUTORIAL ? new NetClient(this.planet, pilotName(), 0, localTransport) : this.arenaSeat ? new NetClient(this.planet, pilotName(), this.arenaSeat.side, undefined, this.arenaSeat) : new NetClient(this.planet, pilotName(), loadSave().clan ?? 0);
     this.explosions = [];
     this.effects = [];
     this.hullHitAt=-1e9;

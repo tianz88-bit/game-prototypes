@@ -1299,7 +1299,8 @@ export class Room {
     const r2 = TUNE.net.interestRadius * TUNE.net.interestRadius;
     const ships: SnapshotShip[] = [{ id: p.id, ...copyShip(p.ship) }];
     for (const o of [...this.players.values(), ...this.bots.values()]) {
-      if (o.id === p.id || ((o as Partial<Player>).down ?? -1) >= 0) continue;
+      // A destroyed ship is never sent as a live one; its death went out in 'deaths' and plays locally.
+      if (o.id === p.id || ((o as Partial<Player>).down ?? -1) >= 0 || o.ship.hp <= 0) continue;
       if (wrapDist2(o.ship.x, o.ship.y, p.ship.x, p.ship.y, TUNE.world.width, TUNE.world.height) > r2) continue;
       ships.push({ id: o.id, ...copyShip(o.ship) });
     }

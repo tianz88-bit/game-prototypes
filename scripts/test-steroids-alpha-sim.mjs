@@ -1165,6 +1165,32 @@ assert.equal(S.cleanName(null), '');
 }
 
 // --- Warzone room flow (owner, 16 November 2026): countdown when both clans are present, war with
+// --- A destroyed ship is never sent as a live one (owner bug report, 10 December 2026). ---
+// The death goes out in 'deaths'; the snapshot sent in that same tick must leave the dead ship out,
+// or clients redraw it alive over its own wreck and the collapse never shows.
+{
+  class Sock extends EventTarget { sent = []; send(v) { this.sent.push(v); } close() { this.dispatchEvent(new Event('close')); } }
+  const room = new S.Room();
+  room.stop();
+  const a = new Sock(), b = new Sock();
+  room.join(a, 'A'); room.join(b, 'B');
+  for (let i = 0; i < 5; i++) { room.stop(); room.step(); }
+  const [pa, pb] = [...room.players.values()];
+  const sa = room.world.ships.get(pa.id), sb = room.world.ships.get(pb.id);
+  Object.assign(sb, { x: sa.x + 200, y: sa.y, arrival: 0, shield: 0 });
+  for (let i = 0; i < 3; i++) { room.stop(); room.step(); }
+  const shipsIn = (frames) => frames.filter((f) => typeof f !== 'string').map((f) => S.decodeServer(f)).filter((m) => m?.type === S.MSG.SNAPSHOT).map((m) => m.ships.map((x) => x.id));
+  assert(shipsIn(a.sent).some((ids) => ids.includes(pb.id)), 'B is in A\'s snapshots while alive');
+  a.sent.length = 0;
+  room.world['damageShip'](pb.id, sb, 99999, pa.id, sb.x, sb.y, 'hull');
+  room.stop(); room.step();
+  const deathAt = a.sent.findIndex((f) => typeof f === 'string' && f.includes('"deaths"'));
+  assert(deathAt >= 0, 'A hears about the death');
+  const after = shipsIn(a.sent.slice(deathAt));
+  assert(after.length > 0, 'a snapshot follows in the same tick');
+  assert(after.every((ids) => !ids.includes(pb.id)), 'the dead ship is left out of snapshots');
+}
+
 // 2 bots per side, newcomers locked out, in-place respawns, release when a side empties. ---
 {
   class Sock extends EventTarget { sent = []; code = 0; send(v) { this.sent.push(v); } close(code = 1000) { this.code = code; this.dispatchEvent(new Event('close')); } }

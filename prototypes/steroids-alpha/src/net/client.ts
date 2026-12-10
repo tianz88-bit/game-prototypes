@@ -164,6 +164,12 @@ export class NetClient {
   private seq = 0;
   private accumulator = 0;
   private remotes = new Map<number, Remote>();
+  /**
+   * Ships the server said were destroyed, and when (performance.now()). Death is synced once; the
+   * collapse plays locally. A snapshot sent in the same tick (or arriving late) must not bring the
+   * dead ship back as a live remote drawn over its own wreck (owner bug report, 10 December 2026).
+   */
+  private recentlyDead = new Map<number, number>();
   /** Estimated (server time - local time) in ms. */
   /** The server checks our shots where we saw targets and accepts the view lag in PING (it says so in its config message). */
   private serverLagComp = false;
@@ -432,6 +438,7 @@ export class NetClient {
         // Kill feed (owner, 4 December 2026): who destroyed whom, newest last, a few seconds each.
         const victim = this.roster.get(d.id), killer = d.killer ? this.roster.get(d.killer) : undefined;
         if (victim) this.killFeed = [...this.killFeed, { killer: killer?.name ?? '', killerSide: killer?.clan ?? 0, victim: victim.name, victimSide: victim.clan ?? 0, at: performance.now() }].slice(-5);
+        this.recentlyDead.set(d.id, performance.now());
         const buf=this.remotes.get(d.id)?.buf;
         const state=d.id===this.myId?this.predicted:buf?.[buf.length-1]?.s;
         this.fx.push({ kind: 'explosion',id:d.id,ship:state?copyShip(state):undefined, x: d.x, y: d.y, killer: d.killer });
@@ -610,6 +617,12 @@ export class NetClient {
   }
 
   private bufferRemote(s: SnapshotShip, serverMs: number, now: number): void {
+    if (s.hp <= 0) return;
+    const died = this.recentlyDead.get(s.id);
+    if (died !== undefined) {
+      if (now - died < clientTune.net.deadIgnoreMs) return;
+      this.recentlyDead.delete(s.id);
+    }
     let r = this.remotes.get(s.id);
     if (!r) {
       r = { buf: [], lastSeen: now };
@@ -671,6 +684,7 @@ export class NetClient {
     this.visualError.y *= k;
     this.visualError.heading *= k;
     for (const [id, r] of this.remotes) if (now - r.lastSeen > clientTune.net.remoteTimeoutMs) this.remotes.delete(id);
+    for (const [id, at] of this.recentlyDead) if (now - at > clientTune.net.deadIgnoreMs) this.recentlyDead.delete(id);
   }
 
   private dashQueued = false;
