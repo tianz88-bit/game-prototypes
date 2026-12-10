@@ -119,7 +119,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     await page.waitForTimeout(150);
     assert.ok(!(await state(page)).menuOpen, 'P closes it');
   });
-  // level (58 px): panel h = 84 + 58 + 6 * 50 = 442, centred; rows start at y + 130, 50 apart, 40 tall.
+
   await check('menu rows toggle sound and graphics, open help, and persist', async () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
