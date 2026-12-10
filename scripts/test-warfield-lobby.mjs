@@ -44,6 +44,12 @@ const fail = (m) => { console.log(`FAIL ${m}`); process.exitCode = 1; };
   await host.p.waitForFunction((s) => window.__warfield().lobby.players.every((q) => q.side === s), hostSide, { timeout: 8000 }).catch(() => fail('guest switched to the host\'s team'));
   await host.press('lobby:mode:tdm');
   await guest.p.waitForFunction(() => window.__warfield().lobby?.mode === 'tdm', null, { timeout: 8000 }).catch(() => fail('guest sees TDM'));
+  // The host steps the arena on (owner, 10 Dec 2026: TDM maps are one campaign district).
+  if (guest.st && (await guest.st()).buttons.some((x) => x.a.startsWith('lobby:map:'))) fail('guest has no map arrows');
+  const a0 = (await host.st()).lobby.arena;
+  await host.press('lobby:map:next');
+  await guest.p.waitForFunction((a0) => window.__warfield().lobby?.arena !== a0, a0, { timeout: 8000 }).catch(() => fail('guest sees the new arena'));
+  const arena = (await guest.st()).lobby.arena;
   // A landscape phone joins too (three in the lobby), for the short-screen layout.
   const land = await open({ width: 844, height: 390 }, true, `&room=${room}`);
   await host.p.waitForFunction(() => window.__warfield?.()?.lobby?.players?.length === 3, null, { timeout: 30000 }).catch(() => fail('third player listed'));
@@ -57,6 +63,8 @@ const fail = (m) => { console.log(`FAIL ${m}`); process.exitCode = 1; };
   }
   await host.p.waitForTimeout(4000);
   hs = await host.st(); gs = await guest.st();
+  if (hs.map !== gs.map) fail(`both built the same map: ${hs.map} ${gs.map}`);
+  if (!String(hs.map).includes(String(arena))) console.log(`note: map key ${hs.map} for arena ${arena}`);
   await host.p.screenshot({ path: `${out}/tdm-phone.png` });
   await guest.p.screenshot({ path: `${out}/tdm-desk.png` });
   // TDM loadout (owner, 10 Dec 2026): tank only, three free alternates, four combat commanders.

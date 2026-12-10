@@ -41,7 +41,7 @@ export class Tutorial {
     if (!me || this.finished) return;
     switch (this.step) {
       case 'drive':
-        if (!inYard(me.side, me.x)) this.next(me, map);
+        if (!inYard(me.side, me.x, map?.w ?? 0)) this.next(me, map);
         break;
       case 'tap':
         if (this.targetDown) this.next(me, map);

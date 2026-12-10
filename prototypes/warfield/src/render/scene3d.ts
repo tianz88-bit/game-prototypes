@@ -8,7 +8,7 @@
 // puffs, no outlines on props and trees); units and buildings keep outlines, which make the style read.
 import { bankMeshes, holeTest, WATER_Y } from './riverbanks';
 import * as THREE from 'three';
-import { BASES, FIELD_W, MAP_H, MAP_W, ROAD_COLOR, YARD, YARDS, inRect, inYard, type GameMap, type Rect, type Side } from '../../sim/map';
+import { FIELD_W, MAP_H, ROAD_COLOR, YARD, baseOf, yardOf, inRect, inYard, type GameMap, type Rect, type Side } from '../../sim/map';
 import { SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, stats, weapon, type VehicleType, type WeaponKey } from '../../sim/tune';
 import type { PointState, WorldEvent } from '../../sim/world';
 import { makeRng } from '../../sim/rng';
@@ -436,11 +436,12 @@ export class WarScene {
     // Grass beyond the map edge, a kerb line around it, then the streets.
     const outside = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), groundSkin(toonMat({ color: mute('#56664a'), env: true }), '#56664a'));
     outside.rotation.x = -Math.PI / 2;
-    outside.position.set(MAP_W / 2, -0.3, MAP_H / 2);
+    const W = map.w;
+    outside.position.set(W / 2, -0.3, MAP_H / 2);
     outside.receiveShadow = true;
     group.add(outside);
-    flat({ x0: -2, y0: -2, x1: MAP_W + 2, y1: MAP_H + 2 }, '#9d988c', -0.22);
-    flat({ x0: 0, y0: 0, x1: MAP_W, y1: MAP_H }, '#878a88', -0.1, 0.2, true); // road: overcast civic grey
+    flat({ x0: -2, y0: -2, x1: W + 2, y1: MAP_H + 2 }, '#9d988c', -0.22);
+    flat({ x0: 0, y0: 0, x1: W, y1: MAP_H }, '#878a88', -0.1, 0.2, true); // road: overcast civic grey
     // District ground first (each full half), then yards / plazas / runways on top, a hair higher each.
     // Ground decor covering a whole half is the district floor; on a street grid it is asphalt and
     // the blocks sit on it as raised sidewalks. Yards, plazas and runways go on top of those.
@@ -481,20 +482,20 @@ export class WarScene {
     // Home yards (owner, 6 Dec 2026): a team-coloured apron behind each map edge, with a bold
     // stripe on the line the enemy cannot cross, and a deploy pad at the base.
     for (const s of [1, 2] as Side[]) {
-      const b = BASES[s], y = YARDS[s];
+      const b = baseOf(s, W), y = yardOf(s, W);
       const team = (r: Rect, color: string, h: number, keep = true) => flat(r, color, h, 0.24, keep);
       team(y, TEAM[s].body, 0.08, false);
-      const edge = s === 1 ? YARD : MAP_W - YARD;
+      const edge = s === 1 ? YARD : W - YARD;
       team({ x0: edge - 0.7, y0: 0, x1: edge + 0.7, y1: MAP_H }, TEAM[s].accent, 0.13);
       for (let k = 6; k < MAP_H; k += 10) {
-        const x0 = s === 1 ? 2 : MAP_W - 2 - 1.2;
+        const x0 = s === 1 ? 2 : W - 2 - 1.2;
         team({ x0, y0: k, x1: x0 + 1.2, y1: k + 5 }, TEAM[s].accent, 0.13);
       }
       team({ x0: b.x - 8, y0: b.y - 14, x1: b.x + 8, y1: b.y + 14 }, TEAM[s].accent, 0.11);
       team({ x0: b.x - 6.5, y0: b.y - 12.5, x1: b.x + 6.5, y1: b.y + 12.5 }, TEAM[s].body, 0.14);
     }
-    // District border: a dashed yellow line.
-    for (let y = 2; y < MAP_H; y += 8) flat({ x0: MAP_W / 2 - 0.35, y0: y, x1: MAP_W / 2 + 0.35, y1: y + 4.5 }, '#d9d2bd', 0.12);
+    // District border: a dashed yellow line (a one-district TDM arena has none).
+    if (map.arena < 0) for (let y = 2; y < MAP_H; y += 8) flat({ x0: W / 2 - 0.35, y0: y, x1: W / 2 + 0.35, y1: y + 4.5 }, '#d9d2bd', 0.12);
     // Every ground layer so far skips the water openings, so the sunk water and bank walls show.
     if (map.water.length) group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.pit) holeTest(o.material as THREE.Material); });
 
@@ -567,7 +568,7 @@ export class WarScene {
     const blocked = (x: number, y: number) =>
       map.buildings.some((b) => inRect(b, x, y, 2)) || map.water.some((w) => inRect(w, x, y, 1.5)) || map.layout.avenues.some((a) => inRect(a, x, y, 2)) ||
       map.points.some((p) => Math.hypot(p.x - x, p.y - y) < TUNE.capture.radius + 2) ||
-      inYard(1, x, 2) || inYard(2, x, 2);
+      inYard(1, x, map.w, 2) || inYard(2, x, map.w, 2);
     const list: typeof this.treeList = [];
     for (const d of map.decor) {
       if (!green(d.color) || (d.x1 - d.x0) * (d.y1 - d.y0) > 6000) continue;
@@ -578,8 +579,8 @@ export class WarScene {
       }
     }
     // A broken tree line just outside the map frames the battlefield.
-    for (let x = -6; x < MAP_W + 6; x += 5 + rng() * 4) for (const y of [-5 - rng() * 3, MAP_H + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
-    for (let y = -2; y < MAP_H + 2; y += 5 + rng() * 4) for (const x of [-5 - rng() * 3, MAP_W + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
+    for (let x = -6; x < map.w + 6; x += 5 + rng() * 4) for (const y of [-5 - rng() * 3, MAP_H + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
+    for (let y = -2; y < MAP_H + 2; y += 5 + rng() * 4) for (const x of [-5 - rng() * 3, map.w + 5 + rng() * 3]) list.push({ x, y, s: 1 + rng() * 0.6, r: rng() * 6.28, down: 0, fx: 0, fy: 0, m: 0, k: 0 });
     this.treeList = list.slice(0, MAX_TREES);
     const geo = mergeKit(build('tree', 4, 4, 7)); // codex's sheet 57, round crown
     const mat = toonMat({ vertexColors: true, env: true }), lineMat = outlineMat(ENV_LINE, 0.07);

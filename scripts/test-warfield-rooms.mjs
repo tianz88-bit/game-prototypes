@@ -106,10 +106,18 @@ await test('lobby: players listed by team, team swap, host picks TDM and starts,
   a.send({ t: 'mode', m: 'tdm' });
   a.send({ t: 'bots', b: 0 });
   await a.next((m) => m.t === 'lobby' && m.mode === 'tdm' && m.bots === false, 'lobby shows TDM, no bots');
+  // The host picks the arena: only a district that passed the fairness soak; guests cannot.
+  b.send({ t: 'map', d: 4 });
+  a.send({ t: 'map', d: 6 });
+  a.send({ t: 'map', d: 7 });
+  const lm = await a.next((m) => m.t === 'lobby' && m.arena === 7, 'arena 7 picked');
+  assert.ok(!a.msgs.some((m) => m.t === 'lobby' && (m.arena === 4 || m.arena === 6)), 'guest pick and an unoffered district ignored');
+  assert.equal(lm.mode, 'tdm');
   a.send({ t: 'start' });
   const wa = await a.next((m) => m.t === 'welcome', 'host welcome');
   const wb = await b.next((m) => m.t === 'welcome', 'joiner welcome');
   assert.equal(wa.mode, 'tdm'); assert.equal(wb.mode, 'tdm'); assert.equal(wa.bots, false);
+  assert.equal(wa.a, 7, 'welcome carries the arena'); assert.equal(wb.a, 7);
   await sleep(1500);
   const sn = a.snaps.at(-1);
   assert.equal(sn.mode, 'tdm');
@@ -117,6 +125,7 @@ await test('lobby: players listed by team, team swap, host picks TDM and starts,
   assert.equal(sn.me.side, sideB === 1 ? 2 : 1, 'swapped team kept');
   assert.equal(b.snaps.at(-1).me.side, sideB === 1 ? 2 : 1);
   assert.ok(sn.creeps.length === 0, 'no infantry waves');
+  assert.equal(sn.points.length, 3, 'an arena has 3 points');
   s = await status(lob);
   assert.equal(s.stage, 'war');
   // A late joiner goes straight into the war.

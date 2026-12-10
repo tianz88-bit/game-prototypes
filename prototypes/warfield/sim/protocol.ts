@@ -19,18 +19,18 @@
 //         u8 commander, u16 abilityCooldown*10, u16 abilityActive*10, u16 mainAmmo*100, u16 altAmmo*100 (of your vehicle),
 //         u8 alt weapon picked, u16 lock-on target (0 none), u8 lock progress*255
 //     u8 humans1, u8 humans2
-//     5 x point: u8 owner, i8 progress*127, u8 contested
+//     u8 nPoints (5, or 3 in a TDM arena), n x point: u8 owner, i8 progress*127, u8 contested
 //     u16 nVehicles, n x (u16 id, u8 side | type<<2, u16 player, u16 x*100, u16 y*100, u8 heading, u8 turret, u8 hp*255,
 //                   u8 perk | skin<<2 | commander<<4 | abilityActive<<7)
 //     u16 nCreeps,   n x (u16 id, u8 side | moving<<2, u16 x*100, u16 y*100, u8 heading)
 //     u16 nMines,    n x (u16 id, u8 side | armed<<2, u16 x*100, u16 y*100)
 //     u16 nSmokes,   n x (u16 id, u8 side, u16 x*100, u16 y*100, u8 secondsLeft*10)
-import { POINT_COUNT, type Side } from './map';
+import { type Side } from './map';
 import { MAX_ALT, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
 import { COMMANDER_COUNT } from './commanders';
 import type { GameMode, Phase, PlayerInput, PointState, Vehicle, World } from './world';
 
-export const PROTOCOL_VERSION = 14; // v14: private room lobby (lobby/start/mode/team messages) and TDM (mode bit and round clock in snapshots). v13: own-vehicle prediction (input commands with seq, exact own state + ack in snapshots) and lag-compensated human shots. v12: v12: diagonal avenues and turned buildings in Downtown, Civic Plaza, Suburbs and Airfield (client and server must build the same map)
+export const PROTOCOL_VERSION = 15; // v15: TDM arenas (one district: welcome and reset carry the arena district, snapshots carry the point count, lobby `map` message). v14: private room lobby (lobby/start/mode/team messages) and TDM (mode bit and round clock in snapshots). v13: own-vehicle prediction (input commands with seq, exact own state + ack in snapshots) and lag-compensated human shots. v12: v12: diagonal avenues and turned buildings in Downtown, Civic Plaza, Suburbs and Airfield (client and server must build the same map)
 export const SNAPSHOT = 1;
 /** One human per seat: both sides full. */
 export const MAX_HUMANS = TUNE.bots.vehiclesPerSide * 2;
@@ -63,7 +63,7 @@ const P = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 100)));
 export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const p = w.players.get(playerId);
   const nV = w.vehicles.size, nC = w.creeps.size, nM = w.mines.length, nS = w.smokes.length;
-  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 4 + 4 + 5 + 5 + 28 + POINT_COUNT * 3 + 2 + nV * 14 + 2 + nC * 8 + 2 + nM * 7 + 2 + nS * 8;
+  const size = 1 + 4 + 1 + 1 + 2 + 4 + 4 + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 4 + 4 + 5 + 5 + 28 + 1 + w.points.length * 3 + 2 + nV * 14 + 2 + nC * 8 + 2 + nM * 7 + 2 + nS * 8;
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -88,6 +88,7 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   let h1 = 0, h2 = 0;
   for (const q of w.players.values()) if (!q.bot) { if (q.side === 1) h1++; else h2++; }
   u8(h1); u8(h2);
+  u8(w.points.length);
   for (const ps of w.points) { u8(ps.owner); i8(Math.round(ps.progress * 127)); u8(ps.contested ? 1 : 0); }
   u16(nV);
   for (const v of w.vehicles.values()) {
@@ -131,7 +132,7 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const own = { x: f32(), y: f32(), heading: f32(), turret: f32(), speed: f32(), vx: f32(), vy: f32() };
   me.own = hasOwn ? own : null;
   const humans = { 1: u8(), 2: u8() } as Record<Side, number>;
-  const points: PointState[] = Array.from({ length: POINT_COUNT }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
+  const points: PointState[] = Array.from({ length: u8() }, () => ({ owner: u8() as 0 | Side, progress: i8() / 127, contested: u8() === 1 }));
   const vehicles: SnapshotMsg['vehicles'] = [];
   for (let n = u16(); n > 0; n--) {
     const id = u16(), st = u8(), player = u16(), x = u16() / 100, y = u16() / 100, heading = unA(u8()), turret = unA(u8()), hp = u8() / 255, ps = u8();

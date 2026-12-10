@@ -7,7 +7,7 @@
 // (who took which district, your score, the next battle) -> next map. The menu (button, Esc or P)
 // holds sound, graphics and how-to-play; the war keeps going underneath it and it never blocks play.
 import * as THREE from 'three';
-import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, rectCorners, type GameMap, type Rect as MapRect, type Side } from '../../sim/map';
+import { MAP_H, MAP_W, SIDE_NAMES, TDM_ARENAS, YARD, inYard, SIDE_SHORT, districtName, rectCorners, type GameMap, type Rect as MapRect, type Side } from '../../sim/map';
 import { DISTRICTS, TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import type { GameMode, WorldEvent } from '../../sim/world';
@@ -514,7 +514,7 @@ export class Hud {
     this.buttons.push({ r: menuBtn, a: 'menu' });
 
     // Minimap: top-left, under the version stamp.
-    const mw = small ? 120 : 180, mh = mw * (MAP_H / MAP_W);
+    const mh = (small ? 120 : 180) * (MAP_H / MAP_W), mw = mh * (map.w / MAP_H); // a TDM arena is narrower
     const mm = { x: 10, y: 20, w: mw, h: mh };
     this.minimap(st, snap, map, mm);
 
@@ -551,7 +551,7 @@ export class Hud {
     if (meV) {
       const sh = touch ? 8 : 9, hw = Math.round(Math.min(260, Math.max(150, W * (touch ? 0.4 : 0.22)))), hx = mid - hw / 2, y = H - sh - (touch ? 10 : 12);
       // Home yard (owner, 6 Dec 2026): safe ground where a changed loadout swaps in at once.
-      if (inYard(meV.side, meV.x)) this.yardRow(st, touch, small, y - 2 - (touch ? 6 : 8));
+      if (inYard(meV.side, meV.x, map.w)) this.yardRow(st, touch, small, y - 2 - (touch ? 6 : 8));
       this.abilityWidget(st, meV.cmd, touch, small, y - 8);
       this.weaponWidget(st, meV, touch, small, y - 8);
     }
@@ -631,7 +631,7 @@ export class Hud {
       const t1 = easeOut((age - 450) / 350), t2 = easeOut((age - 600) / 350);
       this.alpha(out * t1);
       const tdmB = st.mode === 'tdm';
-      this.label(mid - (1 - t1) * 40, H * 0.3 + 10, tdmB ? `Team Deathmatch in ${districtName(map.districts[0])} and ${districtName(map.districts[1])}` : `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
+      this.label(mid - (1 - t1) * 40, H * 0.3 + 10, tdmB ? `Team Deathmatch in ${districtName(map.districts[0])}${map.arena < 0 ? ` and ${districtName(map.districts[1])}` : ''}` : `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
       this.alpha(out * t2);
       this.label(mid + (1 - t2) * 40, H * 0.3 + (small ? 40 : 44), tdmB ? `Every vehicle lost costs a ticket. First to empty the other side's ${TUNE.tdm.tickets} wins.` : 'Capture points, destroy what stands in the way. The winner takes the district.', small ? 11 : 13, '#ffffff', 'center');
       this.alpha(1);
@@ -677,7 +677,7 @@ export class Hud {
       this.alpha(1);
     }
 
-    if (now < this.hintUntil && !dead && !(meV && inYard(meV.side, meV.x)) && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
+    if (now < this.hintUntil && !dead && !(meV && inYard(meV.side, meV.x, map.w)) && !this.startOpen && !this.menuOpen && !this.loadoutOpen && !this.commanderOpen) {
       const hint = touch ? 'Left thumb: drive · Fire button: tap to shoot the red target, drag to aim' : 'WASD drive · mouse aim · LMB main · RMB/Q alternate · E ability · Esc menu';
       this.label(mid, H - (small ? 42 : 44), hint, 12, 'rgba(255,255,255,0.8)', 'center');
     }
@@ -1064,7 +1064,8 @@ export class Hud {
     const host = !!L && L.you === L.host;
     const pw = Math.min(W > H && H < 560 ? 600 : 380, W - 20);
     const rows = L?.perSide ?? 4, rowH = Math.max(20, Math.min(26, (H - 250) / rows));
-    const ph = (H < 480 ? 42 : 62) + 42 + 34 + 26 + rows * rowH + 6 + 56;
+    const arenaRow = L?.mode === 'tdm' ? 34 : 0;
+    const ph = (H < 480 ? 42 : 62) + 42 + arenaRow + 34 + 26 + rows * rowH + 6 + 56;
     const { p, y: y0 } = this.pagePanel(`Room ${this.room}`, !L ? 'Connecting...' : host ? 'You are the host: pick the mode, then start' : 'Waiting for the host to start', pw, ph, small);
     let y = y0;
     if (!L) { this.pageFoot(p); return; }
@@ -1077,6 +1078,19 @@ export class Hud {
       if (host) this.buttons.push({ r, a: `lobby:mode:${m}` });
     });
     y += 42;
+    // TDM arena (owner, 10 Dec 2026): one district from the campaign; the host steps through them.
+    if (arenaRow) {
+      const r = { x: p.x + 16, y, w: p.w - 32, h: 28 };
+      c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(r.x, r.y, r.w, r.h);
+      this.label(W / 2, y + 7, `Map: ${districtName(L.arena)}`, 13, '#ffe9a8', 'center');
+      if (host && TDM_ARENAS.length > 1) {
+        const bw = 44;
+        const prev = { x: r.x, y, w: bw, h: 28 }, next = { x: r.x + r.w - bw, y, w: bw, h: 28 };
+        this.card(prev, '<', '', false, true); this.card(next, '>', '', false, true);
+        this.buttons.push({ r: prev, a: 'lobby:map:prev' }, { r: next, a: 'lobby:map:next' });
+      }
+      y += arenaRow;
+    }
     // Bots box.
     const box = { x: p.x + 16, y, w: p.w - 32, h: 28 };
     c.strokeStyle = host ? '#ffe14d' : 'rgba(255,255,255,0.4)'; c.lineWidth = 1.5;
@@ -1278,7 +1292,7 @@ export class Hud {
         ? ['Left thumb: drive (drag anywhere on the left half)', 'Big fire button: tap to shoot the red-outlined target', 'Press and drag the fire button to aim by hand, release to fire', 'Orange button: alternate weapon (tap, or drag to aim)', 'Round button above: your commander\'s ability']
         : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · Esc: menu']],
       ['Conquest', ['Hold capture points A to E; your infantry walk to them.', 'Deaths and lost points drain your tickets.', 'A side at zero tickets loses the round and its district.', 'Your home yard is safe: swap vehicle or loadout there.']],
-      ['Team Deathmatch', ['Private rooms only: the host picks it in the lobby.', `${TUNE.tdm.perSide}v${TUNE.tdm.perSide}, tanks only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Pick one of three free alternates: AT missile, mines or smoke. Perks and shapes come from your Career; commanders are the four combat ones.', 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`]],
+      ['Team Deathmatch', ['Private rooms only: the host picks it and its map in the lobby.', 'The map is one district from the campaign, between the two yards.', `${TUNE.tdm.perSide}v${TUNE.tdm.perSide}, tanks only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Pick one of three free alternates: AT missile, mines or smoke. Perks and shapes come from your Career; commanders are the four combat ones.', 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`]],
       ['Vehicles', ['Tank: heavy cannon, beats other ground vehicles.', 'APC: fast, shreds infantry, AT missiles vs armour.', 'Heli: flies over walls, rockets wreck tanks.', 'AA: shreds helis, lays mines behind it.', 'Off-role weapons only chip. Shoot buildings to open lanes.']],
       ['Modes', ['Conquest: the district battle above, vs bots.', 'Private room: Conquest or TDM with friends, by a code.', 'Join the War: the persistent war, coming soon.', 'Career: XP unlocks perks, shapes and weapons.']],
     ];
@@ -1689,7 +1703,7 @@ export class Hud {
 
   private minimap(st: GameState, snap: Snapshot | null, map: GameMap, r: Rect) {
     const c = this.ctx;
-    const k = r.w / MAP_W;
+    const k = r.w / map.w;
     if (this.miniDirty || !this.miniMap) {
       this.miniDirty = false;
       const cv = this.miniMap ?? document.createElement('canvas');
@@ -1719,10 +1733,11 @@ export class Hud {
       // Home yards: each side's safe strip behind its map edge, tinted in its colour.
       m.globalAlpha = 0.45;
       m.fillStyle = SIDE_COL[1]; m.fillRect(0, 0, YARD * s, cv.height);
-      m.fillStyle = SIDE_COL[2]; m.fillRect((MAP_W - YARD) * s, 0, YARD * s, cv.height);
+      m.fillStyle = SIDE_COL[2]; m.fillRect((map.w - YARD) * s, 0, YARD * s, cv.height);
       m.globalAlpha = 1;
+      // The border between the two districts (a one-district arena has none).
       m.fillStyle = 'rgba(224,201,94,0.8)';
-      m.fillRect((MAP_W / 2) * s - 0.5, 0, 1, cv.height);
+      if (map.arena < 0) m.fillRect((map.w / 2) * s - 0.5, 0, 1, cv.height);
       this.miniMap = cv;
     }
     this.alpha(0.88);
@@ -1768,7 +1783,7 @@ export class Hud {
     const r = this.mm;
     // A panel over the minimap (phones) hides the dots while it is open.
     if (st && snap && r && this.map && !(this.ov.a > 0 && Math.min(W, H) < 500)) {
-      const seen = this.spotted(st, snap), k = r.w / MAP_W;
+      const seen = this.spotted(st, snap), k = r.w / this.map.w;
       for (const v of snap.vehicles) {
         if (n >= MAX_DOTS) break;
         if (v.side !== st.me.side && !seen.has(v.id)) continue; // fog: unseen enemies stay off the map

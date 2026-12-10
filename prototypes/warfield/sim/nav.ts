@@ -32,7 +32,7 @@ export class Nav {
 
   /** Repaint the grids now; recompute every field now (`sync`, on a new round) or over the next
    *  ticks (see `work`). */
-  rebuild(buildings: Building[], water: Rect[], points: PointDef[], sync = true) {
+  rebuild(buildings: Building[], water: Rect[], points: PointDef[], sync = true, w = MAP_W) {
     this.points = points;
     for (const layer of LAYERS) {
       const g = this.grid[layer];
@@ -54,6 +54,8 @@ export class Nav {
           }
         }
       };
+      // A TDM arena is narrower than the grid: everything past its east edge is closed.
+      if (w < MAP_W) paint({ x0: w, y0: -CELL, x1: MAP_W + CELL, y1: MAP_H + CELL }, 1, 0);
       if (layer === 'air') {
         for (const b of buildings) if (isTower(b)) paint(b, 1, pad);
       } else for (const w of water) paint(w, 1, pad);

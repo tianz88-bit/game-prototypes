@@ -1,4 +1,42 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: TDM maps "only 1 sector", "only allow sectors that pass", 3v3 "tune
+it", about 3 minute rounds): TDM arenas, PR B of 2. Protocol v15 (client and Worker deploy
+together).
+- TDM is fought in an arena: one campaign district between the two yards (238 m wide instead of
+  368 m: yard, the district, a 30 m open apron matching the one at the district's outer edge,
+  yard). The map width is now per map (`GameMap.w`, `baseOf`, `yardOf`, `inYard(side, x, w)`);
+  the flow-field grid stays full size with every cell past the arena closed. Points are hidden in
+  TDM and are only where bots look for the enemy; in an arena they sit symmetric about the middle.
+- The host picks the arena in the lobby (Map: < district >, arrows for the host only). The
+  welcome and reset messages carry the arena, snapshots carry the point count (3 in an arena).
+- Fairness soak (new scripts/soak-warfield-arenas.mjs): 100 all-bot 3v3 tank rounds per district
+  at the final tuning. A district is offered only if Cobalt's win share and kill share both stay
+  within 40-60%. Each district plays differently from each end, so each is built from the end that
+  soaks fair (`ARENA_FLIP`: Downtown and Riverside have Crimson at the outer edge).
+  | District | Cobalt wins | Cobalt kill share | Median round | Offered |
+  |---|---|---|---|---|
+  | Industrial | 51% | 50% | 166 s | yes |
+  | Old Town | 52% | 50% | 163 s | yes |
+  | Downtown (flipped) | 55% | 50% | 167 s | yes |
+  | Civic Plaza | 48% | 50% | 167 s | yes |
+  | Riverside (flipped) | 45% | 50% | 163 s | yes |
+  | Airfield | 56% | 50% | 163 s | yes |
+  | Harbor | 19% (80% flipped) | 47% (53%) | 183 s | no |
+  | Suburbs | 96% (4% flipped) | 57% (44%) | 180 s | no |
+- What the soak found on the way: (1) Crimson spawning right at the district's border edge with
+  no apron won most rounds, and Suburbs trapped bots there (124 stuck events); the apron fixed the
+  trap. (2) With the district's own points the bots fought next to one side's yard (the end point
+  30 m from one yard, 50 m from the other), so that side rejoined faster and won 80-95% of rounds
+  on a 2-3% kill edge; symmetric bot points fixed most districts.
+- Tuning (owner asked for about 3 minute 3v3 rounds, tuned by bot tests): `tdm.tickets` 40 -> 20,
+  `tdm.timeSec` 480 -> 240. Bot rounds now last 138-211 s, median about 165 s; the clock is only a
+  stop (it ended 0 of 600 offered-arena rounds).
+- Tests: sim test for arenas (width, 3 points, every building inside, deterministic, units stay
+  in, deploys in the right yard, closed cells past the edge, 3 or 5 points in snapshots); rooms
+  test for the map pick (host only, unoffered districts refused, welcome carries it, 3 points in
+  snapshots); lobby browser test steps the map and checks both players build the same arena.
+  Downtown and Riverside (flipped) checked in screenshots.
+
 Latest (10 Dec 2026, owner: TDM is tank against tank, "1. perks allow. 2. out 3. loadout free in
 tdm", 3v3, "go ahead for both"): TDM loadout, PR A of 2. No protocol bump (the choice message
 already carries the alternate; the Worker deploys with the client since the room rules changed).
@@ -1257,9 +1295,11 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
-- TDM tuning: the owner asked for about 3 minute 3v3 rounds, to be tuned by bot tests in PR B;
-  until then 40 tickets and an 8 minute clock stay (`tdm.tickets`, `tdm.timeSec`). BRIEF.md needs
-  updating to describe TDM as tanks only, 3v3, its free alternates and combat commanders. BRIEF.md needs updating to describe TDM and the private room
+- Harbor and Suburbs fail the TDM fairness soak from either end, so they are not offered as
+  arenas. Rework them for TDM, or leave them Conquest-only? The soak is bots only; a human play
+  test of the six offered arenas is still needed. BRIEF.md needs updating to describe TDM (tanks
+  only, 3v3, free alternates, combat commanders, one-district arenas, 20 tickets and a 4 minute
+  cap tuned by bot soak). BRIEF.md needs updating to describe TDM and the private room
   lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
 - After a TDM round the room plays another TDM round on the same front; there is no "back to the
   lobby" between rounds. Wanted?
@@ -1534,9 +1574,8 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
-- PR B (owner said go ahead): single-sector TDM arenas (one 160 m district between the two yards),
-  the host picks the district in the lobby, only districts that pass a 60/40 fairness bot soak are
-  offered, then tune tickets and clock toward about 3 minute 3v3 rounds.
+- Play test TDM on the six arenas with people (the soak is bots only), and decide on Harbor and
+  Suburbs.
 - Measure frame rate on a real phone in a full Conquest fight (the test browser renders in
   software, so only a device shows the GPU cost).
 - Owner creates a private room on a phone, joins from a second device, tries the team switch and

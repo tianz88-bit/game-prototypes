@@ -25,7 +25,7 @@ export class Predictor {
 
   /** A new map (round start or join): a local world to collide against. */
   reset(r: MapReset) {
-    this.world = new World(1, r.campaign);
+    this.world = new World(1, r.campaign, TUNE.net.tickHz, r.arena >= 0 ? 'tdm' : 'conquest', r.arena);
     r.dir.forEach((d, i) => { if (d >= 0) this.world!.mirrorCollapse(i, d); });
     this.v = null;
   }

@@ -38,7 +38,8 @@ export interface GameState {
 }
 
 /** A (new) round map: the campaign it belongs to and the buildings as they stand. */
-export interface MapReset { campaign: Campaign; hp: number[]; dir: number[] }
+/** `arena`: a TDM arena's district, or -1 for a two-district Conquest map. */
+export interface MapReset { campaign: Campaign; arena: number; hp: number[]; dir: number[] }
 
 /** A running game: the offline World or the server connection. */
 export interface GameSource {
