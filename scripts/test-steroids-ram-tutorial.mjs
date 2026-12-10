@@ -26,8 +26,12 @@ for(const mined of [true,false]){
 for(const x of [420,570,720])assert(S.policy.crossedTutorialGate({x:0,y:0},{x:800,y:0},{x,y:0},8000,8000));
 assert(S.policy.crossedTutorialGate({x:7900,y:100},{x:200,y:100},{x:20,y:100},8000,8000));
 assert(!S.policy.crossedTutorialGate({x:0,y:0},{x:800,y:0},{x:420,y:200},8000,8000));
-for(const age of [0,200,400,600,799]){const a=S.death.shipDestructionPose(age),b=S.death.shipDestructionPose(age+1);assert(b.scale<=a.scale&&b.brightness<=a.brightness);assert(!a.finished);}
-assert.deepEqual(S.death.shipDestructionPose(800),{progress:1,scale:.8200000000000001,brightness:.06000000000000005,finished:true});
+// Crash: dark from the first frame, shrinks onto its shadow (landing scale) and slides on, slowing.
+const look={deathBrightness:.35,deathDriftSeconds:.35};
+assert.equal(S.death.shipDestructionPose(0,look).brightness,.35,'the rig darkens instantly');
+for(const age of [0,200,400,600,799]){const a=S.death.shipDestructionPose(age,look),b=S.death.shipDestructionPose(age+1,look);assert(b.progress>=a.progress&&b.drift>a.drift&&b.brightness===a.brightness);assert(!a.finished);}
+{const p=age=>S.death.shipDestructionPose(age,look).drift;assert(p(100)-p(0)>p(800)-p(700),'the slide slows down');assert(p(800)<look.deathDriftSeconds,'the slide is bounded by the decay');}
+{const end=S.death.shipDestructionPose(800,look);assert.equal(end.progress,1);assert(end.finished);}
 assert.equal(S.death.SHIP_SMALL_BLASTS.length,5);
 // This is the actual local room input path, not only the lesson's hidden buttons.
 class Sock{sent=[];accept(){}send(x){this.sent.push(x)}close(){}addEventListener(){}}

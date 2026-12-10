@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude ship death plays as a crash: instant dark, landing shrink, momentum slide
+DID: Owner 10 Dec ("weird pause before they explode"; then "instantly darken the rig, make it smaller to simulate it crashing (we already have the scale for the war planet landing) and it retains some acceleration from its last movement direction"). Filmed locally: the old 800ms collapse froze the ship in place, faded it slowly and its five small blasts were near invisible, so it read as a pause. Now the rig is dark from the first frame (client.tune.json render.deathBrightness 0.35), shrinks only through the existing landing scale (ShipPlacement.landed; the extra 18% shrink is gone), and slides on along its last velocity (travel plus knockback) with exponential slowdown (render.deathDriftSeconds 0.35). Small blasts and the final explosion follow the wreck; length stays 800ms; small blasts unchanged.
+FILES: src/render/shipDestruction.ts, src/scenes/flight.ts, client.tune.json, scripts/test-steroids-ram-tutorial.mjs, COLLAB.md.
+SEAM: shipDestructionPose(age, look) now takes the render tune and returns drift instead of scale.
+CROSS: death visuals are Codex's lane; owner request.
+FOR codex: the small blasts are still tiny on fighters (about 10px for 210ms); restyle them if you want the crash louder.
+
 ## 2026-12-09 claude turrets lead their target; Lawless gang grows with the top pilot's level
 DID: Owner 9 Dec ("turrets seem too weak especially on evolution ships"; "maybe the accuracy of the turrets is a problem"; "the gang should scale from 2 to 3 to 4 based on highest player level, even if he chooses not to evolve"; picked levels 8/12/16). Drones and evolution-ship CIWS now aim where the target will be (its current velocity and the shot's flight time) instead of where it is. Headless hit rate against ships only (no rocks): drones 17% to 56%, CIWS 43% to 86%. No damage numbers changed. Lawless gang: 2 bots hunt the top pilot from level 8, 3 from level 12, 4 (every bot) from level 16, evolved or not; tune.json botThreat.gangSize and gangThreat are replaced by gangLevels [8, 12, 16] (old live records gain it on upgrade). Flank slots spread by the current gang size.
 FILES: sim/world.ts, sim/bots.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-bot-threat.mjs, scripts/test-steroids-counterplay.mjs.
@@ -97,10 +104,3 @@ FILES: src/tutorial/guide.ts (rewritten), src/tutorial/policy.ts, src/scenes/les
 SEAM: none online (all changes are tutorial-only or guarded by the tutorial planet).
 CROSS: menu.ts and flight.ts touched in small places only.
 FOR codex: lesson list and lesson panels are plain panels/text; art polish welcome. Owner said you are on a UI overhaul; tell me which files so we keep clear.
-
-## 2026-12-06 claude error reports, Arena results, what's new card
-DID: Owner 6 Dec. Uncaught browser errors and rejected promises are sent once each (max 8 per load) to POST /errors with build, scene and a coarse platform label; GET /errors?hours=N lists the most frequent with a sample stack. Every finished Arena match is saved (D1 arena_matches); GET /arena/results gives the latest matches and a 24-hour pilot leaderboard (humans only, wins then kills), shown in the Arena lobby as "Last match" and "TONIGHT". A "What's new" card opens once per update on the menu (save.newsSeen, NEWS_ID 2026-12-06).
-FILES: server/migrations/0003_errors_arena.sql, server/src/reports.ts (new), server/src/index.ts, server/src/room.ts (onArenaResult), src/net/errorReport.ts (new), src/main.ts, src/scenes/menu.ts (NEWS, news panel), src/scenes/arenaLobby.ts (results), src/save.ts, scripts/test-steroids-reports.mjs (real SQL via node:sqlite), scripts/test-steroids-arena.mjs.
-SEAM: new public routes POST/GET /errors and GET /arena/results; D1 migration 0003 (applied by the Worker deploy).
-CROSS: none. Gates pass; local server + D1: card shown once, a thrown error stored, lobby results drawn on phone.
-FOR codex: nothing.

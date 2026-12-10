@@ -1,5 +1,7 @@
 ## Current milestone
 
+Ship death as a crash (owner, 10 December 2026): a destroyed ship's rig goes dark at once, shrinks onto its shadow with the landing scale and slides on along its last movement, slowing, before the explosion (same 800 ms). Replaces the frozen fade that read as a pause. See HANDOFF 2026-12-10.
+
 Turrets and gang (owner, 9 December 2026): drones and CIWS lead moving targets (about twice the hits), and the Lawless gang hunts the top pilot with 2, 3 and 4 bots from levels 8, 12 and 16, evolved or not. See HANDOFF 2026-12-09.
 
 Missile counterplay (owner, 9 December 2026): one main-gun hit destroys any missile (drones still need 3 hits), and the Threats lesson now launches its missile from the launcher's side at 900 units, so a mine dropped after it appears, turning to shoot it, or dashing all work. See HANDOFF 2026-12-09.
@@ -101,6 +103,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Ship death crash: BRIEF.md does not describe the death animation; the owner set it in chat on 10 December 2026 (instant dark, landing shrink, momentum slide). BRIEF.md may need updating to cover it. Darkness (0.35) and slide decay (0.35 s) are first guesses in client.tune.json for the owner to tune.
 
 - BRIEF.md does not describe the Lawless gang sizes by level (8/12/16, owner 9 December 2026) or turret target leading; the brief may need updating.
 - BRIEF.md does not state that one gun hit destroys a missile while drones need 3 (owner, 9 December 2026), nor the Threats lesson's launch distance; the brief may need updating.

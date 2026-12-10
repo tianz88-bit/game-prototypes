@@ -42,7 +42,7 @@ import { LevelCardArt } from '../render/levelCardArt';
 import type { CardFace } from '../render/levelCardArt';
 import { cardText, pendingPicks } from '../../sim/levels';
 import type { ShipState } from '../../sim/ship';
-import { wrapDelta } from '../../sim/wrap';
+import { wrap, wrapDelta } from '../../sim/wrap';
 import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
 import { clientTune } from '../clientTune';
 import { intents } from '../input/intents';
@@ -106,7 +106,7 @@ export class FlightScene extends Phaser.Scene {
   private mineMotion = new Map<number,{x:number;y:number;movedAt:number}>();
   private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; ownHullHit?:boolean; shatter?: boolean; combat?:CombatImpact; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
   private explosions: Explosion[] = [];
-  private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number}>();
+  private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number;x:number;y:number;vx:number;vy:number}>();
   private deathSeen=new Map<number,number>();
   shipDeathSmall=0;shipDeathFinals=0;ramAttackFrames=0;
   /** Where each ship was last drawn (world), to aim shield hits. */
@@ -1114,14 +1114,17 @@ export class FlightScene extends Phaser.Scene {
     this.tags.get(f.id)?.destroy();this.tags.delete(f.id);
     this.turretAim.delete(f.id);this.remoteArrivals.delete(f.id);
     this.dyingShips.get(f.id)?.ship.destroy();
-    this.dyingShips.set(f.id,{ship,state:{...state,x:f.x,y:f.y,speed:0,dashTime:0,dashCharge:0,shield:0},at:now,blasts:0,killer:f.killer});
+    // The wreck slides on along its last velocity (travel plus knockback), slowing as it crashes.
+    const v=shipVelocity(state);
+    this.dyingShips.set(f.id,{ship,state:{...state,x:f.x,y:f.y,speed:0,kx:0,ky:0,dashTime:0,dashCharge:0,shield:0},at:now,blasts:0,killer:f.killer,x:f.x,y:f.y,vx:v.vx,vy:v.vy});
   }
 
   private drawShipDeaths():void {
     for(const [id,d] of this.dyingShips){
-      const age=this.time.now-d.at,pose=shipDestructionPose(age),s=d.state,capital=isCapital(s.chassis);
+      const age=this.time.now-d.at,pose=shipDestructionPose(age,clientTune.render),s=d.state,capital=isCapital(s.chassis);
+      s.x=wrap(d.x+d.vx*pose.drift,W);s.y=wrap(d.y+d.vy*pose.drift,H);
       const at=this.toScreen(s.x,s.y),r=shipRadius(s.hullMax,TUNE,s.chassis);
-      at.scale*=powerGrowth(s.hullMax,TUNE)*pose.scale;
+      at.scale*=powerGrowth(s.hullMax,TUNE);
       d.ship.update({...at,brightness:this.objectLight(clientTune.render.nightShipDim)*pose.brightness,shadowX:at.x,shadowY:at.y,shadowAlpha:this.frame.daylight,landed:pose.progress,destroying:true},s,this.time.now,{thrust:0,turn:0,aim:s.heading});
       while(d.blasts<SHIP_SMALL_BLASTS.length&&age>=SHIP_SMALL_BLASTS[d.blasts]){
         const n=d.blasts++,angle=n*2.4+id;

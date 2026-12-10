@@ -92,6 +92,8 @@
     "nightObjectDim": 0.1,
     "rocks3d": 1,
     "nightShipDim": 0.3,
+    "deathBrightness": 0.35,
+    "deathDriftSeconds": 0.35,
     "thrusterTurnDegPerSec": 30,
     "thrusterAccel": 30,
     "thrusterHoldMs": 140,
