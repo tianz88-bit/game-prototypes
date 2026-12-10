@@ -21,6 +21,7 @@ import { ThrusterVFX,exhaustSpeedBand } from './thrusters';
 import type { NozzleOrigin, ThrusterInput } from './thrusters';
 import { energyFxFor } from './energyFx';
 import { celFxFor } from './celFx';
+import type { BlownPartFlight as BlownPart } from './shipDestruction';
 
 const SHIP_DEPTH = 20;
 
@@ -48,13 +49,21 @@ export interface ShipPlacement {
   orbitalGroundAlpha?: number;
   opacity?: number;
   destroying?:boolean;
+  /**
+   * Crash look while destroying: a fixed pitch/bank (degrees, through the part tilt) and the rig parts
+   * blown off so far. Each blown part flies from where it was, in rig-local units a second, spins and fades.
+   */
+  crash?: { pitch: number; bank: number; blown: readonly BlownPart[] };
   /** Keep the pilot above the temporary hyperspace background, below the existing UI. */
   warpForeground?: boolean;
   /** Draw the ship as a white silhouette this frame: one of our shots just hit it. */
   flash?: boolean;
 }
 
+
 export class ShipView {
+  /** Parts blown off in a crash: where they left the rig (with their child parts) and how they fly. */
+  private detached = new Map<string, { img: Phaser.GameObjects.Image; ffd: PartFFD | null; x: number; y: number; rot: number; b: BlownPart }>();
   private container: Phaser.GameObjects.Container;
   private parts: { m: RigModule; img: Phaser.GameObjects.Image; scale: number; shade: number; ffd: PartFFD | null }[] = [];
   private tilt = { pitch: 0, bank: 0 };
@@ -219,6 +228,7 @@ export class ShipView {
       if (this.healthyMs >= t.ffdRecoverySeconds * 1000) this.reducedFFD = false;
     }
     if (dt > 250 || t.ffdEnabled < .5 || this.reducedFFD) this.tilt.pitch = this.tilt.bank = 0;
+    else if (at.crash) { this.tilt.pitch = at.crash.pitch; this.tilt.bank = at.crash.bank; }
     else advanceTilt(this.tilt, control, this.motionAccel, this.motionYawRate, boosting, dt / 1000, t);
     const gl = this.scene.game.renderer.type === Phaser.WEBGL ? (this.scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer).gl : null;
     let activeFFD = !!gl && !gl.isContextLost() && !this.failedFFD && t.ffdEnabled >= .5 && !this.reducedFFD && at.scale >= t.ffdMinScale && (this.tilt.pitch !== 0 || this.tilt.bank !== 0);
@@ -244,7 +254,9 @@ export class ShipView {
     const mods = this.profile.modules;
     const hover = cal.hoverLift * (1 - landed); // a landed ship sits on the ground
     this.now = timeMs;
+    if (at.crash) for (const b of at.crash.blown) if (!this.detached.has(b.id)) this.blowOff(b);
     for (const { m, img, scale, ffd } of this.parts) {
+      if (this.detached.has(m.id)) continue;
       const head = m.asset === 'turret-head';
       const turretIndex = head ? Number(m.id.slice(-1)) : -1;
       if (head && turretIndex >= this.activeTurrets) { ffd?.show(false); img.setVisible(false); continue; }
@@ -263,6 +275,14 @@ export class ShipView {
       if (k) img.setScale(scale * k.scaleX, scale * k.scaleY);
       ffd?.show(activeFFD);
       if (this.tiltProjection) ffd!.draw(p, cal.modules[m.id].width, k?.scaleX ?? 1, k?.scaleY ?? 1, hover, this.tiltProjection);
+    }
+    for (const d of this.detached.values()) {
+      const k = Math.max(0, timeMs - d.b.at) / 1000, life = Math.max(0, 1 - (k * 1000) / d.b.lifeMs);
+      d.ffd?.show(false);
+      // Torn-off parts burn: hot orange cooling to char as they fly and fade.
+      const mix = (a: number, b: number): number => Math.round(a + (b - a) * (1 - life));
+      d.img.setTint((mix(0xff, 0x40) << 16) | (mix(0xa8, 0x26) << 8) | mix(0x50, 0x1c));
+      d.img.setPosition(d.x + d.b.vx * k, d.y + d.b.vy * k).setRotation(d.rot + d.b.spin * k).setAlpha(life).setVisible(life > 0);
     }
     this.container.setPosition(x, y).setScale(scale);
     this.updateExhaust(dt / 1000, at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
@@ -292,6 +312,23 @@ export class ShipView {
       .setAlpha(cal.shadow.opacity * at.shadowAlpha * groundAlpha)
       .setRotation((angle * Math.PI) / 180);
     this.ring.setPosition(x, groundY).setScale(scale).setAlpha(groundAlpha);
+  }
+
+  /** Parts a crash may blow off (wings, engines, cowlings, guns, live turret heads; never the hull core), at their rig-local spot. */
+  crashCandidates(): { id: string; x: number; y: number }[] {
+    const core = new Set(['chassis', 'armour', 'cockpit', 'canopy']);
+    return this.parts.filter(p => !core.has(p.m.id) && !this.detached.has(p.m.id) && !(p.m.asset === 'turret-head' && Number(p.m.id.slice(-1)) >= this.activeTurrets)).map(p => ({ id: p.m.id, x: p.img.x, y: p.img.y }));
+  }
+
+  /** Tear a part (and every part mounted on it) off the rig; it keeps its current pose as the start. */
+  private blowOff(b: BlownPart): void {
+    const ids = new Set([b.id]);
+    for (let grew = true; grew;) { grew = false; for (const p of this.parts) if (p.m.parent && ids.has(p.m.parent) && !ids.has(p.m.id)) { ids.add(p.m.id); grew = true; } }
+    for (const p of this.parts) if (ids.has(p.m.id) && !this.detached.has(p.m.id)) {
+      // Child parts fly with their parent, slightly spread so the pieces separate.
+      const spread = p.m.id === b.id ? 1 : .8 + Math.random() * .4;
+      this.detached.set(p.m.id, { img: p.img, ffd: p.ffd, x: p.img.x, y: p.img.y, rot: p.img.rotation, b: { ...b, vx: b.vx * spread, vy: b.vy * spread, spin: b.spin * spread } });
+    }
   }
 
   /** Nozzle of an engine core: 43% of the core's length aft of its centre, as in the handoff's lab. */
