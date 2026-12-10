@@ -1,5 +1,7 @@
 ## Current milestone
 
+Loot balance (owner, 10 December 2026): a destroyed ship drops half its cargo (the rest burns) and minerals looted from ships give half XP, so kills no longer flood the planet with fast levels. See HANDOFF 2026-12-10.
+
 Fixes (owner, 10 December 2026): ships killed in multiplayer now always play their crash (the server no longer resends a dead ship as alive), and an unnamed pilot keeps one "Pilot NNNN" name across respawns. See HANDOFF 2026-12-10.
 
 Repair pods (owner, 10 December 2026): at full hull, repair pods look unavailable and the nearest one says "HULL FULL"; rocks you break at full hull drop repair pods a third as often (5% instead of 15%). See HANDOFF 2026-12-10.
@@ -111,6 +113,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Loot balance: 50% death spill and 50% loot XP were proposed by Claude and accepted (option C); BRIEF.md still describes the earlier drop rule only and may need updating. Worth watching level pace on live after this change.
 
 - Repair pods: the 5% full-hull drop chance (tune.json asteroid.healthDropChanceFullHull) was proposed by Claude and accepted; BRIEF.md does not cover repair pod drop rates or the full-hull prompt and may need updating.
 

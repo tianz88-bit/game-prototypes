@@ -63,7 +63,8 @@ assert.deepEqual([100,180,200,470,480].map(x=>Math.round(S.haulBonusNext(x,t))),
  const w=new S.World(t,()=>.5);w.asteroids.clear();const s=w.addShip(1);Object.assign(s,{x:1000,y:1000,arrival:0,hp:50,hullMax:80,shield:0,picks:20});w.drain();
  w.damageShip(1,s,10,2,s.x,s.y);assert.equal(s.hp,40);assert.equal(S.mineralBalance(s,t),30-10*t.ship.hullSpillFraction,'hull hits spill minerals');
  w.drain();w.damageShip(1,s,100,2,s.x,s.y);const drop=w.drain().pickups.filter(p=>p.kind==='mineral').reduce((n,p)=>n+p.value,0);
- near(drop,30-10*t.ship.hullSpillFraction,1e-6,'a destroyed ship drops everything it carried');
+ near(drop,Math.floor((30-10*t.ship.hullSpillFraction)*t.ship.deathSpillFraction*10+1e-8)/10,1e-6,'a destroyed ship drops deathSpillFraction of what it carried; the rest burns');
+ assert.equal(t.ship.deathSpillFraction,.5,'owner, 10 December 2026: half the cargo survives a kill');
  assert.equal(w.drain().pickups.filter(p=>p.kind==='salvage').length,0,'no separate kill payout');
 }
 for(const version of[undefined,2,3,4]){const old=S.defaultConfig();if(version===undefined)delete old.tune.shop.balanceVersion;else old.tune.shop.balanceVersion=version;Object.assign(old.tune.shop,{levelUp:0,damageCosts:[1,2,3,4]});old.tune.asteroid.miningMineralFactor=.18;old.tune.warp.lockdownSeconds=180;old.tune.salvage.killPowerShare=.5;

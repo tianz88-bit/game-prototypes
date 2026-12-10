@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude loot balance: half the cargo burns on a kill, looted minerals give half XP
+DID: Owner 10 Dec ("when a ship with lots of cargo gets destroyed the resources can be picked up with no loss, causing the server to be saturated with minerals for quick level up"; chose option C). A destroyed ship now drops tune.json ship.deathSpillFraction 0.5 of its carried minerals (was 1); the rest is destroyed. Minerals spilled by a ship (death or hull hits, pickup.from set) give ship.lootXpFactor 0.5 of their XP; they still bank in full. Mined minerals unchanged. Example: a kill on a 200-mineral ship drops 100 minerals worth 50 XP (was 200 and 200). Live config: records from before lootXpFactor existed take both new values once (loot epoch); later owner edits survive; lootXpFactor validated 0 to 1.
+FILES: sim/world.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-alpha-sim.mjs, scripts/test-steroids-progression-balance.mjs.
+SEAM: new tune key ship.lootXpFactor; loot epoch keyed on its absence.
+CROSS: none.
+FOR codex: nothing to draw.
+
 ## 2026-12-10 claude fix: kills in multiplayer skipped the death animation; unnamed pilots counted up
 DID: Owner 10 Dec ("ships killed in multiplayer and the animation doesn't play; just sync that the ship is dead and simulate the animation locally"; "an unnamed pilot gets a count-up number each time"). Death: the server sent 'deaths' and then, in the same tick, a snapshot that still held the dead ship (removal happens after), so clients re-created it as a live remote and drew it alive over its own wreck until the 1.5 s remote timeout. Server snapshots now skip ships at 0 hull; the client also ignores 0-hull ships and any ship it heard die in the last 2 s (client.tune.json net.deadIgnoreMs), so death is synced once and the collapse plays locally. Room test reproduces the old failure. Names: the server's fallback was "Pilot <join id>", and every respawn is a new join. The client now flies an unnamed pilot as one stand-in "Pilot NNNN", made once and kept in the save (autoName); the menu name field stays empty.
 FILES: server/src/room.ts, src/net/client.ts, client.tune.json, src/save.ts, src/scenes/flight.ts, src/scenes/arenaLobby.ts, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/{hangarParts,landingLayout,laserArt,menuArt,menuTransition,shi
 SEAM: none. Uses established menu actions and existing combat events; rendering and scene presentation only.
 CROSS: shared flight.ts effects path, plus presentation-only menu scene fades.
 FOR claude: Ship art sizing rules are in GFX_BRIEF. The title uses overhead modular parts and respects reduced motion.
-
-## 2026-12-07 claude Lawless bot threat: bots scale with the top pilot and gang up once it evolves
-DID: Owner 7 Dec ("No challenge... scale with the top player's progress... gang up on the top player once they evolve... scale back down to dumb dumb when the threat is removed"; chose a gang of 3 of 4, a ~15 s ease down, no hint and no bonus drop). World.updateBotThreat (Lawless rooms only, every tick) sets a threat 0..1 from the strongest live human: run level / botThreat.levelFull up to preEvolveMax (0.6) for fighters, 1 once evolved. It rises over riseSeconds (3) and fades over fadeSeconds (15). Each bot knob eases from its ordinary bots.* value toward a botThreat.*Min/Max as threat rises (reaction, aim error, perception, sight range, attention, flee point, missile and dash chance). Once the top pilot is evolved and threat >= gangThreat, the nearest gangSize (3) bots hunt it wherever it is, each approaching from its own side (flank slots) before attacking; the fourth keeps roaming. Fresh bots spawn at floor(top level x spawnLevelShare x threat). Strong bots no longer warp out while a threat is up. Attack passes are kept (peelBelow 1): without them the gang killed the test pilot about twice as fast.
-FILES: tune.json botThreat.*, sim/world.ts (botThreat, updateBotThreat, removeShip), sim/bots.ts (threat easing, hunters, flanking), server/src/room.ts (stepBots, addBot level), sim/liveConfig.ts (bounds), scripts/test-steroids-bot-threat.mjs (new), scripts/measure-steroids-bot-threat.mjs (new).
-SEAM: none on the wire. Threat 0 leaves every bot exactly as before; Arena, Warzone and tutorial bots never get a threat.
-CROSS: none.
-FOR codex: nothing.
