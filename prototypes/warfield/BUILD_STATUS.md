@@ -1,4 +1,30 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: "let's make a TDM private room game mode with lobby, Conquest
+(current)"): TDM and the private room lobby, PR 3 of 4. Protocol v14 (client and Worker deploy
+together).
+- Private rooms open as a lobby: everyone in the room is listed under their team (bots or empty
+  seats shown), anyone can switch team while it has a free seat, and the host (first in, passed on
+  if they leave) picks Conquest or Team Deathmatch and the bots box, then presses Start. Leave and
+  Invite sit next to Start. Players who join after the start go straight into the war. Works on
+  phone portrait, landscape phone and desktop.
+- Team Deathmatch (shared sim, so server, offline World and prediction agree): vehicles only, no
+  infantry waves (an APC's dropped squad still works and costs no tickets), no capture (the points
+  stay neutral and are hidden in the 3D view, the HUD and the minimap; bots still use them as places
+  to fight). Each side starts with `tdm.tickets` (40, new); every vehicle lost costs one. A side
+  at zero loses; after `tdm.timeSec` (480 s, new) the side with more tickets wins, level is a
+  draw. The district war does not move. The HUD shows the round clock where the point badges sit;
+  the round-over banner reads VICTORY, DEFEAT or DRAW with the ticket score.
+- TDM bots hunt: front bots head for the point nearest the closest enemy vehicle, raiders for one
+  near a random enemy, defenders hold the middle point.
+- Landing and How to play now say "Conquest or TDM" for private rooms; How to play has a Team
+  Deathmatch section.
+- New test scripts/test-warfield-lobby.mjs (preview server plus `wrangler dev`: phone host creates
+  a room, desktop and landscape phone join by link, team switch, host picks TDM and starts, both
+  end up in a TDM war with no console errors). scripts/test-warfield-rooms.mjs gains a lobby test
+  (host rules, team swap, TDM in snapshots, late joiner). scripts/test-warfield-sim.mjs gains a TDM
+  test, and now runs every test before deciding pass or fail (a test after the final check could
+  fail without failing the run).
+
 Latest (10 Dec 2026, owner: "add in the basic tutorial"): tutorial, PR 2 of 4.
 - Landing entry "Tutorial": a practice ground on the offline map (tank, no bots, no infantry
   waves, tickets that never run out). Six steps, each worded for the device in use, moving on by
@@ -1187,6 +1213,11 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- TDM tuning was not set by the owner: 40 tickets and an 8 minute clock are first guesses
+  (`tdm.tickets`, `tdm.timeSec`). BRIEF.md needs updating to describe TDM and the private room
+  lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
+- After a TDM round the room plays another TDM round on the same front; there is no "back to the
+  lobby" between rounds. Wanted?
 - BRIEF.md says "no lobby, the war is already happening" and its success test is "fighting within
   10 seconds of load"; the owner chose a full landing menu with Join the War disabled for now
   (10 Dec 2026). BRIEF.md needs updating for the landing, the modes and the disabled persistent war.
@@ -1455,6 +1486,10 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- PR 4 of 4: one round of tests, fixes and optimisations (bot soak, phone runs, perf numbers).
+- Owner creates a private room on a phone, joins from a second device, tries the team switch and
+  a TDM round: are 40 tickets and 8 minutes about right?
+
 - Tian plays a phone round in each ground vehicle: do turns feel fluid now, or still stiff (raise
   `turnCarry` / turnRate) or slidey (lower them)? Lay mines on a lane and see if they feel menacing.
 

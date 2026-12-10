@@ -9,6 +9,10 @@
     "overSeconds": 10,
     "respawnSeconds": 3
   },
+  "tdm": {
+    "tickets": 40,
+    "timeSec": 480
+  },
   "capture": {
     "radius": 12,
     "ratePerSec": 0.08,

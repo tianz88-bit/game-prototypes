@@ -10,10 +10,11 @@ import * as THREE from 'three';
 import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, rectCorners, type GameMap, type Rect as MapRect, type Side } from '../../sim/map';
 import { DISTRICTS, TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
-import type { WorldEvent } from '../../sim/world';
+import type { GameMode, WorldEvent } from '../../sim/world';
 import { VERSION_STAMP } from '../version.generated';
 import { STICK_R, sticks } from '../input/intents';
 import type { GameState, Snapshot } from '../view';
+import type { LobbyState } from '../net/client';
 import { SIDE_COL } from './scene3d';
 import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, perkSummary, unlockLevel, unlockName, type CareerStats, type ProgressState } from '../progress';
 import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, unaimed, weaponOf, type WeaponStats } from '../../sim/tune';
@@ -145,7 +146,9 @@ export class Hud {
   /** The start screen (single player or multiplayer). An offline war runs behind it. */
   startOpen = false;
   /** Landing pages (owner, 10 Dec 2026): the landing itself, private room, campaign, career, how to play. */
-  startPage: 'start' | 'multi' | 'campaign' | 'career' | 'howto' = 'start';
+  startPage: 'start' | 'multi' | 'lobby' | 'campaign' | 'career' | 'howto' = 'start';
+  /** The private room's lobby (page 'lobby'), from the server. */
+  lobby: LobbyState | null = null;
   /** Page number on a paged landing page (career unlocks, how to play). */
   pageAt = 0;
   /** A game server is configured (private rooms possible). */
@@ -390,11 +393,11 @@ export class Hud {
     }
     if (now < this.fadeInUntil) this.dirty = true;
     // The landing hides the battle HUD (its GPU layer too): the war holds still behind the menu.
-    const landing = this.startOpen && !!st;
+    const landing = this.startOpen && (!!st || this.startPage === 'lobby');
     if (landing) this.drawGpuLayer(null, null); else this.drawGpuLayer(st, snap);
     // Redraw the canvas only when due (see IDLE_HZ).
-    const kind = this.startOpen ? `s${this.startPage}${this.pageAt}` : this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
-    const phase = st ? `${st.phase}:${st.me.vehicle}:${kind}:${this.tutorial ? this.tutorial.step + this.tutorial.text : ''}` : '';
+    const kind = this.startOpen ? `s${this.startPage}${this.pageAt}${this.startPage === 'lobby' ? JSON.stringify(this.lobby) : ''}` : this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
+    const phase = st || kind ? `${st?.phase}:${st?.me.vehicle}:${kind}:${this.tutorial ? this.tutorial.step + this.tutorial.text : ''}` : '';
     const ptr = pointer ? `${Math.round(pointer.x)},${Math.round(pointer.y)}` : '';
     const hoverMatters = !!kind || (!!st && !st.me.vehicle);
     if (phase !== this.lastPhase || (hoverMatters && ptr !== this.lastPointer)) this.dirty = true;
@@ -472,7 +475,13 @@ export class Hud {
     const mmRight = 10 + (small ? 120 : 180) + 6, menuLeft = W - 44 - 6, need = bw + 32;
     const sm = mid - need / 2 < mmRight || mid + need / 2 > menuLeft ? (mmRight + menuLeft) / 2 : mid;
     const bx = sm - bw / 2;
-    for (let i = 0; i < map.points.length; i++) {
+    const tdm = st.mode === 'tdm';
+    if (tdm) {
+      // TDM: the round clock where the point badges sit.
+      const left = Math.ceil(st.timeLeft), clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      this.label(sm, top + 2, clock, small ? 15 : 17, left <= 30 && st.phase === 'battle' ? '#ff8f80' : '#ffffff', 'center');
+    }
+    for (let i = 0; i < map.points.length && !tdm; i++) {
       const ps = st.points[i], px = bx + step / 2 + i * step;
       this.badge(px, top + br0 + 2, map.points[i].name, ps.owner, ps.owner ? SIDE_COL[ps.owner] : '#bdbdbd', br0, ps.contested, ps.progress);
       this.captureRing(i, px, top + br0 + 2, br0, ps.owner ? SIDE_COL[ps.owner] : '#ffffff');
@@ -480,7 +489,7 @@ export class Hud {
     const half = Math.min(bw / 2 + 14, (menuLeft - mmRight) / 2 - 2), th = 12, tky = top + br0 * 2 + 8;
     for (const side of [1, 2] as Side[]) {
       const t = Math.max(0, st.tickets[side]);
-      this.tDisp[side] += (t / TUNE.round.tickets - this.tDisp[side]) * follow(this.dt, 6);
+      this.tDisp[side] += (t / (tdm ? TUNE.tdm.tickets : TUNE.round.tickets) - this.tDisp[side]) * follow(this.dt, 6);
       const frac = clamp01(this.tDisp[side]);
       const x = side === 1 ? sm - 2 - half : sm + 2;
       if (nine(c, side === 1 ? 'tickets-left' : 'tickets-right', x, tky - 1, half, th + 2)) {
@@ -649,41 +658,44 @@ export class Hud {
       }
       const t1 = easeOut((age - 450) / 350), t2 = easeOut((age - 600) / 350);
       this.alpha(out * t1);
-      this.label(mid - (1 - t1) * 40, H * 0.3 + 10, `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
+      const tdmB = st.mode === 'tdm';
+      this.label(mid - (1 - t1) * 40, H * 0.3 + 10, tdmB ? `Team Deathmatch in ${districtName(map.districts[0])} and ${districtName(map.districts[1])}` : `Battle for ${districtName(map.districts[0])} and ${districtName(map.districts[1])}`, small ? 18 : 22, '#ffe9a8', 'center');
       this.alpha(out * t2);
-      this.label(mid + (1 - t2) * 40, H * 0.3 + (small ? 40 : 44), 'Capture points, destroy what stands in the way. The winner takes the district.', small ? 11 : 13, '#ffffff', 'center');
+      this.label(mid + (1 - t2) * 40, H * 0.3 + (small ? 40 : 44), tdmB ? `Every vehicle lost costs a ticket. First to empty the other side's ${TUNE.tdm.tickets} wins.` : 'Capture points, destroy what stands in the way. The winner takes the district.', small ? 11 : 13, '#ffffff', 'center');
       this.alpha(1);
     }
 
-    const over = st.phase === 'over' && !!st.winner;
+    const over = st.phase === 'over' && (!!st.winner || st.mode === 'tdm');
     if (over && !this.wasOver) this.overAt = now;
     this.wasOver = over;
-    if (over && st.winner) {
+    if (over) {
       // The band opens, the result stamps in, and the lines below follow.
       const r = st.result;
-      const won = st.winner === st.me.side;
+      const won = st.winner === st.me.side, draw = !st.winner;
       const age = now - this.overAt, open = easeOut(age / 320);
       if (age < 900) this.busy = true;
       c.fillStyle = 'rgba(0,0,0,0.55)';
       c.fillRect(0, H * 0.32 + 62 * (1 - open), W, 124 * open);
-      c.fillStyle = won ? 'rgba(255,225,77,0.85)' : 'rgba(255,143,128,0.85)';
+      c.fillStyle = won || draw ? 'rgba(255,225,77,0.85)' : 'rgba(255,143,128,0.85)';
       c.fillRect(0, H * 0.32 + 62 * (1 - open), W, 2);
       const k = 1.8 - 0.8 * easeBack((age - 150) / 420);
       c.save();
       c.translate(mid, H * 0.32 + 10 + (small ? 12 : 15));
       c.scale(k, k);
       this.alpha(clamp01((age - 150) / 200));
-      this.label(0, -(small ? 12 : 15), won ? 'VICTORY' : 'DEFEAT', small ? 24 : 30, won ? '#ffe14d' : '#ff8f80', 'center');
+      this.label(0, -(small ? 12 : 15), draw ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT', small ? 24 : 30, won || draw ? '#ffe14d' : '#ff8f80', 'center');
       c.restore();
       this.alpha(clamp01((age - 500) / 300));
-      const head = r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
-      this.label(mid, H * 0.32 + 46, head, small ? 15 : 17, SIDE_COL[st.winner], 'center');
-      if (r?.campaignWon) {
+      const head = !st.winner ? `Round ${st.round} ends level, ${Math.ceil(st.tickets[1])} to ${Math.ceil(st.tickets[2])}` : r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
+      this.label(mid, H * 0.32 + 46, head, small ? 15 : 17, st.winner ? SIDE_COL[st.winner] : '#ffffff', 'center');
+      if (st.mode === 'tdm') {
+        this.label(mid, H * 0.32 + 70, `Team Deathmatch: ${Math.ceil(st.tickets[1])} to ${Math.ceil(st.tickets[2])} tickets left. The district war does not move.`, 12, '#ffffff', 'center');
+      } else if (r?.campaignWon) {
         if (small) {
-          this.label(mid, H * 0.32 + 66, `${SIDE_NAMES[st.winner]} holds all ${TERRITORIES} districts`, 12, '#ffe14d', 'center');
+          this.label(mid, H * 0.32 + 66, `${SIDE_NAMES[st.winner as Side]} holds all ${TERRITORIES} districts`, 12, '#ffe14d', 'center');
           this.label(mid, H * 0.32 + 80, `and wins campaign ${st.campaign.number - 1}. The war resets to 4-4.`, 12, '#ffe14d', 'center');
         } else {
-          this.label(mid, H * 0.32 + 70, `${SIDE_NAMES[st.winner]} holds all ${TERRITORIES} districts and wins campaign ${st.campaign.number - 1}. The war resets to 4-4.`, 12, '#ffe14d', 'center');
+          this.label(mid, H * 0.32 + 70, `${SIDE_NAMES[st.winner as Side]} holds all ${TERRITORIES} districts and wins campaign ${st.campaign.number - 1}. The war resets to 4-4.`, 12, '#ffe14d', 'center');
         }
       } else {
         const [l, rr] = [st.campaign.front, st.campaign.front + 1];
@@ -969,6 +981,7 @@ export class Hud {
    * keyboard, so phones need no text field.
    */
   private drawStart(st: GameState, small: boolean) {
+    if (this.startPage === 'lobby') return this.drawLobby(small);
     if (this.startPage === 'start') return this.drawLanding(st, small);
     if (this.startPage === 'campaign') return this.drawCampaignPage(st, small);
     if (this.startPage === 'career') return this.drawCareerPage(small);
@@ -1032,6 +1045,65 @@ export class Hud {
     btn('room:join', this.codeEntry.length === 4 ? `Join ${this.codeEntry}` : 'Join', this.codeEntry.length === 4, 38, p.x + 16 + half + 8, half);
   }
 
+  /** The private room's lobby: mode and bots (the host sets them), both teams with a button to
+   *  switch, and Leave, Invite and Start (host only) along the bottom. */
+  private drawLobby(small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const L = this.lobby;
+    const host = !!L && L.you === L.host;
+    const pw = Math.min(W > H && H < 560 ? 600 : 380, W - 20);
+    const rows = L?.perSide ?? 4, rowH = Math.max(20, Math.min(26, (H - 250) / rows));
+    const ph = (H < 480 ? 42 : 62) + 42 + 34 + 26 + rows * rowH + 6 + 56;
+    const { p, y: y0 } = this.pagePanel(`Room ${this.room}`, !L ? 'Connecting...' : host ? 'You are the host: pick the mode, then start' : 'Waiting for the host to start', pw, ph, small);
+    let y = y0;
+    if (!L) { this.pageFoot(p); return; }
+    // Mode: two cards; only the host's are buttons.
+    const half = (p.w - 40) / 2;
+    const modes: [GameMode, string, string][] = [['conquest', 'Conquest', 'Points, infantry, districts'], ['tdm', 'Team Deathmatch', `Vehicles only · ${TUNE.tdm.tickets} tickets`]];
+    modes.forEach(([m, t, sub], i) => {
+      const r = { x: p.x + 16 + i * (half + 8), y, w: half, h: 36 };
+      this.card(r, t, H < 480 ? '' : sub, L.mode === m, H < 480);
+      if (host) this.buttons.push({ r, a: `lobby:mode:${m}` });
+    });
+    y += 42;
+    // Bots box.
+    const box = { x: p.x + 16, y, w: p.w - 32, h: 28 };
+    c.strokeStyle = host ? '#ffe14d' : 'rgba(255,255,255,0.4)'; c.lineWidth = 1.5;
+    c.strokeRect(box.x + 2.5, y + 6.5, 15, 15);
+    if (L.bots) { c.beginPath(); c.moveTo(box.x + 6, y + 14); c.lineTo(box.x + 9.5, y + 18); c.lineTo(box.x + 16, y + 9); c.stroke(); }
+    this.label(box.x + 26, y + 7, L.bots ? 'Fill empty seats with bots' : 'Humans only', 13, '#ffffff', 'left');
+    if (host) this.buttons.push({ r: box, a: 'lobby:bots' });
+    y += 34;
+    // The two teams.
+    for (const side of [1, 2] as Side[]) {
+      const x = p.x + 16 + (side - 1) * (half + 8);
+      const team = L.players.filter((q) => q.side === side);
+      const mine = L.players.find((q) => q.id === L.you)?.side === side;
+      this.label(x + 4, y + 4, `${SIDE_SHORT[side]} ${team.length}/${L.perSide}`, 13, SIDE_COL[side], 'left');
+      if (!mine && team.length < L.perSide) {
+        const r = { x: x + half - 64, y, w: 64, h: 22 };
+        this.card(r, 'Join', '', false, true);
+        this.buttons.push({ r, a: `lobby:team:${side}` });
+      }
+      for (let i = 0; i < L.perSide; i++) {
+        const q = team[i], ry = y + 26 + i * rowH;
+        c.fillStyle = q?.id === L.you ? 'rgba(255,225,77,0.14)' : 'rgba(255,255,255,0.05)';
+        c.fillRect(x, ry, half, rowH - 3);
+        const name = q ? `${q.name}${q.id === L.you ? ' (you)' : ''}${q.id === L.host ? ' · host' : ''}` : L.bots ? 'Bot' : 'Empty';
+        this.label(x + 8, ry + (rowH - 3) / 2 - 7, name, 12, q ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left');
+      }
+    }
+    y += 26 + rows * rowH + 6;
+    // Footer: Leave, Invite, Start.
+    const fw = (p.w - 48) / 3, fy = p.y + p.h - 48;
+    const foot: [string, string, boolean][] = [['room:leave', 'Leave', false], ['room:copy', 'Invite', false], ['lobby:start', host ? 'Start' : 'Waiting...', host]];
+    foot.forEach(([a, t, sel], i) => {
+      const r = { x: p.x + 16 + i * (fw + 8), y: fy, w: fw, h: 36 };
+      this.card(r, t, '', sel);
+      if (a !== 'lobby:start' || host) this.buttons.push({ r, a });
+    });
+  }
+
   /** A landing page's panel, title and subtitle; returns the panel and where content starts. */
   private pagePanel(title: string, sub: string, pw: number, ph: number, small: boolean, logo = false): { p: Rect; y: number } {
     const c = this.ctx, W = this.w, H = this.h;
@@ -1076,7 +1148,7 @@ export class Hud {
     const items: { a: string; t: string; s: string; primary?: boolean; off?: boolean }[] = [
       { a: 'start:war', t: 'Join the War', s: 'The persistent war · coming soon', off: true },
       { a: 'start:solo', t: 'Conquest', s: `vs bots · ${DISTRICTS[a]} vs ${DISTRICTS[b]}`, primary: true },
-      { a: 'start:multi', t: 'Private room', s: this.online ? 'Play with friends by room code' : 'Needs the game server', off: !this.online },
+      { a: 'start:multi', t: 'Private room', s: this.online ? 'Conquest or TDM with friends, by room code' : 'Needs the game server', off: !this.online },
       { a: 'start:tutorial', t: 'Tutorial', s: 'Learn the controls on a practice ground' },
       { a: 'page:campaign', t: 'Campaign', s: `Campaign ${st.campaign.number} · the district war` },
       { a: 'page:career', t: 'Career', s: `Level ${lv} · XP, stats and unlocks` },
@@ -1194,9 +1266,10 @@ export class Hud {
       ['Controls', touch
         ? ['Left thumb: drive (drag anywhere on the left half)', 'Big fire button: tap to shoot the red-outlined target', 'Press and drag the fire button to aim by hand, release to fire', 'Orange button: alternate weapon (tap, or drag to aim)', 'Round button above: your commander\'s ability']
         : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · Esc: menu']],
-      ['The round', ['Hold capture points A to E; your infantry walk to them.', 'Deaths and lost points drain your tickets.', 'A side at zero tickets loses the round and its district.', 'Your home yard is safe: swap vehicle or loadout there.']],
+      ['Conquest', ['Hold capture points A to E; your infantry walk to them.', 'Deaths and lost points drain your tickets.', 'A side at zero tickets loses the round and its district.', 'Your home yard is safe: swap vehicle or loadout there.']],
+      ['Team Deathmatch', ['Private rooms only: the host picks it in the lobby.', `Vehicles only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`]],
       ['Vehicles', ['Tank: heavy cannon, beats other ground vehicles.', 'APC: fast, shreds infantry, AT missiles vs armour.', 'Heli: flies over walls, rockets wreck tanks.', 'AA: shreds helis, lays mines behind it.', 'Off-role weapons only chip. Shoot buildings to open lanes.']],
-      ['Modes', ['Conquest: the district battle above, vs bots.', 'Private room: play with friends by a 4-letter code.', 'Join the War: the persistent war, coming soon.', 'Career: XP unlocks perks, shapes and weapons.']],
+      ['Modes', ['Conquest: the district battle above, vs bots.', 'Private room: Conquest or TDM with friends, by a code.', 'Join the War: the persistent war, coming soon.', 'Career: XP unlocks perks, shapes and weapons.']],
     ];
     const wide = W > H && H < 560;
     const pw = Math.min(wide ? 640 : 380, W - 16);
@@ -1639,7 +1712,7 @@ export class Hud {
       c.lineWidth = 1;
       c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
     }
-    for (let i = 0; i < map.points.length; i++) {
+    for (let i = 0; i < map.points.length && st.mode !== 'tdm'; i++) {
       const p = map.points[i], ps = st.points[i];
       const pn = `map-point-${SHAPE[ps.owner]}` as UiName;
       if (hasUi(pn)) {

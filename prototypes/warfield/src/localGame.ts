@@ -117,6 +117,8 @@ export class LocalGame implements GameSource {
       winner: w.winner,
       round: w.round,
       overLeft: w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / w.hz) : 0,
+      mode: w.mode,
+      timeLeft: w.timeLeft,
       me: { player: p.id, side: p.side, vehicle: p.vehicle, choice: p.choice, respawnIn: p.vehicle ? 0 : Math.max(0, (p.respawnAt - w.tick) / w.hz), kills: p.kills, deaths: p.deaths, commander: p.commander, abilityCd: mine?.abilityCd ?? 0, abilityLeft: mine?.abilityLeft ?? 0, ammo: [mine?.ws[0].ammo ?? 0, mine?.ws[1].ammo ?? 0], alt: p.alt, ...(mine ? lockOf(mine) : { lock: 0, lockT: 0 }) },
       humans,
       online: false,

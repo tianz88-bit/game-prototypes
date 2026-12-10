@@ -132,9 +132,23 @@ function joinRoom(code: string, bots: boolean) {
   source = net;
   hud.room = code;
   hud.status = '';
-  hud.startOpen = false;
+  // The room's lobby shows until the host starts (or at once closes, if the war is already on).
+  hud.startOpen = true;
+  hud.startPage = 'lobby';
+  hud.lobby = null;
   setTyping(false);
   setRoomParam(code);
+}
+
+/** Leaves the room (from its lobby or the war) for the offline war; from the lobby, back to the landing. */
+function leaveRoom() {
+  const fromLobby = hud.startOpen && hud.startPage === 'lobby';
+  hud.room = '';
+  hud.lobby = null;
+  setRoomParam('');
+  hud.menuOpen = false;
+  startOffline();
+  if (fromLobby) openLanding();
 }
 
 /** The invite link for the room you are in (this page with ?room=CODE). */
@@ -257,6 +271,7 @@ function handleAction(a: string) {
   switch (a) {
     case 'menu':
       // Esc on a landing page goes back to the landing.
+      if (hud.startOpen && hud.startPage === 'lobby') { leaveRoom(); break; }
       if (hud.startOpen) { if (hud.startPage !== 'start') { hud.startPage = 'start'; hud.pageAt = 0; setTyping(false); break; } return; }
       if (hud.loadoutOpen || hud.commanderOpen) { hud.loadoutOpen = false; hud.commanderOpen = false; break; }
       hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
@@ -303,12 +318,13 @@ function handleAction(a: string) {
       break;
     }
     case 'room:copy': void shareInvite(); break;
-    case 'room:leave':
-      hud.room = '';
-      setRoomParam('');
-      hud.menuOpen = false;
-      startOffline();
+    case 'room:leave': leaveRoom(); break;
+    case 'lobby:mode:conquest': case 'lobby:mode:tdm':
+      if (source instanceof NetGame) source.lobbyMode(a === 'lobby:mode:tdm' ? 'tdm' : 'conquest');
       break;
+    case 'lobby:bots': if (source instanceof NetGame && source.lobby) source.lobbyBots(!source.lobby.bots); break;
+    case 'lobby:team:1': case 'lobby:team:2': if (source instanceof NetGame) source.lobbyTeam(a.endsWith('2') ? 2 : 1); break;
+    case 'lobby:start': if (source instanceof NetGame) source.lobbyStart(); break;
     case 'sound':
       settings.sound = !settings.sound;
       sfx.setEnabled(settings.sound);
@@ -661,7 +677,12 @@ function frame(t?: number) {
   const W0 = me ? myWeapons(me)[0] : null;
   scene.setTarget(intents.touch && me && st && snap && W0 && !stickAim && !unaimed(W0) ? autoTarget(me, W0, st, snap, now, false) : null);
   const ammo = me && st ? { mag: myWeapons(me)[0].mag, ammo: st.me.ammo[0] } : null;
-  scene.update(dt, snap, st?.points ?? null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
+  if (source instanceof NetGame) {
+    hud.lobby = source.lobby;
+    // The host started (or the war was already on): the lobby closes and the war shows.
+    if (hud.startOpen && hud.startPage === 'lobby' && source.started) { hud.startOpen = false; hud.startPage = 'start'; }
+  }
+  scene.update(dt, snap, st && st.mode !== 'tdm' ? st.points : null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
   renderer.info.reset();
   // While the title intro plays it is drawn in place of the battlefield.
   const view = intro ? intro.scene : scene.scene, eye = intro ? intro.camera : scene.camera;
@@ -717,7 +738,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
-    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, buttons: hud.buttonList, paused: source instanceof LocalGame && source.paused, tutorial: hud.tutorial, simT: source instanceof LocalGame ? source.simTime : 0, room: hud.room, codeEntry: hud.codeEntry,
+    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, buttons: hud.buttonList, paused: source instanceof LocalGame && source.paused, tutorial: hud.tutorial, simT: source instanceof LocalGame ? source.simTime : 0, room: hud.room, codeEntry: hud.codeEntry, lobby: hud.lobby, mode: st?.mode, timeLeft: st?.timeLeft,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
     own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y, turret: v.turret, heading: v.heading } : null; })(),

@@ -13,7 +13,8 @@
 //   JSON {t:'reset', c:Campaign, b:{hp[],dir[]}}              the next round started on the new map
 //   JSON {t:'ev', k:tick, e:WorldEvent[]}                     one tick's events (shots, booms, collapses...)
 //   binary SNAPSHOT (little-endian), TUNE.net.snapshotHz:
-//     u8 kind=1, u32 tick, u8 phase (0 battle, 1 over), u8 winner, u16 round, f32 tickets1, f32 tickets2, u16 overLeft*10
+//     u8 kind=1, u32 tick, u8 phase (bit0: over, bit1: TDM), u8 winner, u16 round, f32 tickets1, f32 tickets2,
+//       u16 clock*10 (over: seconds to the next round; TDM battle: seconds left on the round clock)
 //     me: u16 player, u8 side, u16 vehicle, u8 choice, u16 respawnIn*10, u16 kills, u16 deaths,
 //         u8 commander, u16 abilityCooldown*10, u16 abilityActive*10, u16 mainAmmo*100, u16 altAmmo*100 (of your vehicle),
 //         u8 alt weapon picked, u16 lock-on target (0 none), u8 lock progress*255
@@ -27,9 +28,9 @@
 import { POINT_COUNT, type Side } from './map';
 import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
 import { COMMANDER_COUNT } from './commanders';
-import type { Phase, PlayerInput, PointState, Vehicle, World } from './world';
+import type { GameMode, Phase, PlayerInput, PointState, Vehicle, World } from './world';
 
-export const PROTOCOL_VERSION = 13; // v13: own-vehicle prediction (input commands with seq, exact own state + ack in snapshots) and lag-compensated human shots. v12: v12: diagonal avenues and turned buildings in Downtown, Civic Plaza, Suburbs and Airfield (client and server must build the same map)
+export const PROTOCOL_VERSION = 14; // v14: private room lobby (lobby/start/mode/team messages) and TDM (mode bit and round clock in snapshots). v13: own-vehicle prediction (input commands with seq, exact own state + ack in snapshots) and lag-compensated human shots. v12: v12: diagonal avenues and turned buildings in Downtown, Civic Plaza, Suburbs and Airfield (client and server must build the same map)
 export const SNAPSHOT = 1;
 /** One human per seat: both sides full. */
 export const MAX_HUMANS = TUNE.bots.vehiclesPerSide * 2;
@@ -41,6 +42,9 @@ export interface SnapshotMsg {
   round: number;
   tickets: Record<Side, number>;
   overLeft: number;
+  mode: GameMode;
+  /** TDM: seconds left on the round clock while the battle is on, else 0. */
+  timeLeft: number;
   me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number]; alt: number; lock: number; lockT: number;
     /** Last movement command the server applied, and the own vehicle's exact movement state then. */
     ack: number; own: { x: number; y: number; heading: number; turret: number; speed: number; vx: number; vy: number } | null };
@@ -68,9 +72,9 @@ export function encodeSnapshot(w: World, playerId: number): ArrayBuffer {
   const u16 = (v: number) => { d.setUint16(o, Math.max(0, Math.min(65535, Math.round(v))), true); o += 2; };
   const u32 = (v: number) => { d.setUint32(o, v, true); o += 4; };
   const f32 = (v: number) => { d.setFloat32(o, v, true); o += 4; };
-  u8(SNAPSHOT); u32(w.tick); u8(w.phase === 'over' ? 1 : 0); u8(w.winner); u16(w.round);
+  u8(SNAPSHOT); u32(w.tick); u8((w.phase === 'over' ? 1 : 0) | (w.mode === 'tdm' ? 2 : 0)); u8(w.winner); u16(w.round);
   f32(w.tickets[1]); f32(w.tickets[2]);
-  u16(w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) * 10 : 0);
+  u16((w.phase === 'over' ? Math.max(0, (w.phaseUntil - w.tick) / TUNE.net.tickHz) : w.timeLeft) * 10);
   u16(p?.id ?? 0); u8(p?.side ?? 1); u16(p?.vehicle ?? 0); u8(VEHICLE_TYPES.indexOf(p?.choice ?? 'tank'));
   u16(p && !p.vehicle ? Math.max(0, (p.respawnAt - w.tick) / TUNE.net.tickHz) * 10 : 0);
   u16(p?.kills ?? 0); u16(p?.deaths ?? 0);
@@ -113,11 +117,14 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   const u32 = () => { const v = d.getUint32(o, true); o += 4; return v; };
   const f32 = () => { const v = d.getFloat32(o, true); o += 4; return v; };
   const tick = u32();
-  const phase: Phase = u8() ? 'over' : 'battle';
+  const pm = u8();
+  const phase: Phase = pm & 1 ? 'over' : 'battle';
+  const mode: GameMode = pm & 2 ? 'tdm' : 'conquest';
   const winner = u8() as 0 | Side;
   const round = u16();
   const tickets = { 1: f32(), 2: f32() } as Record<Side, number>;
-  const overLeft = u16() / 10;
+  const clock = u16() / 10;
+  const overLeft = phase === 'over' ? clock : 0, timeLeft = phase === 'over' ? 0 : clock;
   const me = { player: u16(), side: u8() as Side, vehicle: u16(), choice: VEHICLE_TYPES[u8()] ?? 'tank', respawnIn: u16() / 10, kills: u16(), deaths: u16(), commander: u8(), abilityCd: u16() / 10, abilityLeft: u16() / 10, ammo: [u16() / 100, u16() / 100] as [number, number], alt: u8(), lock: u16(), lockT: u8() / 255, ack: 0, own: null as SnapshotMsg['me']['own'] };
   me.ack = u32();
   const hasOwn = u8() === 1;
@@ -142,7 +149,7 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotMsg | null {
   }
   const smokes: SnapshotMsg['smokes'] = [];
   for (let n = u16(); n > 0; n--) smokes.push({ id: u16(), side: (u8() & 3) as Side, x: u16() / 100, y: u16() / 100, left: u8() / 10 });
-  return { tick, phase, winner, round, tickets, overLeft, me, humans, points, vehicles, creeps, mines, smokes };
+  return { tick, phase, winner, round, tickets, overLeft, mode, timeLeft, me, humans, points, vehicles, creeps, mines, smokes };
 }
 
 /** Validate a client input frame; anything malformed becomes a neutral input. */

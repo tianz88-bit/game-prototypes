@@ -183,7 +183,7 @@ export class WarScene {
   private readonly tracerBatches = [roundMesh('rifle'), roundMesh('javelin')].map(
     mesh => new THREE.InstancedMesh(mesh.geometry, mesh.material, 400));
   private readonly tracerTransform = new THREE.Object3D();
-  private pointMarks: { ring: THREE.Mesh; pulse: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; capturedAt: number; fill: THREE.Mesh; flag: THREE.Mesh; owner: number; badge: THREE.Sprite; tex: THREE.CanvasTexture; cv: HTMLCanvasElement; key: string; name: string }[] = [];
+  private pointMarks: { base: THREE.Mesh; ring: THREE.Mesh; pulse: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; capturedAt: number; fill: THREE.Mesh; flag: THREE.Mesh; owner: number; badge: THREE.Sprite; tex: THREE.CanvasTexture; cv: HTMLCanvasElement; key: string; name: string }[] = [];
   private readonly barGeo = new THREE.PlaneGeometry(1, 1);
   private readonly barBg = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
   private readonly barMats = new Map<string, THREE.MeshBasicMaterial>();
@@ -620,6 +620,7 @@ export class WarScene {
   private makePoints(map: GameMap, group: THREE.Group) {
     for (const m of this.pointMarks) { m.tex.dispose(); (m.badge.material as THREE.SpriteMaterial).dispose(); }
     this.pointMarks = [];
+    this.pointsShown = true;
     const r = TUNE.capture.radius;
     // Codex's sheet 58: a slim 5 m pole; the flag and the floor ring take the owner's colour.
     const pole = mergeKit(build('capture', 30, 30, 5).filter((q) => q.label === 'pole'));
@@ -651,7 +652,7 @@ export class WarScene {
       pulse.rotation.x = -Math.PI / 2;
       pulse.visible = false;
       group.add(ring, fill, base, flag, badge, pulse);
-      this.pointMarks.push({ ring, pulse, capturedAt: -Infinity, fill, flag, owner: -1, badge, tex, cv, key: '', name: p.name });
+      this.pointMarks.push({ base, ring, pulse, capturedAt: -Infinity, fill, flag, owner: -1, badge, tex, cv, key: '', name: p.name });
     }
     this.applyUiArt();
   }
@@ -1220,6 +1221,12 @@ export class WarScene {
     this.buildings?.update(dt);
     this.props?.update(dt);
     if (snap) this.drawUnits(snap, myVehicle, dt, focus);
+    // No points (TDM, or no state yet): the capture points are hidden.
+    const shown = !!points;
+    if (shown !== this.pointsShown) {
+      this.pointsShown = shown;
+      for (const m of this.pointMarks) { m.base.visible = m.ring.visible = m.fill.visible = m.flag.visible = m.badge.visible = shown; if (!shown) m.pulse.visible = false; }
+    }
     if (points) this.drawPoints(points);
     this.drawWrecks(dt);
     this.drawShots(dt);
@@ -1438,6 +1445,8 @@ export class WarScene {
       this.fx.burst(t.x, 2, t.y, 3, { col: '#63a352', life: 0.6, s0: 0.3, s1: 0.8, speed: 3, up: 0.5, drag: 3, rise: -1 });
     }
   }
+
+  private pointsShown = true;
 
   private drawPoints(points: PointState[]) {
     for (let i = 0; i < points.length; i++) {

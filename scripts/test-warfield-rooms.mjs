@@ -1,6 +1,8 @@
 // Room test for the Warfield server: run it against `wrangler dev` (see prototypes/warfield/server).
 //   node scripts/test-warfield-rooms.mjs http://127.0.0.1:8787
-// Checks: a room is created by its first player with their bots choice and later joiners keep it;
+// Checks: a new room opens as a lobby (players listed by team, team swaps, the host sets the mode
+// and bots and starts; TDM reaches the snapshots); a room is created by its first player with
+// their bots choice and later joiners keep it;
 // a humans-only room has no bot vehicles, a bots room fills every seat; rooms are separate; an empty
 // room shuts itself down (state deleted) about 30 s after its last human leaves, not before.
 import assert from 'node:assert/strict';
@@ -23,15 +25,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const code = (p) => p + String.fromCharCode(65 + Math.floor(Math.random() * 26), 65 + Math.floor(Math.random() * 26), 65 + Math.floor(Math.random() * 26));
 const status = async (room) => (await fetch(`${base}/room/${room}/status`)).json();
 
-/** Connects, waits for the welcome and one snapshot; resolves { ws, welcome, snap }. */
+const url = (room, bots) => `${wsBase}/room/${room}/ws?name=T&v=${PROTOCOL_VERSION}&bots=${bots}&c=tank&p=0&s=0&k=0`;
+
+/** Connects, waits for the welcome and one snapshot; resolves { ws, welcome, snap }. A host who
+ *  lands in a lobby starts the war at once. */
 function join(room, bots) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${wsBase}/room/${room}/ws?name=T&v=${PROTOCOL_VERSION}&bots=${bots}&c=tank&p=0&s=0&k=0`);
+    const ws = new WebSocket(url(room, bots));
     ws.binaryType = 'arraybuffer';
     let welcome = null;
     const t = setTimeout(() => reject(new Error('no welcome/snapshot')), 8000);
     ws.onmessage = (e) => {
-      if (typeof e.data === 'string') { const m = JSON.parse(e.data); if (m.t === 'welcome') welcome = m; return; }
+      if (typeof e.data === 'string') {
+        const m = JSON.parse(e.data);
+        if (m.t === 'welcome') welcome = m;
+        if (m.t === 'lobby' && m.you === m.host) ws.send(JSON.stringify({ t: 'start' }));
+        return;
+      }
       const snap = decodeSnapshot(e.data);
       if (welcome && snap && snap.vehicles.length >= 0) { clearTimeout(t); ws.onmessage = null; resolve({ ws, welcome, snap }); }
     };
@@ -51,6 +61,70 @@ let failures = 0;
 async function test(name, fn) {
   try { const r = await fn(); console.log(`ok  ${name}${r ? ` (${r})` : ''}`); } catch (e) { failures++; console.log(`FAIL ${name}: ${e.message}`); }
 }
+
+/** A lobby client: every text message is kept; `next(pred)` waits for one that matches. */
+function lobbyClient(room, bots) {
+  const ws = new WebSocket(url(room, bots));
+  ws.binaryType = 'arraybuffer';
+  const msgs = [], snaps = [];
+  let waiters = [];
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string') msgs.push(JSON.parse(e.data)); else { const sn = decodeSnapshot(e.data); if (sn) snaps.push(sn); }
+    waiters = waiters.filter((w) => !w());
+  };
+  const next = (pred, what) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), 8000);
+    const check = () => { const m = msgs.find(pred); if (m) { clearTimeout(t); resolve(m); return true; } return false; };
+    if (!check()) waiters.push(check);
+  });
+  const send = (m) => ws.send(JSON.stringify(m));
+  return { ws, msgs, snaps, next, send, clear: () => { msgs.length = 0; } };
+}
+
+const lob = code('L');
+await test('lobby: players listed by team, team swap, host picks TDM and starts, TDM reaches snapshots', async () => {
+  const a = lobbyClient(lob, 1);
+  const la = await a.next((m) => m.t === 'lobby', 'host lobby');
+  assert.equal(la.host, la.you, 'first in is the host');
+  assert.equal(la.mode, 'conquest');
+  const b = lobbyClient(lob, 1);
+  const lb = await b.next((m) => m.t === 'lobby' && m.players.length === 2, 'second lobby');
+  assert.notEqual(lb.you, lb.host, 'second is not host');
+  const sideB = lb.players.find((p) => p.id === lb.you).side;
+  assert.notEqual(sideB, lb.players.find((p) => p.id === lb.host).side, 'teams balanced');
+  // Not the host: mode and start are ignored.
+  b.send({ t: 'mode', m: 'tdm' }); b.send({ t: 'start' });
+  await sleep(500);
+  let s = await status(lob);
+  assert.equal(s.stage, 'lobby'); assert.equal(s.mode, 'conquest');
+  // Anyone may swap team.
+  a.clear();
+  b.send({ t: 'team', s: sideB });
+  b.send({ t: 'team', s: sideB === 1 ? 2 : 1 });
+  await a.next((m) => m.t === 'lobby' && m.players.filter((p) => p.side === (sideB === 1 ? 2 : 1)).length === 2, 'both on one team');
+  // The host sets TDM, humans only, and starts.
+  a.send({ t: 'mode', m: 'tdm' });
+  a.send({ t: 'bots', b: 0 });
+  await a.next((m) => m.t === 'lobby' && m.mode === 'tdm' && m.bots === false, 'lobby shows TDM, no bots');
+  a.send({ t: 'start' });
+  const wa = await a.next((m) => m.t === 'welcome', 'host welcome');
+  const wb = await b.next((m) => m.t === 'welcome', 'joiner welcome');
+  assert.equal(wa.mode, 'tdm'); assert.equal(wb.mode, 'tdm'); assert.equal(wa.bots, false);
+  await sleep(1500);
+  const sn = a.snaps.at(-1);
+  assert.equal(sn.mode, 'tdm');
+  assert.ok(sn.timeLeft > 0, `round clock ${sn.timeLeft}`);
+  assert.equal(sn.me.side, sideB === 1 ? 2 : 1, 'swapped team kept');
+  assert.equal(b.snaps.at(-1).me.side, sideB === 1 ? 2 : 1);
+  assert.ok(sn.creeps.length === 0, 'no infantry waves');
+  s = await status(lob);
+  assert.equal(s.stage, 'war');
+  // A late joiner goes straight into the war.
+  const c = await join(lob, 1);
+  assert.equal(c.welcome.mode, 'tdm');
+  a.ws.close(); b.ws.close(); c.ws.close();
+  return `clock ${sn.timeLeft.toFixed(1)} s`;
+});
 
 const solo = code('H'), botsRoom = code('B'), idle = code('E');
 await test('humans-only room: the creator sets it, a later bots=1 joiner keeps it, no bots drive', async () => {

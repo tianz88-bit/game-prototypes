@@ -4,7 +4,7 @@
 import type { Side } from '../sim/map';
 import type { Campaign, RoundResult } from '../sim/campaign';
 import type { VehicleType } from '../sim/tune';
-import type { Phase, PlayerInput, PointState, WorldEvent } from '../sim/world';
+import type { GameMode, Phase, PlayerInput, PointState, WorldEvent } from '../sim/world';
 
 export interface VVehicle { id: number; side: Side; type: VehicleType; player: number; x: number; y: number; heading: number; turret: number; hp: number; perk: number; skin: number; cmd: number; active: boolean }
 
@@ -25,6 +25,10 @@ export interface GameState {
   round: number;
   /** Seconds left in the round-over pause. */
   overLeft: number;
+  /** 'tdm': no capture points; tickets fall by one a death and the round has a clock. */
+  mode: GameMode;
+  /** TDM: seconds left on the round clock. */
+  timeLeft: number;
   me: { player: number; side: Side; vehicle: number; choice: VehicleType; respawnIn: number; kills: number; deaths: number; commander: number; abilityCd: number; abilityLeft: number; ammo: [number, number]; alt: number; lock: number; lockT: number };
   humans: Record<Side, number>;
   online: boolean;
