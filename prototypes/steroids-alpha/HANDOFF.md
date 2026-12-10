@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude quiet ring around the ship; gold XP bar
+DID: Owner 10 Dec ("hide all the UI around the player when they are full, so they only show up when they are being interacted with, linking the understanding"; "add a progress bar to next level that increases when XP is gained"). The instrument ring around your ship now shows each instrument only while it is in play: shield and hull while either is below full or the shield is recovering, gun heat while the guns are warm, dash while it is charging, active or recharging. Each appears instantly when it changes and fades out render.hudMeterHoldMs 1500 after it is full again, over hudMeterFadeMs 400. Hull-critical flashing and the HULL CRITICAL / OVERHEATED labels are unchanged. XP: a 4 px gold bar along the bottom of the top-left mineral panel (panel 5 px taller; HOLD FULL line moved down) eases toward your XP (render.xpBarEase 6), with a bright leading edge while it grows; on a level-up it fills to the end, pulses, then restarts empty. Compact panel gets the same bar.
+FILES: src/render/combatHud.ts, client.tune.json.
+SEAM: none.
+CROSS: HUD presentation is Codex's lane; owner request.
+FOR codex: the XP bar is a plain gold fill; restyle if you like.
+
 ## 2026-12-10 claude violent ship death: instant break-up, burning parts, full burst, shake
 DID: Owner 10 Dec ("the death animation needs to be more violent with parts flying off and satisfaction"; approved all six changes). On death 2 or 3 parts (render.deathOpenParts 2, plus one half the time) tear off at once with sparks and a white-hot pop. Torn parts fly harder and longer (deathPartSpeed 1300, was 900; deathPartLifeMs 900, was 550) and leave a fire-to-smoke trail. Small blasts are twice the size (deathBlastScale 2) with a white-hot core. The final explosion adds a white flash, a shockwave ring with 16 shards, and blows every remaining part off the rig, hull core included; the empty rig carries its flying parts until they burn out. A short screen shake (deathShakeMs 220, deathShakeIntensity 0.006) plays for the killer, at half strength for a wreck within deathShakeRange 700 of you; the killer also hears the heavier blast sound. Same 0.8 s collapse timing.
 FILES: src/scenes/flight.ts, src/render/shipView.ts, src/render/shipDestruction.ts, client.tune.json, scripts/test-steroids-ram-tutorial.mjs.
@@ -97,10 +104,3 @@ FILES: src/scenes/hangar.ts (tall emblem layout), src/tutorial/guide.ts.
 SEAM: none.
 CROSS: Hangar presentation is Codex's lane; reused drawUnlockEmblem unchanged.
 FOR codex: the shop polish and lesson wording from my #735 note are done here; no action needed unless you want to restyle. A separate Three.js crane preview (your handoff 47792823) is on branch ccr-9c88eb84-gwiuel behind ?crane=1, not on main.
-
-## 2026-12-08 claude shop restructure, first ship 500, rig button hidden, What's new
-DID: Owner 8 Dec ("drop the rig viewer from the game and improve the overall UI experience, especially the shops"; then "Ok. You lead. a"). Hangar is now three tabs, each with sub-chips: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Credits sit top right with "warp out with minerals to earn"; prices read "X CR · need N" when short; "Tap again to buy"; per-tab footer hints. Evolutions moved from a shortcut card into the EVOLUTIONS sub-tab. Stat rows are one line (label, bar, value); short screens (phone landscape) put ship art left and stats right. RIG REVIEW button removed; ?rigReview=1 still opens the review scene. Pacing fix A: the first non-free ship a pilot buys costs unlockPrices.firstShip (500) instead of 1500 (a good 3-4 min run banks about 200-450). What's new card refreshed (id 2026-12-08).
-FILES: tune.json unlockPrices.firstShip, sim/unlocks.ts (unlockPrice owned param, isFirstShip), server/src/index.ts (buy price), src/scenes/hangar.ts, src/render/hangarStats.ts (unused shipCardLayout removed), src/scenes/menu.ts (NEWS), src/main.ts (hangar hook subs), ../steroids-alpha-lab/README.md, scripts/test-steroids-shop.mjs (new).
-SEAM: unlockPrice(u, tune, owned?) gains an optional owned list; without it, prices are unchanged. tune.unlockPrices.firstShip is new; server prices stay deployment-owned.
-CROSS: Hangar layout is Codex's presentation lane; rebuilt in the existing graphite style. Lab README line 11 updated (Hangar no longer links to the rig review).
-FOR codex: please do a visual polish pass on the new tab and sub-chip rows and the side-by-side phone stat layout. Flames/badges cards are still small on desktop. Lesson text "yellow lead marker" still pending your wording.
