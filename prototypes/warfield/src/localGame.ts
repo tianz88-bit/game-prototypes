@@ -141,5 +141,5 @@ export class LocalGame implements GameSource {
 }
 
 export function buildingState(w: World): MapReset {
-  return { campaign: { ...w.campaign, tally: { ...w.campaign.tally } }, hp: w.buildings.map((b) => b.hp / b.maxHp), dir: w.buildings.map((b) => (b.collapsed ? b.dir : -1)) };
+  return { campaign: { ...w.campaign, tally: { ...w.campaign.tally } }, arena: w.map.arena, hp: w.buildings.map((b) => b.hp / b.maxHp), dir: w.buildings.map((b) => (b.collapsed ? b.dir : -1)) };
 }

@@ -4,7 +4,7 @@
 // offline match. Fixed tick (World.hz); everything that clients draw is also emitted as an
 // event (shots, booms, collapses), so the network layer only forwards them.
 import {
-  BASES, KIND_RULES, MAP_H, MAP_W, YARD, buildMap, inYard, cardinal, inRect, isTower, pushOut, segRect, spillRect,
+  KIND_RULES, TDM_ARENAS, baseOf, MAP_H, MAP_W, YARD, buildMap, inYard, cardinal, inRect, isTower, pushOut, segRect, spillRect,
   type Building, type GameMap, type Side,
 } from './map';
 import { applyRound, newCampaign, roundPair, type Campaign, type RoundResult } from './campaign';
@@ -196,6 +196,9 @@ export class World {
    *  a death costs one ticket, the round ends at zero tickets or when the clock runs out, and the
    *  campaign does not move. Takes effect at the next resetRound(). */
   mode: GameMode = 'conquest';
+  /** TDM: the arena's district (the host's pick, one of TDM_ARENAS), or -1 for the first. Takes
+   *  effect at the next resetRound(). */
+  arena = -1;
   /** TDM: the tick the round's clock runs out. */
   endsAt = 0;
   round = 1;
@@ -237,9 +240,10 @@ export class World {
    *  (faster, so your own vehicle answers the controls sooner). Fixed for the World's life. */
   readonly hz: number;
 
-  constructor(seed = 1, campaign: Campaign = newCampaign(), hz = TUNE.net.tickHz, mode: GameMode = 'conquest') {
+  constructor(seed = 1, campaign: Campaign = newCampaign(), hz = TUNE.net.tickHz, mode: GameMode = 'conquest', arena = -1) {
     this.hz = hz;
     this.mode = mode;
+    this.arena = arena;
     this.rng = makeRng(seed);
     this.campaign = campaign;
     this.resetRound();
@@ -259,7 +263,9 @@ export class World {
 
   resetRound() {
     const [left, right] = roundPair(this.campaign);
-    this.map = buildMap(left, right);
+    // TDM is fought in a one-district arena the host picks (owner, 10 Dec 2026); by default the
+    // first one offered.
+    this.map = this.mode === 'tdm' ? buildMap(TDM_ARENAS.includes(this.arena) ? this.arena : TDM_ARENAS[0], -1) : buildMap(left, right);
     this.buildings = this.map.buildings;
     this.grid = new RectGrid(this.buildings, MAP_W, MAP_H);
     // Old Town starts with some buildings already down: rubble cover from earlier fighting.
@@ -287,8 +293,8 @@ export class World {
     for (const p of this.players.values()) {
       p.vehicle = 0;
       p.respawnAt = this.tick;
-      p.diedX = BASES[p.side].x;
-      p.diedY = BASES[p.side].y;
+      p.diedX = baseOf(p.side, this.map.w).x;
+      p.diedY = baseOf(p.side, this.map.w).y;
     }
   }
 
@@ -486,7 +492,7 @@ export class World {
   /** In the home yard a changed loadout takes effect at once (owner, 6 Dec 2026): the vehicle is
    *  rebuilt where it stands with full health and ammo. The ability cooldown carries over. */
   private swapAtHome(p: Player, v: Vehicle): boolean {
-    if (!inYard(p.side, v.x)) return false;
+    if (!inYard(p.side, v.x, this.map.w)) return false;
     this.legalLoadout(p);
     if (p.choice === v.type && p.perk === v.perk && p.skin === v.skin && p.alt === v.alt && p.commander === v.cmd) return false;
     this.vehicles.delete(v.id);
@@ -513,13 +519,13 @@ export class World {
 
   /** The enemy cannot enter a side's home yard: push a body of `side` back out of the other's. */
   keepOut(p: { x: number; y: number }, side: Side, rad: number) {
-    if (side === 1) { if (p.x > MAP_W - YARD - rad) p.x = MAP_W - YARD - rad; }
+    if (side === 1) { if (p.x > this.map.w - YARD - rad) p.x = this.map.w - YARD - rad; }
     else if (p.x < YARD + rad) p.x = YARD + rad;
   }
 
   /** Every deploy is at your base (owner, 6 Dec 2026: the map is small enough). */
   private spawnSpot(p: Player): { x: number; y: number } {
-    const at = BASES[p.side];
+    const at = baseOf(p.side, this.map.w);
     const a = this.rng() * TAU, r = 3 + this.rng() * 6;
     const spot = { x: at.x + Math.cos(a) * r, y: at.y + Math.sin(a) * r };
     this.collideStatic(spot, 3, true);
@@ -542,7 +548,7 @@ export class World {
       this.waveIn[s] = this.sec(c.waveIntervalSec);
       let count = 0;
       for (const k of this.creeps.values()) if (k.side === s) count++;
-      const base = BASES[s];
+      const base = baseOf(s, this.map.w);
       let squad = 0;
       for (let i = 0; i < c.waveSize && count < c.maxPerSide; i++, count++) {
         if (i % c.squadSize === 0) squad = this.id();
@@ -575,7 +581,7 @@ export class World {
       const k = Math.min(1, (st.accel / spd) * dt * 2);
       v.vx += (tvx - v.vx) * k;
       v.vy += (tvy - v.vy) * k;
-      v.x = clamp(v.x + v.vx * dt, 4, MAP_W - 4);
+      v.x = clamp(v.x + v.vx * dt, 4, this.map.w - 4);
       v.y = clamp(v.y + v.vy * dt, 4, MAP_H - 4);
       this.keepOut(v, v.side, st.radius);
       // Towers taller than the flight height are walls to a heli: it slides along them.
@@ -620,7 +626,7 @@ export class World {
     // The gun only fires once it points at the aim (within TUNE.aim.fireCone); see fireRound.
     const onTarget = Math.abs(wrapAngle(aimA - v.turret)) < TUNE.aim.fireCone;
     // Weapons are safe inside your home yard (you are invulnerable there, so no firing out of it).
-    const home = inYard(v.side, v.x);
+    const home = inYard(v.side, v.x, this.map.w);
     this.stepWeapon(v, 0, input.fire && !home, onTarget, input, dt, home);
     this.stepWeapon(v, 1, !!input.alt && !home, onTarget, input, dt, home);
   }
@@ -716,7 +722,7 @@ export class World {
         if (inRect(b, p.x, p.y, rad) && pushOut(p, rad, b)) hit = true;
       }
     }
-    const cx = clamp(p.x, rad, MAP_W - rad), cy = clamp(p.y, rad, MAP_H - rad);
+    const cx = clamp(p.x, rad, this.map.w - rad), cy = clamp(p.y, rad, MAP_H - rad);
     if (cx !== p.x || cy !== p.y) { p.x = cx; p.y = cy; hit = true; }
     return hit;
   }
@@ -988,7 +994,7 @@ export class World {
       }
       let step = Math.min(s.left, st.shotSpeed * dt);
       // Nothing flies into the enemy's home yard: a shot ends at its edge.
-      const edge = s.side === 1 ? MAP_W - YARD : YARD;
+      const edge = s.side === 1 ? this.map.w - YARD : YARD;
       let stopped = false;
       if (s.dx !== 0 && (s.side === 1 ? s.x + s.dx * step > edge : s.x + s.dx * step < edge)) {
         step = Math.max(0, (edge - s.x) / s.dx); stopped = true;
@@ -1081,7 +1087,7 @@ export class World {
    *  the front and more from the rear (TUNE.armor). `force` (debug only) ignores yard and rush. */
   damageVehicle(v: Vehicle, dmg: number, by: number, dx?: number, dy?: number, force = false) {
     if (dmg <= 0 || !this.vehicles.has(v.id)) return;
-    if (!force && (this.active(v, 'rush') || inYard(v.side, v.x))) return;
+    if (!force && (this.active(v, 'rush') || inYard(v.side, v.x, this.map.w))) return;
     v.combatAt = this.tick;
     if (dx !== undefined && dy !== undefined && v.type !== 'heli') {
       const A = TUNE.armor;
@@ -1113,7 +1119,7 @@ export class World {
   }
 
   damageCreep(c: Creep, dmg: number, by: number) {
-    if (dmg <= 0 || !this.creeps.has(c.id) || inYard(c.side, c.x)) return;
+    if (dmg <= 0 || !this.creeps.has(c.id) || inYard(c.side, c.x, this.map.w)) return;
     if (this.inRubble(c.x, c.y) || this.inCover(c.x, c.y)) dmg *= 1 - TUNE.creeps.rubbleCover;
     c.hp -= dmg;
     if (c.hp > 0) return;
@@ -1188,7 +1194,7 @@ export class World {
   /** Rebuild the flow fields: all at once on a new round, else spread over the next ticks (a
    *  building fell now, or props fell since the last batch, see step). */
   private rebuildNav(sync = true) {
-    this.nav.rebuild(this.buildings, this.map.water, this.map.points, sync);
+    this.nav.rebuild(this.buildings, this.map.water, this.map.points, sync, this.map.w);
     this.navDirty = false;
     this.navAt = this.tick;
   }
@@ -1203,7 +1209,7 @@ export class World {
         j.left -= dt;
         if (j.left > 0) return true;
         const v = this.vehicles.get(j.target);
-        if (v && !inYard(v.side, v.x)) {
+        if (v && !inYard(v.side, v.x, this.map.w)) {
           const d = Math.hypot(v.x - j.x, v.y - j.y) || 1;
           this.damageVehicle(v, c.javelinDamage, 0, (v.x - j.x) / d, (v.y - j.y) / d);
         }
@@ -1237,11 +1243,11 @@ export class World {
       for (const o of all) {
         if (o.side === k.side) continue;
         const dx = o.x - k.x, dy = o.y - k.y, d2 = dx * dx + dy * dy;
-        if (d2 >= best2 || !this.creeps.has(o.id) || inYard(o.side, o.x)) continue;
+        if (d2 >= best2 || !this.creeps.has(o.id) || inYard(o.side, o.x, this.map.w)) continue;
         best2 = d2; tgt = o; tx = o.x; ty = o.y;
       }
       for (const v of this.vehicles.values()) {
-        if (v.side === k.side || inYard(v.side, v.x)) continue;
+        if (v.side === k.side || inYard(v.side, v.x, this.map.w)) continue;
         const dx = v.x - k.x, dy = v.y - k.y, d2 = dx * dx + dy * dy;
         if (d2 < best2) { best2 = d2; tgt = v; tx = v.x; ty = v.y; }
       }

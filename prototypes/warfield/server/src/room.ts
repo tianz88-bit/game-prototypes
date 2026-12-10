@@ -9,7 +9,7 @@
 import { PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseChoice, parseInput } from '../../sim/protocol';
 import { TUNE } from '../../sim/tune';
 import { World, type GameMode } from '../../sim/world';
-import type { Side } from '../../sim/map';
+import { TDM_ARENAS, type Side } from '../../sim/map';
 import { parseCampaign, type Campaign } from '../../sim/campaign';
 
 /** A Cloudflare server-side socket (accepted here, not hibernated: the war ticks continuously). */
@@ -40,6 +40,8 @@ export class WarRoom {
   /** Bots fill empty seats; null until the room is created. */
   private bots: boolean | null = null;
   private mode: GameMode = 'conquest';
+  /** TDM: the arena district the host picked (one of TDM_ARENAS). */
+  private arena = TDM_ARENAS[0];
   /** 'lobby' until the host starts the war. */
   private stage: 'lobby' | 'war' = 'lobby';
   /** The lobby host's connection id (the first in; passed on if they leave). */
@@ -61,6 +63,8 @@ export class WarRoom {
     const b = await this.state.storage.get<boolean>('bots');
     this.bots = typeof b === 'boolean' ? b : null;
     this.mode = (await this.state.storage.get<GameMode>('mode')) === 'tdm' ? 'tdm' : 'conquest';
+    const a = await this.state.storage.get<number>('arena');
+    this.arena = a !== undefined && TDM_ARENAS.includes(a) ? a : TDM_ARENAS[0];
   }
 
   /** The empty-room alarm: shut the room down unless a human came back. */
@@ -71,6 +75,7 @@ export class WarRoom {
     this.campaign = null;
     this.bots = null;
     this.mode = 'conquest';
+    this.arena = TDM_ARENAS[0];
     this.stage = 'lobby';
     this.host = 0;
     await this.state.storage.deleteAll();
@@ -78,7 +83,7 @@ export class WarRoom {
 
   private war(): World {
     if (!this.world) {
-      const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined, TUNE.net.tickHz, this.mode);
+      const w = new World((Date.now() & 0x7fffffff) >>> 0, this.campaign ?? undefined, TUNE.net.tickHz, this.mode, this.arena);
       w.lagComp = true;
       w.onCampaign = (c) => void this.state.storage.put('campaign', c);
       w.botsOn = this.bots !== false;
@@ -149,7 +154,7 @@ export class WarRoom {
   private sendLobby() {
     const players = [...this.conns].map((c) => ({ id: c.id, name: c.name, side: c.side }));
     for (const c of this.conns) {
-      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, bots: this.bots !== false, perSide: this.seats, players })); } catch { /* closing */ }
+      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, arena: this.arena, bots: this.bots !== false, perSide: this.seats, players })); } catch { /* closing */ }
     }
   }
 
@@ -161,7 +166,7 @@ export class WarRoom {
     if (l) { p.choice = l.type; p.perk = l.perk; p.skin = l.skin; p.commander = l.commander; p.alt = l.alt; }
     conn.player = p.id;
     conn.side = p.side;
-    conn.ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w), bots: w.botsOn, mode: w.mode }));
+    conn.ws.send(JSON.stringify({ t: 'welcome', proto: PROTOCOL_VERSION, player: p.id, tickHz: TUNE.net.tickHz, c: w.campaign, r: w.phase === 'over' ? w.result : null, b: buildings(w), bots: w.botsOn, mode: w.mode, a: w.map.arena }));
     this.startTicking();
   }
 
@@ -185,6 +190,12 @@ export class WarRoom {
         }
       }
       void this.state.storage.put('mode', this.mode);
+    } else if (m.t === 'map' && host) {
+      // The TDM arena: only districts that passed the fairness soak (owner, 10 Dec 2026).
+      const d = Number(m.d);
+      if (!TDM_ARENAS.includes(d)) return;
+      this.arena = d;
+      void this.state.storage.put('arena', d);
     } else if (m.t === 'bots' && host) {
       this.bots = m.b !== 0 && m.b !== false;
       void this.state.storage.put('bots', this.bots);
@@ -243,7 +254,7 @@ export class WarRoom {
     const events = w.takeEvents();
     if (w.round !== this.round) {
       this.round = w.round;
-      this.broadcast(JSON.stringify({ t: 'reset', c: w.campaign, b: buildings(w) }));
+      this.broadcast(JSON.stringify({ t: 'reset', c: w.campaign, b: buildings(w), a: w.map.arena }));
     }
     if (events.some((e) => e.k === 'round')) this.broadcast(JSON.stringify({ t: 'campaign', c: w.campaign, r: w.result }));
     if (events.length) this.broadcast(JSON.stringify({ t: 'ev', k: w.tick, e: compactEvents(events) }));

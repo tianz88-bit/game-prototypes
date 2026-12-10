@@ -10,8 +10,8 @@
     "respawnSeconds": 3
   },
   "tdm": {
-    "tickets": 40,
-    "timeSec": 480,
+    "tickets": 20,
+    "timeSec": 240,
     "perSide": 3
   },
   "capture": {

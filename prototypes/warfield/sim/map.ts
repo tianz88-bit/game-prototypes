@@ -21,7 +21,16 @@ export const MAP_H = 192;
 export const HALF = MAP_W / 2;
 /** The border in a district's local coordinates (from its outer edge). */
 const LHALF = FIELD_W / 2;
-export const POINT_COUNT = 5;
+/** A TDM arena (owner, 10 Dec 2026): one district between the two yards, a single sector. Crimson's
+ *  side gets the same open apron Cobalt has at the district's outer edge (BASE_CLEAR), so both start
+ *  the same distance from the buildings. */
+export const ARENA_W = LHALF + 30 + 2 * YARD;
+/** Districts offered as TDM arenas: only those whose 3v3 bot soak stays within 60/40 (owner, 10 Dec
+ *  2026; scripts/soak-warfield-arenas.mjs). */
+export const TDM_ARENAS: number[] = [1, 2, 3, 4, 5, 7];
+/** Arenas built the other way round: Crimson enters at the district's outer edge and Cobalt at its
+ *  border edge. A district plays differently from each end; this picks the end that soaks fair. */
+export const ARENA_FLIP: Record<number, boolean> = { 3: true, 5: true };
 
 export type Side = 1 | 2;
 /** BRIEF.md v5 side names (1 west/blue, 2 east/red), and the short form for tight HUD spots. */
@@ -109,6 +118,10 @@ export interface Decor extends Rect { color: string }
 
 export interface GameMap {
   districts: [number, number];
+  /** Width in metres, yards included: MAP_W for a Conquest map, ARENA_W for a TDM arena. */
+  w: number;
+  /** The district of a TDM arena, or -1 for a two-district Conquest map. */
+  arena: number;
   buildings: Building[];
   /** Water: blocks ground units (not helis, not shots). */
   water: Rect[];
@@ -122,12 +135,16 @@ export interface GameMap {
 /** Asphalt for districts laid out on a street grid (their ground colour becomes the sidewalks). */
 export const ROAD_COLOR = '#7f8280';
 
-/** Deploy spots: the middle of each side's home yard. */
-export const BASES: Record<Side, { x: number; y: number }> = { 1: { x: YARD / 2, y: 96 }, 2: { x: MAP_W - YARD / 2, y: 96 } };
-export const YARDS: Record<Side, Rect> = { 1: { x0: 0, y0: 0, x1: YARD, y1: MAP_H }, 2: { x0: MAP_W - YARD, y0: 0, x1: MAP_W, y1: MAP_H } };
-/** True inside a side's home yard (pad widens it). */
-export function inYard(side: Side, x: number, pad = 0): boolean {
-  return side === 1 ? x < YARD + pad : x > MAP_W - YARD - pad;
+/** Deploy spot: the middle of a side's home yard, on a map `w` wide. */
+export function baseOf(side: Side, w: number): { x: number; y: number } {
+  return { x: side === 1 ? YARD / 2 : w - YARD / 2, y: 96 };
+}
+export function yardOf(side: Side, w: number): Rect {
+  return side === 1 ? { x0: 0, y0: 0, x1: YARD, y1: MAP_H } : { x0: w - YARD, y0: 0, x1: w, y1: MAP_H };
+}
+/** True inside a side's home yard on a map `w` wide (pad widens it). */
+export function inYard(side: Side, x: number, w: number, pad = 0): boolean {
+  return side === 1 ? x < YARD + pad : x > w - YARD - pad;
 }
 export const BORDER_POINT = { x: HALF, y: 96 };
 const POINT_CLEAR = 15;
@@ -771,8 +788,11 @@ function intersectsCircle(r: Rect, cx: number, cy: number, rad: number): boolean
 }
 const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
-/** Build the round map for the district pair [Blue's (west), Red's (east)]. */
+/** Build the round map for the district pair [Blue's (west), Red's (east)]; with `right` -1, a TDM
+ *  arena: `left` alone between the two yards, Blue at its outer edge and Red at its border edge. */
 export function buildMap(left: number, right: number): GameMap {
+  const arena = right < 0;
+  const W = arena ? ARENA_W : MAP_W;
   const buildings: Building[] = [], water: Rect[] = [], decor: Decor[] = [];
   const layout: GameMap['layout'] = { blocks: [], streets: [], avenues: [] };
   const half = (district: number, side: Side) => {
@@ -780,7 +800,7 @@ export function buildMap(left: number, right: number): GameMap {
     // Local coordinates run from the district's outer edge, which is the inside edge of its yard.
     // Side 2 is mirrored in x, which turns an oriented footprint the other way.
     const toWorld = (r: Rect): Rect => {
-      const w: Rect = side === 1 ? { x0: r.x0 + YARD, y0: r.y0, x1: r.x1 + YARD, y1: r.y1 } : { x0: MAP_W - YARD - r.x1, y0: r.y0, x1: MAP_W - YARD - r.x0, y1: r.y1 };
+      const w: Rect = side === 1 ? { x0: r.x0 + YARD, y0: r.y0, x1: r.x1 + YARD, y1: r.y1 } : { x0: W - YARD - r.x1, y0: r.y0, x1: W - YARD - r.x0, y1: r.y1 };
       if (r.ang !== undefined) Object.assign(w, { ang: side === 1 ? r.ang : -r.ang, hw: r.hw, hd: r.hd });
       return w;
     };
@@ -861,9 +881,34 @@ export function buildMap(left: number, right: number): GameMap {
     clearStreets(buildings, firstBuilding, layout.streets.slice(firstStreet), onStreet);
     // On a street grid the district colour is the sidewalks; the open ground between is road.
     if (grids.size || designed) ground.color = ROAD_COLOR;
-    const pt = (l: number[]) => ({ x: side === 1 ? l[0] + YARD : MAP_W - YARD - l[0], y: l[1] });
+    const pt = (l: number[]) => ({ x: side === 1 ? l[0] + YARD : W - YARD - l[0], y: l[1] });
     return { outer: pt(outer), inner: pt(inner) };
   };
+  if (arena) {
+    const flip = !!ARENA_FLIP[left];
+    half(left, flip ? 2 : 1);
+    // TDM points are only where bots go to find the enemy, so they sit symmetric about the middle
+    // (the district's own points are nearer one end), each moved to the nearest open ground.
+    const open = (x: number, y: number) => {
+      for (let r = 0; r <= 40; r += 2) {
+        for (let k = 0; k < Math.max(1, r * 2); k++) {
+          const t = (k / Math.max(1, r * 2)) * Math.PI * 2, px = x + Math.cos(t) * r, py = y + Math.sin(t) * r;
+          if (py < 12 || py > MAP_H - 12) continue;
+          if (buildings.some((b) => b.kind === 'building' && intersectsCircle(b, px, py, 8)) || water.some((w) => intersectsCircle(w, px, py, 8))) continue;
+          return { x: px, y: py };
+        }
+      }
+      return { x, y };
+    };
+    const [p0, p1, p2] = [open(W / 2 - 60, BORDER_POINT.y), open(W / 2, BORDER_POINT.y), open(W / 2 + 60, BORDER_POINT.y)];
+    const points: PointDef[] = [
+      { id: 0, name: 'A', ...p0, start: 0 },
+      { id: 1, name: 'B', ...p1, start: 0 },
+      { id: 2, name: 'C', ...p2, start: 0 },
+    ];
+    buildings.forEach((b, i) => { b.id = i; });
+    return { districts: [left, left], w: W, arena: left, buildings, water, points, decor, layout };
+  }
   const a = half(left, 1);
   const b = half(right, 2);
   const points: PointDef[] = [
@@ -874,7 +919,7 @@ export function buildMap(left: number, right: number): GameMap {
     { id: 4, name: 'E', ...b.outer, start: 2 },
   ];
   buildings.forEach((b, i) => { b.id = i; });
-  return { districts: [left, right], buildings, water, points, decor, layout };
+  return { districts: [left, right], w: W, arena: -1, buildings, water, points, decor, layout };
 }
 
 /** Keep streets clear of buildings (from index `from` on): one that only clips a street is trimmed

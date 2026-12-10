@@ -33,7 +33,7 @@ export function parseRoomCode(t: string | null): string | null {
 }
 
 /** A private room's lobby, as the server sends it (see room.ts). */
-export interface LobbyState { you: number; host: number; mode: GameMode; bots: boolean; perSide: number; players: { id: number; name: string; side: Side }[] }
+export interface LobbyState { you: number; host: number; mode: GameMode; arena: number; bots: boolean; perSide: number; players: { id: number; name: string; side: Side }[] }
 
 export class NetGame implements GameSource {
   /** The lobby while the room waits for its host to start; null once the war is on. */
@@ -114,13 +114,13 @@ export class NetGame implements GameSource {
       this.mode = m.mode === 'tdm' ? 'tdm' : 'conquest';
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
-      this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
+      this.reset = { campaign: this.campaign, arena: Number.isInteger(m.a) ? Number(m.a) : -1, ...(m.b as { hp: number[]; dir: number[] }) };
       this.pred.reset(this.reset);
       this.send({ t: 'c', v: this.choice.type, p: this.choice.perk, s: this.choice.skin, k: this.choice.commander, a: this.choice.alt });
     } else if (m.t === 'reset') {
       this.campaign = parseCampaign(m.c);
       this.result = null;
-      this.reset = { campaign: this.campaign, ...(m.b as { hp: number[]; dir: number[] }) };
+      this.reset = { campaign: this.campaign, arena: Number.isInteger(m.a) ? Number(m.a) : -1, ...(m.b as { hp: number[]; dir: number[] }) };
       this.pred.reset(this.reset);
     } else if (m.t === 'campaign') {
       this.campaign = parseCampaign(m.c);
@@ -171,6 +171,7 @@ export class NetGame implements GameSource {
   /** Lobby: swap team; host only: set the mode or bots, start the war. */
   lobbyTeam(s: Side) { this.send({ t: 'team', s }); }
   lobbyMode(m: GameMode) { this.send({ t: 'mode', m }); }
+  lobbyMap(d: number) { this.send({ t: 'map', d }); }
   lobbyBots(b: boolean) { this.send({ t: 'bots', b: b ? 1 : 0 }); }
   lobbyStart() { this.send({ t: 'start' }); }
 

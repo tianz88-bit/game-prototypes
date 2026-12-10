@@ -22,7 +22,10 @@ const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect, segHull, segCircle, TDM_ALTS, TDM_COMMANDERS, MAX_ALT, loadoutFor, defaultProgress } = S;
+const { World, YARD, MAP_W, inYard: inYardW, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect, segHull, segCircle, TDM_ALTS, TDM_COMMANDERS, MAX_ALT, loadoutFor, defaultProgress, ARENA_W, ARENA_FLIP, TDM_ARENAS, baseOf, MAP_H } = S;
+// Conquest maps are MAP_W wide.
+const BASES = { 1: baseOf(1, MAP_W), 2: baseOf(2, MAP_W) };
+const inYard = (side, x, pad = 0) => inYardW(side, x, MAP_W, pad);
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -1133,6 +1136,36 @@ test('tdm loadout: 3v3, tanks only, three free alternates, combat commanders', (
   assert.deepEqual(lo, { type: 'tank', perk: 1, skin: 2, commander: TDM_COMMANDERS[0], alt: TDM_ALTS[0] });
   const back = parseProgress(JSON.parse(JSON.stringify({ ...prog, tdm: { alt: TDM_ALTS[2], commander: COMMANDER_KEYS.indexOf('lifeline') } })));
   assert.equal(back.tdm.alt, TDM_ALTS[2]); assert.equal(back.tdm.commander, TDM_COMMANDERS[0], 'Lifeline is not a TDM pick');
+});
+
+test('tdm arena: one district between the yards, narrower map, 3 points, nothing leaves it', () => {
+  for (const d of TDM_ARENAS) {
+    const m = buildMap(d, -1);
+    assert.equal(m.w, ARENA_W); assert.equal(m.arena, d); assert.equal(m.points.length, 3);
+    assert.ok(m.points[0].x < m.points[2].x, 'A is nearest Cobalt');
+    for (const b of m.buildings) assert.ok(b.x0 >= YARD - 0.01 && b.x1 <= ARENA_W - YARD + 0.01, `building ${b.id} inside the arena (${b.x0}..${b.x1})`);
+    for (const p of m.points) assert.ok(p.x > YARD && p.x < ARENA_W - YARD);
+    assert.equal(buildMap(d, -1).buildings.length, m.buildings.length, 'deterministic');
+  }
+  assert.equal(buildMap(0, 1).w, MAP_W); assert.equal(buildMap(0, 1).arena, -1);
+  const w = new World(21, newCampaign(), TUNE.net.tickHz, 'tdm', TDM_ARENAS[0]);
+  assert.equal(w.map.arena, TDM_ARENAS[0]);
+  assert.ok(Math.abs(baseOf(2, w.map.w).x - (ARENA_W - YARD / 2)) < 1e-9);
+  w.fillBots();
+  w.step(); w.step();
+  for (const v of w.vehicles.values()) assert.ok(inYardW(v.side, v.x, w.map.w), `${v.side} deploys in its own yard (x ${v.x.toFixed(1)})`);
+  let maxX = 0;
+  for (let i = 0; i < w.sec(60); i++) { w.step(); for (const v of w.vehicles.values()) maxX = Math.max(maxX, v.x); }
+  assert.ok(maxX <= ARENA_W, `stayed in the arena (max x ${maxX.toFixed(1)})`);
+  // The flow fields close everything past the arena.
+  const g = w.nav.grid.veh, cols = MAP_W / 4;
+  assert.equal(g[10 * cols + Math.floor((ARENA_W + 8) / 4)], 1, 'cells past the arena are closed');
+  // Snapshots carry 3 points.
+  const p = w.addPlayer('A', false);
+  w.step();
+  const snap = decodeSnapshot(encodeSnapshot(w, p.id));
+  assert.equal(snap.points.length, 3);
+  assert.equal(decodeSnapshot(encodeSnapshot(new World(3), p.id)).points.length, 5);
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }

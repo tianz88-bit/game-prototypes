@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { bakeRubble } from './render/rubble';
 import { TDM_ALTS, TUNE, VEHICLE_TYPES, unaimed, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
-import { BASES, buildMap, segRect, type GameMap } from '../sim/map';
+import { TDM_ARENAS, baseOf, buildMap, segRect, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
 import { WarScene, type Aiming } from './render/scene3d';
 import { Hud } from './render/hud';
@@ -72,7 +72,7 @@ const isTdm = () => source instanceof NetGame ? source.mode === 'tdm' : source?.
 const loadout = () => loadoutFor(progress, choice, commander, isTdm());
 let lastMode = false;
 let source: GameSource;
-let focus = { x: BASES[1].x, y: BASES[1].y };
+let focus = baseOf(1, 0);
 let lastVehicle = 0;
 let map: GameMap | null = null;
 const settings = loadSettings();
@@ -334,6 +334,13 @@ function handleAction(a: string) {
     }
     case 'room:copy': void shareInvite(); break;
     case 'room:leave': leaveRoom(); break;
+    case 'lobby:map:prev': case 'lobby:map:next':
+      if (source instanceof NetGame && source.lobby) {
+        const i = TDM_ARENAS.indexOf(source.lobby.arena), n = TDM_ARENAS.length;
+        source.lobbyMap(TDM_ARENAS[((i < 0 ? 0 : i) + (a.endsWith('next') ? 1 : n - 1)) % n]);
+      }
+      sfx.click();
+      return;
     case 'lobby:mode:conquest': case 'lobby:mode:tdm':
       if (source instanceof NetGame) {
         // TDM is 3v3: the server refuses it with more than 6 in the room.
@@ -683,7 +690,7 @@ function frame(t?: number) {
   const reset = source.takeMapReset();
   if (reset) {
     const [left, right] = roundPair(reset.campaign);
-    map = buildMap(left, right);
+    map = reset.arena >= 0 ? buildMap(reset.arena, -1) : buildMap(left, right);
     fallen.clear();
     reset.dir.forEach((d, i) => { if (d >= 0) fallen.add(i); });
     threats.clear();

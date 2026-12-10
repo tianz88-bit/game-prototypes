@@ -1,7 +1,7 @@
 // Vehicle bots. They fill every empty driver seat so the war is always full, and they drive
 // through the same PlayerInput a human sends: pick a point to fight for, follow the flow field
 // there (helis fly straight), and shoot the best target their weapon can hurt.
-import { BASES, type Side } from './map';
+import { baseOf, type Side } from './map';
 import { TUNE, VEHICLE_TYPES, pipDamage, unaimed, type Slot, type VehicleType, type WeaponStats } from './tune';
 import { frontPoint, type Player, type PlayerInput, type Vehicle, type World } from './world';
 
@@ -120,7 +120,7 @@ export function botInput(w: World, p: Player, v: Vehicle, b: Brain): PlayerInput
   const hasTarget = !Number.isNaN(tx);
 
   // Movement toward the goal point.
-  const pt = w.map.points[b.goal] ?? BASES[v.side];
+  const pt = w.map.points[b.goal] ?? baseOf(v.side, w.map.w);
   const toPt = Math.hypot(pt.x - v.x, pt.y - v.y);
   let mx = 0, my = 0;
   if (v.type === 'heli') {
