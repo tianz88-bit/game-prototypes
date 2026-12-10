@@ -1,5 +1,7 @@
 ## Current milestone
 
+Fixes (owner, 10 December 2026): ships killed in multiplayer now always play their crash (the server no longer resends a dead ship as alive), and an unnamed pilot keeps one "Pilot NNNN" name across respawns. See HANDOFF 2026-12-10.
+
 Repair pods (owner, 10 December 2026): at full hull, repair pods look unavailable and the nearest one says "HULL FULL"; rocks you break at full hull drop repair pods a third as often (5% instead of 15%). See HANDOFF 2026-12-10.
 
 Pickup readability (owner, 10 December 2026): asteroid drops glow in their own colour, wobble and glint, streak toward you when the magnet pulls them, and pop a "+N" when collected, so they read as things to fly over rather than shoot. See HANDOFF 2026-12-10.

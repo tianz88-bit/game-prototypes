@@ -9,7 +9,7 @@ import { TUNE } from '../../sim/tune';
 import { logicalSize, serverOrigin } from '../base';
 import { goImmersive } from '../input/immersive';
 import { intents } from '../input/intents';
-import { loadSave } from '../save';
+import { loadSave, pilotName } from '../save';
 import { css, metal, metalPanel, panel, UI } from '../render/ui';
 import { fitCamera, text, versionStamp } from './common';
 import { play } from '../audio/sfx';
@@ -70,7 +70,7 @@ export class ArenaLobbyScene extends Phaser.Scene {
   private connect(): void {
     const save = loadSave();
     const side = save.clan === 2 ? 2 : 1;
-    const url = `${serverOrigin()}/arena/lobby?v=${PROTOCOL_VERSION}&name=${encodeURIComponent(save.name ?? '')}&clan=${side}`;
+    const url = `${serverOrigin()}/arena/lobby?v=${PROTOCOL_VERSION}&name=${encodeURIComponent(pilotName())}&clan=${side}`;
     let ws: WebSocket;
     try { ws = new WebSocket(url); } catch { this.state = 'closed'; this.closeNote = 'Could not reach the Arena.'; return; }
     this.ws = ws;

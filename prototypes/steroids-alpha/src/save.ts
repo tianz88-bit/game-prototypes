@@ -21,6 +21,8 @@ export interface Save {
   /** PC key hints in the bottom-left corner during flight (default on). */
   keyHints?: boolean;
   name?: string;
+  /** Stand-in name for a pilot who never typed one, made once so it stays the same across respawns. */
+  autoName?: string;
   /**
    * Bank account (BRIEF.md Bank and unlocks): the secret the server checks and the recovery code to
    * show the player. Losing both this storage and the code loses the account.
@@ -65,3 +67,19 @@ export function writeSave(patch: Save): void {
     // Private mode or blocked storage: it just lasts for this visit.
   }
 }
+
+/**
+ * The name to fly under: the typed one, else this browser's one stand-in. The server's fallback was
+ * "Pilot <join id>", which counted up on every respawn (owner bug report, 10 December 2026).
+ */
+export function pilotName(): string {
+  const save = loadSave(), typed = (save.name ?? '').trim();
+  if (typed) return typed;
+  if (save.autoName) return save.autoName;
+  const autoName = `Pilot ${1000 + Math.floor(Math.random() * 9000)}`;
+  writeSave({ autoName });
+  // Storage can be blocked: then keep it for this page at least.
+  fallbackName ??= autoName;
+  return loadSave().autoName ?? fallbackName;
+}
+let fallbackName: string | undefined;

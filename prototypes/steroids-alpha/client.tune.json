@@ -11,6 +11,7 @@
     "correctionDecay": 0.12,
     "snapCorrectionAbove": 250,
     "remoteTimeoutMs": 1500,
+    "deadIgnoreMs": 2000,
     "planetCountRefreshMs": 5000
   },
   "touch": {
