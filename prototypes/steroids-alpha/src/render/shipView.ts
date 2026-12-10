@@ -63,7 +63,7 @@ export interface ShipPlacement {
 
 export class ShipView {
   /** Parts blown off in a crash: where they left the rig (with their child parts) and how they fly. */
-  private detached = new Map<string, { img: Phaser.GameObjects.Image; ffd: PartFFD | null; x: number; y: number; rot: number; b: BlownPart }>();
+  private detached = new Map<string, { img: Phaser.GameObjects.Image; ffd: PartFFD | null; x: number; y: number; rot: number; b: BlownPart; trail: { x: number; y: number }[] }>();
   private container: Phaser.GameObjects.Container;
   private parts: { m: RigModule; img: Phaser.GameObjects.Image; scale: number; shade: number; ffd: PartFFD | null }[] = [];
   private tilt = { pitch: 0, bank: 0 };
@@ -286,6 +286,19 @@ export class ShipView {
     }
     this.container.setPosition(x, y).setScale(scale);
     this.updateExhaust(dt / 1000, at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
+    // Torn-off parts burn as they fly: a fire-to-smoke trail behind each one (owner, 10 December 2026).
+    for (const d of this.detached.values()) {
+      const life = Math.max(0, 1 - Math.max(0, timeMs - d.b.at) / d.b.lifeMs);
+      if (life <= 0) { d.trail.length = 0; continue; }
+      d.trail.push({ x: x + d.img.x * scale, y: y + d.img.y * scale });
+      if (d.trail.length > 12) d.trail.shift();
+      const n = d.trail.length, size = Math.max(1.5, 7 * at.scale);
+      for (let i = 0; i < n - 1; i++) {
+        const f = (i + 1) / n, p = d.trail[i], hot = f > .6;
+        this.exhaustGfx.fillStyle(hot ? (f > .85 ? 0xfff0b0 : 0xff8a30) : 0x5d5753, life * f * (hot ? .85 : .45));
+        this.exhaustGfx.fillCircle(p.x, p.y, size * (hot ? .55 + .5 * f : 1.4 - .6 * f));
+      }
+    }
     const cel = !at.destroying && !at.warpForeground ? celFxFor(this.scene) : undefined;
     if (!at.destroying && !at.warpForeground) for (const { m, img } of this.parts) {
       if (m.asset !== 'gun') continue;
@@ -320,6 +333,11 @@ export class ShipView {
     return this.parts.filter(p => !core.has(p.m.id) && !this.detached.has(p.m.id) && !(p.m.asset === 'turret-head' && Number(p.m.id.slice(-1)) >= this.activeTurrets)).map(p => ({ id: p.m.id, x: p.img.x, y: p.img.y }));
   }
 
+  /** Every part still on the rig, hull core included: the final burst blows them all off. */
+  remainingParts(): { id: string; x: number; y: number }[] {
+    return this.parts.filter(p => !this.detached.has(p.m.id)).map(p => ({ id: p.m.id, x: p.img.x, y: p.img.y }));
+  }
+
   /** Tear a part (and every part mounted on it) off the rig; it keeps its current pose as the start. */
   private blowOff(b: BlownPart): void {
     const ids = new Set([b.id]);
@@ -327,7 +345,7 @@ export class ShipView {
     for (const p of this.parts) if (ids.has(p.m.id) && !this.detached.has(p.m.id)) {
       // Child parts fly with their parent, slightly spread so the pieces separate.
       const spread = p.m.id === b.id ? 1 : .8 + Math.random() * .4;
-      this.detached.set(p.m.id, { img: p.img, ffd: p.ffd, x: p.img.x, y: p.img.y, rot: p.img.rotation, b: { ...b, vx: b.vx * spread, vy: b.vy * spread, spin: b.spin * spread } });
+      this.detached.set(p.m.id, { img: p.img, ffd: p.ffd, x: p.img.x, y: p.img.y, rot: p.img.rotation, b: { ...b, vx: b.vx * spread, vy: b.vy * spread, spin: b.spin * spread }, trail: [] });
     }
   }
 
