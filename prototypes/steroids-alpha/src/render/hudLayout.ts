@@ -8,10 +8,6 @@ export function objectiveBox(w:number,touch:boolean,open:'shop'|'board'|null){
  const pw=touch&&open==='shop'?Math.min(380,w-leftShop-36):open?Math.max(120,Math.min(380,drawer.x-24)):Math.min(380,w-24);
  return{x:touch&&open==='shop'?w-12-pw/2:open?12+pw/2:w/2,y:w<520?90:54,w:pw,compact:touch||w<1000};
 }
-export function hintBox(w:number,h:number,touch:boolean){
- const pw=touch?Math.min(300,w*.42):Math.min(440,w-40);
- return{x:touch?12+pw/2:w/2,w:pw,bottom:h-12};
-}
 export function combatNotice(w:number,h:number,touch:boolean,anchor:{x:number;y:number;radius:number},safeRight=w-12){
  const above=anchor.y-anchor.radius-17,below=above<108;
  const right=touch?safeRight:w-12;
@@ -25,11 +21,24 @@ export function flightControls(w:number,h:number,m:number,dr:number,fr:number){
   boost:at(column?right-gap:right,base-90,32,1.25)};
 }
 
-/** Keep touch cards and the right-side board apart on the narrower unfolded layouts. */
-export function levelStrip(w: number, h: number, touch: boolean) {
- const compactTouch = touch && (w < 660 || h > w * 1.08);
- const width = compactTouch ? Math.min(330, w - Math.min(224, w * .34) - 36)
-   : Math.min(touch ? 330 : 408, w * .5 - 32);
- return { x: 12, y: touch ? flightHeader(w, touch).drawer.y : 86,
-   width, cardWidth: (width - 12) / 3, cardHeight: 52, gap: 6 };
+/**
+ * Level cards sit in one row at bottom-centre on every device (owner, 10 December 2026): close to the
+ * ship for mouse aim, between both thumbs on phones. The row stays centred, shrinking on narrow phones
+ * so it clears the combat controls (and never slides under the steering thumb); only when even that is
+ * too narrow does it move left. top is the tray's top edge, for hints that must sit above it.
+ */
+export function levelStrip(w: number, h: number, touch: boolean, controls: readonly { x: number; y: number; hw: number; hh: number }[] = []) {
+ const cardHeight = touch ? 52 : 60, gap = 8, header = 23, bottom = touch ? h - 12 : h - 30;
+ const y = bottom - cardHeight - 4, top = y - header;
+ const clearRight = Math.min(w - 12, ...controls.filter(c => c.y + c.hh > top && c.y - c.hh < bottom).map(c => c.x - c.hw - 14));
+ const half = Math.max(0, Math.min((touch ? 400 : 492) / 2, w / 2 - 12, clearRight - w / 2));
+ const width = half >= 80 ? half * 2 : Math.min(touch ? 400 : 492, clearRight - 12);
+ const x = half >= 80 ? w / 2 - half : 12;
+ return { x, y, top, width, cardWidth: (width - gap * 2) / 3, cardHeight, gap };
+}
+
+/** Bottom hints and banners sit above the level-card row while it shows (rowTop), else at the screen bottom. */
+export function hintBox(w:number,h:number,touch:boolean,rowTop:number|null=null){
+ const pw=touch?Math.min(300,w*.42):Math.min(440,w-40);
+ return{x:touch&&rowTop===null?12+pw/2:w/2,w:pw,bottom:rowTop===null?h-12:rowTop-8};
 }

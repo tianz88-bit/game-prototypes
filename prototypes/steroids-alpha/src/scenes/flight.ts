@@ -167,6 +167,8 @@ export class FlightScene extends Phaser.Scene {
   private levelCardArt!: LevelCardArt;
   private levelCardGraphics!: Phaser.GameObjects.Graphics;
   private cardFaces: CardFace[] = [];
+  /** Top of the bottom-centre level-card row while it shows (hints sit above it), else null. */
+  private cardRowTop: number | null = null;
   private lastCardPick = -1;
   private pendingCardFace: { face: CardFace; pick: number; evolution: boolean } | null = null;
   private shopTexts: { title: Phaser.GameObjects.Text; sub: Phaser.GameObjects.Text }[] = [];
@@ -305,7 +307,7 @@ export class FlightScene extends Phaser.Scene {
     this.evolvePreviewBuild=this.net.equippedEvolution??-1;
     this.levelCardGraphics = this.add.graphics().setDepth(953.5);
     this.levelCardArt = new LevelCardArt(this);
-    this.shopKeys = Array.from({ length: 3 }, () => text(this, 0, 0, '', 8).setOrigin(.5).setDepth(954));
+    this.shopKeys = Array.from({ length: 3 }, () => text(this, 0, 0, '', 13, '#f6dfa8').setOrigin(.5).setDepth(954));
     this.pendingCardFace = null;
     this.lastCardPick = -1;
     this.cardFaces = [];
@@ -1033,9 +1035,9 @@ export class FlightScene extends Phaser.Scene {
       const d = this.net.deposited;
       note = 'DOCKED · REPAIRING' + (d && performance.now() - d.at < 3000 ? `\n+${d.amount} fuel to the ${clanName(this.net.clan)} Nexus` : '');
     }
-    this.banner.setVisible(!this.urgentMessage&&!this.tipActive&&!intents.helpHeld&&!isTeamPlanet(this.planet)&&!!note && this.net.status==='open' && !this.net.death && !this.net.extracted).setText(note).setPosition(hintBox(w,h,intents.touch).x,h-54);
+    this.banner.setVisible(!this.urgentMessage&&!this.tipActive&&!intents.helpHeld&&!isTeamPlanet(this.planet)&&!!note && this.net.status==='open' && !this.net.death && !this.net.extracted).setText(note).setPosition(hintBox(w,h,intents.touch,this.cardRowTop).x,hintBox(w,h,intents.touch,this.cardRowTop).bottom-42);
     styleClanBanner(this.banner,layout?.clan??0,this.net.clan===layout?.clan,!!this.net.docked,w,intents.touch);
-    this.banner.setWordWrapWidth(hintBox(w,h,intents.touch).w-20,true);
+    this.banner.setWordWrapWidth(hintBox(w,h,intents.touch,this.cardRowTop).w-20,true);
     this.treasuryText.setVisible(false);
     this.gateText.setVisible(false);
     if (!layout || !p) return;
@@ -1317,7 +1319,7 @@ export class FlightScene extends Phaser.Scene {
       x=Math.max(bw/2+10,Math.min(right-bw/2,x));
       const shopBottom=Math.max(0,...intents.shopZones.map(z=>z.zone.y+z.zone.hh));
       const top=intents.touch?Math.max(112,shopBottom+64):112;
-      y=Math.max(top,Math.min(h-126,y));
+      y=Math.max(top,Math.min(h-126,(this.cardRowTop??h)-20,y));
       panel(g,x-bw/2,y-11,bw,22,inside?0x9edbaa:0x567e78,inside);
       this.hotZoneText.setPosition(x,y);
     };
@@ -1331,7 +1333,7 @@ export class FlightScene extends Phaser.Scene {
       g.fillStyle(0x9edbaa,.8);g.fillTriangle(x+c*7,y+s*7,x-c*4-s*5,y-s*4+c*5,x-c*4+s*5,y-s*4-c*5);return;
     }
     if (inside) {
-      badge(w/2,h-124,label);
+      badge(w/2,Math.min(h-124,(this.cardRowTop??h)-20),label);
       return;
     }
     if (centre.visible && centre.x > 40 && centre.x < w - 40 && centre.y > 40 && centre.y < h - 40) {
@@ -1630,14 +1632,19 @@ export class FlightScene extends Phaser.Scene {
     if (picks < this.lastCardPick) this.pendingCardFace = null;
     this.lastCardPick = picks;
     this.levelCardArt.begin(now, show);
+    this.cardRowTop = null;
     if (p && show) {
-      const { w, h } = logicalSize(), mobile = intents.touch;
-      const { x, y, width, cardWidth, cardHeight, gap } = levelStrip(w, h, mobile);
+      const { w, h } = logicalSize(), mobile = intents.touch, tt = clientTune.touch;
+      const controls = mobile ? Object.values(flightControls(w, h, tt.dashButtonMargin, tt.dashButtonRadius, tt.fireButtonRadius)) : [];
+      const strip = levelStrip(w, h, mobile, controls), { x, width, cardWidth, cardHeight, gap } = strip;
+      // Hit zones stay put; only the drawing slides up as the row arrives.
+      const zoneY = strip.y, y = strip.y + this.levelCardArt.slide(now);
+      this.cardRowTop = strip.top;
       const waiting = pendingPicks(p, TUNE);
-      this.levelCardArt.tray(g, x - 4, y - 23, width + 8, cardHeight + 28);
-      this.shopHeader.setPosition(x + 4, y - 20).setColor('#d4dde4')
-        .setText(`LEVEL ${p.picks + 1} · PICK ONE${waiting > 1 ? ` · ${waiting} READY` : ''}`);
-      intents.uiZones.push({ x: x + width / 2, y: y - 23 + (cardHeight + 28) / 2, hw: (width + 8) / 2, hh: (cardHeight + 28) / 2 });
+      this.levelCardArt.tray(g, x - 4, y - 23, width + 8, cardHeight + 28, waiting, now);
+      this.shopHeader.setPosition(x + 4, y - 20).setColor('#f1ce8d')
+        .setText(`LEVEL ${p.picks + 1} · PICK ONE`);
+      intents.uiZones.push({ x: x + width / 2, y: zoneY - 23 + (cardHeight + 28) / 2, hw: (width + 8) / 2, hh: (cardHeight + 28) / 2 });
       cards.slice(0, 3).forEach((card, i) => {
         const face = { x: x + i * (cardWidth + gap), y, w: cardWidth, h: cardHeight };
         this.cardFaces.push(face);
@@ -1647,19 +1654,20 @@ export class FlightScene extends Phaser.Scene {
         const title = c.evolve
           ? card === 11 ? 'MISSILE\nCRUISER' : narrow ? 'BATTLE\nCRUISER' : c.title
           : c.title.replace(/ \d+\/\d+$/, '');
-        const t = this.shopTexts[i], tx = face.x + 37;
+        const t = this.shopTexts[i], tx = face.x + this.levelCardArt.iconBox(face) + (narrow ? 9 : 11);
         t.title.setVisible(true).setFontSize(c.evolve || narrow ? 9 : 12)
-          .setPosition(tx, y + (title.includes('\n') ? 19 : 15)).setText(title).setColor(c.evolve ? '#f1ce8d' : '#f0f3f5');
+          .setPosition(tx, y + cardHeight / 2 - (title.includes('\n') ? 7 : 11)).setText(title).setColor(c.evolve ? '#f1ce8d' : '#f0f3f5');
         const effect = c.sub.replace(' gun damage', ' damage').replace(' auto drone', ' drone');
         t.sub.setVisible(true).setFontSize(narrow ? 9 : 10)
-          .setPosition(tx, y + (c.evolve ? 39 : 30)).setText(effect).setColor(c.evolve ? '#ddbf8b' : '#c5d2dc');
+          .setPosition(tx, y + cardHeight / 2 + (c.evolve ? 13 : 4)).setText(effect).setColor(c.evolve ? '#ddbf8b' : '#c5d2dc');
         if (!mobile) {
-          const keyX = face.x + face.w - 10;
-          g.fillStyle(0x151b21, 1).fillRoundedRect(keyX - 6, y + 35, 12, 12, 2);
-          g.lineStyle(1, 0x66717a, .8).strokeRoundedRect(keyX - 6, y + 35, 12, 12, 2);
-          this.shopKeys[i].setVisible(true).setPosition(keyX, y + 41).setText(String(i + 1));
+          // Large key badge: keyboard players learn they never need to click.
+          const keyX = face.x + face.w - 14, keyY = y + 14;
+          g.fillStyle(0x2a2112, 1).fillRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
+          g.lineStyle(1.5, 0xeac47b, .95).strokeRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
+          this.shopKeys[i].setVisible(true).setPosition(keyX, keyY).setText(String(i + 1));
         }
-        intents.shopZones.push({ item: i, zone: { x: face.x + face.w / 2, y: y + face.h / 2, hw: face.w / 2, hh: face.h / 2 } });
+        intents.shopZones.push({ item: i, zone: { x: face.x + face.w / 2, y: zoneY + face.h / 2, hw: face.w / 2, hh: face.h / 2 } });
       });
     }
     this.levelCardArt.finish(g, now);
@@ -1715,7 +1723,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawSiege(w, h);
     this.drawArena(w, h);
     this.drawDogfightAids(w, h);
-    const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution);
+    const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution,this.cardRowTop);
     this.tipActive=!!tip;
     if (this.planet === TUTORIAL && guide.wantsExit) {
       guide.wantsExit = false;
@@ -1727,7 +1735,7 @@ export class FlightScene extends Phaser.Scene {
     else if(this.planet===TUTORIAL){
       const first=intents.shopZones[0];
       const header=flightHeader(w,intents.touch);
-      guide.update({myId:this.net.myId,predicted:this.net.predicted,g:this.overlay,w,h,toScreen:(x,y)=>this.toScreen(x,y),targets:{shop:null,upgrade:first?{x:first.zone.x+(intents.touch?first.zone.hw+8:-first.zone.hw-8),y:first.zone.y,dir:intents.touch?'left':'right'}:null,warp:intents.warpButton}});
+      guide.update({myId:this.net.myId,predicted:this.net.predicted,g:this.overlay,w,h,toScreen:(x,y)=>this.toScreen(x,y),targets:{shop:null,upgrade:first?{x:first.zone.x-first.zone.hw-8,y:first.zone.y,dir:'right'}:null,warp:intents.warpButton}});
     }
     this.buildingRigs.begin();
     this.drawBase(p, w, h);

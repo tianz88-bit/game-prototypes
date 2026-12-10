@@ -1,5 +1,7 @@
 ## Current milestone
 
+Level cards (owner, 10 December 2026): the three level-up cards are one gold row at bottom-centre on every device, close to the ship on PC and between the thumbs on phones, with a slide-in glow, a READY count and big 1/2/3 key badges on PC, so they read as a choice to make rather than HUD information. See HANDOFF 2026-12-10.
+
 Ship death as a crash (owner, 10 December 2026): a destroyed ship's rig goes dark at once, shrinks onto its shadow with the landing scale, slides on along its last movement while slowing, spins and tilts a random way, and has random wings, engines or guns blown off by randomly placed small blasts, before the explosion (same 800 ms). Replaces the frozen fade that read as a pause. See HANDOFF 2026-12-10.
 
 Turrets and gang (owner, 9 December 2026): drones and CIWS lead moving targets (about twice the hits), and the Lawless gang hunts the top pilot with 2, 3 and 4 bots from levels 8, 12 and 16, evolved or not. See HANDOFF 2026-12-09.
@@ -103,6 +105,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Level cards: BRIEF.md does not say where level cards sit or how they stand apart from combat buttons; the owner chose a bottom-centre gold row in chat on 10 December 2026. BRIEF.md may need updating to cover it.
 
 - Ship death crash: BRIEF.md does not describe the death animation; the owner set it in chat on 10 December 2026 (instant dark, landing shrink, momentum slide). BRIEF.md may need updating to cover it. Darkness, slide, spin, tilt and part blow-off values (client.tune.json render.death*) are first guesses for the owner to tune with ?debug=1.
 

@@ -20,14 +20,21 @@ for(const[w,h]of[[2560,1440],[1920,1080],[1280,720],[1000,560],[960,540],[960,32
 for(const [rawW,rawH,turned] of [[344,848,true],[412,915,true],[500,880,false],[514,882,false],[600,840,false],[673,881,false],[740,670,false]]){
  assert.equal(turnCoverScreen(rawW,rawH,true),turned);
  assert.equal(turnCoverScreen(rawW,rawH,false),false);
- const [w,h]=turned?[rawH,rawW]:[rawW,rawH],strip=levelStrip(w,h,true);
- const last=strip.x+strip.width;
- assert(strip.cardWidth>=44&&strip.cardHeight>=44,'cards have room to tap');
- assert(last < w-10-Math.min(224,w*.34),'strip clears the leaderboard');
- for(const b of Object.values(flightControls(w,h,22,34,34))){
-  assert(b.x-b.hw>=0&&b.x+b.hw<=w&&b.y-b.hh>=0&&b.y+b.hh<=h);
-  assert(b.x-b.hw>=last||b.y-b.hh>=strip.y+strip.cardHeight,'combat controls clear all cards');
+ const [w,h]=turned?[rawH,rawW]:[rawW,rawH];
+ for(const [m,dr,fr] of [[22,34,34],[34,46,46]]){
+  const controls=Object.values(flightControls(w,h,m,dr,fr)),strip=levelStrip(w,h,true,controls);
+  const last=strip.x+strip.width;
+  assert(strip.cardWidth>=44&&strip.cardHeight>=44,'cards have room to tap');
+  assert(strip.x>=12&&last<=w-12&&strip.y+strip.cardHeight<=h-12,'bottom row stays on screen');
+  assert(strip.top>h*.5,'cards sit at the bottom');
+  for(const b of controls){
+   assert(b.x-b.hw>=0&&b.x+b.hw<=w&&b.y-b.hh>=0&&b.y+b.hh<=h);
+   assert(b.x-b.hw>=last||b.y+b.hh<=strip.top||b.y-b.hh>=strip.y+strip.cardHeight,'combat controls clear all cards');
+  }
+  if(w>=840&&h<500)assert(Math.abs(strip.x+strip.width/2-w/2)<1,'landscape phones keep the row centred');
  }
  if(!turned&&h>w*1.08)assert(landingLayout(w,h,true).stack);
 }
+// Desktop: one centred row just above the key-help line.
+for(const [w,h] of [[1440,810],[1280,720],[848,344]]){const s=levelStrip(w,h,false);assert(Math.abs(s.x+s.width/2-w/2)<1);assert(s.y+s.cardHeight<=h-30);assert(s.cardWidth>=100);}
 console.log('Landing/HUD layout: desktop, cover and unfolded displays, touch targets and card spacing pass.');
