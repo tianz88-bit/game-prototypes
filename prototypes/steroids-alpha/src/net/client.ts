@@ -132,7 +132,7 @@ export type NetFx =
   /** Sound only: one of our shots hit another ship / we picked something up. */
   /** One of our shots hit ship `id`; hull: it got through to the hull; broke: it broke the shield. */
   | { kind: 'landed'; id: number; x: number; y: number; hull: boolean; broke: boolean }
-  | { kind: 'collected' };
+  | { kind: 'collected'; pickup?: PickupKind; value?: number; x?: number; y?: number };
 
 interface Timed {
   t: number;
@@ -458,7 +458,7 @@ export class NetClient {
       for (const g of msg.remove ?? []) {
         const k = this.pickups.get(g.id);
         this.pickups.delete(g.id);
-        if (k && g.by === this.myId) this.fx.push({ kind: 'collected' });
+        if (k && g.by === this.myId) this.fx.push({ kind: 'collected', pickup: k.kind, value: k.value, x: k.x, y: k.y });
         if (k && g.by) this.fx.push({ kind: k.kind === 'mineral' ? 'mineral' : k.kind === 'salvage' ? 'gold' : k.kind==='fuel'?'fuel':'heal', x: k.x, y: k.y });
       }
     }
