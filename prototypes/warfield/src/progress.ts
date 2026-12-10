@@ -3,7 +3,8 @@
 // No accounts (out of scope), so progress lives in this browser, in the prototype's one save key.
 // XP comes from what the player did, read from the same world events everyone receives: vehicle
 // and infantry kills, points captured while on them, and the round result.
-import { ALTS_PER_VEHICLE, TUNE, VEHICLE_NAMES, VEHICLE_TYPES, perkDef, stats, weapon, type VehicleType, type WeaponKey } from '../sim/tune';
+import { ALTS_PER_VEHICLE, MAX_ALT, TDM_ALTS, TUNE, slotKey, VEHICLE_NAMES, VEHICLE_TYPES, perkDef, stats, weapon, type VehicleType, type WeaponKey } from '../sim/tune';
+import { TDM_COMMANDERS } from '../sim/commanders';
 import type { Loadout } from './view';
 import type { PointDef, Side } from '../sim/map';
 import type { WorldEvent } from '../sim/world';
@@ -50,10 +51,9 @@ export function unlockName(u: Unlock): string {
     : `${VEHICLE_NAMES[u.type]} shape: ${SKIN_NAMES[u.type][u.index]}`;
 }
 
-/** A vehicle's alternate weapon key: 0 the standard one, 1 the sidegrade. */
+/** A vehicle's alternate weapon key: 0 the standard one, 1 the sidegrade, 2+ the TDM extras. */
 export function altKey(type: VehicleType, alt: number): WeaponKey {
-  const st = stats(type);
-  return (alt === 1 ? st.alt2 : st.alt) as WeaponKey;
+  return slotKey(stats(type), 1, alt);
 }
 export function altName(type: VehicleType, alt: number): string {
   return weapon(altKey(type, alt)).name;
@@ -92,11 +92,13 @@ export function perkSummary(type: VehicleType, perk: number): string {
 export interface CareerStats { kills: number; infantry: number; deaths: number; captures: number; rounds: number; wins: number }
 export const CAREER_KEYS: (keyof CareerStats)[] = ['kills', 'infantry', 'deaths', 'captures', 'rounds', 'wins'];
 
-export interface ProgressState { xp: number; loadouts: Record<VehicleType, { perk: number; skin: number; alt: number }>; stats: CareerStats }
+/** TDM picks (owner, 10 Dec 2026): tank only, a free alternate of three and a combat commander. */
+export interface TdmPicks { alt: number; commander: number }
+export interface ProgressState { xp: number; loadouts: Record<VehicleType, { perk: number; skin: number; alt: number }>; tdm: TdmPicks; stats: CareerStats }
 
 export function defaultProgress(): ProgressState {
   const lo = () => ({ perk: 0, skin: 0, alt: 0 });
-  return { xp: 0, loadouts: { tank: lo(), apc: lo(), heli: lo(), aa: lo() }, stats: { kills: 0, infantry: 0, deaths: 0, captures: 0, rounds: 0, wins: 0 } };
+  return { xp: 0, loadouts: { tank: lo(), apc: lo(), heli: lo(), aa: lo() }, tdm: { alt: TDM_ALTS[0], commander: TDM_COMMANDERS[0] }, stats: { kills: 0, infantry: 0, deaths: 0, captures: 0, rounds: 0, wins: 0 } };
 }
 
 /** What one world event adds to your career numbers, or null. Same rules as the XP. */
@@ -130,10 +132,15 @@ export function parseProgress(raw: unknown): ProgressState {
     if (Number.isInteger(skin) && unlockLevel(t, 'skin', skin) <= level) out.loadouts[t].skin = skin;
     if (Number.isInteger(alt) && alt < ALTS_PER_VEHICLE && unlockLevel(t, 'alt', alt) <= level) out.loadouts[t].alt = alt;
   }
+  const tdm = (r.tdm ?? {}) as Record<string, unknown>;
+  const ta = Number(tdm.alt), tc = Number(tdm.commander);
+  if (TDM_ALTS.includes(ta) && ta <= MAX_ALT) out.tdm.alt = ta;
+  if (TDM_COMMANDERS.includes(tc)) out.tdm.commander = tc;
   return out;
 }
 
-export function loadoutFor(p: ProgressState, type: VehicleType, commander: number): Loadout {
+export function loadoutFor(p: ProgressState, type: VehicleType, commander: number, tdm = false): Loadout {
+  if (tdm) return { type: 'tank', perk: p.loadouts.tank.perk, skin: p.loadouts.tank.skin, commander: p.tdm.commander, alt: p.tdm.alt };
   return { type, perk: p.loadouts[type].perk, skin: p.loadouts[type].skin, commander, alt: p.loadouts[type].alt };
 }
 

@@ -27,8 +27,22 @@ export function weapon(key: WeaponKey): WeaponStats {
 /** A vehicle's weapon in a slot, with the vehicle's multipliers (perk, commander) applied:
  *  damage, refill time (reloadSec) and range. `alt` picks the alternate weapon: 0 the standard
  *  one, 1 the unlockable sidegrade (`alt2`). */
+/** Alternates past a vehicle's own two (alt 2 and up), for Team Deathmatch tanks (owner, 10 Dec
+ *  2026: tank vs tank makes the heavy MG useless, so a TDM tank picks one of three). */
+export const EXTRA_ALTS: WeaponKey[] = ['atm', 'mines'];
+/** The alternates a TDM tank may carry, as `alt` values: AT missile, mines, smoke. */
+export const TDM_ALTS = [2, 3, 1];
+/** The highest `alt` value anywhere. */
+export const MAX_ALT = 1 + EXTRA_ALTS.length;
+
+/** The weapon key in a slot: the main weapon, the vehicle's own alternates (alt 0 and 1), or an
+ *  extra one (alt 2 and up). */
+export function slotKey(st: { main: string; alt: string; alt2: string }, slot: Slot, alt = 0): WeaponKey {
+  return (slot === 0 ? st.main : alt >= 2 ? EXTRA_ALTS[alt - 2] ?? st.alt : alt === 1 ? st.alt2 : st.alt) as WeaponKey;
+}
+
 export function weaponOf(st: VehicleStats, slot: Slot, alt = 0): WeaponStats & { key: WeaponKey } {
-  const key = (slot === 0 ? st.main : alt === 1 ? st.alt2 : st.alt) as WeaponKey;
+  const key = slotKey(st, slot, alt);
   const w = weapon(key);
   return { ...w, key, damage: w.damage * st.damage, refillSec: w.refillSec * st.reloadSec, range: w.range * st.range };
 }

@@ -4,7 +4,7 @@
 // cannot be reached, play falls back to the offline war.
 import * as THREE from 'three';
 import { bakeRubble } from './render/rubble';
-import { TUNE, VEHICLE_TYPES, unaimed, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
+import { TDM_ALTS, TUNE, VEHICLE_TYPES, unaimed, weaponOf, type Slot, type VehicleStats, type WeaponKey, type WeaponStats } from '../sim/tune';
 import type { PlayerInput } from '../sim/world';
 import { BASES, buildMap, segRect, type GameMap } from '../sim/map';
 import { roundPair } from '../sim/campaign';
@@ -17,7 +17,7 @@ import { LocalGame } from './localGame';
 import { NetGame, newRoomCode, parseRoomCode, serverUrl } from './net/client';
 import { mountDebugPanel, type PerfStats } from './debug/panel';
 import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings, loadHinted, saveHinted } from './save';
-import { COMMANDER_COUNT, loadoutStats } from '../sim/commanders';
+import { COMMANDER_COUNT, TDM_COMMANDERS, loadoutStats } from '../sim/commanders';
 import { careerFor, levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { Tutorial } from './tutorial';
 import { newCampaign } from '../sim/campaign';
@@ -67,7 +67,10 @@ let choice = loadChoice();
 const progress = loadProgress();
 hud.progress = progress;
 let commander = loadCommander();
-const loadout = () => loadoutFor(progress, choice, commander);
+/** TDM rooms are tanks only with their own alternate and commander picks. */
+const isTdm = () => source instanceof NetGame ? source.mode === 'tdm' : source?.state()?.mode === 'tdm';
+const loadout = () => loadoutFor(progress, choice, commander, isTdm());
+let lastMode = false;
 let source: GameSource;
 let focus = { x: BASES[1].x, y: BASES[1].y };
 let lastVehicle = 0;
@@ -246,7 +249,7 @@ bindDevices(renderer.domElement, (x, y) => hud.hitTest(x, y), () => { sfx.unlock
 function handleAction(a: string) {
   if (a.startsWith('choose:')) {
     const t = VEHICLE_TYPES[Number(a.slice(7))];
-    if (!t) return;
+    if (!t || isTdm()) return;
     choice = t;
     saveChoice(t);
     source.choose(loadout());
@@ -257,6 +260,14 @@ function handleAction(a: string) {
   if (a.startsWith('cmd:')) {
     const k = Number(a.slice(4));
     if (!Number.isInteger(k) || k < 0 || k >= COMMANDER_COUNT) return;
+    if (isTdm()) {
+      if (!TDM_COMMANDERS.includes(k)) return;
+      progress.tdm.commander = k;
+      saveProgress(progress);
+      source.choose(loadout());
+      sfx.click();
+      return;
+    }
     commander = k;
     saveCommander(k);
     source.choose(loadout());
@@ -324,7 +335,11 @@ function handleAction(a: string) {
     case 'room:copy': void shareInvite(); break;
     case 'room:leave': leaveRoom(); break;
     case 'lobby:mode:conquest': case 'lobby:mode:tdm':
-      if (source instanceof NetGame) source.lobbyMode(a === 'lobby:mode:tdm' ? 'tdm' : 'conquest');
+      if (source instanceof NetGame) {
+        // TDM is 3v3: the server refuses it with more than 6 in the room.
+        if (a === 'lobby:mode:tdm' && (source.lobby?.players.length ?? 0) > TUNE.tdm.perSide * 2) hud.notify(`TDM is ${TUNE.tdm.perSide}v${TUNE.tdm.perSide}: ${TUNE.tdm.perSide * 2} players at most`);
+        else source.lobbyMode(a === 'lobby:mode:tdm' ? 'tdm' : 'conquest');
+      }
       break;
     case 'lobby:bots': if (source instanceof NetGame && source.lobby) source.lobbyBots(!source.lobby.bots); break;
     case 'lobby:team:1': case 'lobby:team:2': if (source instanceof NetGame) source.lobbyTeam(a.endsWith('2') ? 2 : 1); break;
@@ -355,13 +370,23 @@ function loadoutAction(a: string) {
     return;
   }
   if (what !== 'perk' && what !== 'skin' && what !== 'alt') return;
-  const t = hud.loadoutTab;
+  const tdm = isTdm();
+  if (tdm && what === 'alt') {
+    // TDM alternates are all free (owner, 10 Dec 2026).
+    if (!TDM_ALTS.includes(i)) return;
+    progress.tdm.alt = i;
+    saveProgress(progress);
+    source.choose(loadout());
+    sfx.click();
+    return;
+  }
+  const t = tdm ? 'tank' : hud.loadoutTab;
   const need = unlockLevel(t, what, i);
   if (!Number.isFinite(need)) return;
   if (need > levelOf(progress.xp).level) { hud.notify(`Unlocks at level ${need}`); return; }
   progress.loadouts[t][what] = i;
   saveProgress(progress);
-  if (t === choice) source.choose(loadout());
+  if (t === choice || tdm) source.choose(loadout());
   sfx.click();
 }
 const perf: PerfStats = { fps: 0, frameMs: 0, worstMs: 0, hitchesPerSec: 0, renderScale: 1, hudRedrawsPerSec: 0, drawCalls: 0, triangles: 0 };
@@ -632,6 +657,8 @@ function frame(t?: number) {
   if (!intro && hintPending) { hintPending = false; hud.showHint(); }
 
   const st = source.state();
+  // A room switching to or from TDM gets the matching loadout.
+  if (isTdm() !== lastMode) { lastMode = isTdm(); source.choose(loadout()); }
   myAlt = st?.me.alt ?? 0;
   const snap = source.sample(now);
   lastSnap = snap;

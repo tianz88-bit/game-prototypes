@@ -12,10 +12,10 @@ import { Nav } from './nav';
 import { RectGrid } from './grid';
 import { makeRng } from './rng';
 import {
-  ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, stats, unaimed, weapon, weaponOf,
+  ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, TDM_ALTS, SKINS_PER_VEHICLE, TUNE, stats, unaimed, weapon, weaponOf,
   type Slot, type VehicleStats, type VehicleType, type WeaponKey, type WeaponStats,
 } from './tune';
-import { COMMANDER_COUNT, abilityTimes, commanderKey, loadoutStats } from './commanders';
+import { COMMANDER_COUNT, TDM_COMMANDERS, abilityTimes, commanderKey, loadoutStats } from './commanders';
 import { botInput, newBrain, pickVehicle, type Brain } from './bots';
 
 export interface PlayerInput {
@@ -336,7 +336,7 @@ export class World {
     return p.id;
   }
 
-  /** Keep each side at TUNE.bots.vehiclesPerSide drivers: bots fill empty seats (unless bots are off). */
+  /** Keep each side at `perSide` drivers: bots fill empty seats (unless bots are off). */
   fillBots() {
     if (!this.botsOn) {
       for (const p of [...this.players.values()]) if (p.bot) { if (p.vehicle) this.vehicles.delete(p.vehicle); this.players.delete(p.id); }
@@ -344,7 +344,7 @@ export class World {
     }
     for (const s of [1, 2] as Side[]) {
       let n = [...this.players.values()].filter((p) => p.side === s).length;
-      while (n < TUNE.bots.vehiclesPerSide) {
+      while (n < this.perSide) {
         this.addPlayer(`Bot ${this.nextPlayer}`, true, s);
         n++;
       }
@@ -355,7 +355,7 @@ export class World {
   /** A human took a seat: drop a bot on that side, preferring one waiting to respawn. */
   private trimBots(s: Side) {
     const side = [...this.players.values()].filter((p) => p.side === s);
-    let extra = side.length - TUNE.bots.vehiclesPerSide;
+    let extra = side.length - this.perSide;
     const bots = side.filter((p) => p.bot).sort((a, b) => Number(!!a.vehicle) - Number(!!b.vehicle));
     for (const b of bots) {
       if (extra <= 0) break;
@@ -450,16 +450,19 @@ export class World {
   }
 
   private spawnPlayers() {
+    const tdm = this.mode === 'tdm';
     for (const p of this.players.values()) {
       if (p.vehicle || this.tick < p.respawnAt || p.dummy) continue;
       if (p.bot) {
-        p.choice = pickVehicle(this, p.side);
+        const pick = <T>(a: T[]) => a[Math.floor(this.rng() * a.length)];
+        p.choice = tdm ? 'tank' : pickVehicle(this, p.side);
         // Bots run varied loadouts too, so the battlefield shows every perk and shape.
         p.perk = Math.floor(this.rng() * (PERKS_PER_VEHICLE + 1));
         p.skin = Math.floor(this.rng() * SKINS_PER_VEHICLE);
-        p.alt = Math.floor(this.rng() * ALTS_PER_VEHICLE);
-        p.commander = Math.floor(this.rng() * COMMANDER_COUNT);
+        p.alt = tdm ? pick(TDM_ALTS) : Math.floor(this.rng() * ALTS_PER_VEHICLE);
+        p.commander = tdm ? pick(TDM_COMMANDERS) : Math.floor(this.rng() * COMMANDER_COUNT);
       }
+      this.legalLoadout(p);
       const at = this.spawnSpot(p);
       this.newVehicle(p, at.x, at.y, p.side === 1 ? 0 : Math.PI);
       if (p.brain) p.brain.goal = -1;
@@ -484,6 +487,7 @@ export class World {
    *  rebuilt where it stands with full health and ammo. The ability cooldown carries over. */
   private swapAtHome(p: Player, v: Vehicle): boolean {
     if (!inYard(p.side, v.x)) return false;
+    this.legalLoadout(p);
     if (p.choice === v.type && p.perk === v.perk && p.skin === v.skin && p.alt === v.alt && p.commander === v.cmd) return false;
     this.vehicles.delete(v.id);
     const n = this.newVehicle(p, v.x, v.y, v.heading);
@@ -492,6 +496,20 @@ export class World {
     this.events.push({ k: 'swap', player: p.id, v: n.id, x: n.x, y: n.y });
     return true;
   }
+
+  /** Holds a loadout to the mode's rules (the server's word, whatever a client sends). TDM: tanks
+   *  only, one of the TDM alternates (default the AT missile), a TDM commander. Conquest: only a
+   *  vehicle's own two alternates. */
+  legalLoadout(p: Player) {
+    if (this.mode === 'tdm') {
+      p.choice = 'tank';
+      if (!TDM_ALTS.includes(p.alt)) p.alt = TDM_ALTS[0];
+      if (!TDM_COMMANDERS.includes(p.commander)) p.commander = TDM_COMMANDERS[0];
+    } else if (p.alt >= ALTS_PER_VEHICLE) p.alt = 0;
+  }
+
+  /** Seats per side: TUNE.tdm.perSide in TDM (3v3, owner 10 Dec 2026), else TUNE.bots.vehiclesPerSide. */
+  get perSide(): number { return this.mode === 'tdm' ? TUNE.tdm.perSide : TUNE.bots.vehiclesPerSide; }
 
   /** The enemy cannot enter a side's home yard: push a body of `side` back out of the other's. */
   keepOut(p: { x: number; y: number }, side: Side, rad: number) {

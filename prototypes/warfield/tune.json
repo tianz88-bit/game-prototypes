@@ -11,7 +11,8 @@
   },
   "tdm": {
     "tickets": 40,
-    "timeSec": 480
+    "timeSec": 480,
+    "perSide": 3
   },
   "capture": {
     "radius": 12,

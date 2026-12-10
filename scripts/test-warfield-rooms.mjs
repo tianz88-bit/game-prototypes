@@ -126,6 +126,39 @@ await test('lobby: players listed by team, team swap, host picks TDM and starts,
   return `clock ${sn.timeLeft.toFixed(1)} s`;
 });
 
+const tdm3 = code('T'), tdmFull = code('F');
+await test('tdm: 3v3 seats, a crowded side moves across, bots fill tanks only', async () => {
+  const cs = [];
+  for (let i = 0; i < 4; i++) { const k = lobbyClient(tdm3, 1); await k.next((m) => m.t === 'lobby' && m.players.length === i + 1, `lobby of ${i + 1}`); cs.push(k); }
+  // All four on side 1.
+  for (const k of cs) { const l = k.msgs.filter((m) => m.t === 'lobby').at(-1); if (l.players.find((p) => p.id === l.you).side !== 1) k.send({ t: 'team', s: 1 }); }
+  await cs[0].next((m) => m.t === 'lobby' && m.players.filter((p) => p.side === 1).length === 4, 'four on side 1');
+  cs[0].send({ t: 'mode', m: 'tdm' });
+  const l = await cs[0].next((m) => m.t === 'lobby' && m.mode === 'tdm', 'tdm lobby');
+  assert.equal(l.perSide, 3, 'TDM lobby is 3 a side');
+  assert.equal(l.players.filter((p) => p.side === 1).length, 3, 'one moved across');
+  cs[0].send({ t: 'start' });
+  await cs[0].next((m) => m.t === 'welcome', 'welcome');
+  await sleep(2500);
+  const sn = cs[0].snaps.at(-1);
+  const vs = sn.vehicles;
+  assert.equal(vs.length, 6, `six tanks (${vs.length})`);
+  assert.ok(vs.every((v) => v.type === 'tank'), `types ${vs.map((v) => v.type)}`);
+  for (const k of cs) k.ws.close();
+  return `${vs.length} tanks`;
+});
+
+await test('tdm: refused with more than 6 in the lobby', async () => {
+  const cs = [];
+  for (let i = 0; i < 7; i++) { const k = lobbyClient(tdmFull, 1); await k.next((m) => m.t === 'lobby' && m.players.length === i + 1, `lobby of ${i + 1}`); cs.push(k); }
+  cs[0].clear();
+  cs[0].send({ t: 'mode', m: 'tdm' });
+  const l = await cs[0].next((m) => m.t === 'lobby', 'lobby after refusal');
+  assert.equal(l.mode, 'conquest');
+  assert.equal((await status(tdmFull)).mode, 'conquest');
+  for (const k of cs) k.ws.close();
+});
+
 const solo = code('H'), botsRoom = code('B'), idle = code('E');
 const hand = code('K');
 await test('lobby: when the host leaves, the next player becomes host and can start', async () => {

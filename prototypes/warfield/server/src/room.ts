@@ -6,7 +6,7 @@
 // in progress lives in memory; the campaign, bots and mode are stored in Durable Object storage. When
 // the last human leaves, the war pauses and an alarm fires 30 s later: if nobody came back, the room
 // deletes its storage and drops the war, so the next use of that code starts a new room.
-import { MAX_HUMANS, PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseChoice, parseInput } from '../../sim/protocol';
+import { PROTOCOL_VERSION, compactEvents, encodeSnapshot, parseChoice, parseInput } from '../../sim/protocol';
 import { TUNE } from '../../sim/tune';
 import { World, type GameMode } from '../../sim/world';
 import type { Side } from '../../sim/map';
@@ -101,7 +101,7 @@ export class WarRoom {
     const client = pair[0], server = pair[1];
     server.accept();
     if (Number(url.searchParams.get('v')) !== PROTOCOL_VERSION) server.close(4002, 'protocol version');
-    else if (this.conns.size >= MAX_HUMANS) server.close(4001, 'room full');
+    else if (this.conns.size >= this.seats * 2) server.close(4001, 'room full');
     else {
       // The loadout rides on the connect URL so the first vehicle (spawned on the next tick, before
       // any message could arrive) already has it.
@@ -116,6 +116,9 @@ export class WarRoom {
     }
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
+
+  /** Seats per side for the room's mode (3 in TDM, owner 10 Dec 2026). */
+  private get seats(): number { return this.mode === 'tdm' ? TUNE.tdm.perSide : TUNE.bots.vehiclesPerSide; }
 
   /** A new connection: into the lobby, or straight into the war once it has started. */
   private connect(ws: CfSocket, rawName: string, loadout: ReturnType<typeof parseChoice>) {
@@ -146,7 +149,7 @@ export class WarRoom {
   private sendLobby() {
     const players = [...this.conns].map((c) => ({ id: c.id, name: c.name, side: c.side }));
     for (const c of this.conns) {
-      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, bots: this.bots !== false, perSide: TUNE.bots.vehiclesPerSide, players })); } catch { /* closing */ }
+      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, bots: this.bots !== false, perSide: this.seats, players })); } catch { /* closing */ }
     }
   }
 
@@ -168,10 +171,19 @@ export class WarRoom {
     const host = conn.id === this.host;
     if (m.t === 'team') {
       const s: Side = m.s === 2 ? 2 : 1;
-      if (s === conn.side || [...this.conns].filter((c) => c.side === s).length >= TUNE.bots.vehiclesPerSide) return;
+      if (s === conn.side || [...this.conns].filter((c) => c.side === s).length >= this.seats) return;
       conn.side = s;
     } else if (m.t === 'mode' && host) {
-      this.mode = m.m === 'tdm' ? 'tdm' : 'conquest';
+      const want: GameMode = m.m === 'tdm' ? 'tdm' : 'conquest';
+      // TDM is 3v3: refused while more are in the room; a side over 3 moves its newest across.
+      if (want === 'tdm' && this.conns.size > TUNE.tdm.perSide * 2) { this.sendLobby(); return; }
+      this.mode = want;
+      if (want === 'tdm') {
+        for (const s of [1, 2] as Side[]) {
+          const team = [...this.conns].filter((c) => c.side === s);
+          for (const c of team.slice(TUNE.tdm.perSide)) c.side = s === 1 ? 2 : 1;
+        }
+      }
       void this.state.storage.put('mode', this.mode);
     } else if (m.t === 'bots' && host) {
       this.bots = m.b !== 0 && m.b !== false;

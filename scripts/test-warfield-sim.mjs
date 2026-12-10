@@ -22,7 +22,7 @@ const out = path.join(tmp, 'sim.mjs');
 await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning' });
 const S = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect, segHull, segCircle } = S;
+const { World, BASES, YARD, MAP_W, inYard, TUNE, DISTRICTS, encodeSnapshot, decodeSnapshot, parseInput, parseChoice, stats, weapon, weaponOf, pipDamage, perkStats, perkDef, newCampaign, applyRound, parseCampaign, buildMap, KIND_RULES, cellOf, levelOf, levelCost, parseProgress, unlockLevel, xpFor, UNLOCKS, MAX_LEVEL, COMMANDERS, COMMANDER_KEYS, loadoutStats, inRect, segRect, pushOut, orientedRect, segHull, segCircle, TDM_ALTS, TDM_COMMANDERS, MAX_ALT, loadoutFor, defaultProgress } = S;
 let failures = 0;
 const test = (name, fn) => {
   try { fn(); console.log(`ok  ${name}`); } catch (e) { failures++; console.error(`FAIL ${name}\n  ${e.message}`); }
@@ -292,7 +292,7 @@ test('perks are sidegrades and loadouts reach the vehicle', () => {
 
 test('choice frames are validated', () => {
   assert.deepEqual(parseChoice({ v: 'heli', p: 2, s: 1, a: 1 }), { type: 'heli', perk: 2, skin: 1, commander: 0, alt: 1 });
-  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1, a: 2 }), { type: 'aa', perk: 0, skin: 0, commander: 0, alt: 0 });
+  assert.deepEqual(parseChoice({ v: 'aa', p: 9, s: -1, a: 9 }), { type: 'aa', perk: 0, skin: 0, commander: 0, alt: 0 });
   assert.deepEqual(parseChoice({ v: 'tank', p: 1.5, s: 'x' }), { type: 'tank', perk: 0, skin: 0, commander: 0, alt: 0 });
   assert.equal(parseChoice({ v: 'boat' }), null);
 });
@@ -1094,6 +1094,45 @@ test('tdm: no waves or capture, squads cost no tickets, a death costs one ticket
   c.step();
   const cs = decodeSnapshot(encodeSnapshot(c, q.id));
   assert.equal(cs.mode, 'conquest'); assert.equal(cs.timeLeft, 0);
+});
+
+test('tdm loadout: 3v3, tanks only, three free alternates, combat commanders', () => {
+  assert.equal(TUNE.tdm.perSide, 3);
+  assert.deepEqual(TDM_COMMANDERS.map((i) => COMMANDER_KEYS[i]).sort(), ['blitz', 'ghost', 'rush', 'wrench']);
+  assert.deepEqual(TDM_ALTS.map((a) => weaponOf(stats('tank'), 1, a).name).length, 3);
+  const keys = TDM_ALTS.map((a) => weaponOf(stats('tank'), 1, a));
+  assert.equal(new Set(keys.map((k) => k.name)).size, 3, 'three different alternates');
+  const w = new World(11, newCampaign(), TUNE.net.tickHz, 'tdm');
+  w.fillBots();
+  assert.equal(w.players.size, 6, 'three bots a side');
+  for (let i = 0; i < 10; i++) w.step();
+  for (const p of w.players.values()) {
+    assert.equal(p.choice, 'tank');
+    assert.ok(TDM_ALTS.includes(p.alt), `bot alt ${p.alt}`);
+    assert.ok(TDM_COMMANDERS.includes(p.commander), `bot commander ${p.commander}`);
+  }
+  for (const v of w.vehicles.values()) assert.equal(v.type, 'tank');
+  // A human asking for a heli, a Conquest alternate and Lifeline gets a legal tank loadout.
+  const h = w.addPlayer('H', false, 1);
+  h.choice = 'heli'; h.alt = 1; h.commander = COMMANDER_KEYS.indexOf('lifeline');
+  for (let i = 0; i < 5 && !h.vehicle; i++) w.step();
+  const hv = w.vehicles.get(h.vehicle);
+  assert.ok(hv, 'the human spawned');
+  assert.equal(hv.type, 'tank'); assert.ok(TDM_ALTS.includes(h.alt)); assert.ok(TDM_COMMANDERS.includes(h.commander));
+  // Every TDM alternate fires (all free, so legal at level 1).
+  for (const a of TDM_ALTS) { h.alt = a; w.legalLoadout(h); assert.equal(h.alt, a); }
+  assert.ok(parseChoice({ t: 'c', v: 'tank', p: 0, s: 0, k: 0, a: MAX_ALT }).alt === MAX_ALT);
+  // Conquest still refuses the TDM extras.
+  const c = new World(12);
+  const q = c.addPlayer('Q', false, 1);
+  q.alt = TDM_ALTS[0]; c.legalLoadout(q); assert.equal(q.alt, 0);
+  // The client builds the TDM loadout from the Career's tank perk and shape.
+  const prog = defaultProgress();
+  prog.loadouts.tank.perk = 1; prog.loadouts.tank.skin = 2;
+  const lo = loadoutFor(prog, 'heli', 3, true);
+  assert.deepEqual(lo, { type: 'tank', perk: 1, skin: 2, commander: TDM_COMMANDERS[0], alt: TDM_ALTS[0] });
+  const back = parseProgress(JSON.parse(JSON.stringify({ ...prog, tdm: { alt: TDM_ALTS[2], commander: COMMANDER_KEYS.indexOf('lifeline') } })));
+  assert.equal(back.tdm.alt, TDM_ALTS[2]); assert.equal(back.tdm.commander, TDM_COMMANDERS[0], 'Lifeline is not a TDM pick');
 });
 
 if (failures) { console.error(`${failures} test(s) failed`); process.exit(1); }
