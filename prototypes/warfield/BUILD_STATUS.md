@@ -1,4 +1,10 @@
 ## Current milestone
+Latest (10 Dec 2026, owner answers): Harbor and Suburbs stay Conquest-only (not TDM arenas).
+BRIEF.md now records the landing menu, tutorial, private room lobby and TDM (owner said yes to
+updating it). The failed #777 Pages counter step was not re-run: re-running the job would first
+redeploy the old #777 site over the live one, and the counters were already saved by the #779 and
+#780 deploys (the step only raises them), so nothing was lost.
+
 Latest (10 Dec 2026, owner: TDM maps "only 1 sector", "only allow sectors that pass", 3v3 "tune
 it", about 3 minute rounds): TDM arenas, PR B of 2. Protocol v15 (client and Worker deploy
 together).
@@ -1295,17 +1301,10 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
-- Harbor and Suburbs fail the TDM fairness soak from either end, so they are not offered as
-  arenas. Rework them for TDM, or leave them Conquest-only? The soak is bots only; a human play
-  test of the six offered arenas is still needed. BRIEF.md needs updating to describe TDM (tanks
-  only, 3v3, free alternates, combat commanders, one-district arenas, 20 tickets and a 4 minute
-  cap tuned by bot soak). BRIEF.md needs updating to describe TDM and the private room
+- The TDM soak is bots only; a human play test of the six offered arenas is still needed. BRIEF.md needs updating to describe TDM and the private room
   lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
 - After a TDM round the room plays another TDM round on the same front; there is no "back to the
   lobby" between rounds. Wanted?
-- BRIEF.md says "no lobby, the war is already happening" and its success test is "fighting within
-  10 seconds of load"; the owner chose a full landing menu with Join the War disabled for now
-  (10 Dec 2026). BRIEF.md needs updating for the landing, the modes and the disabled persistent war.
 - Should the heli also face the auto target when only the left stick is used (it would fly
   sideways while facing the enemy)? Ground vehicles only for now. BRIEF.md may need updating to
   record the left-stick turret tracking.
@@ -1574,8 +1573,7 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
-- Play test TDM on the six arenas with people (the soak is bots only), and decide on Harbor and
-  Suburbs.
+- Play test TDM on the six arenas with people (the soak is bots only).
 - Measure frame rate on a real phone in a full Conquest fight (the test browser renders in
   software, so only a device shows the GPU cost).
 - Owner creates a private room on a phone, joins from a second device, tries the team switch and
