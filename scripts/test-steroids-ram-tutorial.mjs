@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import {build} from 'esbuild';
 const files={layout:'src/render/hudLayout',policy:'src/tutorial/policy',tips:'src/tutorial/tipState',death:'src/render/shipDestruction',effects:'src/render/combatEffects',room:'server/src/room',world:'sim/world',protocol:'sim/protocol'};
@@ -32,6 +33,20 @@ assert.equal(S.death.shipDestructionPose(0,look).brightness,.35,'the rig darkens
 for(const age of [0,200,400,600,799]){const a=S.death.shipDestructionPose(age,look),b=S.death.shipDestructionPose(age+1,look);assert(b.progress>=a.progress&&b.drift>a.drift&&b.brightness===a.brightness);assert(!a.finished);}
 {const p=age=>S.death.shipDestructionPose(age,look).drift;assert(p(100)-p(0)>p(800)-p(700),'the slide slows down');assert(p(800)<look.deathDriftSeconds,'the slide is bounded by the decay');}
 {const end=S.death.shipDestructionPose(800,look);assert.equal(end.progress,1);assert(end.finished);}
+// Every crash rolls its own spin, tilt, blast times/spots and part blow-offs.
+{const tune=JSON.parse(fs.readFileSync('prototypes/steroids-alpha/client.tune.json','utf8')).render;
+ let seed=7;const rand=()=>(seed=(seed*16807)%2147483647)/2147483647;
+ const a=S.death.rollDeathCrash(tune,rand,1),b=S.death.rollDeathCrash(tune,rand,1);
+ for(const c of [a,b]){
+  assert.equal(c.heading0,1);assert(Math.abs(c.spin)>=tune.deathSpinMin&&Math.abs(c.spin)<=tune.deathSpinMax,'spin in range');
+  assert(Math.abs(c.pitch)<=tune.deathPitch&&Math.abs(c.bank)<=tune.deathBank&&Math.abs(c.bank)>=tune.deathBank/2,'tilt in range');
+  assert.equal(c.blastAt.length,S.death.SHIP_SMALL_BLASTS.length);assert.equal(c.blastSpots.length,c.blastAt.length);
+  for(let i=0;i<c.blastAt.length;i++){assert(c.blastAt[i]>=30&&c.blastAt[i]<S.death.SHIP_DESTRUCTION_MS,'blasts land inside the crash');if(i)assert(c.blastAt[i]>=c.blastAt[i-1]);}
+  assert.deepEqual(c.blown,[]);
+ }
+ assert(a.spin!==b.spin&&a.blastAt.join()!==b.blastAt.join(),'two crashes differ');
+ let blows=0;for(let i=0;i<200;i++)blows+=S.death.rollDeathCrash(tune,rand,0).blastSpots.filter(s=>s.blowOff).length;
+ assert(Math.abs(blows/1000-tune.deathPartChance)<.06,'parts blow off at about deathPartChance');}
 assert.equal(S.death.SHIP_SMALL_BLASTS.length,5);
 // This is the actual local room input path, not only the lesson's hidden buttons.
 class Sock{sent=[];accept(){}send(x){this.sent.push(x)}close(){}addEventListener(){}}

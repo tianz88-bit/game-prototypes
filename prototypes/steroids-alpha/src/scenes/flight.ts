@@ -5,7 +5,8 @@ import { rankPilots, mineralCount } from '../../sim/leaderboard';
 import { drawCombatImpact, drawShieldShatter,drawRamAttack } from '../render/combatEffects';
 import { EnergyFx } from '../render/energyFx';
 import { CelFx } from '../render/celFx';
-import { shipDestructionPose,SHIP_SMALL_BLASTS,SHIP_DESTRUCTION_MS } from '../render/shipDestruction';
+import { shipDestructionPose,rollDeathCrash,SHIP_DESTRUCTION_MS } from '../render/shipDestruction';
+import type { DeathCrash } from '../render/shipDestruction';
 import type { CombatImpact } from '../render/combatEffects';
 import {drawEvolve,drawWarpCharge,drawWarpLaunch,drawCapitalEscort,shipTagClearance,EVOLVE_ART_MS,WARP_LAUNCH_ART_MS} from '../render/progressionArt';
 import { CombatHud, classicCombatHud } from '../render/combatHud';
@@ -106,7 +107,7 @@ export class FlightScene extends Phaser.Scene {
   private mineMotion = new Map<number,{x:number;y:number;movedAt:number}>();
   private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; ownHullHit?:boolean; shatter?: boolean; combat?:CombatImpact; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
   private explosions: Explosion[] = [];
-  private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number;x:number;y:number;vx:number;vy:number}>();
+  private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number;x:number;y:number;vx:number;vy:number;crash:DeathCrash}>();
   private deathSeen=new Map<number,number>();
   shipDeathSmall=0;shipDeathFinals=0;ramAttackFrames=0;
   /** Where each ship was last drawn (world), to aim shield hits. */
@@ -1116,23 +1117,32 @@ export class FlightScene extends Phaser.Scene {
     this.dyingShips.get(f.id)?.ship.destroy();
     // The wreck slides on along its last velocity (travel plus knockback), slowing as it crashes.
     const v=shipVelocity(state);
-    this.dyingShips.set(f.id,{ship,state:{...state,x:f.x,y:f.y,speed:0,kx:0,ky:0,dashTime:0,dashCharge:0,shield:0},at:now,blasts:0,killer:f.killer,x:f.x,y:f.y,vx:v.vx,vy:v.vy});
+    this.dyingShips.set(f.id,{ship,state:{...state,x:f.x,y:f.y,speed:0,kx:0,ky:0,dashTime:0,dashCharge:0,shield:0},at:now,blasts:0,killer:f.killer,x:f.x,y:f.y,vx:v.vx,vy:v.vy,crash:rollDeathCrash(clientTune.render,Math.random,state.heading)});
   }
 
   private drawShipDeaths():void {
     for(const [id,d] of this.dyingShips){
       const age=this.time.now-d.at,pose=shipDestructionPose(age,clientTune.render),s=d.state,capital=isCapital(s.chassis);
       s.x=wrap(d.x+d.vx*pose.drift,W);s.y=wrap(d.y+d.vy*pose.drift,H);
+      // Random spin slows with the slide; the random roll/pitch comes in over the first 150ms.
+      const c=d.crash,lean=Math.min(1,age/150);
+      s.heading=c.heading0+c.spin*pose.drift;
       const at=this.toScreen(s.x,s.y),r=shipRadius(s.hullMax,TUNE,s.chassis);
       at.scale*=powerGrowth(s.hullMax,TUNE);
-      d.ship.update({...at,brightness:this.objectLight(clientTune.render.nightShipDim)*pose.brightness,shadowX:at.x,shadowY:at.y,shadowAlpha:this.frame.daylight,landed:pose.progress,destroying:true},s,this.time.now,{thrust:0,turn:0,aim:s.heading});
-      while(d.blasts<SHIP_SMALL_BLASTS.length&&age>=SHIP_SMALL_BLASTS[d.blasts]){
-        const n=d.blasts++,angle=n*2.4+id;
-        const along=capital?r*(.68-n*.34):0, sideways=capital?r*(n%2?.25:-.25):0;
-        const spread=capital?0:r*.47*(1-pose.progress*.4);
+      d.ship.update({...at,brightness:this.objectLight(clientTune.render.nightShipDim)*pose.brightness,shadowX:at.x,shadowY:at.y,shadowAlpha:this.frame.daylight,landed:pose.progress,destroying:true,crash:{pitch:c.pitch*lean,bank:c.bank*lean,blown:c.blown}},s,this.time.now,{thrust:0,turn:0,aim:s.heading});
+      while(d.blasts<c.blastAt.length&&age>=c.blastAt[d.blasts]){
+        const n=d.blasts++,b=c.blastSpots[n],angle=b.angle;
+        const along=capital?r*b.along:0, sideways=capital?r*b.side:0;
+        const spread=capital?0:r*.47*b.reach*(1-pose.progress*.4);
+        // Some blasts tear a part (and what is mounted on it) off the rig and fling it outward.
+        const parts=b.blowOff?d.ship.crashCandidates?.()??[]:[];
+        if(parts.length){
+          const part=parts[Math.floor(b.pick*parts.length)],len=Math.hypot(part.x,part.y),out=len>1?{x:part.x/len,y:part.y/len}:{x:Math.cos(angle),y:Math.sin(angle)};
+          c.blown.push({id:part.id,at:this.time.now,vx:out.x*b.partSpeed,vy:out.y*b.partSpeed,spin:b.partSpin,lifeMs:clientTune.render.deathPartLifeMs});
+        }
         const x=s.x+Math.cos(s.heading)*along-Math.sin(s.heading)*sideways+Math.cos(angle)*spread;
         const y=s.y+Math.sin(s.heading)*along+Math.cos(s.heading)*sideways+Math.sin(angle)*spread;
-        if(age-SHIP_SMALL_BLASTS[n]<200)this.effects.push({x,y,at:this.time.now,r:Math.max(10,r*(capital?.38:.22)),ms:capital?325:210,colour:0xffad65,combat:'missile'});
+        if(age-c.blastAt[n]<200)this.effects.push({x,y,at:this.time.now,r:Math.max(10,r*(capital?.38:.22)),ms:capital?325:210,colour:0xffad65,combat:'missile'});
         this.shipDeathSmall++;
       }
       if(pose.finished){
@@ -2330,6 +2340,8 @@ interface DrawnShip {
   fire(side: number): void;
   shieldHit(angle: number): void;
   setTurrets?(count: number, angles: readonly number[], firedAt: readonly number[]): boolean;
+  /** Rig parts a crash can still blow off; absent on the placeholder triangle. */
+  crashCandidates?(): { id: string; x: number; y: number }[];
   update(at: ShipPlacement, s: ShipState, timeMs: number, control?: FFDControl): void;
   destroy(): void;
 }
@@ -2361,6 +2373,10 @@ class RigShip implements DrawnShip {
 
   shieldHit(angle: number): void {
     this.view.shieldHit(angle);
+  }
+
+  crashCandidates(): { id: string; x: number; y: number }[] {
+    return this.view.crashCandidates();
   }
 
   destroy(): void {
