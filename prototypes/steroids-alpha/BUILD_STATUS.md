@@ -1,5 +1,7 @@
 ## Current milestone
 
+Pickup readability (owner, 10 December 2026): asteroid drops glow in their own colour, wobble and glint, streak toward you when the magnet pulls them, and pop a "+N" when collected, so they read as things to fly over rather than shoot. See HANDOFF 2026-12-10.
+
 Level cards (owner, 10 December 2026): the three level-up cards are one gold row at bottom-centre on every device, close to the ship on PC and between the thumbs on phones, with a slide-in glow, a READY count and big 1/2/3 key badges on PC, so they read as a choice to make rather than HUD information. See HANDOFF 2026-12-10.
 
 Ship death as a crash (owner, 10 December 2026): a destroyed ship's rig goes dark at once, shrinks onto its shadow with the landing scale, slides on along its last movement while slowing, spins and tilts a random way, and has random wings, engines or guns blown off by randomly placed small blasts, before the explosion (same 800 ms). Replaces the frozen fade that read as a pause. See HANDOFF 2026-12-10.
@@ -105,6 +107,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Pickups: the magnet reach (tune.json asteroid.pickupMagnetReach 64) is unchanged; a longer pull would teach pickups faster but is a rules value for the owner to decide. BRIEF.md does not describe how pickups should look; it may need updating to cover the glow/glint/pop treatment chosen on 10 December 2026.
 
 - Level cards: BRIEF.md does not say where level cards sit or how they stand apart from combat buttons; the owner chose a bottom-centre gold row in chat on 10 December 2026. BRIEF.md may need updating to cover it.
 

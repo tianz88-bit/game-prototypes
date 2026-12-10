@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude pickups read as pickups: glow, wobble, glint, magnet streak, "+N" pop
+DID: Owner 10 Dec ("the pickups from the asteroids don't look like pickups, do I shoot them?"; approved fixes 1 to 4, "build both and go live"). Drops were orange chunks (the colour of explosions and warnings) with a 2px bob, so they read as debris to shoot. Now every collectible drop has an additive glow in its own colour (mineral gold, salvage purple, fuel cyan, repair green) with a pale rim, a wobble, a gentle size breathe and a bigger bob, and a white star glint about every 1.4 s. A drop being pulled by the magnet draws a short streak behind it. Collecting your own drop pops a "+N" (or +REPAIR / +FUEL) at the pickup, and minerals and salvage send a sparkle to the MIN counter. No rule change: pickupMagnetReach and pickup radius untouched. Values in client.tune.json render.pickup*.
+FILES: src/scenes/flight.ts, src/render/combatSprites.ts, src/net/client.ts, client.tune.json.
+SEAM: NetFx collected carries pickup kind, value and position for own pickups; CombatSprites.pickup takes wobble and bob.
+CROSS: pickup art presentation is Codex's lane; owner request.
+FOR codex: halo, glint and streak are code-drawn placeholders; replace with painted versions if you like, keeping drops warm, moving and clearly apart from danger orange.
+
 ## 2026-12-10 claude level cards: bottom-centre row with a gold "ready" hierarchy
 DID: Owner 10 Dec ("the upgrades are too far for people to click"; "row at the bottom center works universally"; "add some UI hierarchy between combat buttons and upgrade buttons, many people don't click on it"). The three level cards moved from the top-left to one row at bottom-centre on every device: just above the key-help line on PC (short mouse travel from the ship), between the thumbs on phones. The row stays centred and shrinks on narrow phones to clear the Fire/Dash cluster (740 wide: 82px cards with a smaller icon well); only when even that does not fit does it move left. Hierarchy: combat buttons stay round and cool; cards are warm gold rectangles with a larger icon well, a gold tray, a "N READY" pill, large 1/2/3 key badges on PC, a slide-up arrival with a strong glow for 3 s, then a slow pulse. Bottom tips, the arrival banner and the zone badge sit above the row while it shows. The existing levelUp chime already marks the moment, so no new sound. Tutorial upgrade arrow now points at the first card from its left on both devices.
 FILES: src/render/hudLayout.ts, src/render/levelCardArt.ts, src/scenes/flight.ts, src/tutorial/contextTips.ts, scripts/test-steroids-landing-layout.mjs.
@@ -97,10 +104,3 @@ FILES: tune.json, client.tune.json, src/net/client.ts (adaptDelay, viewLagMs, pr
 SEAM: tune.net and clientTune.net are now taken from the deployment whenever a stored live record is read (rooms and the settings page); publishing an edit to them is still refused. No protocol change.
 CROSS: flight.ts lead marker only.
 FOR codex: nothing.
-
-## 2026-12-07 codex codex/steroids-cel-fx
-DID: Owner approved the cel VFX and combat HUD after the desktop and folded-phone Arena comparison. Brighter shot cores and hit silhouettes, quieter glow, bordered lead and damage cues, compact Arena strip and phone Fire labels.
-FILES: src/render/{celFx,energyFx,combatHud,shipView}.ts, src/scenes/flight.ts.
-SEAM: none. No sim, rules, input mapping, server or wire changes.
-CROSS: shared flight.ts drawing and consumption of existing combat events.
-FOR claude: HUD changes are confined to the combat renderer and flight draw paths.
