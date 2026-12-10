@@ -1,6 +1,6 @@
 # Warfield
 
-Browser top-down Battlefield-like. 16v16, persistent campaign, full vehicle combat, full destruction. Jump in and out: no lobby, no install, the war is already happening.
+Browser top-down Battlefield-like. 16v16, persistent campaign, full vehicle combat, full destruction. Jump in and out: no install, the war is already happening behind a short landing menu (see Menus). Private rooms have a lobby; the persistent war does not.
 
 ## Engine and art direction
 
@@ -96,6 +96,36 @@ A tank shell collapses a building onto a street while vehicles and creep infantr
 - Round ends when one side hits zero. Win recorded on the macro map.
 - Next round: a map at the new border.
 
+## Menus
+
+Owner decision, 10 Dec 2026: a full landing menu instead of dropping straight into the war.
+
+- Landing entries: Join the War (the persistent war; shown but disabled for now), Campaign
+  (territory war screen), Career (level, unlocks, career stats), How to play, Tutorial, and
+  private rooms. The battle stays visible behind the menu.
+- Tutorial: a short guided practice ground (drive, tap-fire, aim, alternate weapon, commander
+  ability, capture a point). Skippable at any time; never blocks play.
+
+## Private rooms and game modes
+
+Owner decisions, 10 Dec 2026.
+
+- A private room opens as a lobby: players listed by team, anyone can switch team while it has a
+  free seat, the host (first in, passed on if they leave) picks the mode, the bots box and, in
+  TDM, the map, then presses Start. Players who join after the start go straight into the war.
+- Modes: Conquest (the campaign rules above) and Team Deathmatch (TDM).
+- TDM:
+  - 3v3, tanks only (no heli, APC or AA: the game is built on hard counters, which a free-for-all
+    mix would break). No capture points or infantry waves; every tank lost costs its side one
+    ticket. The district war does not move.
+  - Loadout: perks and shapes as unlocked in Career; the alternate weapon is one of AT missile, AT
+    mines or smoke, all free. Commanders limited to the combat ones: Blitz, Wrench, Rush, Ghost.
+  - Map: one district from the campaign between the two yards (a single sector, not the
+    two-district Conquest map). Only districts that pass a fairness bot soak (each side within
+    60/40 on wins and kills) are offered; Harbor and Suburbs fail it and stay Conquest-only.
+  - Tickets and time limit are tune.json values, tuned by bot tests toward rounds of about 3
+    minutes.
+
 ## Input
 
 - PC: WASD move, mouse aim, click fire.
@@ -126,7 +156,7 @@ Real-money purchases, accounts, backend beyond the game server, ranked matchmaki
 
 ## Success test
 
-A player joins mid-battle, is fighting within 10 seconds of load, and a 5-second clip of a building collapsing makes someone want to try it.
+A player goes from load to fighting within 10 seconds (one tap past the landing menu), and a 5-second clip of a building collapsing makes someone want to try it.
 
 ## Open questions
 
