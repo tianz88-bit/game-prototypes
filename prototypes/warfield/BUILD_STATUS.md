@@ -1,4 +1,24 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: "do rounds of recursive tests, improvements, and optimisations", one
+round after the menus): test round, PR 4 of 4. Client only (no sim rule or protocol change).
+- Bot soak (new scripts/soak-warfield.mjs): 30 minutes of sim time per mode, all bots. Conquest
+  4 rounds, 341 vehicle kills; TDM 6 rounds, 513 kills. No NaN or out-of-map units, no bot stuck
+  for 20 s, sim 0.29 ms a tick (Conquest) and 0.05 ms (TDM), worst tick 13 ms (a round reset
+  rebuilding the map), largest snapshot 1,000 bytes, heap 22 MB. Nothing to fix.
+- CPU profile of a phone-sized fight (new scripts/profile-warfield.mjs): the client's own
+  JavaScript is about 5% of the time; the rest is rendering (software GL in the test browser, so
+  its fps says nothing about a phone). No JS hotspot worth changing.
+- Menus cost less: the landing pages and the lobby draw at most 30 frames a second (the battle
+  behind them holds still), and those frames no longer lower the 3D resolution. Measured on a
+  small viewport: 54 -> 30 frames a second, main-thread busy time 0.98 -> 0.62 s per second.
+- Fix: notices never showed on the landing pages (toasts were only drawn in the battle HUD), so
+  "Join the War" and "Private rooms need the game server" gave no answer. They now show along the
+  bottom edge, shortened to fit a phone.
+- Fix: a connection lost while in a room's lobby left a "Connecting..." page. It now returns to the
+  landing and says the room disconnected.
+- Tests added: the host leaving a lobby passes host to the next player (rooms test); a TDM round
+  rolls into a fresh TDM round on the same front (sim test).
+
 Latest (10 Dec 2026, owner: "let's make a TDM private room game mode with lobby, Conquest
 (current)"): TDM and the private room lobby, PR 3 of 4. Protocol v14 (client and Worker deploy
 together).
@@ -1362,6 +1382,9 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- The controls test failed one check once in six runs on 10 Dec 2026 and passed the other five;
+  the failing check's name was not captured, so the cause is unknown.
+- A TDM draw plays the defeat sting.
 - Perf (9 Dec 2026): on Low quality a portrait phone view draws ~200k triangles in ~95 calls. All
   ~2,500 building/prop instances (59k triangles with outlines), the trees and the kerbside cars
   are one instanced mesh each and are drawn whole even though the screen shows a part of the map.
@@ -1486,7 +1509,8 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
-- PR 4 of 4: one round of tests, fixes and optimisations (bot soak, phone runs, perf numbers).
+- Measure frame rate on a real phone in a full Conquest fight (the test browser renders in
+  software, so only a device shows the GPU cost).
 - Owner creates a private room on a phone, joins from a second device, tries the team switch and
   a TDM round: are 40 tickets and 8 minutes about right?
 

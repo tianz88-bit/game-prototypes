@@ -1076,6 +1076,12 @@ test('tdm: no waves or capture, squads cost no tickets, a death costs one ticket
   w.phase = 'battle'; w.tickets = { 1: 4, 2: 4 }; w.endsAt = w.tick;
   w.step();
   assert.equal(w.winner, 0, 'a level clock is a draw');
+  // After the over pause the next round is TDM again, with fresh tickets and a fresh clock.
+  const r0 = w.round;
+  for (let i = 0; i <= w.sec(TUNE.round.overSeconds) + 1 && w.round === r0; i++) w.step();
+  assert.equal(w.round, r0 + 1); assert.equal(w.phase, 'battle'); assert.equal(w.mode, 'tdm');
+  assert.equal(w.tickets[1], TUNE.tdm.tickets); assert.ok(Math.abs(w.timeLeft - TUNE.tdm.timeSec) < 1);
+  assert.equal(w.campaign.front, front, 'still the same front');
   // The snapshot carries the mode and the clock.
   const t = new World(8, newCampaign(), TUNE.net.tickHz, 'tdm');
   const p = t.addPlayer('A', false);

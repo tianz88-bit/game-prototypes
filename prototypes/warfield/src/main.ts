@@ -125,9 +125,13 @@ function joinRoom(code: string, bots: boolean) {
   const net = new NetGame(url, code, bots, loadout(), (reason) => {
     // Never leave the player waiting: fall back to the offline war.
     if (source !== net) return;
+    const inLobby = hud.startOpen && hud.startPage === 'lobby';
     hud.room = '';
+    hud.lobby = null;
     setRoomParam('');
     startOffline(`Room ${code} unavailable (${reason}): playing offline with bots`);
+    // Lost from the lobby (no war to fall back into yet): back to the landing, saying why.
+    if (inLobby) { openLanding(); hud.status = ''; hud.notify(`Room ${code}: ${reason}`); }
   });
   source = net;
   hud.room = code;
@@ -293,10 +297,10 @@ function handleAction(a: string) {
     case 'start:tutorial': startTutorial(); break;
     case 'tut:skip': case 'tut:menu': startOffline(); openLanding(); break;
     case 'start:war':
-      hud.notify('Join the War opens once big battles run smoothly. Play Conquest or a private room for now.');
+      hud.notify('Join the War is coming soon');
       break;
     case 'start:multi':
-      if (!hud.online) { hud.notify('Private rooms need the game server, which this build does not have'); return; }
+      if (!hud.online) { hud.notify('Private rooms need the game server'); return; }
       hud.startPage = 'multi'; hud.codeEntry = ''; setTyping(true); break;
     case 'start:back': hud.startPage = 'start'; hud.pageAt = 0; setTyping(false); break;
     case 'page:campaign': case 'page:career': case 'page:howto':
@@ -601,15 +605,22 @@ function currentInput(me: VVehicle | undefined, meX: number, meY: number, now: n
 
 let last = performance.now();
 let prewarmed = false;
+/** On the landing pages and the lobby the battle behind the menu holds still, so frames are drawn
+ *  at most this often: half a 60 Hz phone's GPU work while a menu is open. */
+const MENU_FPS = 30;
 let aimPoint: { x: number; y: number } | null = null;
 /** `t`: the frame's vsync time from requestAnimationFrame. Using it (not the moment this code
  *  happens to run) keeps motion steps even from frame to frame. */
 function frame(t?: number) {
   const now = t ?? performance.now();
+  const menu = hud.startOpen && !intro && !tutorial;
+  // 2 ms of slack, so a 60 Hz display does not drop to 20 fps when vsync lands a hair early.
+  if (menu && now - last < 1000 / MENU_FPS - 2) { requestAnimationFrame(frame); return; }
   const frameMs = Math.max(0, now - last);
   const dt = Math.min(0.1, frameMs / 1000);
   last = now;
-  adaptResolution(frameMs, dt, now);
+  // Menu frames are slow on purpose: they must not lower the 3D resolution.
+  if (!menu) adaptResolution(frameMs, dt, now);
 
   const actions = drainActions();
   if (intro) {

@@ -127,6 +127,21 @@ await test('lobby: players listed by team, team swap, host picks TDM and starts,
 });
 
 const solo = code('H'), botsRoom = code('B'), idle = code('E');
+const hand = code('K');
+await test('lobby: when the host leaves, the next player becomes host and can start', async () => {
+  const a = lobbyClient(hand, 1);
+  await a.next((m) => m.t === 'lobby', 'host lobby');
+  const b = lobbyClient(hand, 1);
+  const lb = await b.next((m) => m.t === 'lobby' && m.players.length === 2, 'second lobby');
+  b.clear();
+  a.ws.close();
+  const after = await b.next((m) => m.t === 'lobby' && m.players.length === 1, 'lobby after the host left');
+  assert.equal(after.host, lb.you, 'the remaining player is host');
+  b.send({ t: 'start' });
+  const w = await b.next((m) => m.t === 'welcome', 'welcome');
+  assert.equal(w.mode, 'conquest');
+  b.ws.close();
+});
 await test('humans-only room: the creator sets it, a later bots=1 joiner keeps it, no bots drive', async () => {
   const a = await join(solo, 0);
   assert.equal(a.welcome.bots, false);
