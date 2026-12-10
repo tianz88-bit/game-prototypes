@@ -105,6 +105,9 @@ export function upgradeConfig(input: unknown): unknown {
       }
     }
   }
+  // Loot epoch (owner, 10 December 2026): a destroyed ship's cargo is half burned and looted minerals give
+  // half XP. Applied once to records from before lootXpFactor existed; later owner edits survive.
+  if(value.tune?.ship&&typeof value.tune.ship==='object'&&value.tune.ship.lootXpFactor===undefined){const d=defaultConfig().tune.ship;value.tune.ship.deathSpillFraction=d.deathSpillFraction;value.tune.ship.lootXpFactor=d.lootXpFactor;}
   // Evolution shop quotes are deployment-owned (Room/client do not apply published unlockPrices).
   if(value.tune?.unlockPrices)value.tune.unlockPrices.evolution=defaultConfig().tune.unlockPrices.evolution;
   // Upgrade the bot policy epoch once, preserving later owner edits and all shop prices.
@@ -183,7 +186,7 @@ export function validateConfig(input: unknown): ConfigData {
   if (!(s.minSpeed <= s.cruiseSpeed && s.cruiseSpeed <= s.maxSpeed && s.maxSpeed > 0)) fail('Keep minimum ≤ cruise ≤ maximum speed');
   if (!(s.dashSpeedFactor >= 1 && s.dashSpeedFactor <= 4) || !(s.dashChargeSeconds >= 0 && s.dashChargeSeconds <= 2) || !(s.dashDuration > 0 && s.dashDuration <= 8) || !(s.dashCooldown >= s.dashChargeSeconds + s.dashDuration)) fail('Dash: speed 1-4x top speed, charge 0-2 s, boost up to 8 s, cooldown at least charge + boost');
   if (s.acceleration <= 0 || s.braking <= 0 || s.radius <= 0 || s.maxHp <= 0) fail('Acceleration, braking, radius and hull must be positive');
-  if (!(s.powerCap >= s.maxHp) || s.speedPenaltyAtCap < 0 || s.speedPenaltyAtCap >= 1 || s.radiusBonusAtCap < 0 || s.hullSpillFraction < 0 || s.hullSpillFraction > 1 || s.deathSpillFraction < 0 || s.deathSpillFraction > 1 || s.spillLockSeconds < 0) fail('Power: cap at least the starting hull, bonuses and penalties in range, spill fractions 0..1');
+  if (!(s.powerCap >= s.maxHp) || s.speedPenaltyAtCap < 0 || s.speedPenaltyAtCap >= 1 || s.radiusBonusAtCap < 0 || s.hullSpillFraction < 0 || s.hullSpillFraction > 1 || s.deathSpillFraction < 0 || s.deathSpillFraction > 1 || !(s.lootXpFactor >= 0 && s.lootXpFactor <= 1) || s.spillLockSeconds < 0) fail('Power: cap at least the starting hull, bonuses and penalties in range, spill fractions 0..1');
   { const t = value.tune.turret; if (!(t.range > 0) || !(t.turnRate > 0) || t.aimTolerance <= 0 || !Number.isInteger(t.fireIntervalSteps) || t.fireIntervalSteps < 1 || t.damage < 0 || !(t.bulletSpeed > 0)) fail('Turret stats out of range'); }
   { const sh = value.tune.shop; for (const item of ['turret', 'shield', 'damage', 'missile', 'mine'] as const) { const f = sh[`${item}Floors`], c = sh[`${item}Costs`]; if (f.length !== 4 || c.length !== 4 || [0, 1, 2, 3].some((i) => !Number.isInteger(c[i]) || !Number.isInteger(f[i]) || !(c[i] > 0) || !(f[i] >= c[i]) || (i > 0 && f[i] < f[i - 1]))) fail(`Shop ${item}: 4 whole-mineral tiers, each floor at least its cost and not below the last`); } if (sh.shieldPerTier < 0 || sh.damagePerTier < 0 || sh.gunHeatPerTier < 0) fail('Shop upgrades must not be negative'); }
   { const m = value.tune.missile, n = value.tune.mine; if (!(m.hp > 0) || !(m.launchSpeed > 0) || !(m.maxSpeed >= m.launchSpeed) || !(m.lifeSeconds > 0) || !(m.refillSeconds > 0) || !(m.lockConeDeg > 0 && m.lockConeDeg <= 90) || !(n.hp > 0) || !(n.blastRadius > 0) || !(n.lifeSeconds > 0) || !(n.refillSeconds > 0) || !Number.isInteger(n.maxActive) || n.maxActive < 1) fail('Missile and mine settings out of range'); }

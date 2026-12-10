@@ -771,7 +771,7 @@ export class World {
       }
       if(d<=radius){
         if(k.kind==='heal')s.hp=Math.min(hullCapacity(s,t),s.hp+t.ship.maxHp*t.asteroid.healthHealFraction);
-        else if(k.kind==='mineral'){s.hullMax=Math.min(walletCap(s,t),s.hullMax+k.value);s.xp=(s.xp??0)+k.value;} // all of it levels you, even past a full hold
+        else if(k.kind==='mineral'){s.hullMax=Math.min(walletCap(s,t),s.hullMax+k.value);s.xp=(s.xp??0)+k.value*(k.from?t.ship.lootXpFactor:1);} // all of it levels you, even past a full hold; minerals spilled by a ship give lootXpFactor of the XP (owner, 10 December 2026)
         else{
           const held=k.kind==='fuel'?'fuel':'salvage',taken=Math.min(k.value,Math.max(0,t.salvage.cargoMax-s[held]));
           s[held]+=taken;k.value=Math.round((k.value-taken)*10)/10;
@@ -1284,7 +1284,7 @@ export class World {
     // Tutorial lessons never kill the learner: the lesson restarts the moment instead (owner, 6 December 2026).
     if (this.tutorial && s.hp === 0 && !this.botIds.has(id)) s.hp = 1;
     // Hull damage spills some carried minerals, bounded by the wallet; starting HP is never loot.
-    // A destroyed ship drops a share of its wallet.
+    // A destroyed ship drops a share of its wallet (deathSpillFraction); the rest burns with it (owner, 10 December 2026).
     const purse=mineralBalance(s,t);
     const spill = Math.floor(Math.min(purse,s.hp===0?purse*t.ship.deathSpillFraction:(before-s.hp)*t.ship.hullSpillFraction)*10+1e-8)/10;
     s.hullMax-=spill;

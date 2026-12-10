@@ -337,6 +337,21 @@ for(const [shield,damage,invulnerable,want] of [[10,3,false,false],[3,3,false,fa
   assert.equal(a.hp, tune.ship.maxHp);
 }
 
+// --- Loot gives less XP than mining (owner, 10 December 2026). ---
+{
+  const w = new S.World({ ...tune, asteroid: { ...tune.asteroid, targetMass: 0, healthDropChance: 0, healthDropChanceFullHull: 0 } }, rng(9));
+  w.drain();
+  const s = placeShip(w, 1, 1000, 1000, 0);
+  s.speed = 0; w.tune.ship.minSpeed = 0; s.xp = 0;
+  w.pickups.set(500, { id: 500, x: 1000, y: 1000, kind: 'mineral', value: 10, from: 0, lockedUntil: 0, expires: w.tick + 999 });
+  w.step(); w.drain();
+  near(s.xp, 10, 1e-9, 'mined minerals give full XP');
+  w.pickups.set(501, { id: 501, x: s.x, y: s.y, kind: 'mineral', value: 10, from: 7, lockedUntil: 0, expires: w.tick + 999 });
+  w.step(); w.drain();
+  near(s.xp, 10 + 10 * tune.ship.lootXpFactor, 1e-9, 'minerals spilled by a ship give lootXpFactor of the XP');
+  assert.equal(tune.ship.lootXpFactor, 0.5);
+}
+
 // --- Repair pods are rarer for a breaker at full hull (owner, 10 December 2026). ---
 {
   const drops = (hp) => {
@@ -884,6 +899,15 @@ for(const [shield,damage,invulnerable,want] of [[10,3,false,false],[3,3,false,fa
   assert.equal(up.tune.ship.maxShield, 50, 'the other half becomes shield');
   assert.equal(up.tune.asteroid.healthHealFraction, base.tune.asteroid.healthHealFraction, 'new fields get defaults');
   assert.equal(up.tune.asteroid.healthDropChanceFullHull, base.tune.asteroid.healthDropChanceFullHull, 'full-hull drop chance gets its default');
+  {
+    // Loot epoch: an old record (no lootXpFactor) takes the new death spill once; a newer record keeps owner edits.
+    const legacy = structuredClone(base); delete legacy.tune.ship.lootXpFactor; legacy.tune.ship.deathSpillFraction = 1;
+    const a = L.upgradeConfig(legacy);
+    assert.equal(a.tune.ship.deathSpillFraction, base.tune.ship.deathSpillFraction, 'loot epoch applies the half death spill');
+    assert.equal(a.tune.ship.lootXpFactor, base.tune.ship.lootXpFactor);
+    const edited = structuredClone(base); edited.tune.ship.deathSpillFraction = .8;
+    assert.equal(L.upgradeConfig(edited).tune.ship.deathSpillFraction, .8, 'later owner edits survive');
+  }
   assert(!('speedBand' in up.clientTune.touch), 'removed fields are dropped');
   assert.equal(up.tune.ship.dashSpeed, base.tune.ship.dashSpeed, 'dash settings come back from the defaults');
   assert(!('fireButtonMargin' in up.clientTune.touch), 'the removed fire margin is dropped');
