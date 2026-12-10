@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude repair pods: "HULL FULL" prompt and fewer drops at full hull
+DID: Owner 10 Dec ("we need clearer health full pickup prompt; reduce drop rates for health when you are full health"; chose to leave pods on the ground rather than consume them). At full hull your repair pods now look unavailable (dim, no glow, glint, wobble or streak, like fuel that is not yours) and the nearest one within 150 units shows a green "HULL FULL" tag on its far side from your ship, fading in and out; once damaged they light up again. Rule: a rock broken by a pilot at full hull drops a repair pod at tune.json asteroid.healthDropChanceFullHull 0.05 instead of healthDropChance 0.15; damaged pilots and rocks broken by nobody keep 0.15. Pickup rule unchanged (pods still need a damaged hull).
+FILES: sim/world.ts, sim/liveConfig.ts, tune.json, src/scenes/flight.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
+SEAM: new tune key asteroid.healthDropChanceFullHull (old live records gain it on upgrade; validated 0 to 1); client.tune.json render.hullFullTagRange.
+CROSS: none beyond the pickup presentation already logged.
+FOR codex: the "HULL FULL" tag is plain outlined text; restyle if you like.
+
 ## 2026-12-10 claude pickups read as pickups: glow, wobble, glint, magnet streak, "+N" pop
 DID: Owner 10 Dec ("the pickups from the asteroids don't look like pickups, do I shoot them?"; approved fixes 1 to 4, "build both and go live"). Drops were orange chunks (the colour of explosions and warnings) with a 2px bob, so they read as debris to shoot. Now every collectible drop has an additive glow in its own colour (mineral gold, salvage purple, fuel cyan, repair green) with a pale rim, a wobble, a gentle size breathe and a bigger bob, and a white star glint about every 1.4 s. A drop being pulled by the magnet draws a short streak behind it. Collecting your own drop pops a "+N" (or +REPAIR / +FUEL) at the pickup, and minerals and salvage send a sparkle to the MIN counter. No rule change: pickupMagnetReach and pickup radius untouched. Values in client.tune.json render.pickup*.
 FILES: src/scenes/flight.ts, src/render/combatSprites.ts, src/net/client.ts, client.tune.json.
@@ -97,10 +104,3 @@ FILES: sim/world.ts (aimed bullets, viewLagTicks, trail, seenAt), sim/protocol.t
 SEAM: PING may be 11 bytes; clients only send it after the server's config message carries lagComp:1, so a new client never trips an old Worker's size check. NetFx landed gains hull/broke. audio.sounds: landed replaced by hitShield, hitHull, kill.
 CROSS: Codex HUD code in drawDogfightAids (impact tick and lead diamond hit state) rewritten in the same cel style; shipView gains a flash placement flag.
 FOR codex: please restyle the impact burst, diamond pop and ship flash if they clash with the cel look; numbers are in clientTune.dogfight.
-
-## 2026-12-07 claude netcode smoothing: adaptive delay, extrapolation, present-time aim, 30 Hz
-DID: Owner 6 Dec ("lag and visual discrepancy obvious even fighting bots"; approved A+B+C). Telemetry showed low ping (15-42 ms in Singapore) but 5% of snapshots more than 100 ms apart, while other ships were drawn only 100 ms back, so they froze and jumped. (A) Other ships are drawn at an adaptive delay: one snapshot interval + 95th percentile lateness of the last 90 snapshots + 12 ms, between clientTune.net.interpDelayMs 60 and interpDelayMaxMs 220; rises fast, falls slowly. An overdue ship keeps moving along its velocity for up to extrapolateMs 100. (B) The lead marker and the predicted own shot's aim help use where enemies are now (moved forward by delay + RTT + input buffer), matching the server. (C) Snapshots 15 to 30 Hz (tune.net.snapshotHz); about 48 kbps per player instead of 27 in the local test.
-FILES: tune.json, client.tune.json, src/net/client.ts (adaptDelay, viewLagMs, present, extrapolation), src/scenes/flight.ts (lead marker), src/main.ts (stats interpDelayMs, debug netTune), sim/liveConfig.ts (withDeployedNet), server/src/configStore.ts, scripts/test-steroids-live-config.mjs.
-SEAM: tune.net and clientTune.net are now taken from the deployment whenever a stored live record is read (rooms and the settings page); publishing an edit to them is still refused. No protocol change.
-CROSS: flight.ts lead marker only.
-FOR codex: nothing.

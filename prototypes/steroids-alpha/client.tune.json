@@ -109,6 +109,7 @@
     "pickupGlintPeriodMs": 1400,
     "pickupTrailMinSpeed": 60,
     "pickupPopMs": 750,
+    "hullFullTagRange": 150,
     "thrusterTurnDegPerSec": 30,
     "thrusterAccel": 30,
     "thrusterHoldMs": 140,
