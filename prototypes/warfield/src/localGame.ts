@@ -15,6 +15,8 @@ export class LocalGame implements GameSource {
   private lastNow = -1;
   private events: WorldEvent[] = [];
   private reset: MapReset | null = null;
+  /** True while the landing menu is up: the war holds still behind it (owner, 10 Dec 2026). */
+  paused = false;
 
   constructor(seed: number, choice: Loadout, campaign: Campaign, onCampaign: (c: Campaign) => void) {
     this.world = new World(seed, campaign, TUNE.net.offlineTickHz);
@@ -36,9 +38,13 @@ export class LocalGame implements GameSource {
     if (v) this.world.damageVehicle(v, v.hp + 1, 0, undefined, undefined, true); // works in the home yard too
   }
 
+  /** Simulated milliseconds so far (tests check the war holds still behind the landing). */
+  get simTime(): number { return this.simMs; }
+
   get tickMs(): number { return 1000 / this.world.hz; }
 
   update(nowMs: number, input: PlayerInput) {
+    if (this.paused) { this.lastNow = nowMs; return; }
     if (this.lastNow < 0) this.lastNow = nowMs;
     const dt = Math.min(250, nowMs - this.lastNow);
     this.lastNow = nowMs;

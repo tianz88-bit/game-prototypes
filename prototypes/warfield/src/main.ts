@@ -18,7 +18,7 @@ import { NetGame, newRoomCode, parseRoomCode, serverUrl } from './net/client';
 import { mountDebugPanel, type PerfStats } from './debug/panel';
 import { loadCommander, saveCommander, loadChoice, loadOfflineCampaign, loadProgress, loadSettings, saveChoice, saveOfflineCampaign, saveProgress, saveSettings, loadHinted, saveHinted } from './save';
 import { COMMANDER_COUNT, loadoutStats } from '../sim/commanders';
-import { levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
+import { careerFor, levelOf, loadoutFor, unlockLevel, xpFor } from './progress';
 import { sfx } from './audio/sfx';
 import type { GameSource, GameState, Snapshot, VVehicle } from './view';
 
@@ -139,13 +139,23 @@ async function shareInvite() {
   }
 }
 
+/** The landing menu (owner, 10 Dec 2026: "dont jump straight to the game"). The offline war is
+ *  built behind it and holds still until a mode is picked. */
+function openLanding() {
+  hud.startOpen = true;
+  hud.startPage = 'start';
+  hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false; hud.commanderOpen = false;
+  setTyping(false);
+}
+
 function start() {
   const url = serverUrl();
+  hud.online = !!url;
   const room = parseRoomCode(params.get('room'));
   if (url && room && params.get('offline') !== '1') { joinRoom(room, true); return; }
   startOffline();
-  // The start screen only appears when multiplayer is possible; otherwise play starts at once.
-  if (url && params.get('offline') !== '1') { hud.startOpen = true; hud.startPage = 'start'; }
+  // ?offline=1 (tests, playtest links) goes straight into the offline war.
+  if (params.get('offline') !== '1') openLanding();
 }
 start();
 
@@ -229,7 +239,8 @@ function handleAction(a: string) {
   if (a.startsWith('fire:') || a.startsWith('tap:')) { fireQueue.push(a); return; }
   switch (a) {
     case 'menu':
-      if (hud.startOpen) return;
+      // Esc on a landing page goes back to the landing.
+      if (hud.startOpen) { if (hud.startPage !== 'start') { hud.startPage = 'start'; hud.pageAt = 0; setTyping(false); break; } return; }
       if (hud.loadoutOpen || hud.commanderOpen) { hud.loadoutOpen = false; hud.commanderOpen = false; break; }
       hud.menuOpen = !hud.menuOpen; hud.helpOpen = false; break;
     case 'close': case 'outside': hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false; hud.commanderOpen = false; break;
@@ -243,9 +254,23 @@ function handleAction(a: string) {
       hud.menuOpen = false; hud.helpOpen = false; hud.loadoutOpen = false;
       break;
     case 'help': hud.helpOpen = !hud.helpOpen; break;
-    case 'start:solo': hud.startOpen = false; break;
-    case 'start:multi': hud.startPage = 'multi'; hud.codeEntry = ''; setTyping(true); break;
-    case 'start:back': hud.startPage = 'start'; setTyping(false); break;
+    case 'start:solo': hud.startOpen = false; setTyping(false); break;
+    case 'start:war':
+      hud.notify('Join the War opens once big battles run smoothly. Play Conquest or a private room for now.');
+      break;
+    case 'start:multi':
+      if (!hud.online) { hud.notify('Private rooms need the game server, which this build does not have'); return; }
+      hud.startPage = 'multi'; hud.codeEntry = ''; setTyping(true); break;
+    case 'start:back': hud.startPage = 'start'; hud.pageAt = 0; setTyping(false); break;
+    case 'page:campaign': case 'page:career': case 'page:howto':
+      hud.startPage = a.slice(5) as typeof hud.startPage; hud.pageAt = 0; break;
+    case 'page:prev': hud.pageAt = Math.max(0, hud.pageAt - 1); break;
+    case 'page:next': hud.pageAt++; break;
+    case 'home':
+      // Pause menu: back to the landing. A room is left; the offline war is kept as it stands.
+      if (hud.room) { hud.room = ''; setRoomParam(''); startOffline(); }
+      openLanding();
+      break;
     case 'room:bots': hud.roomBots = !hud.roomBots; break;
     case 'room:create': joinRoom(newRoomCode(), hud.roomBots); void shareInvite(); break;
     case 'room:join': {
@@ -575,6 +600,7 @@ function frame(t?: number) {
   for (const a of fireQueue.splice(0)) handleFire(a, me, st, snap, now);
   const input = currentInput(me, focus.x, focus.y, now, st, snap);
   aimPoint = me ? { x: input.ax, y: input.ay } : null;
+  if (source instanceof LocalGame) source.paused = hud.startOpen;
   source.update(now, input);
 
   const reset = source.takeMapReset();
@@ -602,6 +628,7 @@ function frame(t?: number) {
     hud.onEvent(e, st, snap);
     if (meInfo) sfx.event(e, meInfo, buildingAt);
     if (meInfo) gainXp(xpFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
+    if (meInfo) tallyCareer(careerFor(e, meInfo, me ? { x: me.x, y: me.y } : null, map?.points ?? null));
   }
 
   const aiming = me && stickAim ? aimShape(me, myWeapons(me)[intents.aimSlot], intents.aimSlot, stickAim) : null;
@@ -634,6 +661,13 @@ function frame(t?: number) {
 requestAnimationFrame(frame);
 
 /** Add XP, save at once (repo persistence rule) and tell the HUD (gain toast, level-up). */
+/** Career numbers (Career page): one event can add to more than one (a won round). */
+function tallyCareer(k: ReturnType<typeof careerFor>) {
+  if (!k) return;
+  for (const key of Array.isArray(k) ? k : [k]) progress.stats[key]++;
+  saveProgress(progress);
+}
+
 function gainXp(g: { xp: number; reason: string } | null) {
   if (!g || g.xp <= 0) return;
   const before = levelOf(progress.xp).level;
@@ -652,7 +686,7 @@ function buildingAt(id: number) {
   const st = source.state();
   return {
     online: st?.online ?? false, state: st, tickHz: TUNE.net.tickHz, focus, map: scene.mapKey, buildings: scene.buildings?.city.length ?? 0,
-    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, room: hud.room, codeEntry: hud.codeEntry,
+    intro: !!intro, introLogo: intro?.overlay()?.logo ?? 0, introT: intro instanceof ConvoyIntro ? intro.time : 0, startOpen: hud.startOpen, startPage: hud.startPage, buttons: hud.buttonList, paused: source instanceof LocalGame && source.paused, simT: source instanceof LocalGame ? source.simTime : 0, room: hud.room, codeEntry: hud.codeEntry,
     menuOpen: hud.menuOpen, loadoutOpen: hud.loadoutOpen, commanderOpen: hud.commanderOpen, commander, myShots, helpOpen: hud.helpOpen, settings: { ...settings }, audio: sfx.running, choice, loadout: loadout(), mine, xp: progress.xp, level: levelOf(progress.xp).level,
     helis: (lastSnap?.vehicles ?? []).filter((v) => v.type === 'heli' && v.side !== st?.me.side).map((v) => Math.round(Math.hypot(v.x - focus.x, v.y - focus.y))),
     own: (() => { const v = lastSnap?.vehicles.find((q) => q.id === st?.me.vehicle); return v ? { x: v.x, y: v.y, turret: v.turret, heading: v.heading } : null; })(),

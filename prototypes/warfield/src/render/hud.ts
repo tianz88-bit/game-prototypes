@@ -8,14 +8,14 @@
 // holds sound, graphics and how-to-play; the war keeps going underneath it and it never blocks play.
 import * as THREE from 'three';
 import { MAP_H, MAP_W, SIDE_NAMES, YARD, inYard, SIDE_SHORT, districtName, rectCorners, type GameMap, type Rect as MapRect, type Side } from '../../sim/map';
-import { TERRITORIES, owner } from '../../sim/campaign';
+import { DISTRICTS, TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import type { WorldEvent } from '../../sim/world';
 import { VERSION_STAMP } from '../version.generated';
 import { STICK_R, sticks } from '../input/intents';
 import type { GameState, Snapshot } from '../view';
 import { SIDE_COL } from './scene3d';
-import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, perkSummary, unlockLevel, unlockName, type ProgressState } from '../progress';
+import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, perkSummary, unlockLevel, unlockName, type CareerStats, type ProgressState } from '../progress';
 import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, unaimed, weaponOf, type WeaponStats } from '../../sim/tune';
 import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
 import { shapePath } from './shapes';
@@ -144,7 +144,12 @@ export class Hud {
   menuOpen = false;
   /** The start screen (single player or multiplayer). An offline war runs behind it. */
   startOpen = false;
-  startPage: 'start' | 'multi' = 'start';
+  /** Landing pages (owner, 10 Dec 2026): the landing itself, private room, campaign, career, how to play. */
+  startPage: 'start' | 'multi' | 'campaign' | 'career' | 'howto' = 'start';
+  /** Page number on a paged landing page (career unlocks, how to play). */
+  pageAt = 0;
+  /** A game server is configured (private rooms possible). */
+  online = false;
   /** The "Fill empty seats with bots" box on the create-room page. */
   roomBots = true;
   /** Letters typed so far for joining a room. */
@@ -306,8 +311,16 @@ export class Hud {
   notify(text: string) { this.toast(text, '#ffd27a'); }
 
   /** CSS px -> UI action, or null (the press goes to the game). */
+  /** The buttons drawn last frame, by action (tests press them by name). */
+  get buttonList(): { a: string; x: number; y: number }[] { return this.buttons.map((b) => ({ a: b.a, x: b.r.x + b.r.w / 2, y: b.r.y + b.r.h / 2 })); }
+
   hitTest(x: number, y: number): string | null {
-    for (const b of this.buttons) if (inside(b.r, x, y)) { this.pressed = { r: b.r, at: performance.now() }; return b.a; }
+    // Last drawn is on top: an open panel's buttons win over the battle buttons under them (the
+    // pause menu's bottom rows sit over the fire button on a landscape phone).
+    for (let i = this.buttons.length - 1; i >= 0; i--) {
+      const b = this.buttons[i];
+      if (inside(b.r, x, y)) { this.pressed = { r: b.r, at: performance.now() }; return b.a; }
+    }
     if (this.startOpen) return 'noop';
     if (this.menuOpen || this.loadoutOpen || this.commanderOpen) return this.panel && inside(this.panel, x, y) ? 'noop' : 'outside';
     return null;
@@ -374,9 +387,11 @@ export class Hud {
       if (this.map && now < this.introUntil) this.introUntil = now + 5500;
     }
     if (now < this.fadeInUntil) this.dirty = true;
-    this.drawGpuLayer(st, snap);
+    // The landing hides the battle HUD (its GPU layer too): the war holds still behind the menu.
+    const landing = this.startOpen && !!st;
+    if (landing) this.drawGpuLayer(null, null); else this.drawGpuLayer(st, snap);
     // Redraw the canvas only when due (see IDLE_HZ).
-    const kind = this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
+    const kind = this.startOpen ? `s${this.startPage}${this.pageAt}` : this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
     const phase = st ? `${st.phase}:${st.me.vehicle}:${kind}` : '';
     const ptr = pointer ? `${Math.round(pointer.x)},${Math.round(pointer.y)}` : '';
     const hoverMatters = !!kind || (!!st && !st.me.vehicle);
@@ -409,6 +424,12 @@ export class Hud {
     c.textAlign = 'left';
     c.textBaseline = 'top';
     c.fillText(VERSION_STAMP, 4, 3);
+    if (landing) {
+      this.drawOverlay(st!, touch, small);
+      this.drawPress(now);
+      this.flush();
+      return;
+    }
 
     const top = small ? 16 : 8, mid = W / 2;
     // Layout (owner, 6 Dec 2026): minimap top-left under the version stamp; scores, K/D and the kill
@@ -724,7 +745,7 @@ export class Hud {
     if (this.ov.a <= 0) { this.ov.kind = ''; return; }
     const c = this.ctx, W = this.w, H = this.h;
     const open = !!kind, e = easeOut(this.ov.a);
-    c.fillStyle = `rgba(4,6,10,${0.3 * e})`;
+    c.fillStyle = `rgba(4,6,10,${(this.ov.kind === 'start' ? 0.6 : 0.3) * e})`;
     c.fillRect(0, 0, W, H);
     const k = 0.94 + 0.06 * (open ? easeBack(this.ov.a) : e);
     c.save();
@@ -733,7 +754,7 @@ export class Hud {
     this.alpha(1);
     const n = this.buttons.length, help = this.helpOpen;
     this.helpOpen = this.ov.kind === 'help';
-    if (this.ov.kind === 'start') this.drawStart(small);
+    if (this.ov.kind === 'start') this.drawStart(st, small);
     else if (this.ov.kind === 'commander') this.drawCommanders(st, small);
     else if (this.ov.kind === 'loadout') this.drawLoadout(st, small);
     else this.drawMenu(st, touch, small);
@@ -882,7 +903,7 @@ export class Hud {
   private drawMenu(st: GameState, touch: boolean, small: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
     const pw = Math.min(340, W - 32);
-    const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help', ...(this.room ? ['room:copy', 'room:leave'] : [])];
+    const rows = this.helpOpen ? [] : ['resume', 'loadout', 'commander', 'sound', 'quality', 'help', ...(this.room ? ['room:copy', 'room:leave'] : []), 'home'];
     const helpLines = touch
       ? ['Left thumb: drive', 'Big fire button: tap to shoot the red-outlined target; drag to aim by hand', 'Orange button: alternate weapon (drag or tap)', 'Round button above: commander ability', 'Pick your next vehicle on the respawn screen']
       : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle (shown when you respawn) · L: loadout · C: commander · M: sound'];
@@ -903,7 +924,7 @@ export class Hud {
     this.panel = p;
     this.panelBg(p, 0.92);
     if (this.helpOpen || !spriteAt(c, 'warfield-logo', W / 2, p.y + 23, small ? 0.48 : 0.55)) this.label(W / 2, p.y + 14, this.helpOpen ? 'How to play' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
-    this.label(W / 2, p.y + 44, 'The war goes on while this menu is open', 11, 'rgba(255,255,255,0.6)', 'center');
+    if (!short) this.label(W / 2, p.y + 44, 'The war goes on while this menu is open', 11, 'rgba(255,255,255,0.6)', 'center');
     let y = p.y + 72;
     if (this.helpOpen) {
       for (const l of helpLines) { this.fitText(l, p.x + 18, y, p.w - 36, 12, 500, '#ffffff'); y += 18; }
@@ -929,6 +950,7 @@ export class Hud {
       help: 'How to play',
       'room:copy': `Room ${this.room} · copy invite link`,
       'room:leave': 'Leave room (play solo)',
+      home: this.room ? 'Main menu (leaves the room)' : 'Main menu',
     };
     for (const a of rows) {
       const r = { x: p.x + 16, y, w: p.w - 32, h: step - 10 };
@@ -943,7 +965,11 @@ export class Hud {
    * the bots box) or type a 4-letter code to join one. Letters come from the on-screen keys or the
    * keyboard, so phones need no text field.
    */
-  private drawStart(small: boolean) {
+  private drawStart(st: GameState, small: boolean) {
+    if (this.startPage === 'start') return this.drawLanding(st, small);
+    if (this.startPage === 'campaign') return this.drawCampaignPage(st, small);
+    if (this.startPage === 'career') return this.drawCareerPage(small);
+    if (this.startPage === 'howto') return this.drawHowto(small);
     const c = this.ctx, W = this.w, H = this.h;
     const pw = Math.min(340, W - 24);
     const multi = this.startPage === 'multi';
@@ -957,7 +983,7 @@ export class Hud {
     const p = { x: (W - pw) / 2, y: Math.max(6, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
     this.panelBg(p, 0.94);
-    if (multi || !spriteAt(c, 'warfield-logo', W / 2, p.y + 23, small ? 0.48 : 0.55)) this.label(W / 2, p.y + 14, multi ? 'Multiplayer' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
+    if (multi || !spriteAt(c, 'warfield-logo', W / 2, p.y + 23, small ? 0.48 : 0.55)) this.label(W / 2, p.y + 14, multi ? 'Private room' : 'WARFIELD', small ? 20 : 22, '#ffe9a8', 'center');
     if (!short) this.label(W / 2, p.y + 44, multi ? 'Invite friends with a room code' : 'Choose how to play', 11, 'rgba(255,255,255,0.65)', 'center');
     let y = p.y + head;
     const btn = (a: string, text: string, sel: boolean, h = 44, x = p.x + 16, w = p.w - 32) => {
@@ -966,11 +992,6 @@ export class Hud {
       this.buttons.push({ r, a });
       return r;
     };
-    if (!multi) {
-      btn('start:solo', 'Single player (with bots)', true); y += 54;
-      btn('start:multi', 'Multiplayer', false); y += 54;
-      return;
-    }
     btn('room:create', 'Create a room', true, 38); y += 44;
     // The bots box.
     const box = { x: p.x + 16, y, w: p.w - 32, h: 28 };
@@ -1006,6 +1027,208 @@ export class Hud {
     const half = (p.w - 32 - 8) / 2;
     btn('start:back', 'Back', false, 38, p.x + 16, half);
     btn('room:join', this.codeEntry.length === 4 ? `Join ${this.codeEntry}` : 'Join', this.codeEntry.length === 4, 38, p.x + 16 + half + 8, half);
+  }
+
+  /** A landing page's panel, title and subtitle; returns the panel and where content starts. */
+  private pagePanel(title: string, sub: string, pw: number, ph: number, small: boolean, logo = false): { p: Rect; y: number } {
+    const c = this.ctx, W = this.w, H = this.h;
+    const p = { x: (W - pw) / 2, y: Math.max(6, (H - ph) / 2), w: pw, h: Math.min(ph, H - 12) };
+    this.panel = p;
+    this.panelBg(p, 0.95);
+    if (!logo || !spriteAt(c, 'warfield-logo', W / 2, p.y + 23, small ? 0.48 : 0.55)) this.label(W / 2, p.y + 12, title, small ? 19 : 22, '#ffe9a8', 'center');
+    const short = H < 480;
+    if (sub && !short) this.fitText(sub, p.x + 16, p.y + 42, p.w - 32, 11, 500, 'rgba(255,255,255,0.65)', 'center');
+    return { p, y: p.y + (short ? 42 : 62) };
+  }
+
+  /** A landing button; a disabled one is dimmed and says why in its second line. */
+  private entry(r: Rect, a: string, title: string, sub: string, primary: boolean, disabled = false) {
+    const c = this.ctx;
+    this.card(r, title, sub, primary && !disabled);
+    if (disabled) {
+      c.fillStyle = 'rgba(8,10,14,0.55)';
+      c.fillRect(r.x, r.y, r.w, r.h);
+    }
+    this.buttons.push({ r, a });
+  }
+
+  /** Back (and optional extra) buttons along a page's bottom edge. */
+  private pageFoot(p: Rect, extra?: { a: string; text: string }) {
+    const y = p.y + p.h - 48, w = extra ? (p.w - 40) / 2 : p.w - 32;
+    const back = { x: p.x + 16, y, w, h: 36 };
+    this.card(back, 'Back', '', false);
+    this.buttons.push({ r: back, a: 'start:back' });
+    if (extra) {
+      const r = { x: p.x + 24 + w, y, w, h: 36 };
+      this.card(r, extra.text, '', true);
+      this.buttons.push({ r, a: extra.a });
+    }
+  }
+
+  /** The landing menu: modes, then the campaign, career and how-to-play pages, then settings. */
+  private drawLanding(st: GameState, small: boolean) {
+    const W = this.w, H = this.h;
+    const lv = this.progress ? levelOf(this.progress.xp).level : 1;
+    const [a, b] = [st.campaign.front, st.campaign.front + 1];
+    const items: { a: string; t: string; s: string; primary?: boolean; off?: boolean }[] = [
+      { a: 'start:war', t: 'Join the War', s: 'The persistent war · coming soon', off: true },
+      { a: 'start:solo', t: 'Conquest', s: `vs bots · ${DISTRICTS[a]} vs ${DISTRICTS[b]}`, primary: true },
+      { a: 'start:multi', t: 'Private room', s: this.online ? 'Play with friends by room code' : 'Needs the game server', off: !this.online },
+      { a: 'page:campaign', t: 'Campaign', s: `Campaign ${st.campaign.number} · the district war` },
+      { a: 'page:career', t: 'Career', s: `Level ${lv} · XP, stats and unlocks` },
+      { a: 'page:howto', t: 'How to play', s: 'Controls, rules and vehicles' },
+    ];
+    const cols = W > H && H < 560 ? 2 : 1;
+    const pw = Math.min(cols === 2 ? 600 : 360, W - 20);
+    const rowsN = Math.ceil(items.length / cols);
+    const head = H < 480 ? 42 : 62, foot = 44;
+    const rowH = Math.max(36, Math.min(50, Math.floor((H - 20 - head - foot - 10) / rowsN) - 6));
+    const ph = head + rowsN * (rowH + 6) + foot + 10;
+    const { p, y } = this.pagePanel('WARFIELD', 'Top-down vehicle war · pick how to play', pw, ph, small, true);
+    const cw = (p.w - 32 - (cols - 1) * 8) / cols;
+    items.forEach((it, i) => {
+      const r = { x: p.x + 16 + (i % cols) * (cw + 8), y: y + Math.floor(i / cols) * (rowH + 6), w: cw, h: rowH };
+      this.entry(r, it.a, it.t, rowH >= 42 ? it.s : '', !!it.primary, it.off);
+    });
+    // Settings, along the bottom.
+    const fy = y + rowsN * (rowH + 6) + 4, half = (p.w - 40) / 2;
+    const s1 = { x: p.x + 16, y: fy, w: half, h: 30 }, s2 = { x: p.x + 24 + half, y: fy, w: half, h: 30 };
+    this.card(s1, `Sound: ${this.settings.sound ? 'On' : 'Off'}`, '', false, true);
+    this.buttons.push({ r: s1, a: 'sound' });
+    this.card(s2, `Graphics: ${this.settings.quality === 'high' ? 'High' : 'Low'}`, '', false, true);
+    this.buttons.push({ r: s2, a: 'quality' });
+  }
+
+  /** Campaign page: the 8-district chain, who holds what, the next battle and the tally. */
+  private drawCampaignPage(st: GameState, small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const camp = st.campaign, [fa, fb] = [camp.front, camp.front + 1];
+    const wide = W > H && H < 560;
+    const pw = Math.min(wide ? 600 : 360, W - 20);
+    const rowH = wide ? 24 : Math.max(22, Math.min(30, Math.floor((H - 260) / TERRITORIES)));
+    const listH = wide ? Math.ceil(TERRITORIES / 2) * (rowH + 4) : TERRITORIES * (rowH + 4);
+    const ph = (H < 480 ? 42 : 62) + listH + 74 + 56;
+    const { p, y: y0 } = this.pagePanel(`Campaign ${camp.number}`, 'Win a round to take the enemy district. Hold all 8 to win the campaign.', pw, ph, small);
+    let y = y0;
+    const cols = wide ? 2 : 1, cw = (p.w - 32 - (cols - 1) * 10) / cols;
+    for (let i = 0; i < TERRITORIES; i++) {
+      // Wide: west half in the left column, east half in the right, so the chain still reads in order.
+      const col = wide ? Math.floor(i / (TERRITORIES / 2)) : 0, row = wide ? i % (TERRITORIES / 2) : i;
+      const x = p.x + 16 + col * (cw + 10), ry = y + row * (rowH + 4);
+      const o = owner(camp, i), front = i === fa || i === fb;
+      c.fillStyle = SIDE_COL[o];
+      this.alpha(front ? 0.95 : 0.55);
+      c.fillRect(x, ry, cw, rowH);
+      this.alpha(1);
+      if (front) { c.strokeStyle = '#ffe14d'; c.lineWidth = 2; c.strokeRect(x + 1, ry + 1, cw - 2, rowH - 2); }
+      this.label(x + 8, ry + rowH / 2 - 7, `${i + 1}. ${DISTRICTS[i]}`, 12, '#ffffff', 'left');
+      this.label(x + cw - 8, ry + rowH / 2 - 7, front ? 'FRONT' : SIDE_SHORT[o], 11, front ? '#ffe14d' : 'rgba(255,255,255,0.85)', 'right');
+    }
+    y += listH + 6;
+    this.fitText(`Next battle: ${DISTRICTS[fa]} (${SIDE_SHORT[1]}) vs ${DISTRICTS[fb]} (${SIDE_SHORT[2]})`, p.x + 16, y, p.w - 32, 12, 700, '#ffffff', 'center');
+    y += 20;
+    const held = { 1: fa + 1, 2: TERRITORIES - fa - 1 };
+    this.fitText(`Held: ${SIDE_NAMES[1]} ${held[1]} · ${SIDE_NAMES[2]} ${held[2]}`, p.x + 16, y, p.w - 32, 11, 500, 'rgba(255,255,255,0.75)', 'center');
+    y += 18;
+    this.fitText(`Campaigns won: ${SIDE_SHORT[1]} ${camp.tally[1]} · ${SIDE_SHORT[2]} ${camp.tally[2]}`, p.x + 16, y, p.w - 32, 11, 500, 'rgba(255,255,255,0.75)', 'center');
+    this.pageFoot(p, { a: 'start:solo', text: 'Fight this battle' });
+  }
+
+  /** Career page: level and XP, lifetime numbers, and the whole unlock track (paged). */
+  private drawCareerPage(small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    const prog = this.progress;
+    if (!prog) return;
+    const { level } = levelOf(prog.xp);
+    const wide = W > H && H < 560;
+    const pw = Math.min(wide ? 620 : 380, W - 16);
+    const head = H < 480 ? 42 : 62;
+    const statH = wide ? 38 : 76, xpH = 30, foot = 56, pager = 30;
+    const lineH = 18, cols = wide ? 2 : 1;
+    const perPage = Math.max(cols * 3, cols * Math.floor((H - 20 - head - statH - xpH - foot - pager) / lineH));
+    const pages = Math.ceil(UNLOCKS.length / perPage);
+    this.pageAt = Math.min(this.pageAt, pages - 1);
+    const ph = head + xpH + statH + pager + Math.ceil(Math.min(perPage, UNLOCKS.length) / cols) * lineH + foot;
+    const { p, y: y0 } = this.pagePanel('Career', `${prog.xp} XP earned · level ${level} of ${MAX_LEVEL}`, pw, ph, small);
+    let y = y0;
+    this.xpBar(p.x + (p.w - 120) / 2, y);
+    y += xpH;
+    // Lifetime numbers in a grid.
+    const st: CareerStats = prog.stats;
+    const cells: [string, number][] = [['Vehicles destroyed', st.kills], ['Infantry', st.infantry], ['Deaths', st.deaths], ['Points captured', st.captures], ['Rounds', st.rounds], ['Rounds won', st.wins]];
+    const sc = wide ? 6 : 3, sw = (p.w - 32) / sc;
+    cells.forEach(([name, v], i) => {
+      const x = p.x + 16 + (i % sc) * sw, cy = y + Math.floor(i / sc) * 38;
+      this.label(x + sw / 2, cy, String(v), 16, '#ffe14d', 'center');
+      this.fitText(name, x + 2, cy + 19, sw - 4, 10, 500, 'rgba(255,255,255,0.7)', 'center');
+    });
+    y += statH;
+    // The unlock track.
+    this.label(p.x + 16, y + 4, `Unlocks (${UNLOCKS.filter((u) => u.level <= level).length} of ${UNLOCKS.length})`, 12, '#ffffff', 'left');
+    if (pages > 1) {
+      const pr = { x: p.x + p.w - 16 - 92, y, w: 44, h: 24 }, nx = { x: p.x + p.w - 16 - 44, y, w: 44, h: 24 };
+      this.card(pr, '<', '', false, true); this.buttons.push({ r: pr, a: 'page:prev' });
+      this.card(nx, '>', '', false, true); this.buttons.push({ r: nx, a: this.pageAt < pages - 1 ? 'page:next' : 'noop' });
+      this.label(pr.x - 8, y + 5, `${this.pageAt + 1}/${pages}`, 10, 'rgba(255,255,255,0.6)', 'right');
+    }
+    y += pager;
+    const cw = (p.w - 32 - (cols - 1) * 12) / cols, rowsPer = Math.ceil(perPage / cols);
+    UNLOCKS.slice(this.pageAt * perPage, (this.pageAt + 1) * perPage).forEach((u, i) => {
+      const x = p.x + 16 + Math.floor(i / rowsPer) * (cw + 12), ly = y + (i % rowsPer) * lineH;
+      const got = u.level <= level, next = u.level === level + 1;
+      c.fillStyle = got ? '#A6F03A' : next ? '#ffe14d' : 'rgba(255,255,255,0.3)';
+      c.fillRect(x, ly + 4, 6, 6);
+      this.fitText(`Lv ${u.level} · ${unlockName(u)}`, x + 12, ly, cw - 12, 11, got ? 600 : 500, got ? '#ffffff' : next ? '#ffe9a8' : 'rgba(255,255,255,0.5)', 'left');
+    });
+    this.pageFoot(p);
+  }
+
+  /** How to play: controls for this device, the rules, the vehicles and the modes (paged). */
+  private drawHowto(small: boolean) {
+    const W = this.w, H = this.h, touch = this.touch;
+    const sections: [string, string[]][] = [
+      ['Controls', touch
+        ? ['Left thumb: drive (drag anywhere on the left half)', 'Big fire button: tap to shoot the red-outlined target', 'Press and drag the fire button to aim by hand, release to fire', 'Orange button: alternate weapon (tap, or drag to aim)', 'Round button above: your commander\'s ability']
+        : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · Esc: menu']],
+      ['The round', ['Hold capture points A to E; your infantry walk to them.', 'Deaths and lost points drain your tickets.', 'A side at zero tickets loses the round and its district.', 'Your home yard is safe: swap vehicle or loadout there.']],
+      ['Vehicles', ['Tank: heavy cannon, beats other ground vehicles.', 'APC: fast, shreds infantry, AT missiles vs armour.', 'Heli: flies over walls, rockets wreck tanks.', 'AA: shreds helis, lays mines behind it.', 'Off-role weapons only chip. Shoot buildings to open lanes.']],
+      ['Modes', ['Conquest: the district battle above, vs bots.', 'Private room: play with friends by a 4-letter code.', 'Join the War: the persistent war, coming soon.', 'Career: XP unlocks perks, shapes and weapons.']],
+    ];
+    const wide = W > H && H < 560;
+    const pw = Math.min(wide ? 640 : 380, W - 16);
+    const head = H < 480 ? 42 : 62, foot = 56, lineH = 17, secH = 24;
+    // Pages: as many sections as fit the height (two columns on a wide, short screen).
+    const avail = H - 20 - head - foot - 30;
+    const pagesList: [string, string[]][][] = [];
+    let cur: [string, string[]][] = [], used = 0, colsUsed = 0;
+    const cols = wide ? 2 : 1;
+    for (const sec of sections) {
+      const h = secH + sec[1].length * lineH + 6;
+      if (used + h > avail && cur.length) { colsUsed++; used = 0; if (colsUsed >= cols) { pagesList.push(cur); cur = []; colsUsed = 0; } }
+      cur.push(sec); used += h;
+    }
+    if (cur.length) pagesList.push(cur);
+    this.pageAt = Math.min(this.pageAt, pagesList.length - 1);
+    const page = pagesList[this.pageAt];
+    const { p, y: y0 } = this.pagePanel('How to play', touch ? 'Phone controls shown' : 'Keyboard and mouse controls shown', pw, H - 12, small);
+    const cw = (p.w - 32 - (cols - 1) * 16) / cols;
+    let x = p.x + 16, y = y0;
+    for (const [title, lines] of page) {
+      const h = secH + lines.length * lineH + 6;
+      if (y + h > y0 + avail + 4 && cols === 2 && x === p.x + 16) { x += cw + 16; y = y0; }
+      this.label(x, y, title, 13, '#ffe14d', 'left');
+      y += secH;
+      for (const l of lines) { this.fitText(l, x, y, cw, 11, 500, '#ffffff', 'left'); y += lineH; }
+      y += 6;
+    }
+    if (pagesList.length > 1) {
+      const by = p.y + p.h - 48 - 34;
+      const pr = { x: p.x + 16, y: by, w: 60, h: 28 }, nx = { x: p.x + p.w - 76, y: by, w: 60, h: 28 };
+      this.card(pr, '<', '', false, true); this.buttons.push({ r: pr, a: 'page:prev' });
+      this.card(nx, '>', '', false, true); this.buttons.push({ r: nx, a: this.pageAt < pagesList.length - 1 ? 'page:next' : 'noop' });
+      this.label(W / 2, by + 7, `Page ${this.pageAt + 1} of ${pagesList.length}`, 11, 'rgba(255,255,255,0.7)', 'center');
+    }
+    this.pageFoot(p);
   }
 
   /** Level and XP to the next level, under the campaign tally. */
