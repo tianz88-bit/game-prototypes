@@ -1,5 +1,7 @@
 ## Current milestone
 
+Quiet HUD (owner, 10 December 2026): the shield/hull, heat and dash arcs around your ship only show while in play and fade once full again, and a gold XP bar under the mineral panel fills as XP arrives. See HANDOFF 2026-12-10.
+
 Violent ship death (owner, 10 December 2026): parts tear off the instant a ship dies and fly off burning, blasts are bigger, and the final explosion flashes, sends out a shockwave and blows the rest of the rig apart, with a short screen shake for the killer. See HANDOFF 2026-12-10.
 
 Loot balance (owner, 10 December 2026): a destroyed ship drops half its cargo (the rest burns) and minerals looted from ships give half XP, so kills no longer flood the planet with fast levels. See HANDOFF 2026-12-10.
@@ -115,6 +117,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Quiet HUD: BRIEF.md describes the ship instruments as always shown; the owner changed this to show-while-in-play on 10 December 2026, so BRIEF.md may need updating. The XP bar placement (under the mineral panel) was Claude's suggestion.
 
 - Loot balance: 50% death spill and 50% loot XP were proposed by Claude and accepted (option C); BRIEF.md still describes the earlier drop rule only and may need updating. Worth watching level pace on live after this change.
 

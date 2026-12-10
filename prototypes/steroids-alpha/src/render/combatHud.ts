@@ -8,6 +8,7 @@ import { TUNE } from '../../sim/tune';
 import { text } from '../scenes/common';
 import { panel, css, UI } from './ui';
 import { upgradeTotal } from '../../sim/chassis';
+import { clientTune } from '../clientTune';
 
 /** Screen-space silhouette clearance, supplied by the existing projected ship rig. */
 export interface CombatHudAnchor {x:number;y:number;radius:number;visible:boolean;}
@@ -18,6 +19,19 @@ const clamp=(v:number):number=>Math.max(0,Math.min(1,v));
 export class CombatHud {
   private labels: Phaser.GameObjects.Text[];
   private icons:Phaser.GameObjects.Image[];
+  /**
+   * Quiet ring (owner, 10 December 2026): each instrument shows only while it is in play, so it appears
+   * the moment its action happens (hit, fire, dash) and fades out a moment after it is full again.
+   * Values are when each was last not full (scene ms).
+   */
+  private busyAt={hull:-1e9,heat:-1e9,dash:-1e9};
+  /** XP bar: the fraction drawn (eases toward the real one), the level it belongs to, and when it last grew. */
+  private xpShown=-1;private xpLevel=-1;private xpGainAt=-1e9;private xpLastNow=0;
+  private meterAlpha(group:'hull'|'heat'|'dash',busy:boolean,now:number):number{
+    if(busy)this.busyAt[group]=now;
+    const t=clientTune.render,idle=now-this.busyAt[group]-t.hudMeterHoldMs;
+    return idle<=0?1:Math.max(0,1-idle/Math.max(1,t.hudMeterFadeMs));
+  }
   constructor(scene: Phaser.Scene){
     this.icons=Array.from({length:2},()=>scene.add.image(0,0,'__WHITE').setDepth(953).setVisible(false));
     this.labels=Array.from({length:4},()=>text(scene,0,0,'',11).setDepth(953).setVisible(false));
@@ -32,9 +46,15 @@ export class CombatHud {
       const shield=clamp(p.shield/Math.max(1,maxShield(p,TUNE))),hull=clamp(p.hp/Math.max(1,hullCapacity(p,TUNE)));
       // Owner, 16 November 2026: hull below 50% flashes red.
       const down=p.shield<=.001,critical=hull<=.5,flash=critical&&Math.sin(now/140)>0;
+      // Group fade, set before each instrument is drawn.
+      let fade=1;
+      const busyHull=p.shield<maxShield(p,TUNE)-.01||p.hp<hullCapacity(p,TUNE)-.01||p.shieldCd>0;
+      const busyHeat=p.heat>.005||p.overheated;
+      const busyDash=p.dashCharge>0||p.dashTime>0||p.dashCd>0;
+      const fades={hull:this.meterAlpha('hull',busyHull,now),heat:this.meterAlpha('heat',busyHeat,now),dash:this.meterAlpha('dash',busyDash,now)};
       const arc=(radius:number,start:number,end:number,width:number,colour:number,alpha=1)=>{
-        if(end-start<=.001)return;
-        g.lineStyle(width,colour,alpha);g.beginPath();g.arc(x,y,radius,start,end,false);g.strokePath();
+        if(end-start<=.001||fade<=.001)return;
+        g.lineStyle(width,colour,alpha*fade);g.beginPath();g.arc(x,y,radius,start,end,false);g.strokePath();
       };
       // Light segmented arcs borrow the quiet instrument feel of the original GoldenEye HUD.
       // Each right-hand instrument has its own full semicircle, thinner than the shield/hull.
@@ -44,27 +64,29 @@ export class CombatHud {
         arc(radius,start,end,width,0x7a929b,.2);
         arc(radius,a,b,width,colour,classicCombatHud ? .68 : .9);
         arc(radius-width*.3,a,b,.55*k,0xf3e5c9,.3);
-        for(let capacity=10;capacity<=notchCapacity;capacity+=10){
+        for(let capacity=10;capacity<=notchCapacity&&fade>.001;capacity+=10){
           const angle=start+(end-start)*capacity/notchCapacity,c=Math.cos(angle),sn=Math.sin(angle);
-          g.lineStyle(.85*k,0x081522,.58);g.lineBetween(x+c*(radius-width*.65),y+sn*(radius-width*.65),x+c*(radius+width*.65),y+sn*(radius+width*.65));
+          g.lineStyle(.85*k,0x081522,.58*fade);g.lineBetween(x+c*(radius-width*.65),y+sn*(radius-width*.65),x+c*(radius+width*.65),y+sn*(radius+width*.65));
         }
       };
       // Shield keeps its base socket. Dash/weapon symbols sit directly at their staggered arc tips.
       const baseSymbol=(radius:number,a:number,colour:number,kind:'shield'|'weapon'|'dash')=>{
-        const cx=x+Math.cos(a)*radius,cy=y+Math.sin(a)*radius;
-        if(kind==='shield'){g.fillStyle(0x0c1b29,.55);g.fillPoints([{x:cx-3.8*k,y:cy-4*k},{x:cx+3.8*k,y:cy-4*k},{x:cx+3.2*k,y:cy+3*k},{x:cx,y:cy+4*k},{x:cx-3.2*k,y:cy+3*k}],true);
-        g.lineStyle(.7*k,colour,.5);g.lineBetween(cx-3.8*k,cy-3.5*k,cx+3.8*k,cy-3.5*k);}
+        if(fade<=.001)return;
+        const f=fade,cx=x+Math.cos(a)*radius,cy=y+Math.sin(a)*radius;
+        if(kind==='shield'){g.fillStyle(0x0c1b29,.55*f);g.fillPoints([{x:cx-3.8*k,y:cy-4*k},{x:cx+3.8*k,y:cy-4*k},{x:cx+3.2*k,y:cy+3*k},{x:cx,y:cy+4*k},{x:cx-3.2*k,y:cy+3*k}],true);
+        g.lineStyle(.7*k,colour,.5*f);g.lineBetween(cx-3.8*k,cy-3.5*k,cx+3.8*k,cy-3.5*k);}
         if(kind==='shield'){
-          g.fillStyle(colour,.8);g.fillPoints([{x:cx-2*k,y:cy-2.5*k},{x:cx+2*k,y:cy-2.5*k},{x:cx+1.5*k,y:cy+.5*k},{x:cx,y:cy+2.5*k},{x:cx-1.5*k,y:cy+.5*k}],true);
-          if(down){g.lineStyle(.8*k,0x0c1b29,.9);g.lineBetween(cx-2*k,cy+2*k,cx+2*k,cy-2*k);}
+          g.fillStyle(colour,.8*f);g.fillPoints([{x:cx-2*k,y:cy-2.5*k},{x:cx+2*k,y:cy-2.5*k},{x:cx+1.5*k,y:cy+.5*k},{x:cx,y:cy+2.5*k},{x:cx-1.5*k,y:cy+.5*k}],true);
+          if(down){g.lineStyle(.8*k,0x0c1b29,.9*f);g.lineBetween(cx-2*k,cy+2*k,cx+2*k,cy-2*k);}
         }else if(kind==='weapon'){
-          g.fillStyle(colour,.8);for(const dx of [-1.5,1.5]){g.fillRect(cx+(dx-.55)*k,cy-1.5*k,1.1*k,3.5*k);g.fillTriangle(cx+(dx-.55)*k,cy-1.5*k,cx+(dx+.55)*k,cy-1.5*k,cx+dx*k,cy-2.8*k);}
+          g.fillStyle(colour,.8*f);for(const dx of [-1.5,1.5]){g.fillRect(cx+(dx-.55)*k,cy-1.5*k,1.1*k,3.5*k);g.fillTriangle(cx+(dx-.55)*k,cy-1.5*k,cx+(dx+.55)*k,cy-1.5*k,cx+dx*k,cy-2.8*k);}
         }else{
-          g.lineStyle(.9*k,colour,.85);for(const dx of [-1.5,1.5]){g.beginPath();g.moveTo(cx+(dx-1)*k,cy-2*k);g.lineTo(cx+(dx+1)*k,cy);g.lineTo(cx+(dx-1)*k,cy+2*k);g.strokePath();}
+          g.lineStyle(.9*k,colour,.85*f);for(const dx of [-1.5,1.5]){g.beginPath();g.moveTo(cx+(dx-1)*k,cy-2*k);g.lineTo(cx+(dx+1)*k,cy);g.lineTo(cx+(dx-1)*k,cy+2*k);g.strokePath();}
         }
       };
       const leftBase=Math.PI/2+gap,leftStart=leftBase+.15,leftEnd=Math.PI*1.5-gap;
       const shieldColour=down?(critical?(flash?0xff4a3d:0xf17d68):0xf2bc6c):0x61d7ed;
+      fade=fades.hull;
       meter(r,leftStart,leftEnd,down?hull:shield,shieldColour,4.5*k,false,down?hullCapacity(p,TUNE):maxShield(p,TUNE));
       const hullColour=critical?(flash?0xff4a3d:0xf17d68):0xf2bc6c;
       meter(r-4.8*k,leftStart,leftEnd,hull,hullColour,1.15*k);
@@ -77,14 +99,18 @@ export class CombatHud {
       const rightStart=-Math.PI/2+gap,rightBase=Math.PI/2-gap,rightEnd=rightBase-.15;
       const dashRadius=r,weaponRadius=r+2.3*k,weaponEnd=rightEnd-.24;
       const weaponColour=p.overheated?0xf18d73:classicCombatHud?0xf2bc6c:0xe3e9ef;
+      fade=fades.heat;
       meter(weaponRadius,rightStart,weaponEnd,1-clamp(p.heat),weaponColour,2.3*k,true);
       baseSymbol(weaponRadius,weaponEnd+.08,weaponColour,'weapon');
       const charging=p.dashCharge>0,active=p.dashTime>0;
       const dash=charging?1-p.dashCharge/TUNE.ship.dashChargeSeconds:active?1:1-p.dashCd/TUNE.ship.dashCooldown;
       const dashColour=charging?0xffdfaa:active?0xedfff2:0x83d6cf;
+      fade=fades.dash;
       meter(dashRadius,rightStart,rightEnd,dash,dashColour,2.3*k,true);
       baseSymbol(dashRadius,rightEnd+.08,dashColour,'dash');
+      fade=fades.heat;
       if(p.overheated){arc(weaponRadius+2*k,rightStart,weaponEnd,.8*k,0xffb183,.3+.2*Math.sin(now/180));}
+      fade=fades.dash;
       if(charging||active){arc(dashRadius-2*k,rightStart,rightEnd,.8*k,0xf0dfba,.25+.18*Math.sin(now/95));}
 
     }
@@ -93,6 +119,21 @@ export class CombatHud {
     // on warp-out from ordinary planets; clan home planets bank nothing (members still carry fuel).
     const home=hold==='fuel',cap=walletCap(p,TUNE)-TUNE.ship.maxHp,carried=mineralBalance(p,TUNE),full=carried>=cap-.5;
     const lv=levelsEarned(p.xp,TUNE),need=xpForLevel(lv+1,TUNE),from=xpForLevel(lv,TUNE),xp=Math.floor(p.xp-from),step=Math.round(need-from);
+    // XP bar (owner, 10 December 2026): grows smoothly as XP arrives, flashes its new part, and on a
+    // level-up fills to the end before starting the next level from empty.
+    const target=clamp((p.xp-from)/Math.max(1,need-from)),dt=Math.min(.1,Math.max(0,(now-this.xpLastNow)/1000));this.xpLastNow=now;
+    if(this.xpShown<0||this.xpLevel<0||lv<this.xpLevel){this.xpShown=target;this.xpLevel=lv;}
+    const goal=lv>this.xpLevel?1:target,before=this.xpShown;
+    this.xpShown+=(goal-this.xpShown)*Math.min(1,dt*clientTune.render.xpBarEase);
+    if(goal-before>.002)this.xpGainAt=now; // still filling toward new XP: keep the bright leading edge
+    if(lv>this.xpLevel&&this.xpShown>.985){this.xpLevel=lv;this.xpShown=0;}
+    const xpBar=(bx:number,by:number,bw:number,bh:number)=>{
+      const gain=clamp(1-(now-this.xpGainAt)/450),f=clamp(this.xpShown);
+      g.fillStyle(0x0b1016,.9).fillRect(bx,by,bw,bh);
+      g.fillStyle(0xe2b45f,.95).fillRect(bx,by,bw*f,bh);
+      if(gain>0)g.fillStyle(0xfff1c8,gain*.85).fillRect(bx+bw*Math.max(0,f-.12),by,bw*Math.min(f,.12),bh);
+      if(lv>this.xpLevel)g.fillStyle(0xffffff,.35+.35*Math.sin(now/60)).fillRect(bx,by,bw*f,bh);
+    };
     if(!classicCombatHud && hold==='none'){
       const width=touch?110:148,level=touch?34:44;
       g.fillStyle(0x141a21,.94).fillRect(12,12,width,26);
@@ -101,20 +142,21 @@ export class CombatHud {
       icon(0,'mineral',25,25,15);
       label(0,36,18,(touch?'':'MIN ')+Math.floor(carried),full?0xffb394:UI.uiText,touch?10:12,0);
       label(1,12+width-level/2,18,'Lv '+lv,UI.uiText,touch?10:12);
-      g.fillStyle(0xaab8c5,.75).fillRect(13+width-level,35,(level-2)*clamp(xp/Math.max(1,step)),2);
+      xpBar(13,34.5,width-2,3);
       return;
     }
-    panel(g,12,12,196,36,UI.uiBorder);
+    panel(g,12,12,196,41,UI.uiBorder);
     icon(0,'mineral',25,24,18);
     label(0,40,16,`MIN ${Math.floor(carried)}/${cap}`,full?0xffb394:UI.uiGold,touch?13:14,0);
     label(1,198,18,`Lv.${lv} ${Math.max(0,xp)}/${step}`,UI.uiText,10,1);
+    xpBar(15,46,190,4);
     if(home){
       icon(1,'fuel',25,40,13);
       label(2,38,34,`FUEL ${Math.floor(p.fuel)} · HOME: MINERALS DON'T BANK`,0xffc9a3,9,0);
     }else if(hold!=='none'){
       label(2,40,34,haulLine(runSeconds),0xc5d2dc,9,0);
     }
-    if(full&&hold!=='none')label(3,22,52,home?'HOLD FULL':'HOLD FULL · WARP TO BANK',0xffbd91,10,0);
+    if(full&&hold!=='none')label(3,22,57,home?'HOLD FULL':'HOLD FULL · WARP TO BANK',0xffbd91,10,0);
   }
 }
 
