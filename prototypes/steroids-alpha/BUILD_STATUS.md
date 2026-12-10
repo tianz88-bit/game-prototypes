@@ -1,5 +1,7 @@
 ## Current milestone
 
+Repair pods (owner, 10 December 2026): at full hull, repair pods look unavailable and the nearest one says "HULL FULL"; rocks you break at full hull drop repair pods a third as often (5% instead of 15%). See HANDOFF 2026-12-10.
+
 Pickup readability (owner, 10 December 2026): asteroid drops glow in their own colour, wobble and glint, streak toward you when the magnet pulls them, and pop a "+N" when collected, so they read as things to fly over rather than shoot. See HANDOFF 2026-12-10.
 
 Level cards (owner, 10 December 2026): the three level-up cards are one gold row at bottom-centre on every device, close to the ship on PC and between the thumbs on phones, with a slide-in glow, a READY count and big 1/2/3 key badges on PC, so they read as a choice to make rather than HUD information. See HANDOFF 2026-12-10.
@@ -107,6 +109,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Repair pods: the 5% full-hull drop chance (tune.json asteroid.healthDropChanceFullHull) was proposed by Claude and accepted; BRIEF.md does not cover repair pod drop rates or the full-hull prompt and may need updating.
 
 - Pickups: the magnet reach (tune.json asteroid.pickupMagnetReach 64) is unchanged; a longer pull would teach pickups faster but is a rules value for the owner to decide. BRIEF.md does not describe how pickups should look; it may need updating to cover the glow/glint/pop treatment chosen on 10 December 2026.
 

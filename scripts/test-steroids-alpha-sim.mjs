@@ -337,9 +337,28 @@ for(const [shield,damage,invulnerable,want] of [[10,3,false,false],[3,3,false,fa
   assert.equal(a.hp, tune.ship.maxHp);
 }
 
+// --- Repair pods are rarer for a breaker at full hull (owner, 10 December 2026). ---
+{
+  const drops = (hp) => {
+    const t = { ...tune, asteroid: { ...tune.asteroid, targetMass: 0, healthDropChance: 1, healthDropChanceFullHull: 0 } };
+    const w = new S.World(t, rng(5));
+    w.drain();
+    const s = placeShip(w, 1, 1000, 1000, 0);
+    s.speed = 0; w.tune.ship.minSpeed = 0;
+    if (hp !== null) s.hp = hp;
+    const r = rock(w, 2, 1300, 1000, 0, 0, 2);
+    const got = [];
+    for (let i = 0; i < 120 && w.asteroids.has(r.id); i++) { w.stepShip(1, { ...idle, fire: true, thrust: -1 }); w.step(); got.push(...w.drain().pickups); }
+    assert(!w.asteroids.has(r.id), 'the rock broke');
+    return got.filter((k) => k.kind === 'heal').length;
+  };
+  assert.equal(drops(null), 0, 'a full-hull breaker uses healthDropChanceFullHull');
+  assert.equal(drops(10), 1, 'a damaged breaker uses healthDropChance');
+}
+
 // --- Pickups: destroyed asteroids drop minerals (by size) and sometimes a health boost. ---
 {
-  const t = { ...tune, asteroid: { ...tune.asteroid, targetMass: 0, healthDropChance: 1 } };
+  const t = { ...tune, asteroid: { ...tune.asteroid, targetMass: 0, healthDropChance: 1, healthDropChanceFullHull: 1 } };
   const w = new S.World(t, rng(5));
   w.drain();
   const s = placeShip(w, 1, 1000, 1000, 0);
@@ -847,7 +866,7 @@ for(const [shield,damage,invulnerable,want] of [[10,3,false,false],[3,3,false,fa
   const old = structuredClone(base);
   old.tune.ship.maxHp = 100;
   for (const k of ['maxShield', 'shieldRegenDelaySeconds', 'shieldRegenPerSecond', 'knockbackSpeed', 'knockbackDecayPerSecond']) delete old.tune.ship[k];
-  for (const k of ['healthDropChance', 'healthHealFraction', 'pickupLifeSeconds', 'pickupRadius']) delete old.tune.asteroid[k];
+  for (const k of ['healthDropChance', 'healthDropChanceFullHull', 'healthHealFraction', 'pickupLifeSeconds', 'pickupRadius']) delete old.tune.asteroid[k];
   delete old.clientTune.touch.markerThrustCurve;
   old.clientTune.touch.speedBand = 40; // a field the game has since removed
   // Settings published while the dash was removed (12 Nov): no dash fields, an extra fire margin.
@@ -864,6 +883,7 @@ for(const [shield,damage,invulnerable,want] of [[10,3,false,false],[3,3,false,fa
   assert.equal(up.tune.ship.maxHp, 50, 'old hull pool halved');
   assert.equal(up.tune.ship.maxShield, 50, 'the other half becomes shield');
   assert.equal(up.tune.asteroid.healthHealFraction, base.tune.asteroid.healthHealFraction, 'new fields get defaults');
+  assert.equal(up.tune.asteroid.healthDropChanceFullHull, base.tune.asteroid.healthDropChanceFullHull, 'full-hull drop chance gets its default');
   assert(!('speedBand' in up.clientTune.touch), 'removed fields are dropped');
   assert.equal(up.tune.ship.dashSpeed, base.tune.ship.dashSpeed, 'dash settings come back from the defaults');
   assert(!('fireButtonMargin' in up.clientTune.touch), 'the removed fire margin is dropped');

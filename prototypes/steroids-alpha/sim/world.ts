@@ -1421,7 +1421,10 @@ export class World {
     const hot = this.inHotZone(at.x, at.y) ? this.tune.hotZone.mineralMultiplier : 1;
     const fuel = this.layout && !this.siege ? this.tune.salvage.perMineral : 0;
     this.spillMinerals(at.x, at.y, this.tune.asteroid.mineralYield[a.size] * (a.rich ? this.tune.asteroid.richMineralFactor : 1), asteroidRadius(a, this.tune) * 0.5, 0, fuel, this.tune.asteroid.miningMineralFactor * hot);
-    if ((!this.tutorial||this.tutorialMinerals)&&this.rng() < this.tune.asteroid.healthDropChance) this.addPickup(at.x, at.y, 'heal', 0);
+    // Repair pods are rarer when the pilot who broke the rock has a full hull (owner, 10 December 2026).
+    const breaker = by ? this.ships.get(by) : undefined;
+    const healChance = breaker && breaker.hp >= hullCapacity(breaker, this.tune) ? this.tune.asteroid.healthDropChanceFullHull : this.tune.asteroid.healthDropChance;
+    if ((!this.tutorial||this.tutorialMinerals)&&this.rng() < healChance) this.addPickup(at.x, at.y, 'heal', 0);
     for (const child of splitAsteroid(a, at, dirX, dirY, damage, this.tick, () => this.newAsteroidId(), this.rng, this.tune)) {
       this.asteroids.set(child.id, child);
       pos.set(child.id, { x: child.x, y: child.y });

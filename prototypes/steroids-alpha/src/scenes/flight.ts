@@ -140,6 +140,9 @@ export class FlightScene extends Phaser.Scene {
   private pickupPrev=new Map<number,{x:number;y:number;at:number}>();
   private gains:{x:number;y:number;sx:number;sy:number;text:string;colour:string;at:number;toCounter:boolean}[]=[];
   private gainTexts:Phaser.GameObjects.Text[]=[];
+  /** "HULL FULL" above the nearest repair pod you cannot take yet (owner, 10 December 2026). */
+  private hullFullTag!:Phaser.GameObjects.Text;
+  private hullFullAlpha=0;
   private landingSparks:{x:number;y:number;heading:number;at:number}[]=[];
   private lastOwn:ShipState|null=null;
   private mobilePanel: 'shop' | 'board' | null = null;
@@ -276,6 +279,7 @@ export class FlightScene extends Phaser.Scene {
     this.landingGfx=this.add.graphics().setDepth(26).setBlendMode(Phaser.BlendModes.ADD);
     this.pickupGlint=this.add.graphics().setDepth(18.5).setBlendMode(Phaser.BlendModes.ADD);
     this.pickupHalo=this.add.graphics().setDepth(17.6).setBlendMode(Phaser.BlendModes.ADD);
+    this.hullFullTag=text(this,0,0,'HULL FULL',12,'#a6f2bd').setOrigin(.5).setDepth(31).setStroke('#0d1a12',4).setVisible(false);
     this.gainTexts=Array.from({length:8},()=>text(this,0,0,'',17,'#ffe3a0').setOrigin(.5).setDepth(31).setStroke('#1b1208',4).setVisible(false));
     this.overlay = this.add.graphics().setDepth(900);
     if (this.planet === TUTORIAL) guide.attach(this);
@@ -2103,13 +2107,17 @@ export class FlightScene extends Phaser.Scene {
     this.combatSprites.begin();
     // Each actual resource has a distinct painted silhouette; server movement is interpolated once.
     const pickupNow=performance.now(),pr=clientTune.render,seen=new Set<number>();
+    // At full hull, repair pods look "not for you now" (dim, still) and the nearest one says why.
+    const own=this.net.predicted,hullFull=!!own&&own.hp>0&&own.hp>=hullCapacity(own,TUNE);
+    let tagPod:{x:number;y:number;d:number}|null=null;
     for(const item of this.net.pickups.values()){
       const pos=this.net.pickupPosition(item,pickupNow),at=this.toScreen(pos.x,pos.y);
       // Magnet pull made visible: a short streak behind a drop that is flying to a ship.
       const prev=this.pickupPrev.get(item.id);seen.add(item.id);this.pickupPrev.set(item.id,{x:pos.x,y:pos.y,at:pickupNow});
       if(!at.visible)continue;
       const height=item.kind==='heal'?Math.max(24,TUNE.asteroid.pickupRadius*clientTune.render.healDropScale*2*at.scale):Math.max(20,Math.min(40,24+Math.sqrt(item.value)*2)*at.scale);
-      const collectible=item.kind!=='fuel'||this.net.clan===this.net.layout?.clan;
+      const collectible=item.kind==='heal'?!hullFull:item.kind!=='fuel'||this.net.clan===this.net.layout?.clan;
+      if(item.kind==='heal'&&hullFull&&own){const d=Math.hypot(wrapDelta(pos.x,own.x,W),wrapDelta(pos.y,own.y,H));if(d<pr.hullFullTagRange&&(!tagPod||d<tagPod.d))tagPod={x:pos.x,y:pos.y,d};}
       const colour=RESOURCE_ART[item.kind].colour,r=height/2,pulse=.5+.5*Math.sin(now/380+item.id);
       if(collectible){
         // Soft halo in the drop's own colour: treasure, not rock debris.
@@ -2134,6 +2142,13 @@ export class FlightScene extends Phaser.Scene {
       resourceGlyph(g,item.kind,at.x,at.y,height);
     }
     for(const id of this.pickupPrev.keys())if(!seen.has(id))this.pickupPrev.delete(id);
+    this.hullFullAlpha=Math.max(0,Math.min(1,this.hullFullAlpha+(tagPod?1:-1)*Math.min(.05,this.game.loop.delta/1000)*6));
+    if(tagPod&&own){
+      // On the far side of the pod from the ship, so the ship and its rings never cover it.
+      const at=this.toScreen(tagPod.x,tagPod.y),ship=this.toScreen(own.x,own.y),dx=at.x-ship.x,dy=at.y-ship.y,len=Math.hypot(dx,dy)||1,reach=Math.max(30,36*at.scale);
+      this.hullFullTag.setPosition(at.x+dx/len*reach,at.y+dy/len*reach);
+    }
+    this.hullFullTag.setVisible(this.hullFullAlpha>.01).setAlpha(this.hullFullAlpha);
     this.drawGains(now);
     // Ship explosions.
     const dt = Math.min(0.05, this.game.loop.delta / 1000);

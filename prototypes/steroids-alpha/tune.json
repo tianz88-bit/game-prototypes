@@ -382,6 +382,7 @@
     "splitSpreadPerDamage": 2.5,
     "splitJitter": 0.25,
     "healthDropChance": 0.15,
+    "healthDropChanceFullHull": 0.05,
     "healthHealFraction": 0.25,
     "pickupLifeSeconds": 20,
     "pickupRadius": 34,
