@@ -43,6 +43,7 @@ for(const age of [0,200,400,600,799]){const a=S.death.shipDestructionPose(age,lo
   assert.equal(c.blastAt.length,S.death.SHIP_SMALL_BLASTS.length);assert.equal(c.blastSpots.length,c.blastAt.length);
   for(let i=0;i<c.blastAt.length;i++){assert(c.blastAt[i]>=30&&c.blastAt[i]<S.death.SHIP_DESTRUCTION_MS,'blasts land inside the crash');if(i)assert(c.blastAt[i]>=c.blastAt[i-1]);}
   assert.deepEqual(c.blown,[]);
+  assert(c.openPicks.length===tune.deathOpenParts||c.openPicks.length===tune.deathOpenParts+1,'two or three parts tear off at once');assert(!c.opened&&c.burstAt===undefined);
  }
  assert(a.spin!==b.spin&&a.blastAt.join()!==b.blastAt.join(),'two crashes differ');
  let blows=0;for(let i=0;i<200;i++)blows+=S.death.rollDeathCrash(tune,rand,0).blastSpots.filter(s=>s.blowOff).length;

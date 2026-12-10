@@ -1164,34 +1164,69 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private drawShipDeaths():void {
+    const rt=clientTune.render,now=this.time.now;
     for(const [id,d] of this.dyingShips){
-      const age=this.time.now-d.at,pose=shipDestructionPose(age,clientTune.render),s=d.state,capital=isCapital(s.chassis);
+      const c=d.crash,s=d.state,capital=isCapital(s.chassis),r=shipRadius(s.hullMax,TUNE,s.chassis);
+      // After the final explosion the empty rig only carries its flying parts until they burn out.
+      if(c.burstAt!==undefined){
+        const at=this.toScreen(s.x,s.y);at.scale*=powerGrowth(s.hullMax,TUNE);
+        d.ship.update({...at,brightness:this.objectLight(rt.nightShipDim)*rt.deathBrightness,shadowX:at.x,shadowY:at.y,shadowAlpha:0,landed:1,destroying:true,crash:{pitch:0,bank:0,blown:c.blown}},s,now,{thrust:0,turn:0,aim:s.heading});
+        if(now-c.burstAt>rt.deathPartLifeMs){d.ship.destroy();this.dyingShips.delete(id);}
+        continue;
+      }
+      const age=now-d.at,pose=shipDestructionPose(age,rt);
       s.x=wrap(d.x+d.vx*pose.drift,W);s.y=wrap(d.y+d.vy*pose.drift,H);
       // Random spin slows with the slide; the random roll/pitch comes in over the first 150ms.
-      const c=d.crash,lean=Math.min(1,age/150);
+      const lean=Math.min(1,age/150);
       s.heading=c.heading0+c.spin*pose.drift;
-      const at=this.toScreen(s.x,s.y),r=shipRadius(s.hullMax,TUNE,s.chassis);
+      const at=this.toScreen(s.x,s.y);
       at.scale*=powerGrowth(s.hullMax,TUNE);
-      d.ship.update({...at,brightness:this.objectLight(clientTune.render.nightShipDim)*pose.brightness,shadowX:at.x,shadowY:at.y,shadowAlpha:this.frame.daylight,landed:pose.progress,destroying:true,crash:{pitch:c.pitch*lean,bank:c.bank*lean,blown:c.blown}},s,this.time.now,{thrust:0,turn:0,aim:s.heading});
+      // Fling a part (and what is mounted on it) outward from where it sits, with sparks where it tore.
+      const tear=(part:{id:string;x:number;y:number},speed:number,spin:number,angle:number)=>{
+        const len=Math.hypot(part.x,part.y),out=len>1?{x:part.x/len,y:part.y/len}:{x:Math.cos(angle),y:Math.sin(angle)};
+        c.blown.push({id:part.id,at:now,vx:out.x*speed,vy:out.y*speed,spin,lifeMs:rt.deathPartLifeMs});
+        for(let i=0;i<2;i++)this.effects.push({x:s.x+(Math.random()-.5)*r*.6,y:s.y+(Math.random()-.5)*r*.6,at:now,r:24,ms:200,colour:0xffdfa3,sparkAngle:Math.atan2(out.y,out.x)+(Math.random()-.5)*1.2});
+      };
+      // The moment it dies, two or three parts are already coming off: death reads at once.
+      if(!c.opened){
+        c.opened=true;
+        const parts=d.ship.crashCandidates?.()??[];
+        for(const pick of c.openPicks){if(!parts.length)break;
+          const [part]=parts.splice(Math.floor(pick*parts.length),1);
+          tear(part,rt.deathPartSpeed*(1+pick*.3),(pick<.5?-1:1)*rt.deathPartSpin,pick*6.283);}
+        this.effects.push({x:s.x,y:s.y,at:now,r:Math.max(14,r*.5),ms:160,colour:0xffffff,combat:'shot'});
+      }
+      d.ship.update({...at,brightness:this.objectLight(rt.nightShipDim)*pose.brightness,shadowX:at.x,shadowY:at.y,shadowAlpha:this.frame.daylight,landed:pose.progress,destroying:true,crash:{pitch:c.pitch*lean,bank:c.bank*lean,blown:c.blown}},s,now,{thrust:0,turn:0,aim:s.heading});
       while(d.blasts<c.blastAt.length&&age>=c.blastAt[d.blasts]){
         const n=d.blasts++,b=c.blastSpots[n],angle=b.angle;
         const along=capital?r*b.along:0, sideways=capital?r*b.side:0;
         const spread=capital?0:r*.47*b.reach*(1-pose.progress*.4);
-        // Some blasts tear a part (and what is mounted on it) off the rig and fling it outward.
         const parts=b.blowOff?d.ship.crashCandidates?.()??[]:[];
-        if(parts.length){
-          const part=parts[Math.floor(b.pick*parts.length)],len=Math.hypot(part.x,part.y),out=len>1?{x:part.x/len,y:part.y/len}:{x:Math.cos(angle),y:Math.sin(angle)};
-          c.blown.push({id:part.id,at:this.time.now,vx:out.x*b.partSpeed,vy:out.y*b.partSpeed,spin:b.partSpin,lifeMs:clientTune.render.deathPartLifeMs});
-        }
+        if(parts.length)tear(parts[Math.floor(b.pick*parts.length)],b.partSpeed,b.partSpin,angle);
         const x=s.x+Math.cos(s.heading)*along-Math.sin(s.heading)*sideways+Math.cos(angle)*spread;
         const y=s.y+Math.sin(s.heading)*along+Math.cos(s.heading)*sideways+Math.sin(angle)*spread;
-        if(age-c.blastAt[n]<200)this.effects.push({x,y,at:this.time.now,r:Math.max(10,r*(capital?.38:.22)),ms:capital?325:210,colour:0xffad65,combat:'missile'});
+        if(age-c.blastAt[n]<200){
+          // Bigger blasts with a white-hot core, so they read on small fighters too.
+          const br=Math.max(10,r*(capital?.38:.22))*rt.deathBlastScale;
+          this.effects.push({x,y,at:now,r:br,ms:capital?380:300,colour:0xffad65,combat:'missile'});
+          this.effects.push({x,y,at:now,r:br*.4,ms:140,colour:0xffffff,combat:'shot'});
+        }
         this.shipDeathSmall++;
       }
       if(pose.finished){
         this.explosions.push(new Explosion(s.x,s.y,Math.random,Math.min(3,Math.max(1,Math.sqrt(chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius)*powerGrowth(s.hullMax,TUNE))),capital));
-        if(this.net.roster.get(d.killer)?.look?.killfx==='nova')this.effects.push({x:s.x,y:s.y,at:this.time.now,r:180,ms:800,colour:0xc68aff});
-        d.ship.destroy();this.dyingShips.delete(id);this.shipDeathFinals++;
+        if(this.net.roster.get(d.killer)?.look?.killfx==='nova')this.effects.push({x:s.x,y:s.y,at:now,r:180,ms:800,colour:0xc68aff});
+        // White flash, a shockwave ring with metal shards, and the rest of the rig bursting apart.
+        this.effects.push({x:s.x,y:s.y,at:now,r:r*1.6,ms:170,colour:0xffffff,combat:'missile'});
+        this.effects.push({x:s.x,y:s.y,at:now,r:r*3.2,ms:460,colour:0xfff0c8,chips:16});
+        for(const part of d.ship.remainingParts?.()??[]){const k=Math.random();tear(part,rt.deathPartSpeed*(1.1+k*.5),(k<.5?-1:1)*rt.deathPartSpin*(.6+k),k*6.283);}
+        c.burstAt=now;this.shipDeathFinals++;
+        // Satisfaction for the killer (or a wreck right beside you): a short screen shake and a heavier boom.
+        const own=this.net.predicted,near=!!own&&Math.hypot(wrapDelta(s.x,own.x,W),wrapDelta(s.y,own.y,H))<rt.deathShakeRange;
+        if(id!==this.net.myId&&(d.killer===this.net.myId||near)){
+          for(const cam of this.cameras.cameras)cam.shake(rt.deathShakeMs,rt.deathShakeIntensity*(d.killer===this.net.myId?1:.5));
+          if(d.killer===this.net.myId)play('blast');
+        }
       }
     }
   }
@@ -2427,6 +2462,8 @@ interface DrawnShip {
   setTurrets?(count: number, angles: readonly number[], firedAt: readonly number[]): boolean;
   /** Rig parts a crash can still blow off; absent on the placeholder triangle. */
   crashCandidates?(): { id: string; x: number; y: number }[];
+  /** Every part still on the rig, for the final burst. */
+  remainingParts?(): { id: string; x: number; y: number }[];
   update(at: ShipPlacement, s: ShipState, timeMs: number, control?: FFDControl): void;
   destroy(): void;
 }
@@ -2462,6 +2499,10 @@ class RigShip implements DrawnShip {
 
   crashCandidates(): { id: string; x: number; y: number }[] {
     return this.view.crashCandidates();
+  }
+
+  remainingParts(): { id: string; x: number; y: number }[] {
+    return this.view.remainingParts();
   }
 
   destroy(): void {

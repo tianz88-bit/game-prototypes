@@ -14,6 +14,8 @@ export interface ShipDestructionLook {
   deathPartSpeed:number;
   deathPartSpin:number;
   deathPartLifeMs:number;
+  /** Parts torn off the moment the ship dies (one more half the time). */
+  deathOpenParts:number;
   /** Rig brightness for the whole collapse, applied on the first frame (no fade). */
   deathBrightness:number;
   /** Time constant (s) of the wreck's slide: it keeps its last velocity and slows exponentially. */
@@ -39,11 +41,18 @@ export interface DeathCrash {
   blastAt:number[]; blastSpots:DeathBlastSpot[];
   /** Parts blown off so far (filled in as the blasts go off). */
   blown:BlownPartFlight[];
+  /** How many parts tear off at once on death, and which (0..1 picks into the candidate list). */
+  openPicks:number[];
+  /** Set once those first parts are off. */
+  opened:boolean;
+  /** When the final explosion burst the rest of the rig apart (scene time), if it has. */
+  burstAt?:number;
 }
 export function rollDeathCrash(look:ShipDestructionLook,rand:()=>number,heading:number):DeathCrash {
   const sign=()=>rand()<.5?-1:1,between=(a:number,b:number)=>a+(b-a)*rand();
   const last=SHIP_DESTRUCTION_MS-40;
   const blastAt=SHIP_SMALL_BLASTS.map(t=>Math.max(30,Math.min(last,t+(rand()*2-1)*look.deathBlastJitterMs))).sort((a,b)=>a-b);
   const blastSpots=blastAt.map(()=>({angle:rand()*Math.PI*2,reach:between(.4,1),along:between(-.68,.68),side:between(-.3,.3),blowOff:rand()<look.deathPartChance,pick:rand(),partSpeed:look.deathPartSpeed*between(.7,1.3),partSpin:sign()*look.deathPartSpin*between(.5,1)}));
-  return{heading0:heading,spin:sign()*between(look.deathSpinMin,look.deathSpinMax),pitch:(rand()*2-1)*look.deathPitch,bank:sign()*look.deathBank*between(.5,1),blastAt,blastSpots,blown:[]};
+  const openPicks=Array.from({length:Math.max(0,Math.round(look.deathOpenParts))+(rand()<.5?1:0)},()=>rand());
+  return{heading0:heading,spin:sign()*between(look.deathSpinMin,look.deathSpinMax),pitch:(rand()*2-1)*look.deathPitch,bank:sign()*look.deathBank*between(.5,1),blastAt,blastSpots,blown:[],openPicks,opened:false};
 }

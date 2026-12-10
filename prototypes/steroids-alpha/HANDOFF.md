@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-10 claude violent ship death: instant break-up, burning parts, full burst, shake
+DID: Owner 10 Dec ("the death animation needs to be more violent with parts flying off and satisfaction"; approved all six changes). On death 2 or 3 parts (render.deathOpenParts 2, plus one half the time) tear off at once with sparks and a white-hot pop. Torn parts fly harder and longer (deathPartSpeed 1300, was 900; deathPartLifeMs 900, was 550) and leave a fire-to-smoke trail. Small blasts are twice the size (deathBlastScale 2) with a white-hot core. The final explosion adds a white flash, a shockwave ring with 16 shards, and blows every remaining part off the rig, hull core included; the empty rig carries its flying parts until they burn out. A short screen shake (deathShakeMs 220, deathShakeIntensity 0.006) plays for the killer, at half strength for a wreck within deathShakeRange 700 of you; the killer also hears the heavier blast sound. Same 0.8 s collapse timing.
+FILES: src/scenes/flight.ts, src/render/shipView.ts, src/render/shipDestruction.ts, client.tune.json, scripts/test-steroids-ram-tutorial.mjs.
+SEAM: DeathCrash gains openPicks, opened, burstAt; ShipView.remainingParts().
+CROSS: death visuals are Codex's lane; owner request.
+FOR codex: trails, sparks, flash and shockwave reuse code-drawn effects; restyle freely.
+
 ## 2026-12-10 claude loot balance: half the cargo burns on a kill, looted minerals give half XP
 DID: Owner 10 Dec ("when a ship with lots of cargo gets destroyed the resources can be picked up with no loss, causing the server to be saturated with minerals for quick level up"; chose option C). A destroyed ship now drops tune.json ship.deathSpillFraction 0.5 of its carried minerals (was 1); the rest is destroyed. Minerals spilled by a ship (death or hull hits, pickup.from set) give ship.lootXpFactor 0.5 of their XP; they still bank in full. Mined minerals unchanged. Example: a kill on a 200-mineral ship drops 100 minerals worth 50 XP (was 200 and 200). Live config: records from before lootXpFactor existed take both new values once (loot epoch); later owner edits survive; lootXpFactor validated 0 to 1.
 FILES: sim/world.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-alpha-sim.mjs, scripts/test-steroids-progression-balance.mjs.
@@ -97,10 +104,3 @@ FILES: tune.json unlockPrices.firstShip, sim/unlocks.ts (unlockPrice owned param
 SEAM: unlockPrice(u, tune, owned?) gains an optional owned list; without it, prices are unchanged. tune.unlockPrices.firstShip is new; server prices stay deployment-owned.
 CROSS: Hangar layout is Codex's presentation lane; rebuilt in the existing graphite style. Lab README line 11 updated (Hangar no longer links to the rig review).
 FOR codex: please do a visual polish pass on the new tab and sub-chip rows and the side-by-side phone stat layout. Flames/badges cards are still small on desktop. Lesson text "yellow lead marker" still pending your wording.
-
-## 2026-12-07 codex codex/steroids-menu-overhaul
-DID: Owner asked to ship the top-down title hangar, with a slow utility trolley, breathing service lights, vent refraction and short menu transitions. Includes the tighter laser pulse, muzzle flash and contact spark from the prior preview.
-FILES: src/render/{hangarParts,landingLayout,laserArt,menuArt,menuTransition,shipPreview,shipView}.ts, src/scenes/{flight,hangar,lessons,menu}.ts, GFX_BRIEF.md, landing layout check.
-SEAM: none. Uses established menu actions and existing combat events; rendering and scene presentation only.
-CROSS: shared flight.ts effects path, plus presentation-only menu scene fades.
-FOR claude: Ship art sizing rules are in GFX_BRIEF. The title uses overhead modular parts and respects reduced motion.

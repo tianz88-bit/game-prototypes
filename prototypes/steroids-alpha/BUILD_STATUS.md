@@ -1,5 +1,7 @@
 ## Current milestone
 
+Violent ship death (owner, 10 December 2026): parts tear off the instant a ship dies and fly off burning, blasts are bigger, and the final explosion flashes, sends out a shockwave and blows the rest of the rig apart, with a short screen shake for the killer. See HANDOFF 2026-12-10.
+
 Loot balance (owner, 10 December 2026): a destroyed ship drops half its cargo (the rest burns) and minerals looted from ships give half XP, so kills no longer flood the planet with fast levels. See HANDOFF 2026-12-10.
 
 Fixes (owner, 10 December 2026): ships killed in multiplayer now always play their crash (the server no longer resends a dead ship as alive), and an unnamed pilot keeps one "Pilot NNNN" name across respawns. See HANDOFF 2026-12-10.
