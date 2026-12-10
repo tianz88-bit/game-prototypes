@@ -41,10 +41,15 @@ export class CombatSprites {
     if(image.depth!==depth)image.setDepth(depth);
     return image;
   }
-  pickup(at:{x:number;y:number;scale:number},radius:number,kind:PickupKind,id:number,now:number,collectible=true):boolean {
+  /** wobble (radians) and bob (px at scale 1): idle motion that reads as "collectible", unlike rock debris. */
+  pickup(at:{x:number;y:number;scale:number},radius:number,kind:PickupKind,id:number,now:number,collectible=true,wobble=0,bob=2):boolean {
     const name=kind==='mineral'?['mineral-shard','mineral-cluster','mineral-nugget'][id%3]:RESOURCE_ART[kind].asset;
-    const image=this.image(name,at.x,at.y+Math.sin(now/460+id)*2*at.scale,radius*2,18);
-    if(image){image.setDisplaySize(radius*2*image.frame.width/image.frame.height,radius*2).setAlpha(collectible?1:.42);if(kind==='salvage')image.setRotation(Math.sin(now/1200+id)*.035);}
+    const image=this.image(name,at.x,at.y+Math.sin(now/460+id)*bob*at.scale,radius*2,18);
+    if(image){
+      const breathe=collectible?1+.06*Math.sin(now/300+id):1;
+      image.setDisplaySize(radius*2*breathe*image.frame.width/image.frame.height,radius*2*breathe).setAlpha(collectible?1:.42);
+      image.setRotation(kind==='salvage'?Math.sin(now/1200+id)*.035:collectible?Math.sin(now/650+id)*wobble:0);
+    }
     return !!image;
   }
   bullet(head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,small:boolean,look:number):boolean {

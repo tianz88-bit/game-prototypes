@@ -1,6 +1,6 @@
 import { classicLaser, drawLaserPulse, drawPulseContact } from '../render/laserArt';
 import { missileRefillSeconds } from '../../sim/ship';
-import {resourceGlyph} from '../render/resources';
+import {resourceGlyph,RESOURCE_ART} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
 import { drawCombatImpact, drawShieldShatter,drawRamAttack } from '../render/combatEffects';
 import { EnergyFx } from '../render/energyFx';
@@ -134,6 +134,12 @@ export class FlightScene extends Phaser.Scene {
   private orbitalUi=new Map<Phaser.GameObjects.GameObject & {alpha:number;setAlpha(v:number):unknown},number>();
   private orbitGfx!:Phaser.GameObjects.Graphics;
   private landingGfx!:Phaser.GameObjects.Graphics;
+  /** Pickup readability (owner, 10 December 2026): glints over the drops, last positions for the magnet streak, and "+N" pops. */
+  private pickupGlint!:Phaser.GameObjects.Graphics;
+  private pickupHalo!:Phaser.GameObjects.Graphics;
+  private pickupPrev=new Map<number,{x:number;y:number;at:number}>();
+  private gains:{x:number;y:number;sx:number;sy:number;text:string;colour:string;at:number;toCounter:boolean}[]=[];
+  private gainTexts:Phaser.GameObjects.Text[]=[];
   private landingSparks:{x:number;y:number;heading:number;at:number}[]=[];
   private lastOwn:ShipState|null=null;
   private mobilePanel: 'shop' | 'board' | null = null;
@@ -268,6 +274,9 @@ export class FlightScene extends Phaser.Scene {
     this.turretGfx = this.add.graphics().setDepth(23);
     this.orbitGfx=this.add.graphics().setDepth(899);
     this.landingGfx=this.add.graphics().setDepth(26).setBlendMode(Phaser.BlendModes.ADD);
+    this.pickupGlint=this.add.graphics().setDepth(18.5).setBlendMode(Phaser.BlendModes.ADD);
+    this.pickupHalo=this.add.graphics().setDepth(17.6).setBlendMode(Phaser.BlendModes.ADD);
+    this.gainTexts=Array.from({length:8},()=>text(this,0,0,'',17,'#ffe3a0').setOrigin(.5).setDepth(31).setStroke('#1b1208',4).setVisible(false));
     this.overlay = this.add.graphics().setDepth(900);
     if (this.planet === TUTORIAL) guide.attach(this);
     this.hullBorder=this.add.graphics().setDepth(940);
@@ -430,7 +439,17 @@ export class FlightScene extends Phaser.Scene {
     this.playSounds(fx);
     this.noteCombat(fx);
     for (const f of fx) {
-      if (f.kind === 'landed' || f.kind === 'collected') continue; // sound only
+      if (f.kind === 'collected') {
+        // Own pickup: a "+N" pops from the ship and (minerals, salvage) a sparkle flies to the counter.
+        if(f.pickup&&f.x!==undefined&&f.y!==undefined){
+          const s=this.toScreen(f.x,f.y),art=RESOURCE_ART[f.pickup];
+          const label=f.pickup==='heal'?'+REPAIR':f.pickup==='fuel'?'+FUEL':`+${Math.max(1,Math.round(f.value??0))}`;
+          this.gains.push({x:f.x,y:f.y,sx:s.x,sy:s.y,text:label,colour:'#'+art.colour.toString(16).padStart(6,'0'),at:this.time.now,toCounter:f.pickup==='mineral'||f.pickup==='salvage'});
+          if(this.gains.length>8)this.gains.shift();
+        }
+        continue;
+      }
+      if (f.kind === 'landed') continue; // sound only
       if(f.kind==='crystal'){
         if(this.toScreen(f.x,f.y).visible)this.crystalChips.emit(f,this.time.now,TUNE.asteroid.radius[f.size]);
         continue;
@@ -493,6 +512,7 @@ export class FlightScene extends Phaser.Scene {
       else this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: f.kind === 'burst' ? TUNE.asteroid.radius[f.size] : 9, ms: f.kind === 'burst' ? 420 : 180, colour: 0xffc78a, chips: f.kind === 'burst' ? 10 : 4, combat:f.kind==='burst'?'asteroid':undefined });
     }
     this.drawShipDeaths();
+    this.pickupGlint.clear();this.pickupHalo.clear();
     this.drawWorld();
     this.energyFx.end();
     this.celFx.end();
@@ -1102,6 +1122,23 @@ export class FlightScene extends Phaser.Scene {
     const v = this.view;
     const p = projectOffset(wrapDelta(wx, v.cx, W), wrapDelta(wy, v.cy, H), clientTune.render.planetRadius);
     return { x: v.w / 2 + p.x * v.k, y: v.h / 2 + p.y * v.k, scale: p.scale * v.k, visible: p.visible };
+  }
+
+  /** "+N" pops rising from collected drops, and sparkles that fly to the mineral counter. */
+  private drawGains(now:number):void{
+    const ms=clientTune.render.pickupPopMs;
+    this.gains=this.gains.filter(g=>now-g.at<ms);
+    this.gainTexts.forEach((t,i)=>{
+      const gain=this.gains[i];if(!gain){t.setVisible(false);return;}
+      const k=(now-gain.at)/ms,at=this.toScreen(gain.x,gain.y);
+      t.setVisible(at.visible).setText(gain.text).setColor(gain.colour).setPosition(at.x,at.y-16-18*k).setAlpha(k<.7?1:(1-k)/.3).setScale(k<.15?.7+2*k:1);
+      if(gain.toCounter&&k<.6){
+        // Ease in toward the MIN counter (top-left), shrinking as it goes.
+        const f=k/.6,e=f*f,x=gain.sx+(70-gain.sx)*e,y=gain.sy+(24-gain.sy)*e,size=5*(1-f*.6);
+        this.pickupGlint.fillStyle(0xffe7a6,.95).fillTriangle(x-size*2,y,x,y-size*.5,x+size*2,y).fillTriangle(x-size*2,y,x,y+size*.5,x+size*2,y)
+          .fillTriangle(x,y-size*2,x-size*.5,y,x,y+size*2).fillTriangle(x,y-size*2,x+size*.5,y,x,y+size*2);
+      }
+    });
   }
 
   private startShipDeath(f:Extract<NetFx,{kind:'explosion'}>):void {
@@ -2065,14 +2102,39 @@ export class FlightScene extends Phaser.Scene {
     this.crystalChips.draw(this.time.now,(x,y)=>this.toScreen(x,y),light);
     this.combatSprites.begin();
     // Each actual resource has a distinct painted silhouette; server movement is interpolated once.
-    const pickupNow=performance.now();
+    const pickupNow=performance.now(),pr=clientTune.render,seen=new Set<number>();
     for(const item of this.net.pickups.values()){
-      const pos=this.net.pickupPosition(item,pickupNow),at=this.toScreen(pos.x,pos.y);if(!at.visible)continue;
+      const pos=this.net.pickupPosition(item,pickupNow),at=this.toScreen(pos.x,pos.y);
+      // Magnet pull made visible: a short streak behind a drop that is flying to a ship.
+      const prev=this.pickupPrev.get(item.id);seen.add(item.id);this.pickupPrev.set(item.id,{x:pos.x,y:pos.y,at:pickupNow});
+      if(!at.visible)continue;
       const height=item.kind==='heal'?Math.max(24,TUNE.asteroid.pickupRadius*clientTune.render.healDropScale*2*at.scale):Math.max(20,Math.min(40,24+Math.sqrt(item.value)*2)*at.scale);
       const collectible=item.kind!=='fuel'||this.net.clan===this.net.layout?.clan;
-      if(this.combatSprites.pickup(at,height/2,item.kind,item.id,now,collectible))continue;
+      const colour=RESOURCE_ART[item.kind].colour,r=height/2,pulse=.5+.5*Math.sin(now/380+item.id);
+      if(collectible){
+        // Soft halo in the drop's own colour: treasure, not rock debris.
+        // Additive glow under the drop, so it shines on the night side too.
+        for(const [k,a] of [[1.7,.35],[1.35,.6],[1,.9]] as const)this.pickupHalo.fillStyle(colour,pr.pickupHaloAlpha*a*(.75+.25*pulse)).fillCircle(at.x,at.y,r*k);
+        this.pickupHalo.lineStyle(Math.max(1,1.2*at.scale),0xfff4d2,pr.pickupHaloAlpha*(.8+.6*pulse)).strokeCircle(at.x,at.y,r*1.45);
+        if(prev&&pickupNow>prev.at){
+          const dx=wrapDelta(pos.x,prev.x,W),dy=wrapDelta(pos.y,prev.y,H),speed=Math.hypot(dx,dy)/((pickupNow-prev.at)/1000);
+          if(speed>pr.pickupTrailMinSpeed){
+            const len=Math.min(36,speed*.1),ux=dx/Math.hypot(dx,dy),uy=dy/Math.hypot(dx,dy),tail=this.toScreen(pos.x-ux*len,pos.y-uy*len);
+            this.pickupGlint.lineStyle(Math.max(2,r*.7),colour,.35).lineBetween(tail.x,tail.y,at.x,at.y);
+            this.pickupGlint.lineStyle(Math.max(1,r*.25),0xfff4d2,.6).lineBetween(tail.x,tail.y,at.x,at.y);
+          }
+        }
+        // A white star glint every so often, the classic "collectible" cue.
+        const phase=((now/pr.pickupGlintPeriodMs+item.id*.37)%1+1)%1;
+        if(phase<.2){const k=Math.sin(phase/.2*Math.PI),sx=at.x+r*.45,sy=at.y-r*.5,len=r*.9*k,thin=Math.max(1,r*.12*k);
+          this.pickupGlint.fillStyle(0xffffff,.9*k).fillTriangle(sx-len,sy,sx,sy-thin,sx+len,sy).fillTriangle(sx-len,sy,sx,sy+thin,sx+len,sy)
+            .fillTriangle(sx,sy-len,sx-thin,sy,sx,sy+len).fillTriangle(sx,sy-len,sx+thin,sy,sx,sy+len);}
+      }
+      if(this.combatSprites.pickup(at,r,item.kind,item.id,now,collectible,pr.pickupWobble,pr.pickupBob))continue;
       resourceGlyph(g,item.kind,at.x,at.y,height);
     }
+    for(const id of this.pickupPrev.keys())if(!seen.has(id))this.pickupPrev.delete(id);
+    this.drawGains(now);
     // Ship explosions.
     const dt = Math.min(0.05, this.game.loop.delta / 1000);
     this.explosions = this.explosions.filter((x) => !x.done);
