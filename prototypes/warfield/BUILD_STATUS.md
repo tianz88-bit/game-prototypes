@@ -1,4 +1,28 @@
 ## Current milestone
+Latest (10 Dec 2026, owner: TDM is tank against tank, "1. perks allow. 2. out 3. loadout free in
+tdm", 3v3, "go ahead for both"): TDM loadout, PR A of 2. No protocol bump (the choice message
+already carries the alternate; the Worker deploys with the client since the room rules changed).
+- TDM is tanks only. The deploy cards, the yard row and the loadout screen show only the tank; a
+  request for another vehicle is turned into a tank by the World (`legalLoadout`), so the server,
+  offline play and prediction agree.
+- TDM alternates: pick one of AT missile, AT mines or Smoke screen, all free at any level (alt
+  values 2, 3, 1; `EXTRA_ALTS`, `TDM_ALTS`, `slotKey`). Perks and shapes come from the Career's tank
+  loadout as unlocked. Conquest still allows only alternates 0 and 1 with their unlocks.
+- TDM commanders: Blitz, Wrench, Rush and Ghost (`TDM_COMMANDERS`); Lifeline, Flak, Ace and Breaker
+  are out. The commander page lists only those four in TDM.
+- The TDM picks are saved separately (`progress.tdm`, same save key) so they never change the
+  Conquest loadout. A room switching mode resends the matching loadout.
+- Rooms are 3v3 in TDM (`tdm.perSide` 3, new): the lobby shows 3 seats a side, bots fill to 3 a
+  side, the room takes at most 6. The host cannot pick TDM with more than 6 in the lobby (the
+  client says so; the server also refuses); a side with more than 3 moves its newest across.
+- Tests: sim test for the TDM loadout (bots and a human asking for a heli, Lifeline and a Conquest
+  alternate get a legal tank loadout; Conquest refuses the TDM extras; the saved picks); rooms
+  tests for 3v3 seats, a crowded side moving across, six bot tanks, refusal above 6; the lobby
+  browser test now opens the TDM loadout and commander pages, picks mines and checks the fire
+  button changes.
+- Fix found on the way: in the three-column alternate row, descriptions ran past their cells;
+  they now shrink to fit.
+
 Latest (10 Dec 2026, owner: "do rounds of recursive tests, improvements, and optimisations", one
 round after the menus): test round, PR 4 of 4. Client only (no sim rule or protocol change).
 - Bot soak (new scripts/soak-warfield.mjs): 30 minutes of sim time per mode, all bots. Conquest
@@ -1233,8 +1257,9 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
-- TDM tuning was not set by the owner: 40 tickets and an 8 minute clock are first guesses
-  (`tdm.tickets`, `tdm.timeSec`). BRIEF.md needs updating to describe TDM and the private room
+- TDM tuning: the owner asked for about 3 minute 3v3 rounds, to be tuned by bot tests in PR B;
+  until then 40 tickets and an 8 minute clock stay (`tdm.tickets`, `tdm.timeSec`). BRIEF.md needs
+  updating to describe TDM as tanks only, 3v3, its free alternates and combat commanders. BRIEF.md needs updating to describe TDM and the private room
   lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
 - After a TDM round the room plays another TDM round on the same front; there is no "back to the
   lobby" between rounds. Wanted?
@@ -1509,6 +1534,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- PR B (owner said go ahead): single-sector TDM arenas (one 160 m district between the two yards),
+  the host picks the district in the lobby, only districts that pass a 60/40 fairness bot soak are
+  offered, then tune tickets and clock toward about 3 minute 3v3 rounds.
 - Measure frame rate on a real phone in a full Conquest fight (the test browser renders in
   software, so only a device shows the GPU cost).
 - Owner creates a private room on a phone, joins from a second device, tries the team switch and

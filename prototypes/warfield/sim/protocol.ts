@@ -26,7 +26,7 @@
 //     u16 nMines,    n x (u16 id, u8 side | armed<<2, u16 x*100, u16 y*100)
 //     u16 nSmokes,   n x (u16 id, u8 side, u16 x*100, u16 y*100, u8 secondsLeft*10)
 import { POINT_COUNT, type Side } from './map';
-import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
+import { MAX_ALT, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, TUNE, VEHICLE_TYPES, type VehicleType } from './tune';
 import { COMMANDER_COUNT } from './commanders';
 import type { GameMode, Phase, PlayerInput, PointState, Vehicle, World } from './world';
 
@@ -180,5 +180,5 @@ export function lockOf(v: Vehicle): { lock: number; lockT: number } {
 export function parseChoice(m: Record<string, unknown>): { type: VehicleType; perk: number; skin: number; commander: number; alt: number } | null {
   if (!VEHICLE_TYPES.includes(m.v as VehicleType)) return null;
   const int = (v: unknown, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : 0);
-  return { type: m.v as VehicleType, perk: int(m.p, PERKS_PER_VEHICLE), skin: int(m.s, SKINS_PER_VEHICLE - 1), commander: int(m.k, COMMANDER_COUNT - 1), alt: int(m.a, ALTS_PER_VEHICLE - 1) };
+  return { type: m.v as VehicleType, perk: int(m.p, PERKS_PER_VEHICLE), skin: int(m.s, SKINS_PER_VEHICLE - 1), commander: int(m.k, COMMANDER_COUNT - 1), alt: int(m.a, MAX_ALT) };
 }

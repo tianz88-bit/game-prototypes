@@ -17,8 +17,8 @@ import type { GameState, Snapshot } from '../view';
 import type { LobbyState } from '../net/client';
 import { SIDE_COL } from './scene3d';
 import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, perkSummary, unlockLevel, unlockName, type CareerStats, type ProgressState } from '../progress';
-import { ALTS_PER_VEHICLE, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, unaimed, weaponOf, type WeaponStats } from '../../sim/tune';
-import { COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
+import { ALTS_PER_VEHICLE, TDM_ALTS, PERKS_PER_VEHICLE, SKINS_PER_VEHICLE, perkDef, unaimed, weaponOf, type WeaponStats } from '../../sim/tune';
+import { COMMANDERS, TDM_COMMANDERS, abilityTimes, loadoutStats, visionRange } from '../../sim/commanders';
 import { shapePath } from './shapes';
 import { fill, hasUi, loadUiArt, nine, onUiArt, sprite, spriteAt, sweep, uiTexture, UI_SPEC, UI_TINT, type UiName } from './uiArt';
 
@@ -564,15 +564,17 @@ export class Hud {
       // The band fades in, the title drops in, and the cards rise in one after another.
       const age = now - this.deadAt, a = easeOut(age / 300);
       if (age < 700) this.busy = true;
+      // TDM is tanks only (owner, 10 Dec 2026): one card.
+      const types = st.mode === 'tdm' ? (['tank'] as VehicleType[]) : VEHICLE_TYPES;
       const cw = Math.min(110, (W - 40) / 4 - 8), ch = small ? 54 : 64;
-      const total = cw * 4 + 8 * 3;
+      const total = cw * types.length + 8 * (types.length - 1);
       const y = H * 0.62;
       c.fillStyle = `rgba(0,0,0,${0.35 * a})`;
       c.fillRect(0, y - 74, W, ch + 132);
       const sy = (1 - a) * -10;
       this.alpha(a);
       if (this.killedBy) this.label(mid, y - 66 + sy, `Destroyed by ${this.killedBy}`, 14, '#ff8f80', 'center');
-      this.label(mid, y - 44 + sy, `Deploying in ${st.me.respawnIn.toFixed(1)}s · pick your vehicle`, 17, '#ffffff', 'center');
+      this.label(mid, y - 44 + sy, `Deploying in ${st.me.respawnIn.toFixed(1)}s${types.length > 1 ? ' · pick your vehicle' : ''}`, 17, '#ffffff', 'center');
       const bw = Math.min(220, W - 60), prog = clamp01(1 - st.me.respawnIn / this.deadTotal);
       if (nine(c, 'respawn-frame', mid - bw / 2, y - 21, bw, 8)) fill(c, 'respawn-fill', mid - bw / 2 + 2, y - 19, bw - 4, 4, prog);
       else {
@@ -581,9 +583,10 @@ export class Hud {
         c.fillStyle = '#ffe14d';
         c.fillRect(mid - bw / 2, y - 18, bw * prog, 3);
       }
-      VEHICLE_TYPES.forEach((t, i) => {
-        const r = { x: mid - total / 2 + i * (cw + 8), y, w: cw, h: ch };
-        const k = (age - 80 - i * 60) / 300;
+      types.forEach((t, j) => {
+        const i = VEHICLE_TYPES.indexOf(t);
+        const r = { x: mid - total / 2 + j * (cw + 8), y, w: cw, h: ch };
+        const k = (age - 80 - j * 60) / 300;
         c.save();
         c.translate(0, (1 - easeBack(k)) * 24);
         this.alpha(clamp01(k * 1.6));
@@ -596,7 +599,7 @@ export class Hud {
       if (lo) {
         const perk = perkDef(st.me.choice, lo.perk)?.name ?? 'No perk';
         const cmd = COMMANDERS[st.me.commander] ?? COMMANDERS[0];
-        const text = `${cmd.name} (${cmd.role}) · ${perk} · ${altName(st.me.choice, lo.alt)} · ${SKIN_NAMES[st.me.choice][lo.skin]} shape`;
+        const text = `${cmd.name} (${cmd.role}) · ${perk} · ${altName(st.me.choice, st.mode === 'tdm' ? st.me.alt : lo.alt)} · ${SKIN_NAMES[st.me.choice][lo.skin]} shape`;
         this.label(mid, y + ch + 8, text, 12, 'rgba(255,255,255,0.85)', 'center');
         const r = { x: mid - 126, y: y + ch + 26, w: 120, h: 26 };
         this.card(r, 'Loadout', '', false, true);
@@ -1067,7 +1070,7 @@ export class Hud {
     if (!L) { this.pageFoot(p); return; }
     // Mode: two cards; only the host's are buttons.
     const half = (p.w - 40) / 2;
-    const modes: [GameMode, string, string][] = [['conquest', 'Conquest', 'Points, infantry, districts'], ['tdm', 'Team Deathmatch', `Vehicles only · ${TUNE.tdm.tickets} tickets`]];
+    const modes: [GameMode, string, string][] = [['conquest', 'Conquest', 'Points, infantry, districts'], ['tdm', 'Team Deathmatch', `Tanks only · ${TUNE.tdm.perSide}v${TUNE.tdm.perSide} · ${TUNE.tdm.tickets} tickets`]];
     modes.forEach(([m, t, sub], i) => {
       const r = { x: p.x + 16 + i * (half + 8), y, w: half, h: 36 };
       this.card(r, t, H < 480 ? '' : sub, L.mode === m, H < 480);
@@ -1275,7 +1278,7 @@ export class Hud {
         ? ['Left thumb: drive (drag anywhere on the left half)', 'Big fire button: tap to shoot the red-outlined target', 'Press and drag the fire button to aim by hand, release to fire', 'Orange button: alternate weapon (tap, or drag to aim)', 'Round button above: your commander\'s ability']
         : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · Esc: menu']],
       ['Conquest', ['Hold capture points A to E; your infantry walk to them.', 'Deaths and lost points drain your tickets.', 'A side at zero tickets loses the round and its district.', 'Your home yard is safe: swap vehicle or loadout there.']],
-      ['Team Deathmatch', ['Private rooms only: the host picks it in the lobby.', `Vehicles only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`]],
+      ['Team Deathmatch', ['Private rooms only: the host picks it in the lobby.', `${TUNE.tdm.perSide}v${TUNE.tdm.perSide}, tanks only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Pick one of three free alternates: AT missile, mines or smoke. Perks and shapes come from your Career; commanders are the four combat ones.', 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`]],
       ['Vehicles', ['Tank: heavy cannon, beats other ground vehicles.', 'APC: fast, shreds infantry, AT missiles vs armour.', 'Heli: flies over walls, rockets wreck tanks.', 'AA: shreds helis, lays mines behind it.', 'Off-role weapons only chip. Shoot buildings to open lanes.']],
       ['Modes', ['Conquest: the district battle above, vs bots.', 'Private room: Conquest or TDM with friends, by a code.', 'Join the War: the persistent war, coming soon.', 'Career: XP unlocks perks, shapes and weapons.']],
     ];
@@ -1397,8 +1400,12 @@ export class Hud {
     const prog = this.progress;
     if (!prog) return;
     const level = levelOf(prog.xp).level;
-    const t = this.loadoutTab;
+    const tdm = st.mode === 'tdm';
+    const t = tdm ? 'tank' : this.loadoutTab;
     const lo = prog.loadouts[t];
+    // TDM (owner, 10 Dec 2026): tank only; the alternate is one of three, all free.
+    const alts = tdm ? TDM_ALTS : Array.from({ length: ALTS_PER_VEHICLE }, (_, i) => i);
+    const altSel = tdm ? prog.tdm.alt : lo.alt;
     const pw = Math.min(420, W - 16);
     const rowH = small ? 30 : 34;
     // Short screens (a landscape phone) lay the perks out two to a row so the panel fits.
@@ -1410,15 +1417,16 @@ export class Hud {
     this.panel = p;
     this.panelBg(p, 0.94);
     this.label(W / 2, p.y + 10, 'Loadout', small ? 18 : 20, '#ffe9a8', 'center');
-    this.label(W / 2, p.y + 34, `Level ${level} · used from your next deploy in that vehicle`, 11, 'rgba(255,255,255,0.65)', 'center');
+    this.label(W / 2, p.y + 34, tdm ? `Level ${level} · Team Deathmatch: tanks only` : `Level ${level} · used from your next deploy in that vehicle`, 11, 'rgba(255,255,255,0.65)', 'center');
 
-    // Vehicle tabs.
+    // Vehicle tabs (TDM: the tank only).
     let y = p.y + 54;
+    const tabs = tdm ? (['tank'] as VehicleType[]) : VEHICLE_TYPES;
     const tw = (p.w - 32 - 3 * 6) / 4;
-    VEHICLE_TYPES.forEach((v, i) => {
-      const r = { x: p.x + 16 + i * (tw + 6), y, w: tw, h: 28 };
+    tabs.forEach((v, j) => {
+      const r = { x: tdm ? p.x + (p.w - tw) / 2 : p.x + 16 + j * (tw + 6), y, w: tw, h: 28 };
       this.card(r, SHORT[v] + (v === st.me.choice ? ' •' : ''), '', v === t, true);
-      this.buttons.push({ r, a: `lo:tab:${i}` });
+      if (!tdm) this.buttons.push({ r, a: `lo:tab:${j}` });
     });
     y += 40;
 
@@ -1438,16 +1446,16 @@ export class Hud {
     y += 8;
 
     // Alternate weapon: the standard one or the sidegrade (owner, 6 Dec 2026).
-    this.label(p.x + 16, y, 'Alternate weapon (sidegrade)', 11, 'rgba(255,255,255,0.7)', 'left');
+    this.label(p.x + 16, y, tdm ? 'Alternate weapon (all free in TDM)' : 'Alternate weapon (sidegrade)', 11, 'rgba(255,255,255,0.7)', 'left');
     y += 16;
-    const aw = (p.w - 32 - (ALTS_PER_VEHICLE - 1) * 6) / ALTS_PER_VEHICLE;
-    for (let i = 0; i < ALTS_PER_VEHICLE; i++) {
-      const need = unlockLevel(t, 'alt', i);
+    const aw = (p.w - 32 - (alts.length - 1) * 6) / alts.length;
+    alts.forEach((i, j) => {
+      const need = tdm ? 1 : unlockLevel(t, 'alt', i);
       const locked = need > level;
-      const r = { x: p.x + 16 + i * (aw + 6), y, w: aw, h: rowH + 8 };
-      this.option(r, altName(t, i), locked ? `Unlocks at level ${need}` : ALT_BLURB[altKey(t, i)] ?? '', i === lo.alt, locked, small, true);
+      const r = { x: p.x + 16 + j * (aw + 6), y, w: aw, h: rowH + 8 };
+      this.option(r, altName(t, i), locked ? `Unlocks at level ${need}` : ALT_BLURB[altKey(t, i)] ?? '', i === altSel, locked, small, true);
       this.buttons.push({ r, a: `lo:alt:${i}` });
-    }
+    });
     y += rowH + 20;
 
     // Shape skin (team colour stays).
@@ -1497,7 +1505,7 @@ export class Hud {
       if (detail) {
         c.font = '500 10px system-ui, sans-serif';
         c.fillStyle = sub;
-        c.fillText(detail, r.x + r.w / 2, r.y + r.h * 0.72);
+        c.fillText(detail, r.x + r.w / 2, r.y + r.h * 0.72, r.w - 8);
       }
     } else {
       c.textAlign = 'left';
@@ -1625,17 +1633,22 @@ export class Hud {
   /** Commander pick (menu row, C, or the death screen): 8 cards, free pick, from your next deploy. */
   private drawCommanders(st: GameState, small: boolean) {
     const c = this.ctx, W = this.w, H = this.h;
+    // TDM (owner, 10 Dec 2026): only the commanders that matter tank against tank.
+    const tdm = st.mode === 'tdm';
+    const list = tdm ? TDM_COMMANDERS : COMMANDERS.map((_, i) => i);
+    const rows = Math.ceil(list.length / 2);
     const pw = Math.min(480, W - 16);
     const cw = (pw - 32 - 8) / 2, ch = small ? 54 : 60;
-    const ph = 64 + 4 * (ch + 6) + 34 + 46;
+    const ph = 64 + rows * (ch + 6) + 34 + 46;
     const p = { x: (W - pw) / 2, y: Math.max(4, (H - ph) / 2), w: pw, h: ph };
     this.panel = p;
     this.panelBg(p, 0.94);
     this.label(W / 2, p.y + 10, 'Commander', small ? 18 : 20, '#ffe9a8', 'center');
-    this.label(W / 2, p.y + 34, 'Free pick · any vehicle · from your next deploy', 11, 'rgba(255,255,255,0.65)', 'center');
+    this.label(W / 2, p.y + 34, tdm ? 'Team Deathmatch: combat commanders · from your next deploy' : 'Free pick · any vehicle · from your next deploy', 11, 'rgba(255,255,255,0.65)', 'center');
     const sel = st.me.commander;
-    COMMANDERS.forEach((d, i) => {
-      const r = { x: p.x + 16 + (i % 2) * (cw + 8), y: p.y + 56 + Math.floor(i / 2) * (ch + 6), w: cw, h: ch };
+    list.forEach((i, j) => {
+      const d = COMMANDERS[i];
+      const r = { x: p.x + 16 + (j % 2) * (cw + 8), y: p.y + 56 + Math.floor(j / 2) * (ch + 6), w: cw, h: ch };
       const on = i === sel, hot = !on && this.isHover(r);
       const art = nine(c, on ? 'loadout-selected' : 'loadout-normal', r.x, r.y, r.w, r.h);
       if (!art) {
@@ -1654,7 +1667,7 @@ export class Hud {
       this.buttons.push({ r, a: `cmd:${i}` });
     });
     const d = COMMANDERS[sel] ?? COMMANDERS[0];
-    const ty = p.y + 56 + 4 * (ch + 6) + 4;
+    const ty = p.y + 56 + rows * (ch + 6) + 4;
     this.fitText(`${d.active}: ${d.activeText} (${abilityTimes(sel).cooldown}s cooldown)`, p.x + 16, ty, p.w - 32, 11, 500, '#9fe8ff', 'center');
     const r = { x: p.x + 16, y: ty + 24, w: p.w - 32, h: 34 };
     this.card(r, 'Done', '', true);
@@ -2036,15 +2049,17 @@ export class Hud {
   /** The in-yard bar above the health bar: a vehicle chip each, then Loadout and Commander. */
   private yardRow(st: GameState, touch: boolean, small: boolean, bottom: number) {
     const W = this.w, mid = W / 2;
+    const types = st.mode === 'tdm' ? (['tank'] as VehicleType[]) : VEHICLE_TYPES;
     const ch = small ? 28 : 30, cw = small ? 52 : 70, bw = small ? 74 : 92, gap = 4;
-    const total = 4 * cw + 3 * gap + 10 + 2 * bw + gap;
+    const total = types.length * cw + (types.length - 1) * gap + 10 + 2 * bw + gap;
     const twoRows = total > W - (touch ? 24 : 460);
     const y1 = bottom - ch, y0 = twoRows ? y1 - ch - gap : y1;
-    const chipsW = 4 * cw + 3 * gap, btnW = 2 * bw + gap;
+    const chipsW = types.length * cw + (types.length - 1) * gap, btnW = 2 * bw + gap;
     let x = twoRows ? mid - chipsW / 2 : mid - total / 2;
-    this.label(mid, y0 - 18, 'Home yard: safe · pick a vehicle to swap', 12, '#A6F03A', 'center');
-    VEHICLE_TYPES.forEach((t, i) => {
-      const r = { x: x + i * (cw + gap), y: y0, w: cw, h: ch };
+    this.label(mid, y0 - 18, types.length > 1 ? 'Home yard: safe · pick a vehicle to swap' : 'Home yard: safe · change your loadout here', 12, '#A6F03A', 'center');
+    types.forEach((t, j) => {
+      const i = VEHICLE_TYPES.indexOf(t);
+      const r = { x: x + j * (cw + gap), y: y0, w: cw, h: ch };
       const short = `${touch ? '' : `${i + 1} `}${SHORT_NAME[t]}`;
       this.card(r, short, '', t === st.me.choice, true, `class-${t}`);
       this.buttons.push({ r, a: `choose:${i}` });

@@ -31,6 +31,9 @@ export const COMMANDERS: CommanderDef[] = [
 ];
 
 export const commanderKey = (i: number): CommanderKey => COMMANDER_KEYS[i] ?? 'blitz';
+/** Commanders allowed in Team Deathmatch, by index: the ones that matter tank against tank
+ *  (owner, 10 Dec 2026: Blitz, Wrench, Rush, Ghost; no air, building or capture specialists). */
+export const TDM_COMMANDERS = (['blitz', 'wrench', 'rush', 'ghost'] as CommanderKey[]).map((k) => COMMANDER_KEYS.indexOf(k));
 
 /** Cooldown and active duration (s) of a commander's ability (0 duration = instant). */
 export function abilityTimes(cmd: number): { cooldown: number; duration: number } {
