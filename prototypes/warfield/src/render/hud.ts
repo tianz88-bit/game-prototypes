@@ -150,6 +150,8 @@ export class Hud {
   pageAt = 0;
   /** A game server is configured (private rooms possible). */
   online = false;
+  /** The tutorial's current step, drawn as a card at the top (null outside the tutorial). */
+  tutorial: { step: number; total: number; title: string; text: string; done: boolean } | null = null;
   /** The "Fill empty seats with bots" box on the create-room page. */
   roomBots = true;
   /** Letters typed so far for joining a room. */
@@ -392,7 +394,7 @@ export class Hud {
     if (landing) this.drawGpuLayer(null, null); else this.drawGpuLayer(st, snap);
     // Redraw the canvas only when due (see IDLE_HZ).
     const kind = this.startOpen ? `s${this.startPage}${this.pageAt}` : this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
-    const phase = st ? `${st.phase}:${st.me.vehicle}:${kind}` : '';
+    const phase = st ? `${st.phase}:${st.me.vehicle}:${kind}:${this.tutorial ? this.tutorial.step + this.tutorial.text : ''}` : '';
     const ptr = pointer ? `${Math.round(pointer.x)},${Math.round(pointer.y)}` : '';
     const hoverMatters = !!kind || (!!st && !st.me.vehicle);
     if (phase !== this.lastPhase || (hoverMatters && ptr !== this.lastPointer)) this.dirty = true;
@@ -718,6 +720,7 @@ export class Hud {
         }
       }
     }
+    if (this.tutorial && st) this.drawTutorial(this.tutorial, small);
     this.drawOverlay(st, touch, small);
     this.drawPress(now);
     // New map: fade in from dark (covers the map swap at a round change).
@@ -1074,6 +1077,7 @@ export class Hud {
       { a: 'start:war', t: 'Join the War', s: 'The persistent war · coming soon', off: true },
       { a: 'start:solo', t: 'Conquest', s: `vs bots · ${DISTRICTS[a]} vs ${DISTRICTS[b]}`, primary: true },
       { a: 'start:multi', t: 'Private room', s: this.online ? 'Play with friends by room code' : 'Needs the game server', off: !this.online },
+      { a: 'start:tutorial', t: 'Tutorial', s: 'Learn the controls on a practice ground' },
       { a: 'page:campaign', t: 'Campaign', s: `Campaign ${st.campaign.number} · the district war` },
       { a: 'page:career', t: 'Career', s: `Level ${lv} · XP, stats and unlocks` },
       { a: 'page:howto', t: 'How to play', s: 'Controls, rules and vehicles' },
@@ -1229,6 +1233,52 @@ export class Hud {
       this.label(W / 2, by + 7, `Page ${this.pageAt + 1} of ${pagesList.length}`, 11, 'rgba(255,255,255,0.7)', 'center');
     }
     this.pageFoot(p);
+  }
+
+  /** The tutorial step card, top centre under the scores; the finished tutorial gets its own panel. */
+  private drawTutorial(t: { step: number; total: number; title: string; text: string; done: boolean }, small: boolean) {
+    const c = this.ctx, W = this.w, H = this.h;
+    if (t.done) {
+      if (this.menuOpen || this.startOpen) return;
+      const pw = Math.min(340, W - 24), ph = 150;
+      const p = { x: (W - pw) / 2, y: Math.max(8, H * 0.3 - ph / 2), w: pw, h: ph };
+      this.panel = p;
+      this.panelBg(p, 0.94);
+      this.label(W / 2, p.y + 14, t.title, small ? 18 : 20, '#ffe9a8', 'center');
+      this.fitText(t.text, p.x + 16, p.y + 46, p.w - 32, 12, 500, '#ffffff', 'center');
+      const half = (p.w - 40) / 2, y = p.y + p.h - 52;
+      const r1 = { x: p.x + 16, y, w: half, h: 38 }, r2 = { x: p.x + 24 + half, y, w: half, h: 38 };
+      this.card(r1, 'Main menu', '', false); this.buttons.push({ r: r1, a: 'tut:menu' });
+      this.card(r2, 'Play Conquest', '', true); this.buttons.push({ r: r2, a: 'start:solo' });
+      return;
+    }
+    const pw = Math.min(380, W - 24), x = (W - pw) / 2, y = small ? 116 : 66, h = 58;
+    c.fillStyle = 'rgba(14,18,24,0.86)';
+    c.fillRect(x, y, pw, h);
+    c.strokeStyle = 'rgba(255,225,77,0.8)'; c.lineWidth = 1.5;
+    c.strokeRect(x + 0.5, y + 0.5, pw - 1, h - 1);
+    // Step progress along the top edge.
+    c.fillStyle = '#ffe14d';
+    c.fillRect(x, y, pw * ((t.step - 1) / t.total), 3);
+    this.label(x + 10, y + 7, `${t.step}/${t.total} · ${t.title}`, 13, '#ffe14d', 'left');
+    this.wrapText(t.text, x + 10, y + 25, pw - 20 - 50, 11, 15, '#ffffff');
+    const sk = { x: x + pw - 52, y: y + 6, w: 44, h: 22 };
+    this.card(sk, 'Skip', '', false, true);
+    this.buttons.push({ r: sk, a: 'tut:skip' });
+  }
+
+  /** Text wrapped to `w` over at most two lines. */
+  private wrapText(text: string, x: number, y: number, w: number, size: number, lh: number, color: string) {
+    const c = this.ctx;
+    c.font = `500 ${size}px system-ui, sans-serif`;
+    const words = text.split(' '), lines: string[] = [];
+    let cur = '';
+    for (const wd of words) {
+      const t = cur ? `${cur} ${wd}` : wd;
+      if (c.measureText(t).width > w && cur) { lines.push(cur); cur = wd; } else cur = t;
+    }
+    if (cur) lines.push(cur);
+    lines.slice(0, 2).forEach((l, i) => this.fitText(l, x, y + i * lh, w, size, 500, color, 'left'));
   }
 
   /** Level and XP to the next level, under the campaign tally. */

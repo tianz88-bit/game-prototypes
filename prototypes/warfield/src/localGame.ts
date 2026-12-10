@@ -18,18 +18,34 @@ export class LocalGame implements GameSource {
   /** True while the landing menu is up: the war holds still behind it (owner, 10 Dec 2026). */
   paused = false;
 
-  constructor(seed: number, choice: Loadout, campaign: Campaign, onCampaign: (c: Campaign) => void) {
+  /** The tutorial's practice ground: no bots, no infantry waves, and a round that never ends. */
+  readonly tutorial: boolean;
+
+  constructor(seed: number, choice: Loadout, campaign: Campaign, onCampaign: (c: Campaign) => void, opts: { tutorial?: boolean } = {}) {
+    this.tutorial = !!opts.tutorial;
     this.world = new World(seed, campaign, TUNE.net.offlineTickHz);
     this.world.onCampaign = onCampaign;
+    if (this.tutorial) {
+      this.world.botsOn = false;
+      this.world.wavesOn = false;
+      this.world.tickets = { 1: 9999, 2: 9999 };
+    }
     this.world.fillBots();
     // The war is already happening when the player arrives.
-    this.world.warmUp(TUNE.round.warmupSeconds);
-    const p = this.world.addPlayer('You', false);
+    if (!this.tutorial) this.world.warmUp(TUNE.round.warmupSeconds);
+    const p = this.world.addPlayer('You', false, this.tutorial ? 1 : undefined);
     p.choice = choice.type; p.perk = choice.perk; p.skin = choice.skin; p.commander = choice.commander; p.alt = choice.alt;
     this.playerId = p.id;
     this.reset = buildingState(this.world);
     this.buf.push(this.snapshot(0));
   }
+
+  /** Tutorial: a still enemy vehicle to shoot at; returns its player id. */
+  addTarget(type: Loadout['type'], x: number, y: number, heading: number, hp: number): number {
+    return this.world.addDummy(type, 2, x, y, heading, hp);
+  }
+
+  removeTarget(player: number) { this.world.removePlayer(player); }
 
   /** Debug panel: destroy your own vehicle (to check the death and redeploy flow). */
   selfDestruct() {

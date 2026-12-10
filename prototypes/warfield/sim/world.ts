@@ -126,6 +126,8 @@ export interface Player {
   name: string;
   side: Side;
   bot: boolean;
+  /** A tutorial practice target: stands still and never respawns. */
+  dummy?: boolean;
   vehicle: number;
   choice: VehicleType;
   /** Loadout for the chosen vehicle: perk (0 none, 1..3), shape skin (0..2) and alternate
@@ -307,6 +309,19 @@ export class World {
 
   /** False for a humans-only multiplayer room: no bots drive, and empty seats stay empty. */
   botsOn = true;
+  /** False in the tutorial: no infantry waves. */
+  wavesOn = true;
+
+  /** Tutorial: a still, unmanned enemy vehicle of `type` at (x, y) with `hp`. Returns its player id. */
+  addDummy(type: VehicleType, side: Side, x: number, y: number, heading: number, hp: number): number {
+    const p = this.addPlayer('Target', false, side);
+    p.dummy = true;
+    p.choice = type;
+    const v = this.newVehicle(p, x, y, heading);
+    v.hp = Math.min(v.maxHp, hp);
+    this.collideStatic(v, v.st.radius, true);
+    return p.id;
+  }
 
   /** Keep each side at TUNE.bots.vehiclesPerSide drivers: bots fill empty seats (unless bots are off). */
   fillBots() {
@@ -420,7 +435,7 @@ export class World {
 
   private spawnPlayers() {
     for (const p of this.players.values()) {
-      if (p.vehicle || this.tick < p.respawnAt) continue;
+      if (p.vehicle || this.tick < p.respawnAt || p.dummy) continue;
       if (p.bot) {
         p.choice = pickVehicle(this, p.side);
         // Bots run varied loadouts too, so the battlefield shows every perk and shape.
@@ -486,6 +501,7 @@ export class World {
   }
 
   private spawnWaves() {
+    if (!this.wavesOn) return;
     const c = TUNE.creeps;
     for (const s of [1, 2] as Side[]) {
       if (--this.waveIn[s] > 0) continue;
