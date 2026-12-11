@@ -12,7 +12,7 @@ import { DISTRICTS, TERRITORIES, owner } from '../../sim/campaign';
 import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/tune';
 import type { GameMode, WorldEvent } from '../../sim/world';
 import { VERSION_STAMP } from '../version.generated';
-import { STICK_R, sticks } from '../input/intents';
+import { STICK_R, aimR, sticks } from '../input/intents';
 import type { GameState, Snapshot } from '../view';
 import type { LobbyState } from '../net/client';
 import { SIDE_COL } from './scene3d';
@@ -1801,14 +1801,15 @@ export class Hud {
       ring.visible = knob.visible = !!s;
       if (!s) return;
       ring.matrixAutoUpdate = knob.matrixAutoUpdate = false;
-      ring.matrix.copy(put(s.ox, s.oy, STICK_R, STICK_R)); // unit-radius geometry: scale = radius
+      const R = i === 0 ? STICK_R : aimR();
+      ring.matrix.copy(put(s.ox, s.oy, R, R)); // unit-radius geometry: scale = radius
       // Aim sticks stay put, so their knob stops at the rim while the thumb goes further.
       let kx = s.x, ky = s.y;
       const d = Math.hypot(kx - s.ox, ky - s.oy);
-      if (i > 0 && d > STICK_R) { kx = s.ox + ((kx - s.ox) / d) * STICK_R; ky = s.oy + ((ky - s.oy) / d) * STICK_R; }
+      if (i > 0 && d > R) { kx = s.ox + ((kx - s.ox) / d) * R; ky = s.oy + ((ky - s.oy) / d) * R; }
       knob.matrix.copy(put(kx, ky, 20, 20));
       if (i === 0) return;
-      const dz = this.deadParts[i - 1], r = STICK_R * TUNE.aim.deadZone;
+      const dz = this.deadParts[i - 1], r = R * TUNE.aim.deadZone;
       dz.matrixAutoUpdate = false;
       dz.matrix.copy(put(s.ox, s.oy, r, r));
       (dz.material as THREE.MeshBasicMaterial).color.set(s.far && d <= r ? '#ff5a5a' : '#ffffff');
@@ -2188,8 +2189,9 @@ function rearTexture(): THREE.Texture {
  *  to the left with its own drag room, and the commander ability small on the right edge above. */
 function touchPads(W: number, H: number, small: boolean) {
   const fireR = small ? 38 : 44, altR = small ? 28 : 32, abR = small ? 24 : 28;
-  // A drag reaches STICK_R from the button's centre; keep that plus a thumb's margin on screen.
-  const reach = STICK_R + 16;
+  // A drag reaches aimR() from the button's centre; keep that plus a wide thumb margin on screen
+  // (owner, 11 Dec 2026: the edge of a phone is no place to aim from).
+  const reach = aimR() + (small ? 66 : 74);
   const fireX = W - Math.max(fireR + 18, reach), fireY = H - Math.max(fireR + (small ? 96 : 104), reach + 40);
   const a = (215 * Math.PI) / 180, d = fireR + altR + (small ? 30 : 40);
   const altX = fireX + Math.cos(a) * d, altY = fireY + Math.sin(a) * d;

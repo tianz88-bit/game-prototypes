@@ -274,11 +274,13 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const cdp = await ctx.newCDPSession(page);
   // `timestamp` (s) sets the event time: this headless browser can take a second between two
   // events, so a quick tap gives its own times rather than reading as a long hold.
-  // Touch pads on small screens (hud.ts touchPads): fire radius 38 at (W - 56, H - 134); the
-  // alternate weapon at 196 degrees and the commander ability at 258 degrees around it.
-  const fireX = W - 56, fireY = H - 134;
-  const pad = (r, deg, gap) => [fireX + Math.cos(deg * Math.PI / 180) * (38 + r + gap), fireY + Math.sin(deg * Math.PI / 180) * (38 + r + gap)];
-  const [altX, altY] = pad(28, 196, 16), [abX, abY] = pad(26, 258, 22);
+  // Touch pads on small screens (hud.ts touchPads, MOBA arc, owner 10-11 Dec 2026): fire radius 38,
+  // centre pulled in so a full aim drag (tune aim.stickPx) plus a 66 px margin fits; the alternate
+  // weapon (radius 28) at 215 degrees, 30 px out; the commander ability (radius 24) on the right edge above.
+  const reach = 44 + 66;
+  const fireX = W - Math.max(38 + 18, reach), fireY = H - Math.max(38 + 96, reach + 40);
+  const d = 38 + 28 + 30, altX = fireX + Math.cos(215 * Math.PI / 180) * d, altY = fireY + Math.sin(215 * Math.PI / 180) * d;
+  const abX = W - 24 - 12, abY = fireY - 38 - 24 - 34;
   const touch = (type, pts, timestamp) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })), ...(timestamp ? { timestamp } : {}) });
 
   await check('phone defaults to low graphics', async () => {
