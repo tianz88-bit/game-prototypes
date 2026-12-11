@@ -1,4 +1,12 @@
 ## Current milestone
+Latest (11 Dec 2026, owner: "It's still too near the edge, how to aim right"; picked "Both"):
+more room to aim right on phones. Client only.
+- The fire button moves further in: its centre is now about 110 px from the right edge on a
+  phone (was 78); the alternate and commander buttons move with it.
+- Aim sticks (fire and alternate) are shorter than the move stick: a full aim takes 44 px of drag
+  (new `aim.stickPx` in tune.json, on the debug panel); the move stick stays 56 px. A hard-right
+  aim now ends about 66 px from the edge (was 22).
+
 Latest (10 Dec 2026, owner: "Move the big attack button to a more centralised place so people can
 drag and shoot. Also give space to secondary aim button space. Then the commander button on the
 side. Reference from MOBAs"; owner picked the MOBA arc layout): phone action buttons re-laid.

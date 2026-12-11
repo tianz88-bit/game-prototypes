@@ -67,6 +67,10 @@ let mouseAlt = false;
 let keyAlt = false;
 /** Stick radius in CSS px. */
 export const STICK_R = 56;
+/** Aim stick radius in CSS px (TUNE.aim.stickPx): a full aim takes less drag than a full drive, so
+ *  the fire button's drag stays clear of the screen edge (owner, 11 Dec 2026). */
+export const aimR = () => TUNE.aim.stickPx;
+export const stickR = (which: 'move' | 'aim' | 'alt') => (which === 'move' ? STICK_R : aimR());
 
 function updateKeyMove() {
   if (sticks.move) return;
@@ -164,7 +168,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       const d = Math.hypot(dx, dy);
       // The move stick's base follows a finger dragged past the rim; aim sticks stay put.
       if (which === 'move' && d > STICK_R) { s.ox = s.x - (dx / d) * STICK_R; s.oy = s.y - (dy / d) * STICK_R; dx = s.x - s.ox; dy = s.y - s.oy; }
-      const m = Math.min(1, d / STICK_R);
+      const m = Math.min(1, d / stickR(which));
       const len = Math.hypot(dx, dy) || 1;
       if (which === 'move') { intents.move = m < 0.15 ? { x: 0, y: 0 } : { x: (dx / len) * m, y: (dy / len) * m }; continue; }
       if (m > dead()) s.far = true;
@@ -184,7 +188,7 @@ export function bindDevices(el: HTMLElement, hitTest: (x: number, y: number) => 
       // Released outside the dead zone: fire where it aims. A quick tap that never left the centre:
       // fire at the nearest target. Any other release in the centre, or a cancelled gesture: no shot.
       if (e.type === 'pointerup') {
-        const inside = Math.hypot(st.x - st.ox, st.y - st.oy) <= STICK_R * dead();
+        const inside = Math.hypot(st.x - st.ox, st.y - st.oy) <= aimR() * dead();
         if (!inside) actionQueue.push(`fire:${slot}`);
         // Any press that never left the centre is a tap, however long it was held (owner, 9 Dec
         // 2026: Mobile Legends style, a tap always shoots).
