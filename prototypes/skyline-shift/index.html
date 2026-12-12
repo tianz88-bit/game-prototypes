@@ -4,7 +4,7 @@
 <title>Skyline Shift • Triple courier run</title>
 <link rel="icon" href="data:,">
 <style>
-*{margin:0}body{overflow:hidden;background:radial-gradient(ellipse at center,#23234c,#08091b 80%);height:100dvh;display:grid;place-items:center}
-main{width:100%;height:100%;display:grid;place-items:center;min-height:0;min-width:0}
-canvas{touch-action:none;display:block}
+*{margin:0;box-sizing:border-box}body{overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:radial-gradient(ellipse at center,#23234c,#08091b 80%);height:100vh;height:100dvh;display:grid;place-items:center}
+main{width:100%;height:100%;display:flex;justify-content:center;align-items:center;overflow:hidden;min-height:0;min-width:0}
+canvas{flex:none;touch-action:none;display:block}
 </style></head><body><main id="arcade" aria-label="Skyline Shift. Tap each track or press A, S, D to jump. P pauses."></main><script type="module" src="./src/main.ts"></script></body></html>

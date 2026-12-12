@@ -1,17 +1,17 @@
 ## Current milestone
-First playable for GitHub Pages.
+Responsive mobile layout for the three-route game.
 
 ## What was implemented
-Three simultaneous routes, independent jumps, two obstacle types, shared lives, escalating stages, Rush, pause, replay and device-local best. Hub entry and automatic deployment stamp included.
+Portrait thumb buttons, full-lane taps, landscape side panel and dynamic viewport sizing with safe-area padding. Orientation changes retain the active run.
 
 ## Key technical decisions
-Phaser canvas with procedural city layers, time-based contact windows for consistent reactions across screen sizes and a shared intent layer. Typecheck and production build passed. Chrome Playwright desktop and emulated phone screenshots inspected with no boot errors. Fifteen 90-second simulations verified clean runs through later stages.
+Keep the original jump physics and timing. Derive canvas resolution, lane geometry and pointer mapping from the available space. Typecheck and production build passed. Playwright tested touch at phone and tablet sizes from 320×568 to 768×1024 including mid-run rotation, pause and resume. Screenshots inspected and no game console errors observed.
 
 ## Open questions
-Is the initial pace comfortable for a first-time player?
+None for this change.
 
 ## Known issues
-Physical phone performance remains untested. This build is silent.
+Physical phone performance and device cutouts remain untested.
 
 ## Next proposed step
-Playtest the transition to drones on a phone.
+Check thumb reach and lane readability during play on a physical phone.
