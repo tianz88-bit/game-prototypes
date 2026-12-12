@@ -1,0 +1,7 @@
+{
+  "power": 3, "chainPower": 8, "health": 15,
+  "enemyHealth": 24, "waveGrowth": 10, "damage": 3,
+  "heal": 9, "potions": 2, "price": 12, "reward": 18,
+  "experience": 5, "levelAt": 10, "gearPower": 1,
+  "gearChain": 4, "armor": 1, "pulse": 3, "effectMs": 630
+}
