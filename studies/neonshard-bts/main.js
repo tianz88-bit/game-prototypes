@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {navigate} from './controls.js'
+import {cast,idleSprite} from './cast.js'
 import {street} from './street.js'
 
 async function boot(){
@@ -204,18 +205,11 @@ for(const [list,mat] of [[blocks,new T.MeshLambertMaterial({vertexColors:true})]
   mesh(mergeGeometries(list),mat,0,0,0)
   list.length=0
 }
-// The Summer costume paintings, scaled with footwear and hair included.
-const cast=[
-  ['Gemma',-1.27,6.68,1.71],['G.P. Tee',2.32,-7.2,1.74],
-  ['Claudia',-2.51,-6.08,1.83],['D. Seeker',2.12,.68,1.34],
-  ['Myuse',-1.22,-11.55,1.76],['Roxxy',-2.75,5.32,1.56],
-  ['Kimi',1.43,-2.01,2.03],['Cid',1.44,6.14,1.76],['Ginni',-1.64,-2.05,1.73]
-]
-cast.forEach(([name,x,z,h],i)=>{
-  const tex=textures[i], w=h*tex.image.width/tex.image.height
-  const person=plane(tex,x,h/2+.003,z,w,h,0,0xf6e8ff,{alphaTest:.54})
-  person.name=name
-  people.push(person);shadow(x,z,Math.max(1.6,w*1.65),1.12)
+cast.forEach(([,x,z],i)=>{
+  const person=idleSprite(i,textures[i])
+  scene.add(person)
+  people.push(person)
+  shadow(x,z,i===6?2.02:1.54,.92)
 })
 const rainGeometry=new T.BufferGeometry()
 const drops=new Float32Array(680*6)
@@ -239,7 +233,7 @@ let last=performance.now(),time=0
 renderer.setAnimationLoop(now=>{
   const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now;time+=dt
   step(dt)
-  for(const p of people)p.rotation.y=Math.atan2(camera.position.x-p.position.x,camera.position.z-p.position.z)
+  for(const p of people)p.userData.tick(time,camera)
   for(let i=1;i<drops.length;i+=6){
     const dy=drops[i]<0?9:-dt*5.8
     drops[i]+=dy;drops[i+3]+=dy
