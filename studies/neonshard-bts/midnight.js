@@ -67,7 +67,8 @@ export function midnight(camera,people){
   const forward=new Vector3(),delta=new Vector3(),saved=camera.position.clone()
   let index=0,elapsed=0,paused=false,shown=-1,hold=0,near=-1,dwell=0,first=true
   function mode(value){
-    body.dataset.mode=value
+    if(value)body.dataset.mode=value
+    else delete body.dataset.mode
     window.dispatchEvent(new Event('suspend-walk'))
     caption.hidden=true;sound.stop();near=shown=-1;hold=dwell=0
   }
