@@ -1,12 +1,15 @@
 # Tidebound
 
 ## Design direction
-Build a mobile browser tactics prototype with replaceable original art. The owner's confirmed rule is tic-tac-toe combat. A line of attacks causes one chain attack. Publish through the games hub.
+A mobile turn-based tactics experiment with two 3×3 boards. The design goal is to plan a party round and form a tic-tac-toe attack line. Use replaceable portraits. Publish through the games hub.
 
-## First playable assumptions
-The crew shares a 3×3 attack board. A tap strikes the wave enemy and leaves a mark. A completed row, column or diagonal adds one bonus strike and clears that line. At a crossing, resolve one line in row, column, diagonal priority. Marks persist across crew turns. The warned column doubles incoming damage. A finishing blow prevents retaliation.
+## Combat
+Enemies commit first. Show locked hits and possible areas. Assign each standing hero one order. A hero can attack a tile in range, move to free ground on the crew board, or guard in place. Players can revise orders until Engage.
 
-Three selectable heroes rotate between strikes. Heal the selected hero with potions. Win three waves, earning party XP and gold, buying potions and choosing passive equipment between waves. Save the run locally. These balance values, encounters, art, names and progression are provisional.
+Resolve movement, guards, crew attacks and surviving enemy attacks in that order. Three targets in a row, column or diagonal in one plan form a chain. A guard on that line cancels the chain. Each affected hit receives its attacker’s multiplier once. A defeated attacker cannot contribute to retaliation. Clear orders at round end. Spend a supply for an unfinished round.
+
+## Prototype decisions
+Reef, Gale and Ember have distinct reaches and strengths. The expedition lasts three waves. The first wave opens with a predictable enemy line. Later waves introduce enemies with shared HP across several tiles, armor and hollow spaces. Potions, boosts, supplies, revivals, relics and party XP support combat. Save the run locally. Encounter layouts, names, balance and equipment are provisional.
 
 ## Out of scope
-Story, final art and audio, multiplayer, accounts, and a full inventory economy.
+Story, final art and audio, multiplayer, accounts and a full inventory economy.
