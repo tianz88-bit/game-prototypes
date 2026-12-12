@@ -20,13 +20,14 @@ function canvasTexture(scene: Phaser.Scene, key: string, w: number, h: number): 
 export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuRect, chassis: number, palette: number, fighterSize: number, crane3d = false): (time: number) => void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Light pool sits on the pad, a little toward the lamp; the source is off the top-left corner.
-  const pool = { x: hero.x - hero.h * .12, y: hero.y - hero.h * .08, r: hero.h * .95 };
+  // Radii never go below 1: a degenerate layout must not throw from createRadialGradient.
+  const pool = { x: hero.x - hero.h * .12, y: hero.y - hero.h * .08, r: Math.max(1, hero.h * .95) };
   const lamp = { x: hero.x - Math.max(w, h) * .55, y: -h * .25 };
 
   // 1. Multiply pass: white over the pool, falling to deep navy at the screen edges.
   const shade = canvasTexture(scene, SHADE_KEY, w, h), sc = shade.getContext();
   sc.fillStyle = NAVY; sc.fillRect(0, 0, w, h);
-  const far = Math.hypot(Math.max(pool.x, w - pool.x), Math.max(pool.y, h - pool.y));
+  const far = Math.max(pool.r * .35 + 1, Math.hypot(Math.max(pool.x, w - pool.x), Math.max(pool.y, h - pool.y)));
   const fall = sc.createRadialGradient(pool.x, pool.y, pool.r * .35, pool.x, pool.y, far);
   fall.addColorStop(0, '#ffffff'); fall.addColorStop(.28, '#c9cde0'); fall.addColorStop(.62, '#5d6690'); fall.addColorStop(1, NAVY);
   sc.fillStyle = fall; sc.fillRect(0, 0, w, h);

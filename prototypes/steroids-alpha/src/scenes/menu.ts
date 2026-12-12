@@ -192,6 +192,8 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private layout():void{
+    // Zero-size frame at boot: lay out on the next real resize (the 'dpr' event) instead.
+    {const {w,h}=logicalSize();if(w<16||h<16)return;}
     this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
@@ -364,6 +366,8 @@ export class MenuScene extends Phaser.Scene {
 
   update(time: number): void {
     intents.consume('shop');intents.consume('board');
+    // Nothing laid out yet (or a layout was interrupted): never touch destroyed text objects.
+    if(!this.nameText?.active){intents.drainTaps();return;}
     if(menuScreenLeaving(this)){intents.drainTaps();return;}
     if(!this.utility&&!this.mapOpen){this.updateHangar(time);this.updateLight(time);}
     if(this.landingPress){
