@@ -1,4 +1,18 @@
 ## Current milestone
+Latest (12 Dec 2026, owner: "Do 2,4,5", round 4 of the suggested improvements): online
+smoothness. Shared sim (server and client); no protocol change.
+- Other players' vehicles no longer move in uneven steps: the server applies a human's queued
+  movement commands one a tick, so a burst that arrives together is spread out (a small jitter
+  buffer); it applies two or three a tick only when a player is more than 2 commands behind, so a
+  backlog still drains and nothing is dropped. Own-vehicle prediction is unchanged (it replays from
+  the ack, which may now arrive a tick later).
+- Lag compensation no longer hits a target that has reached cover since the shooter saw it: a
+  rewound shot that would have to pass a standing building to reach where the target is now
+  misses. In the open, shots still land where the shooter saw the target.
+- Tests (sim): bunched commands move the vehicle every tick with even steps and the backlog
+  drains; a rewound shot hits a target that moved into the open but misses one that moved behind a
+  building (checked to fail without the fix).
+
 Latest (12 Dec 2026, owner: the UI following your unit "is always lagging behind, the UI position
 updates are not smooth"): fixed. Client only.
 - Cause: the ammo pips under your health bar copied the bar's position, and the lock-on bracket
@@ -1486,10 +1500,6 @@ Brief history kept from the owner's notes:
   The full-screen HUD canvas (780x1688 at 2x) is re-uploaded up to 30 times a second while
   anything on it animates (fights, low health). Which of these limits real phones is not measured
   yet: needs the ?debug=1 perf numbers from the owner's phone.
-- Other players see an online human vehicle move in small uneven steps when its commands arrive
-  bunched (several applied in one tick); the 110 ms interpolation hides most of it.
-- Lag compensation favours the shooter: a target that has just driven behind cover can still be
-  hit for about 0.1 s.
 - Measured in a slow headless browser with 300 ms added each way: own vehicle moves on screen after
   about 0.24 s with prediction against about 2.8 s without (both inflated by the test browser's
   ~10 fps). Not yet felt on a real phone over a real connection.

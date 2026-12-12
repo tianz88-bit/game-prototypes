@@ -374,6 +374,63 @@ test('online commands: each moves once, in order, and a client replay lands exac
   assert.ok(Math.abs(snap.me.own.x - v.x) < 1e-3 && Math.abs(snap.me.own.speed - v.speed) < 1e-4);
 });
 
+test('online commands: a burst is spread one a tick, so others see even movement (owner, 12 Dec 2026)', () => {
+  const { w, add } = arena();
+  const { p, v } = add(1, 'tank', 'wrench', 100, 96);
+  v.heading = 0;
+  const cmd = parseInput({ mx: 1, my: 0, ax: 140, ay: 96, f: 0, g: 0 });
+  let seq = 0;
+  const moved = [];
+  for (let i = 0; i < 40; i++) {
+    // Two commands every other tick: the same rate as the server, bunched by the network.
+    if (i % 2 === 0) { w.queueCmd(p.id, cmd, ++seq); w.queueCmd(p.id, cmd, ++seq); }
+    const x0 = v.x, y0 = v.y;
+    w.step();
+    if (i >= 4) moved.push(Math.hypot(v.x - x0, v.y - y0));
+  }
+  assert.ok(moved.every((d) => d > 0), `moves every tick (${moved.filter((d) => d === 0).length} still ticks)`);
+  // Accelerating smoothly: each step close to the one before (unpaced, they went 0, 2x, 0, 2x).
+  const jump = Math.max(...moved.slice(1).map((d, i) => d / moved[i]));
+  assert.ok(jump < 1.35, `even steps (largest step-to-step ratio ${jump.toFixed(2)})`);
+  // A backlog still drains: nothing is dropped, the queue catches up.
+  for (let i = 0; i < 6; i++) w.queueCmd(p.id, cmd, ++seq);
+  for (let i = 0; i < 6; i++) w.step();
+  assert.equal(p.ack, seq, 'caught up');
+});
+
+test('lag compensation: no hit on a target that has since reached cover (owner, 12 Dec 2026)', () => {
+  const { w, add } = arena();
+  w.lagComp = true;
+  add(1, 'tank', 'wrench', 30, 30);
+  const { v: b } = add(2, 'tank', 'wrench', 40, 30);
+  // A building with open road along its south side; the target was on that road (in the line of
+  // fire) and is now just behind the building's east end.
+  let spot = null;
+  for (const bl of w.buildings) {
+    if (bl.kind !== 'building' || bl.collapsed || bl.ang !== undefined || bl.x1 - bl.x0 < 6 || bl.y1 - bl.y0 < 6) continue;
+    const y = bl.y1 + 3, sx = bl.x0 - 3, past = { x: bl.x0 + 3, y }, now = { x: bl.x1 + 4, y: (bl.y0 + bl.y1) / 2 };
+    if (w.coverBetween(sx, y, past.x + 4, y, false) || !w.coverBetween(sx, y, now.x, now.y, false)) continue;
+    if (w.coverBetween(now.x - 1, now.y, now.x + 1, now.y, false)) continue;
+    // The control: the target moved somewhere still in the open from the shot.
+    const open = [6, 9, 12].map((d) => ({ x: past.x, y: y + d })).find((q) => q.y < 190 && !w.coverBetween(sx, y, q.x, q.y, false) && !w.coverBetween(q.x - 1, q.y, q.x + 1, q.y, false));
+    if (!open) continue;
+    spot = { sx, y, past, now, open }; break;
+  }
+  assert.ok(spot, 'found a building with a clear road beside it');
+  const fire = (rewind, coverNow) => {
+    for (let i = 0; i < 4; i++) { b.x = spot.past.x; b.y = spot.past.y; b.heading = 0; w.step(); }
+    if (coverNow) { b.x = spot.now.x; b.y = spot.now.y; } else { b.x = spot.open.x; b.y = spot.open.y; }
+    w.step();
+    const hp = b.hp;
+    w.shots.push({ id: 900 + w.tick % 90, side: 1, weapon: 'cannon', air: false, owner: 0, x: spot.sx, y: spot.y, dx: 1, dy: 0, left: 30, dmg: 50, bmult: 1, airMult: 1, homing: 0, rewind });
+    w.step(); w.takeEvents();
+    const hit = b.hp < hp; b.hp = hp; return hit;
+  };
+  const r = TUNE.net.interpDelayMs / 1000 * TUNE.net.tickHz;
+  assert.ok(fire(r, false), 'moved into the open: the rewound shot still hits where they were seen');
+  assert.ok(!fire(r, true), 'behind cover now: the rewound shot misses');
+});
+
 test('lag compensation: a human shot tests targets where they were 110 ms ago', () => {
   const run = (rewind) => {
     const { w, add } = arena();

@@ -184,6 +184,8 @@ export const wrapAngle = (a: number): number => {
  *  gap without letting a client move faster than the clock). */
 const MAX_CMD_QUEUE = 8;
 const MAX_CMDS_PER_TICK = 3;
+/** Commands a player may be behind before the server applies more than one a tick. */
+const CMD_BACKLOG = 2;
 /** Lag compensation reaches at most this far back (0.4 s at 20 Hz). */
 const MAX_REWIND_TICKS = 8;
 
@@ -404,9 +406,22 @@ export class World {
     if (p.cmds.length > MAX_CMD_QUEUE) p.cmds.splice(0, p.cmds.length - MAX_CMD_QUEUE);
   }
 
-  /** Apply up to MAX_CMDS_PER_TICK queued commands: each moves the vehicle one client tick. */
+  /** True when a building that stops shots stands between (x0, y0) and (x1, y1). */
+  private coverBetween(x0: number, y0: number, x1: number, y1: number, air: boolean): boolean {
+    for (const i of this.grid.query(x0, y0, x1, y1)) {
+      const b = this.buildings[i];
+      if (b.collapsed || !KIND_RULES[b.kind].shots || (air && !isTower(b))) continue;
+      if (segRect(x0, y0, x1, y1, b) >= 0) return true;
+    }
+    return false;
+  }
+
+  /** Apply queued commands: each moves the vehicle one client tick. One a tick, so a burst that
+   *  arrived together still moves the vehicle evenly for everyone watching (owner, 12 Dec 2026:
+   *  other players saw it step); more only when the queue has fallen behind (a jitter buffer). */
   private runCmds(p: Player, v: Vehicle | undefined, dt: number) {
-    const cmds = p.cmds!.splice(0, MAX_CMDS_PER_TICK);
+    const q = p.cmds!.length;
+    const cmds = p.cmds!.splice(0, q > CMD_BACKLOG * 2 ? MAX_CMDS_PER_TICK : q > CMD_BACKLOG ? 2 : 1);
     for (const c of cmds) {
       p.input = c.input;
       p.ack = c.seq;
@@ -1025,6 +1040,10 @@ export class World {
         const tc = segCircle(s.x, s.y, x1, y1, vx, vy, r);
         const tb = segHull(s.x, s.y, x1, y1, vx, vy, vh, vs.hullFront, vs.hullBack, vs.hullHalf);
         const t = tc < 0 ? tb : tb < 0 ? tc : Math.min(tc, tb);
+        // Lag compensation hits the target where the shooter saw it, but not once it has reached
+        // cover since (owner, 12 Dec 2026): a shell that would have to pass a standing building
+        // to reach where the target is now misses.
+        if (t >= 0 && t < best && s.rewind && this.coverBetween(s.x, s.y, v.x, v.y, s.air)) continue;
         if (t >= 0 && t < best) { best = t; hitV = v; hitB = null; }
       }
       if (st.vsCreep > 0) {
