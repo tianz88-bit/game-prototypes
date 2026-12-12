@@ -126,12 +126,93 @@ function hazard(x:number,drone:boolean,t:number){
   c.restore()
 }
 
-const row=(i:number)=>92+174*i
+const host=document.getElementById('arcade')!
+const rail=260
+function measure(){
+  const width=Math.max(1,host.clientWidth),height=Math.max(1,host.clientHeight)
+  const aspect=width/height
+  const side=aspect>=1.38 && (height<600 || aspect>1.65 || navigator.maxTouchPoints>0)
+  const h=side?528:Math.round(Phaser.Math.Clamp(384/aspect,720,1020))
+  const total=Math.round(Phaser.Math.Clamp(h*aspect,384,side?1640:1200))
+  const scale=Math.min(width/total,height/h)
+  const density=Math.min(3,Math.max(1,Math.ceil(devicePixelRatio*scale)))
+  const extra=Math.floor(Math.max(0,h-772)/3)
+  return {side,h,total,scale,density,extra,top:side?8:92,footer:614+3*extra}
+}
+let layout=measure()
+const row=(i:number)=>layout.top+(174+layout.extra)*i
+const gold='#ffda67'
+function drawRail(){
+  const active=run.mode==='run'
+  label(VERSION_STAMP,17,14,13,pale)
+  label('SKYLINE',16,58,42,white,'left',true)
+  label('SHIFT',16,101,42,gold,'left',true)
+  label(pad(run.score),16,164,48)
+  label('BEST '+pad(run.best),18,203,22,pale)
+  label('STAGE '+String(run.stage).padStart(2,'0'),18,251,21)
+  for(let j=0;j<3;j++)label('♥',155+j*32,251,29,j<run.lives?'#ff567b':'#343852')
+  label(run.rush?'RUSH   ×2':'RUSH',18,299,21,gold)
+  meter(18,318,228)
+  label(run.rush?'INVINCIBLE':'JUMP RED BLOCKS',130,369,20,white,'center')
+  label(run.stage>1?'STAY LOW FOR DRONES':'TAP A LANE TO JUMP',130,399,19,pale,'center')
+  panel(12,435,236,80,12,active?'#303657':gold)
+  label(active?'PAUSE  Ⅱ':run.mode==='paused'?'RESUME  ▶':run.mode==='over'?'RUN AGAIN':'START RUN',130,476,25,active?white:ink,'center',true)
+}
+function meter(x:number,y:number,width:number){
+  const part=run.rush?run.rush/tune.rushTime:run.charge/tune.rushGoal
+  const unit=width/10
+  for(let j=0;j<10;j++)box(x+j*unit,y,unit-3,12,j<part*10?gold:'#303657')
+}
+function footer(){
+  const {h,footer}=layout
+  label(run.rush?'2× RUSH':'RUSH',16,footer+19,16,gold)
+  meter(79,footer+13,w-96)
+  const tall=h>760
+  const y=footer+(tall?65:39)
+  const help=run.rush?'INVINCIBLE   ×2':run.stage===1?'JUMP THE RED BLOCKS':'JUMP BLOCKS  •  STAY LOW FOR DRONES'
+  if(tall)label(help,w/2,footer+46,15,white,'center')
+  if(run.mode!=='run'){
+    panel(9,y,w-18,h-y-9,10,gold)
+    label(run.mode==='ready'?'START RUN   ▶':run.mode==='paused'?'RESUME   ▶':'RUN AGAIN   ↻',w/2,(y+h-9)/2,23,ink,'center',true)
+  }else if(navigator.maxTouchPoints || w<570){
+    const unit=(w-12)/3
+    for(let i=0;i<3;i++){
+      const pressed=run.height(i)>0
+      panel(9+i*unit,y+(pressed?4:0),unit-6,h-y-9-(pressed?4:0),10,pressed?white:routes[i][1])
+      label(['↑ TOP','↑ MID','↑ LOW'][i],6+(i+.5)*unit,(y+h-9)/2,19,ink,'center')
+    }
+  }else{
+    label(help,w/2,673,18,white,'center')
+    label('Tap a lane  /  A  S  D     •     P pause',w/2,699,15,pale,'center')
+  }
+}
+
+function touch(x:number,y:number){
+  const {side,footer,h,extra}=layout
+  if(run.mode==='paused'){run.intent('pause');return}
+  if(side && x<rail){
+    if(y>=425)run.intent(run.mode==='run'?'pause':'start')
+    return
+  }
+  if(!side && y<90 && x>w-62){run.intent('pause');return}
+  if(!side && y>=footer+(h>760?60:35)){
+    if(run.mode!=='run')run.intent('start')
+    else if(navigator.maxTouchPoints || w<570)run.intent(Math.min(2,Math.floor(x*3/w)) as Intent)
+    return
+  }
+  const lane=Math.floor((y-row(0))/(174+extra))
+  if(lane>=0 && lane<3)run.intent(lane as Intent)
+}
 const pad=(n:number)=>String(n).padStart(5,'0')
 function draw(){
   const t=run.time,compact=w<570,ready=run.mode==='ready'
-  const gold='#ffda67'
-  box(0,0,w,720,ink)
+  const {side,h,total,extra}=layout
+  box(0,0,total,h,ink)
+  c.save()
+  if(side){
+    drawRail()
+    c.translate(rail,0)
+  }else{
   label(VERSION_STAMP,14,10,10,'#647499')
   const size=compact?22:36
   label('SKYLINE',13,42,size,white,'left',true)
@@ -150,11 +231,15 @@ function draw(){
   if(run.mode==='paused')label('▶',w-32,47,19,white,'center')
   else for(const a of [0,10])box(w-40+a,38,6,18,white)
   }else for(let n=0;n<3;n++)box(w-45+n*8,31+n*9,24,5,routes[n][1])
+  }
   const player=Math.max(84,w*.18)
   for(let i=0;i<3;i++){
     c.save();c.translate(8,row(i))
-    c.beginPath();c.roundRect(0,0,w-16,164,12);c.clip()
+    c.beginPath();c.roundRect(0,0,w-16,164+extra,12);c.clip()
     const [name,color]=routes[i]
+    box(0,0,w,extra,routes[i][2])
+    c.save()
+    c.translate(0,extra)
     world(i,t)
     if(ready){
       hazard((w-16)*[.53,.74,.88][i],false,t)
@@ -171,6 +256,7 @@ function draw(){
     bot(i,player,t)
     if(run.rush)box(0,0,w,164,'#ffd94f28')
     if(t-run.hurt[i]<tune.flashTime)box(0,0,w,164,'#ff17466b')
+    c.restore()
     const showName=ready || player>190
     panel(10,9,showName?(compact?124:146):35,33,7,ink+'dc')
     panel(14,13,27,25,5,color)
@@ -181,25 +267,15 @@ function draw(){
     }
     c.restore()
   }
-  label(run.rush?'2× RUSH':'RUSH',16,635,16,gold)
-  const part=run.rush?run.rush/tune.rushTime:run.charge/tune.rushGoal
-  for(let j=0;j<10;j++){
-    const unit=(w-96)/10
-    box(79+j*unit,629,unit-3,11,j<part*10?gold:'#303657')
-  }
-  if(ready||run.mode==='over'){
-    panel(9,655,w-18,56,10,gold)
-    label(ready?'START RUN   ▶':'RUN AGAIN   ↻',w/2,683,23,ink,'center',true)
-  }else{
-    label(run.rush?'INVINCIBLE   ×2':run.stage===1?'JUMP THE RED BLOCKS':'JUMP BLOCKS  •  STAY LOW FOR DRONES',w/2,673,compact?15:18,white,'center')
-    label('Tap a lane  /  A  S  D     •     P pause',w/2,699,compact?13:15,pale,'center')
-  }
+  if(!side)footer()
   if(run.mode==='paused'||run.mode==='over'){
-    box(0,88,w,530,ink+'aa')
-    panel(w/2-164,276,328,142,18,ink)
-    label(run.mode==='over'?'SHIFT OVER':'PAUSED',w/2,317,34,gold,'center',true)
-    label(run.mode==='over'?'SCORE '+pad(run.score)+'   BEST '+pad(run.best):'Tap to resume',w/2,372,18,white,'center')
+    const center=row(1)+(164+extra)/2
+    box(0,row(0),w,512+3*extra,ink+'aa')
+    panel(w/2-164,center-71,328,142,18,ink)
+    label(run.mode==='over'?'SHIFT OVER':'PAUSED',w/2,center-30,34,gold,'center',true)
+    label(run.mode==='over'?'SCORE '+pad(run.score)+'   BEST '+pad(run.best):'Tap to resume',w/2,center+25,18,white,'center')
   }
+  c.restore()
 }
 
 class Skyline extends Phaser.Scene {
@@ -211,10 +287,7 @@ class Skyline extends Phaser.Scene {
     this.add.image(0,0,'sky').setOrigin(0)
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
-      const x=p.x/ratio,y=p.y/ratio
-      if(y<90 && x>w-62 && run.mode!=='ready' && run.mode!=='over')run.intent('pause')
-      else if(run.mode==='paused'||y>648)run.intent('start')
-      else if(y>=92 && y<612)run.intent(Math.floor((y-92)/174) as Intent)
+      touch(p.x/ratio,p.y/ratio)
     })
     const keys:Record<string,Intent>={KeyA:0,KeyS:1,KeyD:2,Digit1:0,Digit2:1,Digit3:2,Space:'start',KeyP:'pause',Escape:'pause'}
     this.input.keyboard?.on('keydown',(e:KeyboardEvent)=>{
@@ -223,32 +296,36 @@ class Skyline extends Phaser.Scene {
     this.game.events.on('blur',()=>{if(run.mode==='run')run.intent('pause')})
   }
   update(_:number,ms:number){
-    const width=Math.round(Phaser.Math.Clamp(innerWidth*720/innerHeight,384,1120))
-    if(width!==w){
-      w=width
-      this.scale.resize(w*ratio,720*ratio)
-      this.surface.setSize(w*ratio,720*ratio)
-      c.setTransform(ratio,0,0,ratio,0,0)
-      const screen=this.children.getAt(0) as Phaser.GameObjects.Image
-      screen.setSizeToFrame()
-      fit()
+    if(dirty){
+      dirty=false
+      layout=measure()
+      ratio=layout.density
+      w=layout.total-(layout.side?rail:0)
+      const width=layout.total*ratio,height=layout.h*ratio
+      if(width!==this.surface.width || height!==this.surface.height){
+        this.scale.resize(width,height)
+        this.surface.setSize(width,height)
+        c.setTransform(ratio,0,0,ratio,0,0)
+        const screen=this.children.getAt(0) as Phaser.GameObjects.Image
+        screen.setSizeToFrame()
+      }
+      const canvas=this.game.canvas
+      canvas.style.width=layout.total*layout.scale+'px'
+      canvas.style.height=layout.h*layout.scale+'px'
+      this.scale.refresh()
     }
     for(let left=Math.min(ms,100)/1000;left>0;left-=1/120)run.tick(Math.min(left,1/120))
     draw()
   }
 }
 
-ratio=Math.min(3,Math.ceil(devicePixelRatio))
-w=Math.round(Phaser.Math.Clamp(innerWidth*720/innerHeight,384,1120))
-const game=new Phaser.Game({type:Phaser.CANVAS,parent:'arcade',width:w*ratio,height:720*ratio,
+let dirty=true
+ratio=layout.density
+w=layout.total-(layout.side?rail:0)
+new Phaser.Game({type:Phaser.CANVAS,parent:'arcade',width:layout.total*ratio,height:layout.h*ratio,
   scene:Skyline,backgroundColor:ink,transparent:false,banner:false,audio:{noAudio:true}})
-function fit(){
-  const scale=Math.min(innerWidth/w,innerHeight/720)
-  game.canvas.style.width=w*scale+'px'
-  game.canvas.style.height=720*scale+'px'
-}
-game.events.on('ready',fit)
-window.addEventListener('resize',fit)
+new ResizeObserver(()=>{dirty=true}).observe(host)
+window.addEventListener('resize',()=>{dirty=true})
 if(new URLSearchParams(location.search).get('debug')==='1'){
   const pane=new Pane({title:'Skyline Shift'})
   for(const key of Object.keys(tune) as (keyof typeof tune)[])
