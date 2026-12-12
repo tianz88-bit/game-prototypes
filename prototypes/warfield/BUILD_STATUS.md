@@ -1,4 +1,16 @@
 ## Current milestone
+Latest (12 Dec 2026, owner: the UI following your unit "is always lagging behind, the UI position
+updates are not smooth"): fixed. Client only.
+- Cause: the ammo pips under your health bar copied the bar's position, and the lock-on bracket
+  its target's, before the units moved that frame, so both trailed a frame behind and wobbled
+  with the frame rate. They are now placed after the units move.
+- Measured while driving (test browser, about 6 fps): pips vs your vehicle wobbled up to 4.7 px
+  and trailed 8 px; now steady to 0.1 px, like the health bar.
+- Not moved to the 2D HUD canvas: it redraws at most 30 times a second and re-uploads, so it would
+  lag more. Constant-size bars could later move to the GPU screen-space layer (where the bottom
+  health bar is), which updates every frame after the camera.
+- Test hook `follow` gives the screen positions of your vehicle, its bar and its pips.
+
 Latest (11 Dec 2026, owner: "It's still too near the edge, how to aim right"; picked "Both"):
 more room to aim right on phones. Client only.
 - The fire button moves further in: its centre is now about 110 px from the right edge on a
