@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0c0b20"><link rel="icon" href="data:,"><title>NEONSHARD — Behind the Scenes</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none}
+body{height:100dvh;margin:0;background:#0c0b20;color:white;font:12px Arial,sans-serif;overflow:hidden}
+canvas,#shade{display:block;position:fixed;inset:0;width:100%;height:100%}
+#shade{pointer-events:none;background:radial-gradient(ellipse at center,transparent 50%,#06051e60),linear-gradient(#09082077,transparent 18%,transparent 78%,#060418aa)}
+header,footer,#load{position:fixed;pointer-events:none;text-shadow:0 2px 5px #060618}
+header{top:max(24px,env(safe-area-inset-top));left:max(5vw,env(safe-area-inset-left));font-weight:900;font-size:clamp(17px,2vw,25px);letter-spacing:.055em;transform:skew(-9deg);transition:opacity 1s}
+header:before{content:'';display:inline-block;background:#56ffed;width:.22em;height:.73em;margin-right:.52em;box-shadow:.31em 0 #ff377c}
+small{display:block;font:bold .42em monospace;text-transform:uppercase;letter-spacing:.28em;margin-top:3px}
+footer,#load{bottom:6%;width:100%;text-align:center;letter-spacing:.1em;font:bold 12px monospace;transition:opacity .7s}
+kbd{display:inline-block;padding:5px 7px;background:#100d27a1;border:1px solid #ffffff70;border-radius:5px}
+#load{top:50%;background:#0c0b20;inset:0;padding-top:44vh;color:#9cfff8}
+.play footer,.play #load,.ready #load{opacity:0}.play header{opacity:.52}
+#stick,#swipe{display:none}
+@media(pointer:coarse),(max-width:700px){
+footer{display:none}
+#stick,#swipe{display:grid;position:fixed;bottom:max(26px,env(safe-area-inset-bottom));width:min(25vw,110px);aspect-ratio:1;place-items:center;pointer-events:none;border-radius:50%;color:white;font:bold 11px monospace;letter-spacing:.12em;text-shadow:0 1px 3px black}
+#stick{left:7%;border:1px solid #fff7;background:#08081d50}
+#stick i{background:#b4fffa77;border:1px solid white;width:37%;height:37%;border-radius:50%;position:absolute}
+#swipe{right:7%;transition:opacity 1s}.play #swipe{opacity:0}
+}
+</style></head><body>
+<canvas aria-label="NEONSHARD alley. W and S walk. A and D turn. Drag to look."></canvas>
+<div id="shade"></div><header>NEONSHARD<small>Behind the scenes</small></header>
+<footer><kbd>W</kbd> <kbd>S</kbd> Walk　 <kbd>A</kbd> <kbd>D</kbd> Turn　 Drag to look</footer>
+<div id="stick"><span style='position:absolute;top:6%'>▲</span><span style='position:absolute;bottom:6%'>▼</span><i></i></div><div id="swipe">DRAG TO LOOK</div>
+<div id="load">LIGHTING THE ALLEY…</div><script type="module" src="./main.js"></script></body></html>
