@@ -726,6 +726,11 @@ function frame(t?: number) {
     hud.lobby = source.lobby;
     // The host started (or the war was already on): the lobby closes and the war shows.
     if (hud.startOpen && hud.startPage === 'lobby' && source.started) { hud.startOpen = false; hud.startPage = 'start'; }
+    // A TDM round ended and the room went back to its lobby: show it (closing any open panel).
+    else if (source.lobby && !source.started && !(hud.startOpen && hud.startPage === 'lobby')) {
+      hud.menuOpen = hud.loadoutOpen = hud.commanderOpen = false;
+      hud.startOpen = true; hud.startPage = 'lobby';
+    }
   }
   scene.update(dt, snap, st && st.mode !== 'tdm' ? st.points : null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
   renderer.info.reset();

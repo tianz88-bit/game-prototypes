@@ -40,6 +40,8 @@ export class WarRoom {
   /** Bots fill empty seats; null until the room is created. */
   private bots: boolean | null = null;
   private mode: GameMode = 'conquest';
+  /** TDM: the last round's scoreboard, shown in the lobby afterwards. */
+  private board: BoardRow[] | null = null;
   /** TDM: the arena district the host picked (one of TDM_ARENAS). */
   private arena = TDM_ARENAS[0];
   /** 'lobby' until the host starts the war. */
@@ -154,7 +156,7 @@ export class WarRoom {
   private sendLobby() {
     const players = [...this.conns].map((c) => ({ id: c.id, name: c.name, side: c.side }));
     for (const c of this.conns) {
-      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, arena: this.arena, bots: this.bots !== false, perSide: this.seats, players })); } catch { /* closing */ }
+      try { c.ws.send(JSON.stringify({ t: 'lobby', you: c.id, host: this.host, mode: this.mode, arena: this.arena, bots: this.bots !== false, perSide: this.seats, players, last: this.board })); } catch { /* closing */ }
     }
   }
 
@@ -237,6 +239,14 @@ export class WarRoom {
     }
   }
 
+  /** TDM round over: everyone returns to the lobby on the same teams. */
+  private backToLobby() {
+    this.stop();
+    this.world = null;
+    this.stage = 'lobby';
+    this.sendLobby();
+  }
+
   private startTicking() {
     if (this.timer) return;
     this.timer = setInterval(() => this.tick(), 1000 / TUNE.net.tickHz);
@@ -252,11 +262,17 @@ export class WarRoom {
     if (!w) return;
     w.step();
     const events = w.takeEvents();
+    // TDM (owner, 12 Dec 2026): after the round-over pause the room goes back to its lobby, teams
+    // kept and last round's scoreboard shown; the host starts a rematch or changes map or mode.
+    if (w.mode === 'tdm' && w.round !== this.round) { this.backToLobby(); return; }
     if (w.round !== this.round) {
       this.round = w.round;
       this.broadcast(JSON.stringify({ t: 'reset', c: w.campaign, b: buildings(w), a: w.map.arena }));
     }
-    if (events.some((e) => e.k === 'round')) this.broadcast(JSON.stringify({ t: 'campaign', c: w.campaign, r: w.result }));
+    if (events.some((e) => e.k === 'round')) {
+      this.broadcast(JSON.stringify({ t: 'campaign', c: w.campaign, r: w.result }));
+      if (w.mode === 'tdm') { this.board = scoreboard(w, this.conns); this.broadcast(JSON.stringify({ t: 'board', p: this.board })); }
+    }
     if (events.length) this.broadcast(JSON.stringify({ t: 'ev', k: w.tick, e: compactEvents(events) }));
     if (w.tick % this.snapEvery !== 0) return;
     for (const c of this.conns) {
@@ -269,6 +285,15 @@ export class WarRoom {
       try { c.ws.send(text); } catch { /* closing */ }
     }
   }
+}
+
+type BoardRow = { id: number; c: number; n: string; s: Side; k: number; d: number; b: boolean };
+/** Per-player kills and deaths this round, best first; `c` is a human's lobby connection id. */
+function scoreboard(w: World, conns: Iterable<{ id: number; player: number }>): BoardRow[] {
+  const conn = new Map([...conns].map((c) => [c.player, c.id]));
+  return [...w.players.values()].filter((p) => !p.dummy)
+    .map((p) => ({ id: p.id, c: conn.get(p.id) ?? 0, n: p.name, s: p.side, k: p.kills, d: p.deaths, b: p.bot }))
+    .sort((a, b) => b.k - a.k || a.d - b.d);
 }
 
 function buildings(w: World): { hp: number[]; dir: number[] } {
