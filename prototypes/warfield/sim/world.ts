@@ -295,6 +295,8 @@ export class World {
     for (const p of this.players.values()) {
       p.vehicle = 0;
       p.respawnAt = this.tick;
+      // TDM keeps a per-round scoreboard (owner, 12 Dec 2026); Conquest's tally runs on.
+      if (this.mode === 'tdm') { p.kills = 0; p.deaths = 0; }
       p.diedX = baseOf(p.side, this.map.w).x;
       p.diedY = baseOf(p.side, this.map.w).y;
     }

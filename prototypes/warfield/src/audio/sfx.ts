@@ -233,10 +233,12 @@ export class Sfx {
     notes.forEach((f, i) => this.tone(o, f, 0.18, { type: 'triangle', vol: 0.5, delay: i * 0.09 }));
   }
 
-  round(won: boolean) {
+  /** Round end: a rising fanfare for a win, a falling one for a loss, and for a draw (TDM, owner
+   *  12 Dec 2026) two even phrases that end where they began. */
+  round(outcome: 'won' | 'lost' | 'draw') {
     const o = this.out(null, null, 0.5, 1.6);
     if (!o) return;
-    const notes = won ? [392, 523, 659, 784, 1047] : [440, 392, 349, 294];
+    const notes = outcome === 'won' ? [392, 523, 659, 784, 1047] : outcome === 'draw' ? [440, 523, 440, 523, 440] : [440, 392, 349, 294];
     notes.forEach((f, i) => this.tone(o, f, 0.3, { type: 'square', vol: 0.25, delay: i * 0.13 }));
   }
 
@@ -286,7 +288,7 @@ export class Sfx {
       case 'smoke': this.smokePop(e.x, e.y); break;
       case 'squad': this.squadDrop(e.x, e.y); break;
       case 'swap': this.swap(e.x, e.y); break;
-      case 'round': this.round(e.winner === me.side); break;
+      case 'round': this.round(e.winner === 0 ? 'draw' : e.winner === me.side ? 'won' : 'lost'); break;
       case 'kill':
         if (e.type === 'creep') break;
         if (e.victim === me.player) this.down();

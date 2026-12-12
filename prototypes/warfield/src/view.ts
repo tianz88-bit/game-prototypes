@@ -35,10 +35,15 @@ export interface GameState {
   campaign: Campaign;
   /** The round just won (while the round is over), else null. */
   result: RoundResult | null;
+  /** TDM: the round's scoreboard once it is over (online only). */
+  board?: BoardRow[] | null;
 }
 
 /** A (new) round map: the campaign it belongs to and the buildings as they stand. */
 /** `arena`: a TDM arena's district, or -1 for a two-district Conquest map. */
+/** One TDM scoreboard row: player id, lobby connection id (humans), name, side, kills, deaths, bot. */
+export interface BoardRow { id: number; c: number; n: string; s: Side; k: number; d: number; b: boolean }
+
 export interface MapReset { campaign: Campaign; arena: number; hp: number[]; dir: number[] }
 
 /** A running game: the offline World or the server connection. */

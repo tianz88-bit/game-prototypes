@@ -13,6 +13,19 @@ smoothness. Shared sim (server and client); no protocol change.
   drains; a rewound shot hits a target that moved into the open but misses one that moved behind a
   building (checked to fail without the fix).
 
+Latest (12 Dec 2026, owner: "Do 2,4,5", round 2 of the suggested improvements): TDM polish.
+Client and Worker (the room's round flow changed; no protocol bump: new messages only).
+- TDM scoreboard: kills and deaths per player for the round (reset each TDM round; Conquest's
+  running tally is unchanged). The server sends it when the round ends; the round-over screen shows
+  Cobalt and Crimson side by side, you in yellow.
+- Rematch: after the round-over pause a TDM room goes back to its lobby, teams kept, with last
+  round's scoreboard. The host presses Start for a rematch, or changes the map or mode first.
+  Open panels close and the lobby page opens on every client.
+- A TDM draw has its own sting (two even phrases) instead of the defeat one.
+- Tests: rooms test (run with the Worker's TEST_TDM_SEC and SHORT_TDM=1) plays a 3 s round:
+  scoreboard with 6 rows and the humans' lobby ids, back to the lobby with it, teams kept,
+  rematch starts. Round-over and lobby screens checked in phone screenshots.
+
 Latest (12 Dec 2026, owner: the UI following your unit "is always lagging behind, the UI position
 updates are not smooth"): fixed. Client only.
 - Cause: the ammo pips under your health bar copied the bar's position, and the lock-on bracket
@@ -1348,8 +1361,6 @@ Brief history kept from the owner's notes:
 ## Open questions
 - The TDM soak is bots only; a human play test of the six offered arenas is still needed. BRIEF.md needs updating to describe TDM and the private room
   lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
-- After a TDM round the room plays another TDM round on the same front; there is no "back to the
-  lobby" between rounds. Wanted?
 - Should the heli also face the auto target when only the left stick is used (it would fly
   sideways while facing the enemy)? Ground vehicles only for now. BRIEF.md may need updating to
   record the left-stick turret tracking.
@@ -1493,7 +1504,6 @@ Brief history kept from the owner's notes:
 ## Known issues
 - The controls test failed one check once in six runs on 10 Dec 2026 and passed the other five;
   the failing check's name was not captured, so the cause is unknown.
-- A TDM draw plays the defeat sting.
 - Perf (9 Dec 2026): on Low quality a portrait phone view draws ~200k triangles in ~95 calls. All
   ~2,500 building/prop instances (59k triangles with outlines), the trees and the kerbside cars
   are one instanced mesh each and are drawn whole even though the screen shows a part of the map.
