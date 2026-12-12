@@ -1,4 +1,14 @@
 ## Current milestone
+Latest (12 Dec 2026, owner: "Do 2,4,5", round 5 of the suggested improvements): test
+reliability. Tests and a test hook only; no gameplay change.
+- The controls test reads the phone buttons' positions from the game (`pads` in the test hook,
+  the same `touchPads` the HUD draws with) instead of hard-coding them, so moving the buttons can no
+  longer make it tap empty screen.
+- Each check prints its result as soon as it finishes, so a run that dies later still names what
+  failed; a failed check also saves `fail-<check>.png` and prints the game state.
+- New check: the marks over your vehicle (health bar, ammo pips) stay within 1 px of it while
+  driving, guarding today's follow fix.
+
 Latest (12 Dec 2026, owner: "Do 2,4,5", round 4 of the suggested improvements): online
 smoothness. Shared sim (server and client); no protocol change.
 - Other players' vehicles no longer move in uneven steps: the server applies a human's queued
@@ -1502,8 +1512,9 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
-- The controls test failed one check once in six runs on 10 Dec 2026 and passed the other five;
-  the failing check's name was not captured, so the cause is unknown.
+- The controls test failed one check once in six runs on 10 Dec 2026; the name was not captured
+  then. It now prints each result at once and saves a screenshot and state on failure, so a repeat
+  will say which check and why.
 - Perf (9 Dec 2026): on Low quality a portrait phone view draws ~200k triangles in ~95 calls. All
   ~2,500 building/prop instances (59k triangles with outlines), the trees and the kerbside cars
   are one instanced mesh each and are drawn whole even though the screen shows a part of the map.

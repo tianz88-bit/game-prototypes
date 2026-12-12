@@ -290,6 +290,9 @@ export class Hud {
   }
 
   /** A new round map: show the battle intro and redraw the minimap. `dir` >= 0 marks fallen buildings. */
+  /** Phone action buttons as laid out now (test hook: tests tap the real positions). */
+  get pads() { return touchPads(this.w, this.h, Math.min(this.w, this.h) < 500); }
+
   setMap(map: GameMap, dir: number[]) {
     this.map = map;
     this.fallen = new Set(dir.flatMap((d, i) => (d >= 0 ? [i] : [])));

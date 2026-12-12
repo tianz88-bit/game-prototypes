@@ -37,8 +37,24 @@ async function waitFor(page, pred, what, tries = 150) {
   }
   throw new Error(`timed out waiting for ${what}`);
 }
+/** The page the checks are running on (for failure screenshots). */
+let current = null;
 async function check(name, fn) {
-  try { const note = await fn(); results.push(`ok  ${name}${note ? ` (${note})` : ''}`); } catch (e) { failures++; results.push(`FAIL ${name}: ${e.message}`); }
+  // Each result prints as soon as it is known, so a run that dies later still names what failed;
+  // a failure also saves a screenshot and the game state next to the other shots.
+  try { const note = await fn(); const line = `ok  ${name}${note ? ` (${note})` : ''}`; results.push(line); console.log(line); }
+  catch (e) {
+    failures++;
+    const line = `FAIL ${name}: ${e.message}`; results.push(line); console.log(line);
+    if (current) {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+      try {
+        await current.screenshot({ path: path.join(outDir, `fail-${slug}.png`) });
+        const s = await current.evaluate(() => { const w = window.__warfield?.(); return w && { startOpen: w.startOpen, startPage: w.startPage, menuOpen: w.menuOpen, vehicle: w.state?.me.vehicle, phase: w.state?.phase, ammo: w.state?.me.ammo, own: w.own, pads: w.pads }; });
+        console.log(`     state: ${JSON.stringify(s)}`);
+      } catch { /* the page itself may be gone */ }
+    }
+  }
 }
 const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
 
@@ -47,6 +63,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const W = 1280, H = 720;
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  current = page;
   watch(page, 'desktop');
   await page.goto(`${base}?offline=1&debug=1&intro=0`);
   await waitFor(page, (s) => s.state?.me.vehicle > 0, 'desktop spawn');
@@ -259,6 +276,26 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     assert.ok(s.state.me.abilityLeft > 0, 'the pulse is active');
     return `Ghost pulse: ${s.state.me.abilityLeft.toFixed(1)} s active, ${s.state.me.abilityCd.toFixed(1)} s cooldown`;
   });
+  await check('the marks over your vehicle move with it while driving (owner, 12 Dec 2026)', async () => {
+    await waitFor(page, (x) => x.state?.me.vehicle > 0 && x.follow, 'own vehicle');
+    await page.keyboard.down('KeyW'); await page.keyboard.down('KeyD');
+    await page.waitForTimeout(800);
+    const rows = await page.evaluate(() => new Promise((res) => {
+      const out = [], t0 = performance.now();
+      const tick = () => { const f = window.__warfield().follow; if (f) out.push(f); if (performance.now() - t0 < 2500) requestAnimationFrame(tick); else res(out); };
+      requestAnimationFrame(tick);
+    }));
+    await page.keyboard.up('KeyW'); await page.keyboard.up('KeyD');
+    const px = (a, b, k) => (b[k] - a[k]) * (k === 0 ? W : H) / 2;
+    // Perspective lets a mark above the vehicle drift slowly as it crosses the screen; what must not
+    // happen is a jump from one frame to the next, or the pips parting from the bar.
+    const jumps = (j) => Math.max(0, ...rows.slice(1).map((r, i) => Math.hypot(px(r.veh, r[j], 0) - px(rows[i].veh, rows[i][j], 0), px(r.veh, r[j], 1) - px(rows[i].veh, rows[i][j], 1))));
+    const apart = Math.max(...rows.map((r) => Math.abs(px(r.bar, r.pips, 0)))) - Math.min(...rows.map((r) => Math.abs(px(r.bar, r.pips, 0))));
+    assert.ok(rows.length >= 5, `frames ${rows.length}`);
+    const bar = jumps('bar'), pips = jumps('pips');
+    assert.ok(bar < 0.5 && pips < 0.5 && apart < 0.5, `frame-to-frame jumps: bar ${bar.toFixed(2)} px, pips ${pips.toFixed(2)} px; pips vs bar ${apart.toFixed(2)} px`);
+    return `${rows.length} frames: largest jump bar ${bar.toFixed(2)} px, pips ${pips.toFixed(2)} px`;
+  });
   await ctx.close();
 }
 
@@ -267,6 +304,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const W = 390, H = 844;
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
+  current = page;
   watch(page, 'phone');
   await page.goto(`${base}?offline=1&intro=0`);
   await waitFor(page, (s) => s.state?.me.vehicle > 0, 'phone spawn');
@@ -274,13 +312,10 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
   const cdp = await ctx.newCDPSession(page);
   // `timestamp` (s) sets the event time: this headless browser can take a second between two
   // events, so a quick tap gives its own times rather than reading as a long hold.
-  // Touch pads on small screens (hud.ts touchPads, MOBA arc, owner 10-11 Dec 2026): fire radius 38,
-  // centre pulled in so a full aim drag (tune aim.stickPx) plus a 66 px margin fits; the alternate
-  // weapon (radius 28) at 215 degrees, 30 px out; the commander ability (radius 24) on the right edge above.
-  const reach = 44 + 66;
-  const fireX = W - Math.max(38 + 18, reach), fireY = H - Math.max(38 + 96, reach + 40);
-  const d = 38 + 28 + 30, altX = fireX + Math.cos(215 * Math.PI / 180) * d, altY = fireY + Math.sin(215 * Math.PI / 180) * d;
-  const abX = W - 24 - 12, abY = fireY - 38 - 24 - 34;
+  // Touch pads as the game lays them out now (hud.ts touchPads via the test hook), so moving the
+  // buttons never breaks the test (owner, 12 Dec 2026).
+  const L = (await state(page)).pads;
+  const fireX = L.fireX, fireY = L.fireY, altX = L.altX, altY = L.altY, abX = L.abX, abY = L.abY;
   const touch = (type, pts, timestamp) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })), ...(timestamp ? { timestamp } : {}) });
 
   await check('phone defaults to low graphics', async () => {
@@ -383,6 +418,7 @@ for (const kind of ['phone', 'desktop']) {
   const phone = kind === 'phone';
   const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  current = page;
   watch(page, `${kind} intro`);
   await page.goto(`${base}?offline=1`);
   await check(`${kind}: the title intro plays on load and ${phone ? 'a tap' : 'any key'} skips it, doing nothing else`, async () => {
@@ -396,7 +432,7 @@ for (const kind of ['phone', 'desktop']) {
 }
 
 await browser.close();
-console.log(results.join('\n'));
+console.log(`\n${results.length - failures} passed, ${failures} failed`);
 if (errors.length) { console.error('Console errors:\n' + errors.join('\n')); failures++; }
 if (failures) { console.error(`${failures} check(s) failed`); process.exit(1); }
 console.log('Warfield controls: all checks passed');
