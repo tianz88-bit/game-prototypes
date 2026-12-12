@@ -287,11 +287,14 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     }));
     await page.keyboard.up('KeyW'); await page.keyboard.up('KeyD');
     const px = (a, b, k) => (b[k] - a[k]) * (k === 0 ? W : H) / 2;
-    const spread = (j) => { const xs = rows.map((r) => px(r.veh, r[j], 0)), ys = rows.map((r) => px(r.veh, r[j], 1)); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+    // Perspective lets a mark above the vehicle drift slowly as it crosses the screen; what must not
+    // happen is a jump from one frame to the next, or the pips parting from the bar.
+    const jumps = (j) => Math.max(0, ...rows.slice(1).map((r, i) => Math.hypot(px(r.veh, r[j], 0) - px(rows[i].veh, rows[i][j], 0), px(r.veh, r[j], 1) - px(rows[i].veh, rows[i][j], 1))));
+    const apart = Math.max(...rows.map((r) => Math.abs(px(r.bar, r.pips, 0)))) - Math.min(...rows.map((r) => Math.abs(px(r.bar, r.pips, 0))));
     assert.ok(rows.length >= 5, `frames ${rows.length}`);
-    const bar = spread('bar'), pips = spread('pips');
-    assert.ok(bar < 1 && pips < 1, `bar wanders ${bar.toFixed(2)} px, pips ${pips.toFixed(2)} px`);
-    return `${rows.length} frames: bar ${bar.toFixed(2)} px, pips ${pips.toFixed(2)} px`;
+    const bar = jumps('bar'), pips = jumps('pips');
+    assert.ok(bar < 0.5 && pips < 0.5 && apart < 0.5, `frame-to-frame jumps: bar ${bar.toFixed(2)} px, pips ${pips.toFixed(2)} px; pips vs bar ${apart.toFixed(2)} px`);
+    return `${rows.length} frames: largest jump bar ${bar.toFixed(2)} px, pips ${pips.toFixed(2)} px`;
   });
   await ctx.close();
 }
