@@ -1213,8 +1213,6 @@ export class WarScene {
   ) {
     this.mySide = mySide;
     this.drawAiming(aiming);
-    this.drawLock(lock);
-    this.drawAmmo(snap, myVehicle, ammo);
     this.drawBuildingBars();
     if (snap) this.drawMines(snap, focus);
     if (snap) this.drawSmokes(snap, dt);
@@ -1222,6 +1220,10 @@ export class WarScene {
     this.buildings?.update(dt);
     this.props?.update(dt);
     if (snap) this.drawUnits(snap, myVehicle, dt, focus);
+    // After the units have moved this frame: the pips copy your bar's position and the lock bracket
+    // its target's, so drawn earlier they trailed a frame behind (owner, 12 Dec 2026).
+    this.drawLock(lock);
+    this.drawAmmo(snap, myVehicle, ammo);
     // No points (TDM, or no state yet): the capture points are hidden.
     const shown = !!points;
     if (shown !== this.pointsShown) {
@@ -1669,6 +1671,14 @@ export class WarScene {
   }
 
   /** Sim point at height h -> normalised device coords. */
+  /** Test hook: where your vehicle, its health bar and its ammo pips sit on screen (NDC). */
+  followMarks(myVehicle: number): { veh: number[]; bar: number[]; pips: number[] } | null {
+    const m = this.vehicles.get(myVehicle);
+    if (!m) return null;
+    const at = (o: THREE.Object3D) => { o.getWorldPosition(this.tmpV); this.tmpV.project(this.camera); return [this.tmpV.x, this.tmpV.y]; };
+    return { veh: at(m.group), bar: at(m.bar), pips: at(this.ammoBar) };
+  }
+
   project(x: number, y: number, h: number): { x: number; y: number; visible: boolean } {
     this.tmpV.set(x, h, y).project(this.camera);
     return { x: this.tmpV.x, y: this.tmpV.y, visible: this.tmpV.z < 1 };
