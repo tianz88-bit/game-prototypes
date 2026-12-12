@@ -1,0 +1,8 @@
+{
+  "airTime": 0.73, "rise": 78, "buffer": 0.11,
+  "approach": 2.35, "fastest": 1.45, "acceleration": 0.12,
+  "spacing": 1.17, "minSpacing": 0.52, "tighten": 0.085, "jitter": 0.27,
+  "firstContact": 2.08, "hitWindow": 0.105, "recover": 1.35,
+  "stageSize": 8, "rushGoal": 10, "rushTime": 4.5,
+  "droneChance": 0.27, "droneStage": 2, "stepRate": 17, "flashTime": 0.32
+}

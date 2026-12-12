@@ -22,6 +22,7 @@ jobs:
       chimera-reels-counter: ${{ steps.chimera-reels-version.outputs.counter }}
       chimera-reels-prep-counter: ${{ steps.chimera-reels-prep-version.outputs.counter }}
       prospectors-counter: ${{ steps.prospectors-version.outputs.counter }}
+      skyline-shift-counter: ${{ steps.skyline-shift-version.outputs.counter }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,6 +62,12 @@ jobs:
         run: |
           node scripts/bump-version.js prospectors
           counter=$(node -p "require('./prototypes/prospectors/version.json').counter")
+          echo "counter=$counter" >> "$GITHUB_OUTPUT"
+      - name: Stamp Skyline Shift client deployment
+        id: skyline-shift-version
+        run: |
+          node scripts/bump-version.js skyline-shift
+          counter=$(node -p "require('./prototypes/skyline-shift/version.json').counter")
           echo "counter=$counter" >> "$GITHUB_OUTPUT"
 
       # One block per prototype that has art in R2. Add a block here when a
@@ -248,6 +255,7 @@ jobs:
           CHIMERA_REELS_DEPLOY_COUNTER: ${{ needs.build.outputs.chimera-reels-counter }}
           CHIMERA_REELS_PREP_DEPLOY_COUNTER: ${{ needs.build.outputs.chimera-reels-prep-counter }}
           PROSPECTORS_DEPLOY_COUNTER: ${{ needs.build.outputs.prospectors-counter }}
+          SKYLINE_SHIFT_DEPLOY_COUNTER: ${{ needs.build.outputs.skyline-shift-counter }}
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
@@ -256,6 +264,7 @@ jobs:
             'chimera-reels': process.env.CHIMERA_REELS_DEPLOY_COUNTER,
             'chimera-reels-prep': process.env.CHIMERA_REELS_PREP_DEPLOY_COUNTER,
             prospectors: process.env.PROSPECTORS_DEPLOY_COUNTER,
+            'skyline-shift': process.env.SKYLINE_SHIFT_DEPLOY_COUNTER,
           };
           for (const [name, raw] of Object.entries(targets)) {
             const file = `prototypes/${name}/version.json`;
@@ -266,7 +275,7 @@ jobs:
             fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
           }
           JS
-          files='prototypes/operation-c/version.json prototypes/chimera-reels/version.json prototypes/chimera-reels-prep/version.json prototypes/prospectors/version.json'
+          files='prototypes/operation-c/version.json prototypes/chimera-reels/version.json prototypes/chimera-reels-prep/version.json prototypes/prospectors/version.json prototypes/skyline-shift/version.json'
           if git diff --quiet -- $files; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
