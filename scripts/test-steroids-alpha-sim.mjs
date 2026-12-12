@@ -1189,6 +1189,39 @@ assert.equal(S.cleanName(null), '');
 }
 
 // --- Warzone room flow (owner, 16 November 2026): countdown when both clans are present, war with
+// --- One live run per browser and hands-off when inputs stop (owner, 12 December 2026). ---
+{
+  class Sock extends EventTarget { sent = []; code = 0; send(v) { this.sent.push(v); } close(code = 1000) { this.code = code; this.dispatchEvent(new Event('close')); } }
+  const room = new S.Room();
+  room.stop();
+  const steps = (n) => { for (let i = 0; i < n; i++) { room.stop(); room.step(); } };
+  const a = new Sock();
+  room.join(a, 'A');
+  steps(3);
+  const pa = [...room.players.values()][0];
+  // A pilot gone quiet (hidden tab) stops thrusting and firing on its last input.
+  pa.started = true; pa.last = { ...pa.last, fire: true, thrust: 1, turn: 1 };
+  steps(2);
+  assert(pa.last.fire && pa.last.thrust === 1, 'a short gap repeats the last input');
+  steps(Math.round(tune.net.silentInputIdleSeconds * tune.net.tickHz) + 2);
+  assert(!pa.last.fire && pa.last.thrust === 0 && pa.last.turn === 0, 'a silent pilot goes hands-off');
+  // Another tab takes the run over with the resume token: the old socket is retired as superseded.
+  const token = a.sent.filter((f) => typeof f === 'string').map((f) => JSON.parse(f)).find((m) => m.type === 'resume')?.token;
+  assert(token, 'the room hands out a resume token');
+  const a2 = new Sock();
+  assert(room.join(a2, 'A', token), 'the new tab resumes the same ship');
+  assert.equal(a.code, S.CLOSE.SUPERSEDED, 'the old tab hears the run continued elsewhere');
+  assert.equal([...room.players.values()].length, 1, 'still one ship');
+  // A second connection on the same account (a client that did not hand over) retires the older one.
+  const b = new Sock(), c = new Sock(), secret = 'k'.repeat(48);
+  room.join(b, 'B'); room.join(c, 'C'); steps(1);
+  const auth = (sock) => sock.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'auth', secret }) }));
+  auth(b); await new Promise((r) => setTimeout(r, 0));
+  auth(c); await new Promise((r) => setTimeout(r, 0));
+  assert.equal(b.code, S.CLOSE.SUPERSEDED, 'one live ship per account in a room');
+  assert.equal(c.code, 0, 'the newest connection keeps flying');
+}
+
 // --- A destroyed ship is never sent as a live one (owner bug report, 10 December 2026). ---
 // The death goes out in 'deaths'; the snapshot sent in that same tick must leave the dead ship out,
 // or clients redraw it alive over its own wreck and the collapse never shows.

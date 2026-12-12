@@ -14,6 +14,18 @@ export interface AccountState {
 
 /** Make sure this browser has an account. Returns its balance and unlocks, or null if the bank is unreachable. */
 export async function ensureAccount(): Promise<AccountState | null> {
+  // Two tabs opened together on a first visit must not each create an account (the second would
+  // overwrite the first in the shared save): only one tab at a time checks or creates it.
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+  if (!locks) return ensureAccountNow();
+  try {
+    return await locks.request('steroids-alpha:account', () => ensureAccountNow());
+  } catch {
+    return ensureAccountNow();
+  }
+}
+
+async function ensureAccountNow(): Promise<AccountState | null> {
   try {
     const saved = loadSave().account;
     if (saved?.secret) {

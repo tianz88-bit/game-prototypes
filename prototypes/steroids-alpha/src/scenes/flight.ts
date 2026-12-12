@@ -61,6 +61,7 @@ import { buildingStackLean, towerMuzzle, towerLaunchWeight } from '../render/bui
 import { drawClanBase, styleClanBanner } from '../render/clanBaseArt';
 import { Explosion } from '../render/explosion';
 import { loadSave, recordRun, pilotName } from '../save';
+import { findRun } from '../net/tabRun';
 import type { ShipPlacement } from '../render/shipView';
 import { missileLock,missileStructureLock } from '../../sim/ordnance';
 import { UI, css, panel, flightButton, flightControlFace, controlClearRight } from '../render/ui';
@@ -194,8 +195,11 @@ export class FlightScene extends Phaser.Scene {
 
   /** Arena: the match and seat ticket from the lobby, and our side. */
   private arenaSeat: { match: string; ticket: string; side: number } | null = null;
-  init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number }): void {
+  /** A run handed over from another tab of this browser (src/net/tabRun.ts). */
+  private takeOverToken: string | null = null;
+  init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number; resume?: string }): void {
     this.planet = data.planet;
+    this.takeOverToken = data.resume ?? null;
     this.arenaSeat = isArenaPlanet(data.planet) && data.match && data.ticket ? { match: data.match, ticket: data.ticket, side: data.side === 2 ? 2 : 1 } : null;
   }
 
@@ -223,7 +227,18 @@ export class FlightScene extends Phaser.Scene {
     this.effects = [];
     this.hullHitAt=-1e9;
     this.deathShownAt = 0;
-    this.net.connect();
+    // One live run per browser: before joining, ask the other tabs whether one is already flying and,
+    // if so, take that run over here (owner, 12 December 2026). Tutorial and Arena are not shared.
+    const net = this.net, shared = this.planet !== TUTORIAL && !this.arenaSeat;
+    net.shareRun = shared;
+    if (this.takeOverToken) net.takeOver(this.takeOverToken);
+    else if (!shared) net.connect();
+    else void findRun().then((run) => {
+      if (this.net !== net || !this.scene.isActive()) return;
+      if (run && run.planet !== this.planet) { this.scene.restart({ planet: run.planet as PlanetId, resume: run.token }); return; }
+      if (run) net.takeOver(run.token);
+      else net.connect();
+    });
     this.build();
     this.game.events.on('dpr', this.build, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -2411,7 +2426,7 @@ export class FlightScene extends Phaser.Scene {
       reconnecting: `Connection lost. Reconnecting… ${n.resumeSecondsLeft}s`,
       lost: `Your ship was lost while disconnected\n(${n.closeInfo ? closeReason(n.closeInfo.code, n.closeInfo.reason) : ''})\nTap or press R to drop in again`,
       full: 'Planet is full. Tap to go back',
-      closed: n.closeInfo?.code === CLOSE.ARENA_OVER ? `MATCH OVER\n${n.arenaResult ?? ''}\nBack to the Arena lobby…` : n.closeInfo?.code === CLOSE.ARENA_TICKET ? 'No seat in this Arena match.\nTap to go back to the lobby' : n.closeInfo?.code === CLOSE.ROUND_OVER ? `ROUND OVER\n${n.closeInfo.reason}\nThe Warzone resets for ${TUNE.siege.cooldownSeconds} s. Tap to go back` : n.closeInfo?.code === CLOSE.WAR_RESETTING ? `The Warzone is resetting: it opens in ${n.closeInfo.reason} s.\nTap to go back` : n.closeInfo?.code === CLOSE.WAR_LOCKED ? 'A war is on in the Warzone.\nTry again when it ends. Tap to go back' : n.closeInfo?.code === CLOSE.NEED_CLAN ? 'Pick Crimson or Azure in the menu to fight here.\nTap to go back' : `Disconnected${n.closeInfo ? ` (${closeReason(n.closeInfo.code, n.closeInfo.reason)})` : ''}\nTap to go back`,
+      closed: n.closeInfo?.code === CLOSE.SUPERSEDED ? 'Your run continued in another tab.\nTap to go back' : n.closeInfo?.code === CLOSE.ARENA_OVER ? `MATCH OVER\n${n.arenaResult ?? ''}\nBack to the Arena lobby…` : n.closeInfo?.code === CLOSE.ARENA_TICKET ? 'No seat in this Arena match.\nTap to go back to the lobby' : n.closeInfo?.code === CLOSE.ROUND_OVER ? `ROUND OVER\n${n.closeInfo.reason}\nThe Warzone resets for ${TUNE.siege.cooldownSeconds} s. Tap to go back` : n.closeInfo?.code === CLOSE.WAR_RESETTING ? `The Warzone is resetting: it opens in ${n.closeInfo.reason} s.\nTap to go back` : n.closeInfo?.code === CLOSE.WAR_LOCKED ? 'A war is on in the Warzone.\nTry again when it ends. Tap to go back' : n.closeInfo?.code === CLOSE.NEED_CLAN ? 'Pick Crimson or Azure in the menu to fight here.\nTap to go back' : `Disconnected${n.closeInfo ? ` (${closeReason(n.closeInfo.code, n.closeInfo.reason)})` : ''}\nTap to go back`,
       destroyed: '',
       extracted: '',
     };

@@ -1,5 +1,7 @@
 ## Current milestone
 
+One run per browser (owner, 12 December 2026): a new tab takes over the run already flying in another tab instead of starting a second ship, and a ship whose pilot goes quiet (hidden tab) stops thrusting and firing. See HANDOFF 2026-12-12.
+
 Startup fix (12 December 2026): the intermittent first-launch black screen (zero-size frame at boot) is fixed. See HANDOFF 2026-12-12.
 
 Quiet HUD (owner, 10 December 2026): the shield/hull, heat and dash arcs around your ship only show while in play and fade once full again, and a gold XP bar under the mineral panel fills as XP arrives. See HANDOFF 2026-12-10.
@@ -119,6 +121,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Multi-tab: a second account in another browser profile, or a modified client on another planet, can still fly a second run at once; blocking that would need an account-wide lease on the bank. Worth doing only if multiboxing shows up in practice. BRIEF.md does not cover sessions per account and may need updating.
 
 - Quiet HUD: BRIEF.md describes the ship instruments as always shown; the owner changed this to show-while-in-play on 10 December 2026, so BRIEF.md may need updating. The XP bar placement (under the mineral panel) was Claude's suggestion.
 
