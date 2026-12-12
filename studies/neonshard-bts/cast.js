@@ -14,27 +14,56 @@ export const cast = [
   ['Ginni',    -1.47,-3.06,1.02,494,223,3.24,3.66]  // projecting film
 ]
 
+// One ellipse per visible eye in the 160x80 facial crop. Entries give
+// centre, radii, slope and the translation to the closed artwork in texels.
+const eyes = [
+  [[49,46,27,19,-.29,-2,0],[112,28,15,19,-.55,0,-1]],
+  [[57,49,6.5,9,.2,0,2],[102,34,20,12,-.35,0,0]],
+  [[56,47,14,7,-.29,0,0],[101,29,15,8,-.43,0,0]],
+  [[82,37,18,10,-.43,0,0]], // the fringe covers her other eye
+  [[49,41,21,13,.14,0,0],[112,40,21,14,-.12,0,0]],
+  [[64,48,24,11,-.18,1,1],[119,31,15,9,-.72,0,0]],
+  [[63,45,16,8,-.19,0,0],[101,36,10,9,-.46,0,0]],
+  [[50,51,21,12,.12,-4,0],[106,31,21,14,-.47,-5,0]],
+  [[46,52,30,15,-.15,0,-1],[122,28,18,12,-.75,0,0]]
+]
+
 // Each WebP contains one whole body plus a 160x80 registered blink inset.
 // Keep the rest of the art completely stable when the eyelids close.
-function faceMaterial(map,x,y,blink){
+function faceMaterial(map,x,y,blink,regions){
   const material=new T.MeshBasicMaterial({map,transparent:true,alphaTest:.075,
     color:0xfff6ff,depthWrite:false})
   material.onBeforeCompile=shader=>{
     shader.uniforms.closed=blink
     shader.uniforms.eyeXY={value:new T.Vector2(x,y+88)}
     shader.uniforms.sheet={value:new T.Vector2(map.image.width,map.image.height)}
+    const [a,b=a]=regions
+    shader.uniforms.areaA={value:new T.Vector4(...a)}
+    shader.uniforms.areaB={value:new T.Vector4(...b)}
+    shader.uniforms.alignA={value:new T.Vector3(...a.slice(4))}
+    shader.uniforms.alignB={value:new T.Vector3(...b.slice(4))}
     shader.fragmentShader=`
       uniform float closed;
       uniform vec2 eyeXY;
       uniform vec2 sheet;
+      uniform vec4 areaA,areaB;
+      uniform vec3 alignA,alignB;
+      float lidMask(vec2 p,vec4 area,float slope){
+        vec2 d=p-area.xy;
+        vec2 axis=normalize(vec2(1.,slope));
+        vec2 q=vec2(dot(d,axis),dot(d,vec2(-axis.y,axis.x)));
+        return 1.-smoothstep(.76,1.08,length(q/area.zw));
+      }
     `+shader.fragmentShader.replace('#include <map_fragment>',`
       vec2 local=vec2(vMapUv.x,1.-vMapUv.y)*sheet-eyeXY;
       vec4 cel=texture2D(map,vMapUv);
-      if(closed>0. && abs(local.x)<78. && abs(local.y)<38.){
-        vec2 inset=(local+vec2(84.,44.))/sheet;
-        float feather=1.-smoothstep(.78,.98,max(abs(local.x)/80.,abs(local.y)/40.));
-        vec4 lids=texture2D(map,vec2(inset.x,1.-inset.y));
-        cel.rgb=mix(cel.rgb,lids.rgb,closed*feather*lids.a);
+      if(closed>.5){
+        vec2 p=local+vec2(80.,40.);
+        float a=lidMask(p,areaA,alignA.x);
+        float b=lidMask(p,areaB,alignB.x);
+        vec2 inset=(p+vec2(4.)+(a>b?alignA.yz:alignB.yz))/sheet;
+        vec4 lids=textureGrad(map,vec2(inset.x,1.-inset.y),dFdx(vMapUv),dFdy(vMapUv));
+        cel.rgb=mix(cel.rgb,lids.rgb,max(a,b)*lids.a);
       }
       diffuseColor*=cel;
     `)
@@ -45,32 +74,28 @@ function faceMaterial(map,x,y,blink){
 export function idleSprite(i,map){
   const [name,x,z,h,ex,ey,period,interval]=cast[i]
   const {width,height}=map.image, body=height-88
-  const w=h*width/body, neck=h*(1-(ey+body*.058)/body)
-  const geo=new T.PlaneGeometry(w,h,20,48)
+  // The upper body translates as a single plane through the jaw and hair.
+  // Only the torso interpolates between the planted hips and shoulders.
+  const geo=new T.PlaneGeometry(h*width/body,h,1,48)
   geo.translate(0,h/2,0)
-  const {position,uv}=geo.attributes
-  const indices=[], weights=[], smooth=T.MathUtils.smoothstep
+  const {uv}=geo.attributes
+  const indices=[], weights=[]
+  const waist=[.38,.55,.55,.55,.32,.55,.55,.55,.46][i]
+  const shoulder=1-ey/body-.115
   for(let k=0;k<uv.count;k++){
-    const u=uv.getX(k),v=uv.getY(k)
+    const v=uv.getY(k)
     uv.setY(k,v*body/height)
-    const waist=[.38,.55,.55,.55,.32,.55,.55,.55,.46][i]
-    const upper=smooth(v,waist,neck/h-.015)
-    const head=smooth(v,neck/h-.028,neck/h+.026)
-    // Rib cage has shallow depth. Pelvis and feet remain locked to the street.
-    position.setZ(k,.067*Math.sin(Math.PI*u)*upper*(1-head))
-    indices.push(0,1,2,0)
-    weights.push(1-upper,upper*(1-head),upper*head,0)
+    const upper=T.MathUtils.smoothstep(v,waist,shoulder)
+    indices.push(0,1,0,0)
+    weights.push(1-upper,upper,0,0)
   }
   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
   geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
   const closed={value:0}
-  const actor=new T.SkinnedMesh(geo,faceMaterial(map,ex,ey,closed))
-  const root=new T.Bone(), chest=new T.Bone(), skull=new T.Bone()
-  actor.add(root);root.add(chest);chest.add(skull)
-  const pivot=([.39,.58,.58,.58,.33,.58,.58,.58,.47][i])*h
-  chest.position.y=pivot
-  skull.position.set((ex/width-.5)*w,neck-pivot,0)
-  actor.bind(new T.Skeleton([root,chest,skull]))
+  const actor=new T.SkinnedMesh(geo,faceMaterial(map,ex,ey,closed,eyes[i]))
+  const root=new T.Bone(), chest=new T.Bone()
+  actor.add(root);root.add(chest)
+  actor.bind(new T.Skeleton([root,chest]))
   actor.name=name
   if(i===0){
     // Follow the turn of the seated sprite. The seat sits just behind her knees.
@@ -90,18 +115,13 @@ export function idleSprite(i,map){
   const phase=i*2.4
   let next=.85+(i*1.39)%3.8, cycle=0
   actor.userData.tick=(t,camera)=>{
-    actor.rotation.y=Math.atan2(camera.position.x-x,camera.position.z-z)
+    actor.rotation.y=camera.rotation.y // parallel to the screen even at the edges
     const f=t*2*Math.PI/period+phase
     const inhale=.5-.5*Math.cos(f+.18*Math.sin(f))
-    const lift=(i===7?.019:.013)*inhale
-    chest.position.y=pivot+lift
-    chest.rotation.x=.046*inhale
-    chest.rotation.z=.009*Math.sin(f*.5)
-    skull.rotation.x=-chest.rotation.x+.014*Math.sin(f-.7)
-    skull.rotation.z=.008*Math.sin(f-.4)
+    chest.position.y=(i===7?.012:.009)*inhale
     if(i===4)actor.position.y=.68+.055*Math.sin(f-.65)
     const age=t-next
-    closed.value=smooth(age,0,.044)*(1-smooth(age,.118,.192))
+    closed.value=age>=0&&age<.122?1:0 // clean cel change, no double lashes
     if(age>.2){
       cycle++
       next=t+interval*(.91+.21*Math.sin(phase+cycle*1.9))
