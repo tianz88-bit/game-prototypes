@@ -135,6 +135,48 @@ await test('lobby: players listed by team, team swap, host picks TDM and starts,
   return `clock ${sn.timeLeft.toFixed(1)} s`;
 });
 
+// With the Worker started as `wrangler dev --var TEST_TDM_SEC:3` and SHORT_TDM=1 here: a TDM round
+// ends, everyone gets the scoreboard, the room returns to its lobby with it, and the host's Start
+// begins a rematch (owner, 12 Dec 2026).
+if (process.env.SHORT_TDM) await test('tdm round end: scoreboard, back to the lobby, rematch', async () => {
+  const room = code('R');
+  const a = lobbyClient(room, 1);
+  await a.next((m) => m.t === 'lobby', 'host lobby');
+  const b = lobbyClient(room, 1);
+  await b.next((m) => m.t === 'lobby' && m.players.length === 2, 'second in lobby');
+  a.send({ t: 'mode', m: 'tdm' });
+  await a.next((m) => m.t === 'lobby' && m.mode === 'tdm', 'tdm');
+  a.send({ t: 'start' });
+  await a.next((m) => m.t === 'welcome', 'welcome');
+  a.clear(); b.clear();
+  const board = await waitLong(a, (m) => m.t === 'board', 'scoreboard', 20000);
+  assert.ok(Array.isArray(board.p) && board.p.length === 6, `six rows (${board.p?.length})`);
+  for (const r of board.p) assert.ok(Number.isInteger(r.k) && Number.isInteger(r.d) && (r.s === 1 || r.s === 2), JSON.stringify(r));
+  assert.equal(board.p.filter((r) => !r.b).length, 2, 'two humans');
+  assert.ok(board.p.filter((r) => !r.b).every((r) => r.c > 0), 'humans carry their lobby id');
+  const back = await waitLong(a, (m) => m.t === 'lobby', 'back in the lobby', 20000);
+  assert.deepEqual(back.last, board.p, 'the lobby shows last round');
+  assert.equal(back.mode, 'tdm');
+  assert.equal((await status(room)).stage, 'lobby');
+  assert.equal(back.players.length, 2, 'both still in');
+  const sides = back.players.map((p) => p.side).sort().join();
+  a.clear();
+  a.send({ t: 'start' });
+  await a.next((m) => m.t === 'welcome', 'rematch welcome');
+  await b.next((m) => m.t === 'welcome', 'rematch welcome (guest)');
+  assert.equal((await status(room)).stage, 'war');
+  assert.equal(sides, back.players.map((p) => p.side).sort().join(), 'teams kept');
+  a.ws.close(); b.ws.close();
+  return `${board.p.reduce((n, r) => n + r.k, 0)} kills on the board`;
+});
+function waitLong(cl, pred, what, ms) {
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const poll = () => { const m = cl.msgs.find(pred); if (m) return resolve(m); if (Date.now() - t0 > ms) return reject(new Error(`timed out waiting for ${what}`)); setTimeout(poll, 100); };
+    poll();
+  });
+}
+
 const tdm3 = code('T'), tdmFull = code('F');
 await test('tdm: 3v3 seats, a crowded side moves across, bots fill tanks only', async () => {
   const cs = [];

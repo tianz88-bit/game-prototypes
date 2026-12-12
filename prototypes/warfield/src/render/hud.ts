@@ -13,7 +13,7 @@ import { TUNE, VEHICLE_NAMES, VEHICLE_TYPES, type VehicleType } from '../../sim/
 import type { GameMode, WorldEvent } from '../../sim/world';
 import { VERSION_STAMP } from '../version.generated';
 import { STICK_R, aimR, sticks } from '../input/intents';
-import type { GameState, Snapshot } from '../view';
+import type { BoardRow, GameState, Snapshot } from '../view';
 import type { LobbyState } from '../net/client';
 import { SIDE_COL } from './scene3d';
 import { ALT_BLURB, MAX_LEVEL, SKIN_NAMES, UNLOCKS, altKey, altName, levelOf, perkSummary, unlockLevel, unlockName, type CareerStats, type ProgressState } from '../progress';
@@ -661,7 +661,7 @@ export class Hud {
       const head = !st.winner ? `Round ${st.round} ends level, ${Math.ceil(st.tickets[1])} to ${Math.ceil(st.tickets[2])}` : r ? `${SIDE_NAMES[st.winner]} takes ${districtName(r.taken)}` : `${SIDE_NAMES[st.winner]} wins round ${st.round}`;
       this.label(mid, H * 0.32 + 46, head, small ? 15 : 17, st.winner ? SIDE_COL[st.winner] : '#ffffff', 'center');
       if (st.mode === 'tdm') {
-        this.label(mid, H * 0.32 + 70, `Team Deathmatch: ${Math.ceil(st.tickets[1])} to ${Math.ceil(st.tickets[2])} tickets left. The district war does not move.`, 12, '#ffffff', 'center');
+        this.label(mid, H * 0.32 + 70, `Team Deathmatch: ${Math.ceil(st.tickets[1])} to ${Math.ceil(st.tickets[2])} tickets left`, 12, '#ffffff', 'center');
       } else if (r?.campaignWon) {
         if (small) {
           this.label(mid, H * 0.32 + 66, `${SIDE_NAMES[st.winner as Side]} holds all ${TERRITORIES} districts`, 12, '#ffe14d', 'center');
@@ -673,7 +673,13 @@ export class Hud {
         const [l, rr] = [st.campaign.front, st.campaign.front + 1];
         this.label(mid, H * 0.32 + 70, `The front moves. Next battle: ${districtName(l)} vs ${districtName(rr)}`, 12, '#ffffff', 'center');
       }
-      this.label(mid, H * 0.32 + (small ? 98 : 92), `Your round: ${st.me.kills} kills, ${st.me.deaths} deaths, +${this.roundXp} XP · next round in ${Math.ceil(st.overLeft)}s`, 12, 'rgba(255,255,255,0.8)', 'center');
+      const next = st.mode === 'tdm' && st.online ? `back to the lobby in ${Math.ceil(st.overLeft)}s` : `next round in ${Math.ceil(st.overLeft)}s`;
+      this.label(mid, H * 0.32 + (small ? 98 : 92), `Your round: ${st.me.kills} kills, ${st.me.deaths} deaths, +${this.roundXp} XP · ${next}`, 12, 'rgba(255,255,255,0.8)', 'center');
+      // TDM scoreboard (owner, 12 Dec 2026): every player's kills and deaths this round.
+      if (st.board?.length) {
+        const bw = Math.min(W - 24, 420);
+        this.boardTable(st.board, mid - bw / 2, H * 0.32 + (small ? 118 : 114), bw, { player: st.me.player }, small);
+      }
       this.alpha(1);
     }
 
@@ -1056,6 +1062,28 @@ export class Hud {
     btn('room:join', this.codeEntry.length === 4 ? `Join ${this.codeEntry}` : 'Join', this.codeEntry.length === 4, 38, p.x + 16 + half + 8, half);
   }
 
+  /** A TDM scoreboard: Cobalt on the left, Crimson on the right; name, kills, deaths; you in
+   *  yellow. Returns the height drawn. */
+  private boardTable(rows: BoardRow[], x: number, y: number, w: number, me: { player?: number; conn?: number }, small: boolean): number {
+    const c = this.ctx, colW = (w - 8) / 2, rh = small ? 16 : 18;
+    const most = Math.max(...([1, 2] as Side[]).map((s) => rows.filter((r) => r.s === s).length), 1);
+    c.fillStyle = 'rgba(12,15,20,0.72)';
+    c.fillRect(x - 6, y - 4, w + 12, 20 + most * rh + 8);
+    ([1, 2] as Side[]).forEach((side, i) => {
+      const cx = x + i * (colW + 8);
+      this.label(cx, y, SIDE_SHORT[side], 12, SIDE_COL[side], 'left');
+      this.label(cx + colW - 34, y, 'K', 11, 'rgba(255,255,255,0.6)', 'right');
+      this.label(cx + colW, y, 'D', 11, 'rgba(255,255,255,0.6)', 'right');
+      rows.filter((r) => r.s === side).forEach((r, j) => {
+        const ry = y + 18 + j * rh, mine = r.id === me.player || (!!me.conn && r.c === me.conn), col = mine ? '#ffe14d' : '#ffffff';
+        this.fitText(r.b ? `${r.n} (bot)` : r.n, cx, ry, colW - 60, 12, mine ? 700 : 500, col);
+        this.label(cx + colW - 34, ry, String(r.k), 12, col, 'right');
+        this.label(cx + colW, ry, String(r.d), 12, col, 'right');
+      });
+    });
+    return 20 + most * rh + 8;
+  }
+
   /** The private room's lobby: mode and bots (the host sets them), both teams with a button to
    *  switch, and Leave, Invite and Start (host only) along the bottom. */
   private drawLobby(small: boolean) {
@@ -1065,7 +1093,11 @@ export class Hud {
     const pw = Math.min(W > H && H < 560 ? 600 : 380, W - 20);
     const rows = L?.perSide ?? 4, rowH = Math.max(20, Math.min(26, (H - 250) / rows));
     const arenaRow = L?.mode === 'tdm' ? 34 : 0;
-    const ph = (H < 480 ? 42 : 62) + 42 + arenaRow + 34 + 26 + rows * rowH + 6 + 56;
+    // After a TDM round the lobby shows its scoreboard (owner, 12 Dec 2026).
+    const last = L?.last?.length ? L.last : null;
+    const lastRows = last ? Math.max(...([1, 2] as Side[]).map((s) => last.filter((r) => r.s === s).length), 1) : 0;
+    const lastH = last ? 18 + 20 + lastRows * (small ? 16 : 18) + 8 + 6 : 0;
+    const ph = (H < 480 ? 42 : 62) + 42 + arenaRow + 34 + 26 + rows * rowH + 6 + lastH + 56;
     const { p, y: y0 } = this.pagePanel(`Room ${this.room}`, !L ? 'Connecting...' : host ? 'You are the host: pick the mode, then start' : 'Waiting for the host to start', pw, ph, small);
     let y = y0;
     if (!L) { this.pageFoot(p); return; }
@@ -1119,6 +1151,10 @@ export class Hud {
       }
     }
     y += 26 + rows * rowH + 6;
+    if (last) {
+      this.label(p.x + 16, y, 'Last round', 12, 'rgba(255,255,255,0.7)', 'left');
+      this.boardTable(last, p.x + 16, y + 22, p.w - 32, { conn: L.you }, small);
+    }
     // Footer: Leave, Invite, Start.
     const fw = (p.w - 48) / 3, fy = p.y + p.h - 48;
     const foot: [string, string, boolean][] = [['room:leave', 'Leave', false], ['room:copy', 'Invite', false], ['lobby:start', host ? 'Start' : 'Waiting...', host]];

@@ -5,7 +5,7 @@ import { PROTOCOL_VERSION, decodeSnapshot, parseInput, type SnapshotMsg } from '
 import { TUNE, type VehicleType } from '../../sim/tune';
 import type { GameMode, PlayerInput, WorldEvent } from '../../sim/world';
 import type { Side } from '../../sim/map';
-import { SnapshotBuffer, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from '../view';
+import { SnapshotBuffer, type BoardRow, type GameSource, type GameState, type Loadout, type MapReset, type Snapshot } from '../view';
 import { Predictor } from './predict';
 import { newCampaign, parseCampaign, type Campaign, type RoundResult } from '../../sim/campaign';
 
@@ -33,7 +33,7 @@ export function parseRoomCode(t: string | null): string | null {
 }
 
 /** A private room's lobby, as the server sends it (see room.ts). */
-export interface LobbyState { you: number; host: number; mode: GameMode; arena: number; bots: boolean; perSide: number; players: { id: number; name: string; side: Side }[] }
+export interface LobbyState { you: number; host: number; mode: GameMode; arena: number; bots: boolean; perSide: number; players: { id: number; name: string; side: Side }[]; last?: BoardRow[] | null }
 
 export class NetGame implements GameSource {
   /** The lobby while the room waits for its host to start; null once the war is on. */
@@ -51,6 +51,7 @@ export class NetGame implements GameSource {
   private reset: MapReset | null = null;
   private campaign: Campaign = newCampaign();
   private result: RoundResult | null = null;
+  private board: BoardRow[] | null = null;
   private welcomed = false;
   /** True once the server has put us in the war (welcomed). */
   get started(): boolean { return this.welcomed; }
@@ -104,11 +105,14 @@ export class NetGame implements GameSource {
     try { m = JSON.parse(data); } catch { return; }
     if (m.t === 'lobby') {
       clearTimeout(this.timer);
+      // A TDM room returns to its lobby after each round (owner, 12 Dec 2026).
+      if (this.welcomed) { this.welcomed = false; this.buf = new SnapshotBuffer(); this.last = null; this.events = []; }
       this.lobby = m as unknown as LobbyState;
       this.bots = this.lobby.bots;
     } else if (m.t === 'welcome') {
       this.welcomed = true;
       this.lobby = null;
+      this.board = null;
       clearTimeout(this.timer);
       this.bots = m.bots !== false;
       this.mode = m.mode === 'tdm' ? 'tdm' : 'conquest';
@@ -122,6 +126,8 @@ export class NetGame implements GameSource {
       this.result = null;
       this.reset = { campaign: this.campaign, arena: Number.isInteger(m.a) ? Number(m.a) : -1, ...(m.b as { hp: number[]; dir: number[] }) };
       this.pred.reset(this.reset);
+    } else if (m.t === 'board') {
+      this.board = Array.isArray(m.p) ? (m.p as BoardRow[]) : null;
     } else if (m.t === 'campaign') {
       this.campaign = parseCampaign(m.c);
       this.result = (m.r as RoundResult | null) ?? null;
@@ -194,7 +200,7 @@ export class NetGame implements GameSource {
   state(): GameState | null {
     const s = this.last;
     if (!s) return null;
-    return { points: s.points, tickets: s.tickets, phase: s.phase, winner: s.winner, round: s.round, overLeft: s.overLeft, mode: s.mode, timeLeft: s.timeLeft, me: s.me, humans: s.humans, online: true, campaign: this.campaign, result: s.phase === 'over' ? this.result : null };
+    return { points: s.points, tickets: s.tickets, phase: s.phase, winner: s.winner, round: s.round, overLeft: s.overLeft, mode: s.mode, timeLeft: s.timeLeft, me: s.me, humans: s.humans, online: true, campaign: this.campaign, result: s.phase === 'over' ? this.result : null, board: s.phase === 'over' ? this.board : null };
   }
 
   takeEvents(): WorldEvent[] {
