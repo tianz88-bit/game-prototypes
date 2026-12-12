@@ -4,12 +4,12 @@ import * as T from 'three'
 // open cel, resting breath period, characteristic blink interval (seconds).
 export const cast = [
   ['Gemma',    -1.48, 6.25,1.25,451,163,3.40,3.15], // under the awning
-  ['G.P. Tee',  1.21,-8.13,1.75,248,130,4.33,4.85], // far end lookout
-  ['Claudia',  -2.56,-6.71,1.86,342,164,4.10,4.10], // convenience store
-  ['D. Seeker',-2.24,  .18,1.68,317,141,3.73,3.43], // fish mural
-  ['Myuse',    -1.22,-11.55,1.11,388,263,5.2,5.34], // hovering at shutter
-  ['Roxxy',    2.31, 2.13,1.79,342,145,3.87,4.4], // night shop
-  ['Kimi',      2.16,-3.05,1.94,409,143,4.54,4.71], // moonlit stall
+  ['G.P. Tee',  1.42,-8.48,1.75,248,130,4.33,4.85], // far end lookout
+  ['Claudia',  -1.65,-6.71,1.86,342,164,4.10,4.10], // convenience store
+  ['D. Seeker',-1.41, -.22,1.68,317,141,3.73,3.43], // fish mural
+  ['Myuse',    -.86,-11.45,1.11,388,263,5.2,5.34], // hovering at shutter
+  ['Roxxy',    1.64, 2.13,1.79,342,145,3.87,4.4], // night shop
+  ['Kimi',      1.47,-3.05,1.94,409,143,4.54,4.71], // moonlit stall
   ['Cid',       1.46, 6.32,1.81,352,167,2.88,2.93], // arcade
   ['Ginni',    -1.47,-3.06,1.02,494,223,3.24,3.66]  // projecting film
 ]
@@ -71,7 +71,18 @@ function faceMaterial(map,x,y,blink,regions){
   return material
 }
 
-export function idleSprite(i,map){
+// World-space heading and the sector illustrated by the original blink cel.
+// Positive viewer bearing turns the pictured character toward screen left.
+export const headings=[1.13,-.98,.69,1.17,.28,-1.22,-1.06,-.56,1.03]
+export const hero=[7,1,0,1,0,7,7,0,7]
+const slice=Math.PI/4
+export function sector(bearing,last){
+  // A small deadband prevents chatter on an angular boundary.
+  if(last>=0 && Math.cos(bearing-last*slice)>Math.cos(slice/2+.055))return last
+  return (Math.round(bearing/slice)%8+8)%8
+}
+
+export function idleSprite(i,map,atlas){
   const [name,x,z,h,ex,ey,period,interval]=cast[i]
   const {width,height}=map.image, body=height-88
   // The upper body translates as a single plane through the jaw and hair.
@@ -97,13 +108,39 @@ export function idleSprite(i,map){
   actor.add(root);root.add(chest)
   actor.bind(new T.Skeleton([root,chest]))
   actor.name=name
+  const group=new T.Group()
+  group.name=name
+  group.add(actor)
+  const original=actor.material
+  const angles=new T.MeshBasicMaterial({map:atlas,transparent:true,alphaTest:.075,
+    color:0xfff6ff,depthWrite:false})
+  const cellW=atlas.image.width/4, cellH=atlas.image.height/2
+  const pad=8
+  atlas.repeat.set((cellW-2*pad)/atlas.image.width,(cellH-2*pad)/atlas.image.height)
+  const homeUV=uv.array.slice()
+  let last=-1
+  function view(index){
+    if(index===last)return
+    last=index
+    const main=index===hero[i]
+    actor.material=main?original:angles
+    actor.scale.x=main?1:(cellW-2*pad)/(cellH-2*pad)*body/width
+    if(main) uv.array.set(homeUV)
+    else {
+      atlas.offset.set((index%4)/4+pad/atlas.image.width,(index<4?.5:0)+pad/atlas.image.height)
+      for(let k=0;k<uv.count;k++)uv.setY(k,homeUV[k*2+1]*height/body)
+    }
+    uv.needsUpdate=true
+    group.userData.sector=index
+  }
   if(i===0){
-    // Follow the turn of the seated sprite. The seat sits just behind her knees.
+    // Keep the stool fixed to the street as the viewer circles.
     const seat=(top,bottom,length,y,color)=>{
       const part=new T.Mesh(new T.CylinderGeometry(top,bottom,length,20),
-        new T.MeshStandardMaterial({color,metalness:.36,roughness:.38}))
-      part.position.set(-.025,y-.15,-.31)
-      actor.add(part)
+        new T.MeshStandardMaterial({color,metalness:.36,roughness:.38,transparent:true,depthWrite:false}))
+      part.renderOrder=-1
+      part.position.set(0,y-.15,0)
+      group.add(part)
     }
     seat(.28,.28,.074,.59,0xd83849)
     seat(.29,.29,.024,.54,0x9593b9)
@@ -111,15 +148,17 @@ export function idleSprite(i,map){
     seat(.14,.275,.07,.043,0x373249)
     seat(.17,.17,.02,.21,0x88899c)
   }
-  actor.position.set(x,i===0?.15:.003,z)
+  group.position.set(x,i===0?.15:.003,z)
   const phase=i*2.4
   let next=.85+(i*1.39)%3.8, cycle=0
-  actor.userData.tick=(t,camera)=>{
-    actor.rotation.y=camera.rotation.y // parallel to the screen even at the edges
+  group.userData.tick=(t,camera)=>{
+    const yaw=Math.atan2(camera.position.x-x,camera.position.z-z)
+    actor.rotation.y=yaw
+    view(sector(yaw-headings[i],last))
     const f=t*2*Math.PI/period+phase
     const inhale=.5-.5*Math.cos(f+.18*Math.sin(f))
     chest.position.y=(i===7?.012:.009)*inhale
-    if(i===4)actor.position.y=.68+.055*Math.sin(f-.65)
+    if(i===4)group.position.y=.68+.055*Math.sin(f-.65)
     const age=t-next
     closed.value=age>=0&&age<.122?1:0 // clean cel change, no double lashes
     if(age>.2){
@@ -128,5 +167,5 @@ export function idleSprite(i,map){
       if((i===0||i===7||i===8)&&cycle%4===2)next=t+.105
     }
   }
-  return actor
+  return group
 }

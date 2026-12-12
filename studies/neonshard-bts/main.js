@@ -17,7 +17,7 @@ let seed=12345
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
 const loader=new T.TextureLoader()
 const paths=import.meta.glob('./art/*.webp',{eager:true,query:'?url',import:'default'})
-const textures=await Promise.all([...Array(9).keys(),'night','district'].map(async name=>{
+const textures=await Promise.all([...Array(9).keys(),'night','district',...cast.map((_,i)=>'turn'+i)].map(async name=>{
   const map=await loader.loadAsync(paths['./art/'+name+'.webp'])
   map.colorSpace=T.SRGBColorSpace; map.anisotropy=4
   return map
@@ -206,7 +206,7 @@ for(const [list,mat] of [[blocks,new T.MeshLambertMaterial({vertexColors:true})]
   list.length=0
 }
 cast.forEach(([,x,z],i)=>{
-  const person=idleSprite(i,textures[i])
+  const person=idleSprite(i,textures[i],textures[11+i])
   scene.add(person)
   people.push(person)
   shadow(x,z,i===6?2.02:1.54,.92)
