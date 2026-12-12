@@ -1785,11 +1785,16 @@ export class FlightScene extends Phaser.Scene {
   private shieldBlocksFire(p:ShipState|null):boolean{
     return !!p&&!!this.net.layout&&this.net.clan===this.net.layout.clan&&(this.net.siege?.phase==='war'||this.net.siege?.phase==='release')&&(this.net.siege?.shield??0)>0&&insideDome(this.net.layout,p.x,p.y,TUNE);
   }
+  /** Warp progress last frame, to notice a hit resetting it (Codex playtest, 12 December 2026). */
+  private lastWarpDist=0;private warpResetAt=-1e9;
   private drawCombatState(p:ShipState|null,w:number,h:number):void{
     this.combatState.setVisible(false);this.urgentMessage=this.lockText.visible;
-    if(!p||p.hp<=0||this.net.death||this.net.extracted||this.net.warDown)return;
-    const shieldBlocked=this.shieldBlocksFire(p);
-    const message=this.urgentMessage?'':p.hp<hullCapacity(p,TUNE)*.25?'HULL CRITICAL':p.overheated?'OVERHEATED':intents.fire&&shieldBlocked?'SHIELD BLOCKING FIRE':'';
+    if(!p||p.hp<=0||this.net.death||this.net.extracted||this.net.warDown){this.lastWarpDist=0;return;}
+    // Any hit while warping resets the warp (sim/world.ts); say so next to the ship, not only on the button.
+    if(p.warping&&this.lastWarpDist-p.warpDist>TUNE.warp.distance*.05)this.warpResetAt=this.time.now;
+    this.lastWarpDist=p.warping?p.warpDist:0;
+    const shieldBlocked=this.shieldBlocksFire(p),warpReset=p.warping&&this.time.now-this.warpResetAt<1600;
+    const message=this.urgentMessage?'':warpReset?'WARP RESET · HIT':p.hp<hullCapacity(p,TUNE)*.25?'HULL CRITICAL':p.overheated?'OVERHEATED':intents.fire&&shieldBlocked?'SHIELD BLOCKING FIRE':'';
     if(!message)return;this.urgentMessage=true;
     const pos=combatNotice(w,h,intents.touch,this.hudAnchor,controlClearRight(w,h));
     this.combatState.setVisible(true).setText(message).setPosition(pos.x,pos.y);

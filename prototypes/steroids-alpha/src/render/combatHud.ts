@@ -3,7 +3,7 @@ import type {PickupKind} from '../../sim/pickups';
 import type Phaser from 'phaser';
 import type { ShipState } from '../../sim/ship';
 import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext } from '../../sim/ship';
-import { levelsEarned, xpForLevel } from '../../sim/levels';
+import { levelsEarned, xpForLevel, pendingPicks } from '../../sim/levels';
 import { TUNE } from '../../sim/tune';
 import { text } from '../scenes/common';
 import { panel, css, UI } from './ui';
@@ -156,7 +156,13 @@ export class CombatHud {
     }else if(hold!=='none'){
       label(2,40,34,haulLine(runSeconds),0xc5d2dc,9,0);
     }
-    if(full&&hold!=='none')label(3,22,57,home?'HOLD FULL':'HOLD FULL · WARP TO BANK',0xffbd91,10,0);
+    if(full&&hold!=='none'){
+      // Say what actually helps (Codex playtest, 12 December 2026): a waiting card adds hold room; a
+      // locked warp says when it opens; only then is warping the answer.
+      const room=walletCap({picks:p.picks+1},TUNE)-walletCap(p,TUNE),waiting=pendingPicks(p,TUNE)>0,lock=Math.ceil(p.lockdown??0);
+      const next=waiting&&room>0?`PICK A CARD: +${Math.round(room)} ROOM`:home?'':lock>0?`WARP OPENS IN ${Math.floor(lock/60)}:${String(lock%60).padStart(2,'0')}`:'WARP TO BANK';
+      label(3,22,57,next?`HOLD FULL · ${next}`:'HOLD FULL',0xffbd91,10,0);
+    }
   }
 }
 

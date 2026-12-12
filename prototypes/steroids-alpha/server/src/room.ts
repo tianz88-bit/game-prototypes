@@ -4,6 +4,7 @@ import type { ConfigRecord } from '../../sim/liveConfig';
 // One running planet room: the authority for every ship on that planet.
 // Players drop in and out at any time; the tick loop runs only while someone is connected.
 import { TUNE, stepSeconds } from '../../sim/tune';
+import type { Tune } from '../../sim/tune';
 import { xpForLevel } from '../../sim/levels';
 import { bankedMinerals, copyShip, maxShield, hullCapacity, mineralBalance } from '../../sim/ship';
 import {EVOLVE_ITEM} from '../../sim/shop';
@@ -17,6 +18,7 @@ import { TURRET_SIDE } from '../../sim/turrets';
 import { BOT_NAMES, botThink, newBrain, tutorialBotThink } from '../../sim/bots';
 import type { TutorialBotKind } from '../../sim/bots';
 import type { BotBrain } from '../../sim/bots';
+import { levelsEarned } from '../../sim/levels';
 import { BUY_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
 import type { OrdnanceView } from '../../sim/protocol';
 import type { SnapshotShip } from '../../sim/protocol';
@@ -116,7 +118,11 @@ export type BankOwned = (secret: string) => Promise<string[] | null>;
 
 
 const IDLE_INPUT: ShipInput = { seq: 0, turn: 0, aim: NaN, thrust: 0, dash: false, fire: false, missile: false, mine: false, warp: false };
-const upgradeCount = (s: ShipState): number => s.turrets + s.shieldTier + s.damageTier + s.missileTier + s.mineTier;
+/**
+ * Leaderboard level: the level earned from XP, as the pilot's own HUD shows it (Codex playtest,
+ * 12 December 2026: the board counted upgrades taken, so unpicked cards made the two disagree).
+ */
+const upgradeCount = (s: ShipState, tune: Tune): number => levelsEarned(s.xp ?? 0, tune);
 
 export class Room {
   private players = new Map<number, Player>();
@@ -1120,7 +1126,7 @@ export class Room {
     }
     // Power changes all the time; the leaderboard hears about it twice a second at most.
     if (this.tick % Math.max(1, Math.round(this.tune.net.tickHz / 2)) === 0) {
-      const key = [...this.players.values(), ...this.bots.values()].map((p) => `${p.id}:${Math.floor(mineralBalance(p.ship,this.tune))}:${p.kills}:${upgradeCount(p.ship)}`).join(',');
+      const key = [...this.players.values(), ...this.bots.values()].map((p) => `${p.id}:${Math.floor(mineralBalance(p.ship,this.tune))}:${p.kills}:${upgradeCount(p.ship, this.tune)}`).join(',');
       if (key !== this.rosterKey) this.broadcastRoster();
       this.broadcastBounty();
     }
@@ -1213,8 +1219,8 @@ export class Room {
   private rosterKey = '';
   private broadcastRoster(): void {
     const players = [...this.players.values(), ...this.bots.values()];
-    this.rosterKey = players.map((p) => `${p.id}:${Math.floor(mineralBalance(p.ship,this.tune))}:${p.kills}:${upgradeCount(p.ship)}`).join(',');
-    this.broadcast(JSON.stringify({ type: 'roster', players: players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, power: Math.floor(mineralBalance(p.ship,this.tune)), level: upgradeCount(p.ship), bot: this.bots.has(p.id), look: (p as Partial<Player>).look ?? {}, clan: (p as Partial<Player>).clan ?? this.world.clanOf.get(p.id) ?? 0 })) }));
+    this.rosterKey = players.map((p) => `${p.id}:${Math.floor(mineralBalance(p.ship,this.tune))}:${p.kills}:${upgradeCount(p.ship, this.tune)}`).join(',');
+    this.broadcast(JSON.stringify({ type: 'roster', players: players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, power: Math.floor(mineralBalance(p.ship,this.tune)), level: upgradeCount(p.ship, this.tune), bot: this.bots.has(p.id), look: (p as Partial<Player>).look ?? {}, clan: (p as Partial<Player>).clan ?? this.world.clanOf.get(p.id) ?? 0 })) }));
   }
 
   /**

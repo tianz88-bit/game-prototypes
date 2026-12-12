@@ -1,5 +1,7 @@
 ## Current milestone
 
+HUD clarity (12 December 2026, from the Codex playtest): the hold-full line says to pick a card or when warp opens, the leaderboard level matches your HUD, and a hit that resets your warp says so next to the ship. See HANDOFF 2026-12-12.
+
 One run per browser (owner, 12 December 2026): a new tab takes over the run already flying in another tab instead of starting a second ship, and a ship whose pilot goes quiet (hidden tab) stops thrusting and firing. See HANDOFF 2026-12-12.
 
 Startup fix (12 December 2026): the intermittent first-launch black screen (zero-size frame at boot) is fixed. See HANDOFF 2026-12-12.
