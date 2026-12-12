@@ -14,10 +14,11 @@ export function navigate(camera, walls, people) {
     pointer:null,x:0,y:0
   }))
   const [move,look]=sticks
-  let yaw=0,pitch=-.078,stride=0,speed=0,drag=null,x0,y0
+  let lateral=0,yaw=0,pitch=-.078,stride=0,speed=0,drag=null,x0,y0
   const start=()=>document.body.classList.add('play')
   window.onkeydown=e=>{
-    if (/^(Key[WASDQE]|Arrow(Left|Right|Up|Down))$/.test(e.code)) {
+    if(document.body.dataset.mode)return
+    if (/^(ShiftLeft|ShiftRight|Key[WASDQE]|Arrow(Left|Right|Up|Down))$/.test(e.code)) {
       keys.add(e.code); start(); e.preventDefault()
     }
   }
@@ -26,9 +27,10 @@ export function navigate(camera, walls, people) {
     s.pointer=null;s.x=s.y=0;s.thumb.style.transform=''
   }
   function clear(){
-    keys.clear();sticks.forEach(reset);drag=null;speed=0
+    keys.clear();sticks.forEach(reset);drag=null;speed=lateral=0
   }
   window.onblur=clear
+  window.addEventListener('suspend-walk',clear)
   document.addEventListener('visibilitychange',clear)
   function update(e){
     const s=sticks.find(s=>s.pointer===e.pointerId)
@@ -46,6 +48,7 @@ export function navigate(camera, walls, people) {
     }
   }
   window.onpointerdown=e=>{
+    if(document.body.dataset.mode||e.target.closest("button,dialog,nav"))return
     start()
     const s=sticks.find(({el})=>{
       const r=el.getBoundingClientRect()
@@ -78,15 +81,17 @@ export function navigate(camera, walls, people) {
     const [mx,my]=pad?axes(pad.axes[0],pad.axes[1]):[0,0]
     const [rx,ry]=pad?axes(pad.axes[2],pad.axes[3]):[0,0]
     if(pad && (mx||my||rx||ry))start()
-    const slide=MathUtils.clamp(move.x+mx+held('D','KeyE')-held('A','KeyQ'),-1,1)
+    const target=MathUtils.clamp(move.x+mx+held('D','KeyE')-held('A','KeyQ'),-1,1)
     const walk=MathUtils.clamp(-move.y-my+held('W','ArrowUp')-held('S','ArrowDown'),-1,1)
     const turn=look.x+rx+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'))
     yaw-=MathUtils.clamp(turn,-1,1)*2.35*dt
     pitch=MathUtils.clamp(pitch-MathUtils.clamp(look.y+ry,-1,1)*1.65*dt,-1.12,1.3)
-    speed=MathUtils.damp(speed,walk*3.1,17,dt)
-    const scale=dt/Math.max(1,Math.hypot(speed/3.1,slide))
-    const dx=(-Math.sin(yaw)*speed+Math.cos(yaw)*slide*3.1)*scale
-    const dz=(-Math.cos(yaw)*speed-Math.sin(yaw)*slide*3.1)*scale
+    const pace=(keys.has("ShiftLeft")||keys.has("ShiftRight")||pad?.buttons[0]?.pressed)?4.9:3.1
+    speed=MathUtils.damp(speed,walk*pace,18,dt)
+    lateral=MathUtils.damp(lateral,target*pace,18,dt)
+    const scale=dt/Math.max(1,Math.hypot(speed/pace,lateral/pace))
+    const dx=(-Math.sin(yaw)*speed+Math.cos(yaw)*lateral)*scale
+    const dz=(-Math.cos(yaw)*speed-Math.sin(yaw)*lateral)*scale
     if(pass(p.x+dx,p.z))p.x+=dx
     if(pass(p.x,p.z+dz))p.z+=dz
     stride+=Math.abs(speed)*dt

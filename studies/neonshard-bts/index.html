@@ -23,9 +23,39 @@ footer{display:none}
 .pad i{background:#b4fffa77;border:1px solid white;width:37%;height:37%;border-radius:50%;position:absolute}
 #stick{left:7%}#look{right:7%}#look i{background:#ff96cc77}.pad span{position:absolute;bottom:110%;transition:opacity .4s}.play .pad span{opacity:0}
 }
+button{cursor:pointer;font:700 12px Arial;color:white;background:#12132bea;border:1px solid #ffffff50;border-radius:6px;padding:11px 15px;min-height:40px}
+button:hover,button:focus-visible{border-color:#79fff2;color:#79fff2}
+.primary{background:#68ffdf;color:#081428;border-color:transparent}.primary:hover{background:white;color:#141535}
+nav,#transport{position:fixed;top:max(18px,env(safe-area-inset-top));right:4%;display:flex;gap:6px}
+dialog{padding:clamp(18px,4vw,38px);max-height:94dvh;width:min(460px,92vw);background:linear-gradient(133deg,#111733fa,#19132bfa);color:white;border:1px solid #9eccff64;border-top:3px solid #62ffe4;box-shadow:0 14px 70px #06081dc9;border-radius:4px;touch-action:pan-y}
+dialog *{touch-action:pan-y}
+dialog::backdrop{background:#08082570}
+label,b,#cue{font:700 11px monospace;color:#72ffe4;letter-spacing:.14em;text-transform:uppercase}
+h1{font:italic 1000 clamp(28px,7vw,42px)/1 Arial;letter-spacing:-.06em;margin:10px 0 19px}
+p{font:14px/1.43 Arial;color:#d0d2e7;margin:10px 0}strong{color:white}
+aside{border-top:1px solid #ffffff26;padding:12px 0 16px;margin-top:17px;font:12px/1.45 monospace;color:#b2c7da}
+.actions{display:flex;gap:8px}.actions button{flex:1}
+#caption{pointer-events:none;position:fixed;bottom:8%;left:6%;max-width:88%;padding:12px 18px 14px;border-left:4px solid var(--tone);background:linear-gradient(110deg,#08091df7,#100e2ccc);border-radius:0 12px 0 0}
+#caption b{color:var(--tone)}#ja{font:700 19px sans-serif;margin:5px 0}#en{font-size:14px;color:#dce4ff}
+#transport,#cue,#progress,body[data-mode] nav,body[data-mode] .pad,body[data-mode] footer,body[data-mode=film] header,body:has(#caption:not([hidden])) footer{display:none}
+body[data-mode=film] #transport{display:flex}
+body[data-mode=film] #shade{border-block:4vh solid #070719}
+body[data-mode=film] #progress{display:block;position:fixed;bottom:3.8%;left:0;height:2px;background:#66ffed;transform-origin:left;width:100%}
+body[data-mode=film] #cue{display:block;position:fixed;left:6%;top:8%;text-shadow:1px 2px 6px black}
+@media(max-width:700px){body:not([data-mode=film]) #caption{bottom:calc(min(25vw,110px) + 66px);left:50%;transform:translateX(-50%);width:max-content}nav button,#transport button{padding:7px 10px}header{font-size:14px}#ja{font-size:16px}body[data-mode=film] #cue{top:13%}}
+@media(max-height:430px){dialog{width:93vw;padding:12px 20px}h1{margin:4px 0}p{margin:5px 0;font-size:12px}aside{margin:6px 0;padding:6px 0}#caption{padding:7px 12px}#ja{font-size:15px}}
 </style></head><body>
 <canvas aria-label="NEONSHARD alley. W and S walk. A and D strafe. Drag or use the right stick to look."></canvas>
 <div id="shade"></div><header>NEONSHARD<small>Behind the scenes</small></header>
 <footer><kbd>W</kbd> <kbd>S</kbd> Walk　 <kbd>A</kbd> <kbd>D</kbd> Strafe　 Drag to look</footer>
 <div class="pad" id="stick"><span>MOVE</span><i></i></div><div class="pad" id="look"><span>LOOK</span><i></i></div>
+<nav><button id="sound">Sound off</button><button id="news">What’s new</button></nav>
+<dialog><label>What’s new　 /　Stage 09</label><h1>MIDNIGHT SHIFT</h1>
+<p><strong>Meet the nine.</strong> Get close and look at someone to hear her Japanese line with English subtitles.</p>
+<p><strong>Follow the blue whale.</strong> Watch Seeker’s hologram swim past, catch Cid skating and look up for the last train.</p>
+<p><strong>Watch the opening.</strong> Nine moving portraits with an original synth loop. The opening plays with sound.</p>
+<aside>WASD to walk and strafe · Shift to run · Drag to look<br>Touch or gamepad · Left stick moves, right looks</aside>
+<div class="actions"><button class="primary" id="walk">Explore alley</button><button id="intro">▶ Play opening</button></div></dialog>
+<div id="cue"></div><div id="transport"><button id="pause">Pause</button><button id="next">Next →</button><button id="exit">Exit</button></div>
+<div id="caption" hidden><b></b><div id="ja" lang="ja"></div><div id="en"></div></div><div id="progress"></div>
 <div id="load">LIGHTING THE ALLEY…</div><script type="module" src="./main.js"></script></body></html>

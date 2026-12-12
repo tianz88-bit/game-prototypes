@@ -152,7 +152,7 @@ export function idleSprite(i,map,atlas){
   const phase=i*2.4
   let next=.85+(i*1.39)%3.8, cycle=0
   group.userData.tick=(t,camera)=>{
-    const yaw=Math.atan2(camera.position.x-x,camera.position.z-z)
+    const yaw=Math.atan2(camera.position.x-group.position.x,camera.position.z-group.position.z)
     actor.rotation.y=yaw
     view(sector(yaw-headings[i],last))
     const f=t*2*Math.PI/period+phase

@@ -1,3 +1,5 @@
+import {midnight} from './midnight.js'
+import {district} from './district.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {navigate} from './controls.js'
@@ -61,7 +63,9 @@ function glow(x,y,z,w,h,c,opacity=.38){
   s.userData.base=opacity;s.position.set(x,y,z);s.scale.set(w,h,1);scene.add(s);glows.push(s)
 }
 function shadow(x,z,w,d){
-  plane(soft,x,.012,z,w,d,0,0x05021a,{transparent:true,depthWrite:false,opacity:.98}).rotation.x=-half
+  const blob=plane(soft,x,.012,z,w,d,0,0x05021a,{transparent:true,depthWrite:false,opacity:.98})
+  blob.rotation.x=-half
+  return blob
 }
 const steel=0x484667,ink=0x191931,trim=0x777299,pink=0xff298a,mint=0x28fff6,amber=0xff8335
 
@@ -209,7 +213,7 @@ cast.forEach(([,x,z],i)=>{
   const person=idleSprite(i,textures[i],textures[11+i])
   scene.add(person)
   people.push(person)
-  shadow(x,z,i===6?2.02:1.54,.92)
+  person.userData.shadow=shadow(x,z,i===6?2.02:1.54,.92)
 })
 const rainGeometry=new T.BufferGeometry()
 const drops=new Float32Array(680*6)
@@ -220,6 +224,8 @@ for(let i=0;i<drops.length;i+=6){
 rainGeometry.setAttribute('position',new T.BufferAttribute(drops,3))
 const rain=new T.LineSegments(rainGeometry,new T.LineBasicMaterial({color:0xabccff,transparent:true,opacity:.24,depthWrite:false}))
 scene.add(rain)
+const ambience=district({scene,people,camera,paint,soft})
+const mode=midnight(camera,people)
 const step=navigate(camera,walls,people)
 function size(){
   const ratio=innerWidth/innerHeight
@@ -232,8 +238,9 @@ size();addEventListener('resize',size)
 let last=performance.now(),time=0
 renderer.setAnimationLoop(now=>{
   const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now;time+=dt
-  step(dt)
+  if(!mode(dt,time))step(dt)
   for(const p of people)p.userData.tick(time,camera)
+  ambience(time,dt)
   for(let i=1;i<drops.length;i+=6){
     const dy=drops[i]<0?9:-dt*5.8
     drops[i]+=dy;drops[i+3]+=dy
