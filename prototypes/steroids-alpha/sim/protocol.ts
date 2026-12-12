@@ -70,6 +70,8 @@ export const CLOSE = {
   ARENA_OVER: 4010,
   /** Arena: no seat in this match (no ticket, a used ticket, or the match is over). */
   ARENA_TICKET: 4011,
+  /** The same run continued on a newer connection (another tab of this browser took it over). */
+  SUPERSEDED: 4012,
 } as const;
 
 export interface SnapshotShip extends ShipState {

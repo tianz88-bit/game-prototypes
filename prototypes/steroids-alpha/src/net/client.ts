@@ -1,4 +1,5 @@
 import type {PickupKind} from '../../sim/pickups';
+import { announceRun, endRun } from './tabRun';
 import {applyServerConfig} from '../liveConfig';
 import { BASE_TURRET_SIDE, baseLayout, isDocked, speedFloor, freeHomeWarp } from '../../sim/clanBase';
 import type { BaseLayout } from '../../sim/clanBase';
@@ -181,6 +182,8 @@ export class NetClient {
    * connection drops; this token takes it back. Null until the room sends it.
    */
   private resumeToken: string | null = null;
+  /** Offer this run to other tabs of the browser (src/net/tabRun.ts); off for the tutorial and Arena. */
+  shareRun = false;
   private graceSeconds = 0;
   /** performance.now() after which we stop trying to resume. */
   private resumeDeadline = 0;
@@ -329,9 +332,10 @@ export class NetClient {
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = null;
       this.closeInfo = { code: e.code, reason: e.reason };
-      const final: Partial<Record<number, NetStatus>> = { [CLOSE.ROOM_FULL]: 'full', [CLOSE.DESTROYED]: 'destroyed', [CLOSE.EXTRACTED]: 'extracted', [CLOSE.RESUME_LOST]: 'lost', [CLOSE.BAD_PROTOCOL]: 'closed', 1008: 'closed' , [CLOSE.WAR_LOCKED]: 'closed', [CLOSE.NEED_CLAN]: 'closed', [CLOSE.ROUND_OVER]: 'closed', [CLOSE.WAR_RESETTING]: 'closed', [CLOSE.ARENA_OVER]: 'closed', [CLOSE.ARENA_TICKET]: 'closed' };
+      const final: Partial<Record<number, NetStatus>> = { [CLOSE.ROOM_FULL]: 'full', [CLOSE.DESTROYED]: 'destroyed', [CLOSE.EXTRACTED]: 'extracted', [CLOSE.RESUME_LOST]: 'lost', [CLOSE.BAD_PROTOCOL]: 'closed', 1008: 'closed' , [CLOSE.WAR_LOCKED]: 'closed', [CLOSE.NEED_CLAN]: 'closed', [CLOSE.ROUND_OVER]: 'closed', [CLOSE.WAR_RESETTING]: 'closed', [CLOSE.ARENA_OVER]: 'closed', [CLOSE.ARENA_TICKET]: 'closed', [CLOSE.SUPERSEDED]: 'closed' };
       const now = performance.now();
       if (final[e.code] || this.leaving || !this.resumeToken) {
+        endRun(this.resumeToken);
         this.status = final[e.code] ?? 'closed';
         this.reportStats(true);
         return;
@@ -357,8 +361,16 @@ export class NetClient {
   close(): void {
     this.reportStats(true);
     this.leaving = true;
+    endRun(this.resumeToken);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.ws?.close();
+  }
+
+  /** Take over a run another tab of this browser is flying (same ship, same haul). */
+  takeOver(token: string): void {
+    this.resumeToken = token;
+    this.resumeDeadline = performance.now() + Math.max(1, this.graceSeconds || 10) * 1000;
+    this.connect(true);
   }
 
   private send(buf: ArrayBuffer): void {
@@ -414,6 +426,7 @@ export class NetClient {
     } else if (msg.type === 'resume' && typeof (msg as { token?: unknown }).token === 'string') {
       this.resumeToken = (msg as { token: string }).token;
       this.graceSeconds = Number(msg.seconds) || 0;
+      if (this.shareRun) announceRun({ planet: this.planet, token: this.resumeToken });
     } else if (msg.type === 'roster' && Array.isArray(msg.players)) {
       this.roster = new Map(msg.players.map((p) => [p.id, p]));
     } else if (msg.type === 'cards' && Array.isArray((msg as { cards?: unknown }).cards)) {

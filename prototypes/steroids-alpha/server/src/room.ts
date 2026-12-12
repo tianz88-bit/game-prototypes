@@ -59,6 +59,8 @@ interface Player {
   started: boolean;
   /** Consecutive ticks with a non-zero deficit. */
   deficitTicks: number;
+  /** Ticks since this pilot's last real input; past net.silentInputIdleSeconds the ship goes hands-off. */
+  silentTicks?: number;
   budgetAt:number;
   packets:number;
   /** Shown under the ship and on the leaderboard. */
@@ -810,7 +812,8 @@ export class Room {
     player.budgetAt = Date.now();
     player.packets = 0;
     // If the server had not noticed the old socket was gone, retire it quietly.
-    if (old !== ws) try { old.close(1000, 'resumed'); } catch { /* already closed */ }
+    // Or another tab of the same browser took this run over: that tab shows it continued elsewhere.
+    if (old !== ws) try { old.close(CLOSE.SUPERSEDED, 'continued elsewhere'); } catch { /* already closed */ }
     this.attach(player, ws);
   }
 
@@ -895,6 +898,9 @@ export class Room {
         if (m.type === 'auth' && typeof m.secret === 'string' && /^[A-Za-z0-9_-]{40,64}$/.test(m.secret)) {
           const preMission=player.loadoutOpen&&this.tick-player.joinedAt<=3*this.tune.net.tickHz;player.loadoutOpen=false;
           player.secret = m.secret;
+          // One live ship per account in a room (owner, 12 December 2026): a second connection with the
+          // same account retires the older one, which keeps its ship only for the reconnect grace.
+          for (const other of this.players.values()) if (other !== player && other.secret === m.secret && other.awayUntil < 0) { try { other.ws.close(CLOSE.SUPERSEDED, 'continued elsewhere'); } catch { /* already closed */ } }
           // Cosmetics: worn only once the bank confirms they are owned; everyone hears via the roster.
           if (this.owned) {
             this.owned(m.secret)
@@ -1279,6 +1285,10 @@ export class Room {
       const input = p.queue.shift();
       if (input) p.last = input;
       else if (p.deficit < TUNE.net.maxGuessedSteps) p.deficit++;
+      // A short gap (jitter, a long frame) repeats the last input; a pilot gone quiet (a hidden tab, a
+      // frozen page) must not keep thrusting and firing on it, so the ship goes hands-off (owner, 12 December 2026).
+      p.silentTicks = input ? 0 : (p.silentTicks ?? 0) + 1;
+      if (p.silentTicks > Math.round(this.tune.net.silentInputIdleSeconds * this.tune.net.tickHz)) p.last = { ...IDLE_INPUT, seq: p.last.seq };
       // A guessed step repeats the last input without its one-shot presses (dash, missile, mine,
       // warp): repeating them would fire twice or toggle the warp back off. A dash or warp owed
       // from a dropped input applies now.

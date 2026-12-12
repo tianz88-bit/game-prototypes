@@ -17,6 +17,7 @@
     "maxQueuedInputs": 6,
     "maxGuessedSteps": 30,
     "forgiveGuessAfterTicks": 15,
+    "silentInputIdleSeconds": 0.5,
     "lagCompMaxMs": 200,
     "reconnectGraceSeconds": 60,
     "disconnectSafeSeconds": 10,
