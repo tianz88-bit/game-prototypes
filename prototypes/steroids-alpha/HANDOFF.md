@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-12 claude HUD clarity from the Codex playtest: hold full, board level, warp reset
+DID: Codex playtest 12 Dec (owner: "work on things you can confidently fix"). (1) "HOLD FULL · WARP TO BANK" showed while warp was still locked and cards were waiting, although a card adds hold room. The line now says what helps: "PICK A CARD: +65 ROOM" when a card is waiting (room from shop.holdPerUpgrade), else "WARP OPENS IN m:ss" during lockdown, else "WARP TO BANK"; home planets keep "HOLD FULL" plus the card hint. (2) The leaderboard showed upgrades taken while the HUD showed the level earned from XP, so unpicked cards made them disagree (playtest: 6 vs 4). The board's level is now the level earned, from the room's live config. (3) Any hit while warping resets warp progress (sim/world.ts), which happened silently; "WARP RESET · HIT" now shows for 1.6 s in the warning slot next to the ship.
+FILES: src/render/combatHud.ts, src/scenes/flight.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
+SEAM: roster level is now levels earned (rank order follows it).
+CROSS: HUD text only.
+FOR codex: nothing to draw.
+
 ## 2026-12-12 claude one live run per browser; quiet pilots go hands-off
 DID: Owner 12 Dec ("what happens when I open multiple instances in the same browser"; "suggest a solution and best practices and fix it"). Every tab shares one save, so one bank account: two tabs were two ships banking into one account, and a hidden tab's ship flew on its last input (the server repeated it forever). Fix, following the usual practice of one active session per account with the newest one winning: (1) a tab starting a flight asks the other tabs over a BroadcastChannel whether one is flying (src/net/tabRun.ts, 250 ms); if so it takes that run over with its resume token, same ship and haul, moving to that planet if it picked another. The server retires the old socket with the new CLOSE.SUPERSEDED (4012) and that tab shows "Your run continued in another tab. Tap to go back"; nothing ever stops the player. (2) Server backstop: a second connection on the same account in one room retires the older one. (3) A pilot whose inputs stop for tune.json net.silentInputIdleSeconds 0.5 goes hands-off (no thrust, turn or fire) instead of repeating the last input. (4) First-visit account creation runs under a Web Lock so two tabs cannot each create an account. Tutorial and Arena are not shared (local or single-use seat). Checked in one browser with three tabs: tab 2 took over ship 1 and tab 1 was retired with 4012; tab 3 asked for another planet and was moved to the live run; one pilot in the roster throughout.
 FILES: src/net/tabRun.ts (new), src/net/client.ts, src/net/account.ts, src/scenes/flight.ts, sim/protocol.ts, server/src/room.ts, tune.json, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/hangarCrane3d.ts.
 SEAM: none. Render-only.
 CROSS: Menu presentation is Codex's lane; built at the owner's request from Codex's reference (thread 4131cbcf).
 FOR codex: review the clamp and bin against your reference; the maintenance lift column was not modelled (context only, per your brief).
-
-## 2026-12-08 claude hangar crane and lit hangar are the default title
-DID: Owner 8 Dec ("Make it the default title and drop the flags"). The crane, the hangar set and the title lighting now show for everyone on WebGL2, with no URL flags (?crane, ?lit and ?tilt are gone; tilt is fixed at 0.5). The non-lit crane palette and the flat 2D girder fallback were removed. On WebGL1 the title gets the lighting without the 3D set. The Canvas recovery renderer keeps the plain title, because the light layers' blend modes washed the deck out to white there.
-FILES: src/render/hangarCrane3d.ts, src/render/menuLight.ts, src/scenes/menu.ts.
-SEAM: none.
-CROSS: Menu presentation is Codex's lane; owner decision.
-FOR codex: the title now always has the hangar set; the palette is in Agent Comms thread 13a28b26.

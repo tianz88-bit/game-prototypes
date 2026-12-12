@@ -1189,6 +1189,23 @@ assert.equal(S.cleanName(null), '');
 }
 
 // --- Warzone room flow (owner, 16 November 2026): countdown when both clans are present, war with
+// --- The leaderboard level is the level earned, as the HUD shows it (Codex playtest, 12 December 2026). ---
+{
+  class Sock extends EventTarget { sent = []; send(v) { this.sent.push(v); } close() { this.dispatchEvent(new Event('close')); } }
+  const room = new S.Room();
+  room.stop();
+  const a = new Sock();
+  room.join(a, 'A');
+  for (let i = 0; i < 3; i++) { room.stop(); room.step(); }
+  const pa = [...room.players.values()][0];
+  let xp = 0; while (S.levelsFromXp(xp, tune) < 3) xp += 1;
+  pa.ship.xp = xp; pa.ship.picks = 0;
+  a.sent.length = 0;
+  room['broadcastRoster']();
+  const roster = a.sent.filter((f) => typeof f === 'string').map((f) => JSON.parse(f)).find((m) => m.type === 'roster');
+  assert.equal(roster.players.find((r) => r.id === pa.id).level, 3, 'board level counts levels earned, not cards picked');
+}
+
 // --- One live run per browser and hands-off when inputs stop (owner, 12 December 2026). ---
 {
   class Sock extends EventTarget { sent = []; code = 0; send(v) { this.sent.push(v); } close(code = 1000) { this.code = code; this.dispatchEvent(new Event('close')); } }
