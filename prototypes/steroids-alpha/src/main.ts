@@ -53,6 +53,7 @@ function reportFirstGameFrame(): void {
 }
 game.events.on(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
 
+const MIN_LAYOUT = 16;
 let lastLayout = { ...logicalSize(), sideways: sideways() };
 function fit(): void {
   const dprChanged = refreshDpr();
@@ -60,6 +61,9 @@ function fit(): void {
   refreshSideways();
   const { w, h } = logicalSize();
   const turned = sideways();
+  // A frame not laid out yet (the itch.io iframe at boot can report 0x0) is not a real size: wait for
+  // the next resize rather than laying every scene out at zero (black-screen report, 12 December 2026).
+  if (w < MIN_LAYOUT || h < MIN_LAYOUT) return;
   if (w === lastLayout.w && h === lastLayout.h && turned === lastLayout.sideways && !dprChanged) return;
   if (w !== lastLayout.w || h !== lastLayout.h || turned !== lastLayout.sideways) intents.resetViewport();
   lastLayout = { w, h, sideways: turned };

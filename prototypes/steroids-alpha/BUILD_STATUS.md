@@ -1,5 +1,7 @@
 ## Current milestone
 
+Startup fix (12 December 2026): the intermittent first-launch black screen (zero-size frame at boot) is fixed. See HANDOFF 2026-12-12.
+
 Quiet HUD (owner, 10 December 2026): the shield/hull, heat and dash arcs around your ship only show while in play and fade once full again, and a gold XP bar under the mineral panel fills as XP arrives. See HANDOFF 2026-12-10.
 
 Violent ship death (owner, 10 December 2026): parts tear off the instant a ship dies and fly off burning, blasts are bigger, and the final explosion flashes, sends out a shockwave and blows the rest of the rig apart, with a short screen shake for the killer. See HANDOFF 2026-12-10.

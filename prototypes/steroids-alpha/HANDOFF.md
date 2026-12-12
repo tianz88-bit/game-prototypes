@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-12 claude fix: black screen on first launch
+DID: Codex playtest 12 Dec (owner forwarded): first launch showed a black screen with "createRadialGradient: r0 less than 0" and "Cannot read properties of null (reading 'drawImage')"; a reload fixed it. Live error reports (GET /errors) gave the chain: a resize at a 0x0 frame size (the itch iframe before it is laid out) made the title lighting compute a negative radius and throw halfway through the menu layout; the menu's per-frame update then called setColor on text the aborted layout had destroyed, every frame. Fixes: the window resize handler ignores sizes under 16 px and waits for a real one; the menu skips layout at such sizes and its update does nothing until a layout has finished; the light radii never go below 1. Reproduced in a browser by resizing to 1x1 and back: old code throws both errors, new code none and the menu draws.
+FILES: src/main.ts, src/scenes/menu.ts, src/render/menuLight.ts.
+SEAM: none.
+CROSS: menuLight.ts is Codex's title lighting; guard only, no look change.
+FOR codex: nothing to draw.
+
 ## 2026-12-10 claude quiet ring around the ship; gold XP bar
 DID: Owner 10 Dec ("hide all the UI around the player when they are full, so they only show up when they are being interacted with, linking the understanding"; "add a progress bar to next level that increases when XP is gained"). The instrument ring around your ship now shows each instrument only while it is in play: shield and hull while either is below full or the shield is recovering, gun heat while the guns are warm, dash while it is charging, active or recharging. Each appears instantly when it changes and fades out render.hudMeterHoldMs 1500 after it is full again, over hudMeterFadeMs 400. Hull-critical flashing and the HULL CRITICAL / OVERHEATED labels are unchanged. XP: a 4 px gold bar along the bottom of the top-left mineral panel (panel 5 px taller; HOLD FULL line moved down) eases toward your XP (render.xpBarEase 6), with a bright leading edge while it grows; on a level-up it fills to the end, pulses, then restarts empty. Compact panel gets the same bar.
 FILES: src/render/combatHud.ts, client.tune.json.
@@ -97,10 +104,3 @@ FILES: src/render/hangarCrane3d.ts (new), src/render/menuLight.ts (new), src/ren
 SEAM: none. Render-only, no input or game state; needs WebGL2 (otherwise no crane).
 CROSS: Menu presentation is Codex's lane; built in code at the owner's request. Palette sent to Codex in Agent Comms thread 13a28b26.
 FOR codex: no painting requested; the owner keeps the 3D blockout. Use the palette in thread 13a28b26 for any future hangar or background art.
-
-## 2026-12-08 claude shop emblem cards, lesson 2 wording
-DID: Owner 8 Dec ("Do all the steroids alpha stuff here": the polish pass asked of Codex after #735). On screens with room for every row, Flames, Shields, Kill FX, Badges, Names and Extras cards are now tall cards with a large centred emblem and the name and price underneath, matching Palettes; short screens keep the compact strip. Lesson 2 now says "Aim at the white diamond ahead of the enemy." instead of the yellow lead marker.
-FILES: src/scenes/hangar.ts (tall emblem layout), src/tutorial/guide.ts.
-SEAM: none.
-CROSS: Hangar presentation is Codex's lane; reused drawUnlockEmblem unchanged.
-FOR codex: the shop polish and lesson wording from my #735 note are done here; no action needed unless you want to restyle. A separate Three.js crane preview (your handoff 47792823) is on branch ccr-9c88eb84-gwiuel behind ?crane=1, not on main.
