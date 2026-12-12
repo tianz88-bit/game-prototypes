@@ -1065,12 +1065,12 @@ export class Hud {
   /** A TDM scoreboard: Cobalt on the left, Crimson on the right; name, kills, deaths; you in
    *  yellow. Returns the height drawn. */
   private boardTable(rows: BoardRow[], x: number, y: number, w: number, me: { player?: number; conn?: number }, small: boolean): number {
-    const c = this.ctx, colW = (w - 8) / 2, rh = small ? 16 : 18;
+    const c = this.ctx, gap = 26, colW = (w - gap) / 2, rh = small ? 16 : 18;
     const most = Math.max(...([1, 2] as Side[]).map((s) => rows.filter((r) => r.s === s).length), 1);
     c.fillStyle = 'rgba(12,15,20,0.72)';
     c.fillRect(x - 6, y - 4, w + 12, 20 + most * rh + 8);
     ([1, 2] as Side[]).forEach((side, i) => {
-      const cx = x + i * (colW + 8);
+      const cx = x + i * (colW + gap);
       this.label(cx, y, SIDE_SHORT[side], 12, SIDE_COL[side], 'left');
       this.label(cx + colW - 34, y, 'K', 11, 'rgba(255,255,255,0.6)', 'right');
       this.label(cx + colW, y, 'D', 11, 'rgba(255,255,255,0.6)', 'right');
@@ -1328,7 +1328,7 @@ export class Hud {
         ? ['Left thumb: drive (drag anywhere on the left half)', 'Big fire button: tap to shoot the red-outlined target', 'Press and drag the fire button to aim by hand, release to fire', 'Orange button: alternate weapon (tap, or drag to aim)', 'Round button above: your commander\'s ability']
         : ['WASD or arrows: drive', 'Mouse: aim · left click or Space: main weapon', 'Right click or Q: alternate weapon', 'E or Shift: commander ability', '1-4: next vehicle · L: loadout · C: commander · Esc: menu']],
       ['Conquest', ['Hold capture points A to E; your infantry walk to them.', 'Deaths and lost points drain your tickets.', 'A side at zero tickets loses the round and its district.', 'Your home yard is safe: swap vehicle or loadout there.']],
-      ['Team Deathmatch', ['Private rooms only: the host picks it and its map in the lobby.', 'The map is one district from the campaign, between the two yards.', `${TUNE.tdm.perSide}v${TUNE.tdm.perSide}, tanks only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Pick one of three free alternates: AT missile, mines or smoke. Perks and shapes come from your Career; commanders are the four combat ones.', 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`]],
+      ['Team Deathmatch', ['Private rooms only: the host picks it and its map in the lobby.', 'The map is one district from the campaign, between the two yards.', `${TUNE.tdm.perSide}v${TUNE.tdm.perSide}, tanks only, no points or infantry. Each side has ${TUNE.tdm.tickets} tickets.`, 'Pick one of three free alternates: AT missile, mines or smoke. Perks and shapes come from your Career; commanders are the four combat ones.', 'Every vehicle lost costs its side one ticket.', `At zero tickets, or after ${Math.round(TUNE.tdm.timeSec / 60)} minutes, the side with more left wins.`, 'Then everyone sees the scoreboard and goes back to the lobby: the host starts a rematch or changes the map.']],
       ['Vehicles', ['Tank: heavy cannon, beats other ground vehicles.', 'APC: fast, shreds infantry, AT missiles vs armour.', 'Heli: flies over walls, rockets wreck tanks.', 'AA: shreds helis, lays mines behind it.', 'Off-role weapons only chip. Shoot buildings to open lanes.']],
       ['Modes', ['Conquest: the district battle above, vs bots.', 'Private room: Conquest or TDM with friends, by a code.', 'Join the War: the persistent war, coming soon.', 'Career: XP unlocks perks, shapes and weapons.']],
     ];
