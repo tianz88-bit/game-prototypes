@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import {Pane} from 'tweakpane'
 import t from '../tune.json'
-import {Combat,crew,relics,rivals,type Action,type Impact} from './combat'
+import {Combat,crew,relics,rivals,type Action,type Frame, type Unit, cells, ranges, lines, occupies, alive, vacant, canChain} from './combat'
 import {portrait} from './art'
 import {VERSION_STAMP} from './version.generated'
 
@@ -9,10 +9,14 @@ const battle=new Combat()
 const host=document.getElementById('game')!
 const ink='#071827',aqua='#6df2d5',gold='#ffce73',red='#ff8877',white='#fff6dd',dim='#9db9c9'
 let c:CanvasRenderingContext2D,wide=false,W=450,H=810,dpr=1,dirty=true
-let fx:Impact|undefined,started=0,now=0
-type Hit={x:number,y:number,w:number,h:number,action:Action}
+type Input=Action|{kind:"bag"|"help"|"close"}
+let modal=""
+const queue:Frame[]=[]
+let previous:Frame|undefined
+let fx:Frame|undefined,started=0,now=0
+type Hit={x:number,y:number,w:number,h:number,action:Input}
 const hits:Hit[]=[]
-function button(x:number,y:number,w:number,h:number,action:Action){
+function button(x:number,y:number,w:number,h:number,action:Input){
   const m=c.getTransform()
   hits.push({x:x+m.e/dpr,y:y+m.f/dpr,w,h,action})
 }
@@ -32,146 +36,240 @@ function diamond(x:number,y:number,r:number,col:string){
 function meter(x:number,y:number,w:number,n:number,col:string){
   rect(x,y,w,8,ink,4);rect(x,y,w*n,8,col,4)
 }
-function harbour(){
-  const s=battle.s
-  const sky=c.createLinearGradient(0,0,0,195)
-  sky.addColorStop(0,'#101c36');sky.addColorStop(.7,['#326175','#60436d','#975143'][s.wave]);sky.addColorStop(1,ink)
-  c.fillStyle=sky;c.fillRect(0,0,450,195)
-  for(let j=0;j<36;j++)diamond((j*79)%447,36+j*31%70,1,'#fbe5a475')
-  for(let j=0;j<11;j++){
-    const x=j*45,y=133-(j*19%38)
-    rect(x,y,31,44,'#112a3b')
-    rect(x+13,y-15,3,18,'#112a3b')
-    for(let k=0;k<3;k++)rect(x+5+k*8,y+6,3,6,'#ffdb8c99')
-  }
-  for(let j=0;j<4;j++){
-    c.fillStyle=['#205065','#183c51','#102e40',ink][j]
-    c.beginPath();c.moveTo(0,196)
-    for(let x=0;x<=452;x+=4)c.lineTo(x,137+j*13+Math.sin(x*.042+now*.001*t.pulse+j)*5)
-    c.lineTo(452,196);c.fill()
-  }
-  text(VERSION_STAMP,12,8,10,dim,'left')
-  text('T I D E B O U N D',14,32,19,gold,'left',true)
-  text('WAVE  0'+(s.wave+1)+' / 03',430,30,15,white,'right')
-  ring(86,106,55,gold,2);ring(86,106,49,'#ffd09270')
-  portrait(c,86,105+Math.sin(now*.001*t.pulse)*3,110,s.wave,true)
-  rect(155,61,278,102,'#071827dd',12)
-  text(rivals[s.wave],169,85,23,white,'left',true)
-  meter(170,108,247,s.enemy/battle.maxEnemy,red)
-  text(s.enemy+' / '+battle.maxEnemy+' HP',170,137,15,white,'left')
-  text('Turn '+(s.turn+Number(s.enemy>0)),415,137,15,dim,'right')
+
+const colors=[aqua,'#91c6ff',gold]
+const names=['Remedy','Surge','Rations','Revive']
+const coord=(i:number)=>'ABC'[i%3]+(1+Math.floor(i/3))
+const X=(i:number)=>82+143*(i%3)
+const Y=(i:number,home:boolean)=>69+81*(home?Math.floor(i/3):2-Math.floor(i/3))
+function pill(x:number,y:number,w:number,h:number,label:string,action:Input,col:string,fg=white,size=18){
+  rect(x,y,w,h,col,11);text(label,x+w/2,y+h/2+1,size,fg)
+  button(x,y,w,h,action)
 }
-const px=(i:number)=>93+i%3*132
-const py=(i:number)=>67+Math.floor(i/3)*122
-function board(){
-  const s=battle.s
-  for(let i=0;i<9;i++){
-    const x=px(i),y=py(i),danger=i%3===battle.warning
-    const on=s.marks.includes(i),combo=!on && battle.line(i).length>0
-    const rim=combo?gold:on?aqua:danger?'#ba615e':'#35657a'
-    rect(x-62,y-56,124,112,rim,15)
-    rect(x-60,y-54,120,108,on?'#135859':combo?'#4c3b24':danger?'#422937':'#102f43',13)
-    if(on){
-      ring(x,y,33,aqua,3);ring(x,y,27,'#5cb9af')
-      diamond(x,y,13,aqua);diamond(x,y,6,ink)
-    }else{
-      button(x-62,y-56,124,112,{kind:'attack',index:i})
-      ring(x,y,23,rim)
-      if(combo){
-        ring(x,y,30+Math.sin(now*.001*t.pulse)*3,gold)
-        text('+'+battle.bonus,x,y,20,gold)
-        text('CHAIN',x,y+41,13,gold)
-      }else{
-        diamond(x,y,6,rim)
-        for(const a of [-1,1]){
-          rect(x-1,y+a*22-6,2,12,rim);rect(x+a*22-6,y-1,12,2,rim)
+function caption(u:Unit){
+  if(!alive(u))return 'Down'
+  const a=u.order
+  if(!a)return 'Choose'
+  if(a.kind==='guard')return 'Guard'
+  if(a.kind==='wait')return 'Wait'
+  return (a.kind==='attack'?'Hit ':'Move ')+coord(a.tiles[0])
+}
+function board(home:boolean){
+  const s=fx?.state??battle.s
+  const team=home?s.party:s.foes,selected=s.party[s.hero]
+  const paths=fx?(home===fx.enemy?fx.lines:[]):home?[]:lines(s.party)
+  const other=s.party.filter((_,n)=>n!==s.hero)
+  text(home?'YOUR CREW':rivals[s.wave].toUpperCase(),14,14,16,home?aqua:gold,'left')
+  const hint=home?'! Locked    ? Possible':paths.length?'CHAIN  ×'+paths.length:'Tap a lit tile to attack'
+  text(fx?'':hint,436,14,15,paths.length?gold:dim,'right')
+  for(const i of cells){
+    const x=X(i),y=Y(i,home)
+    const id=team.findIndex(u=>(home||alive(u))&&occupies(u,i)),u=team[id]
+    const active=home&&id===s.hero&&!fx
+    const targeting=!fx&&!home&&alive(selected)&&ranges[s.hero].includes(i)
+    const mark=s.party.flatMap((h,n)=>h.order?.kind===(home?'move':'attack')&&h.order.tiles.includes(i)?[n]:[])
+    const danger=home?s.foes.filter(f=>alive(f)&&f.order?.kind==='attack'&&f.order.zone.includes(i)):[]
+    const locked=danger.some(f=>f.order!.zone.length===f.order!.tiles.length)
+    const threatened=fx?home&&s.foes.some(f=>alive(f)&&f.order?.kind==='attack'&&f.order.tiles.includes(i)):danger.length>0
+    const inLine=paths.some(line=>line.includes(i))
+    const link=targeting&&canChain(other,i)
+    const movable=home&&vacant(team,i)&&alive(selected)
+    const edge=inLine||link?gold:threatened?locked||fx?red:'#cea055':active?aqua:mark.length?colors[mark[0]]:targeting?'#5c9dad':'#24455b'
+    rect(x-68,y-38,136,76,edge,11)
+    rect(x-66,y-36,132,72,threatened?locked||fx?'#492833':'#3a3432':active?'#165258':inLine?'#453a2a':targeting?'#183f52':'#0e2639',10)
+    text(coord(i),x-59,y-24,12,dim,'left')
+    if(u){
+      const armored=u.armor.includes(i-u.pos)
+      const hero=home?id:s.wave===2?2:id
+      const bob=Math.sin(now*.001*t.pulse+i)*1.5
+      if(alive(u)){
+        if(u.pos===i){
+          const old=(home?previous?.state.party:previous?.state.foes)?.[id]?.pos??i
+          if(!fx || old===i)portrait(c,x-13,y-4+bob,56,hero,!home)
         }
-      }
+        else{
+          diamond(x-13,y-3,17,armored?'#a9b9c4':'#f59871')
+          diamond(x-13,y-3,12,ink)
+          text(armored?'½':'◆',x-13,y-2,18,white)
+        }
+        if(armored && u.pos===i){
+          rect(x-60,y-12,22,24,'#486274',5)
+          text('½',x-49,y,17,white)
+        }
+        text(String(u.hp),x+27,y+3,18,white)
+        meter(x-46,y+23,92,u.hp/u.max,home?colors[id]:red)
+      }else text('KO',x,y,20,red)
+      if(!home && u.pos===i && u.order && u.order.kind!=='attack')
+        text(u.order.kind==='guard'?'Guard':u.order.kind==='move'?'Shift':'Idle',x+57,y-24,13,gold,'right')
+      if(active)rect(x-65,y-34,5,68,aqua,3)
+      if(home&&u.order?.kind==='guard')ring(x-13,y-4,27,aqua,3)
+    }else if(!fx && (targeting||movable)){
+      ring(x,y,13,edge);diamond(x,y,4,edge)
     }
-    if(danger && !on)text('×2',x+46,y-39,14,red,'right')
+    if(threatened){
+      diamond(x+51,y-21,10,edge)
+      text(locked||fx?'!':'?',x+51,y-20,17,ink)
+    }
+    if(link&&!mark.length)diamond(x-50,y,7,gold)
+    if(!fx)mark.forEach((n,j)=>{
+      rect(x-62+j*25,y+(u?.armor.includes(i-u.pos)?10:-15),23,24,colors[n],6)
+      text(String(n+1),x-51+j*25,y+(u?.armor.includes(i-u.pos)?23:-2),15,ink)
+    })
+    button(x-68,y-38,136,76,{kind:home?'home':'attack',index:i})
   }
-  if(fx){
-    const {tile,line,damage}=fx
+  if(fx && previous){
+    const before=home?previous.state.party:previous.state.foes
+    team.forEach((unit,i)=>{
+      const from=before[i].pos,to=unit.pos
+      if(from===to)return
+      const p=1-Math.pow(1-Math.min(1,(now-started)/t.effectMs),3)
+      const x=X(from)+(X(to)-X(from))*p
+      const y=Y(from,home)+(Y(to,home)-Y(from,home))*p
+      portrait(c,x-13,y-4-Math.sin(p*Math.PI)*15,56,home?i:s.wave===2?2:i,!home)
+    })
+  }
+  for(const path of paths){
+    const [a,,b]=path
+    c.strokeStyle=home?red:gold;c.lineWidth=4;c.beginPath()
+    c.moveTo(X(a),Y(a,home)+31);c.lineTo(X(b),Y(b,home)+31);c.stroke()
+    for(const i of path)diamond(X(i),Y(i,home)+31,5,home?red:gold)
+  }
+  if(fx&&fx.enemy===home){
     const u=(now-started)/t.effectMs
-    if(line.length){
-      c.strokeStyle=gold;c.lineWidth=6;c.beginPath()
-      for(const n of line)c.lineTo(px(n),py(n))
-      c.stroke()
+    for(const i of cells){
+      const strikes=fx.hits.filter(hit=>hit.tile===i)
+      if(!strikes.length)continue
+      const damage=strikes.reduce((sum,h)=>sum+h.amount,0)
+      const x=X(i),y=Y(i,home)-u*19
+      const col=strikes.some(hit=>hit.chain)?gold:white
+      ring(x,y,12+u*32,col)
+      rect(x-37,y-16,74,32,ink,9);text(damage?'−'+damage:'Miss',x,y,22,col)
     }
-    const x=px(tile),y=py(tile)
-    ring(x,y,12+u*40,white,3)
-    rect(x-58,y-16-u*22,116,32,ink,9)
-    text((line.length?'CHAIN ':'')+'−'+damage,x,y-u*22,18,gold)
   }
 }
-function roster(){
-  const s=battle.s
-  for(let i=0;i<3;i++){
-    const x=13+i*143,active=s.hero===i
-    rect(x,0,137,101,active?aqua:'#27475a',12)
-    rect(x+2,2,133,97,active?'#143d45':'#10283b',10)
-    portrait(c,x+34,39,59,i)
-    text(crew[i],x+65,25,17,active?aqua:white,'left')
-    text(s.hp[i]?s.hp[i]+' HP':'OUT',x+65,50,15,s.hp[i]?white:red,'left')
-    meter(x+11,76,115,s.hp[i]/t.health,active?aqua:'#74aac8')
-    if(s.hp[i])button(x,0,137,101,{kind:'hero',index:i})
-    if(fx?.target===i && fx.retaliation)text('−'+fx.retaliation,x+110,65,18,red)
-  }
-  const canHeal=battle.phase==='play' && s.potions>0 && s.hp[s.hero]<t.health
-  rect(13,112,173,54,canHeal?'#20475b':'#10283b',12)
-  text('Heal +'+t.heal+'   ×'+s.potions,99,139,18,canHeal?aqua:dim)
-  if(canHeal)button(13,112,173,54,{kind:'heal'})
-  text('LV '+battle.level+'    '+s.xp+' XP    ◆ '+s.gold,202,127,16,gold,'left')
-  text('ATK '+battle.power+'   •   Chain +'+battle.bonus,202,152,16,dim,'left')
+function controls(){
+  const s=fx?.state??battle.s
+  const ready=s.party.every(h=>!alive(h)||h.order),hero=s.party[s.hero]
+  const msg=fx?.title??(!alive(hero)?'Open Bag to revive, or select another hero':
+    ready?'Ready! Select a hero to revise their order':
+    crew[s.hero]+'  •  Target a foe, move or tap self to guard')
+  text(msg,225,14,fx?20:16,fx?gold:white)
+  s.party.forEach((u,i)=>{
+    const x=10+i*144,active=i===s.hero
+    rect(x,34,138,67,active?colors[i]:'#29445a',10)
+    rect(x+2,36,134,63,active?'#164155':'#10273a',9)
+    text((i+1)+'  '+crew[i]+(u.boost?' +':''),x+69,53,16,colors[i])
+    text(caption(u),x+69,80,18,u.order?white:dim)
+    button(x,34,138,67,{kind:'hero',index:i})
+  })
+  pill(10,111,91,53,'Bag '+s.stock.reduce((a,b)=>a+b,0),{kind:'bag'},'#215063')
+  pill(110,111,91,53,'Clear',{kind:'clear'},'#1d374b')
+  const done=s.party.filter(u=>u.order).length
+  pill(210,111,226,53,fx?'Resolving…':ready?'ENGAGE  ▶':'Orders   '+done+' / '+s.party.filter(alive).length,{kind:'engage'},ready?gold:'#233b50',ready?ink:dim,19)
 }
 
-function result(){
-  const s=battle.s,loot=battle.phase==='loot',lost=battle.phase==='lost'
-  rect(0,0,450,380,ink)
-  text(loot?'Choose a relic':lost?'Crew defeated':'Harbour secured',225,38,31,gold,'center',true)
-  text(lost?'Try a new formation':('Wave cleared    +'+t.reward+' gold    +'+t.experience+' XP'),225,76,17,white)
-  if(loot){
-    const buffs=['+'+t.gearPower+' attack','−'+t.armor+' damage taken','+'+t.gearChain+' chain power']
-    relics.forEach((name,i)=>{
-      const y=100+64*i
-      rect(20,y,410,56,'#20475b',10)
-      diamond(49,y+28,10,[gold,aqua,red][i])
-      text(name,74,y+28,19,white,'left')
-      text(buffs[i],412,y+28,16,aqua,'right')
-      button(20,y,410,56,{kind:'gear',index:i})
+function overlay(){
+  const s=battle.s,hero=s.party[s.hero],id=s.hero,phase=battle.phase
+  hits.length=0
+  rect(0,0,W,H,'#020b16de')
+  c.save();c.translate((W-450)/2,(H-490)/2)
+  rect(7,5,436,480,'#214659',20);rect(9,7,432,476,ink,18)
+  if(modal==='help'){
+    text('Plan the tide',225,44,30,gold,'center',true)
+    const tips=[
+      'Select a crew card to change an order.',
+      'Tap a lit enemy tile to strike that spot.',
+      'Tap a free crew tile to dodge, or your own',
+      'tile to guard and break an incoming line.',
+      'Line up 3 targets this round for a chain.',
+      'Rows, columns and diagonals all count.',
+      '! means locked.  ? marks a possible hit.',
+      'Moves resolve first, then guards, then',
+      'crew attacks. Surviving enemies hit last.',
+      'Linked boss tiles share HP.  ½ is armor.',
+      'Keep supplies above zero. Use Bag to refill.'
+    ]
+    tips.forEach((line,i)=>text(line,225,90+i*28,17,i===4?aqua:white))
+    pill(28,410,394,52,'Back to planning',{kind:'close'},gold,ink)
+  }else if(modal==='bag'){
+    text(crew[id]+'  •  '+hero.hp+'/'+hero.max+' HP',225,40,25,colors[id])
+    text('ATK '+battle.power(id)+'   ×'+battle.multi(id).toFixed(1)+' chain    •    Lv '+battle.level+'    ◆ '+s.gold,225,80,17)
+    const allowed=[alive(hero)&&hero.hp<hero.max,alive(hero)&&!hero.boost,s.supply<t.supplies,!alive(hero)]
+    const desc=['+'+t.heal+' HP','+'+t.boost+' ATK this round','+'+t.refill+' supplies','Restore '+t.heal+' HP']
+    names.forEach((name,i)=>{
+      const ok=allowed[i]&&s.stock[i]>0
+      pill(25,113+i*70,400,60,name+' ×'+s.stock[i]+'    •    '+desc[i],{kind:'item',index:i},ok?'#235968':'#192d40',ok?white:dim,17)
     })
-    rect(20,300,410,58,'#142e42',10)
-    text('Buy potion    ◆ '+t.price,225,329,18,s.gold>=t.price?gold:dim)
-    button(20,300,410,58,{kind:'buy'})
+    pill(25,410,400,52,'Back',{kind:'close'},'#284457')
+  }else if(phase==='loot'){
+    text('Wave clear',225,42,29,gold,'center',true)
+    text('Pick a relic to continue   •   ◆ '+s.gold+'   •   XP '+s.xp,225,79,17)
+    const buffs=['+'+t.gearPower+' attack','−'+t.armor+' damage taken','+'+t.gearChain+' chain multiplier']
+    relics.forEach((name,i)=>pill(25,106+i*62,400,54,name+'    '+buffs[i],{kind:'gear',index:i},'#214658',white,17))
+    text('Restock for '+t.price+' gold each',225,317,16,gold)
+    names.forEach((name,i)=>pill(25+i%2*205,340+Math.floor(i/2)*62,195,52,name+' ×'+s.stock[i],{kind:'buy',index:i},'#172f45',s.gold>=t.price?aqua:dim))
   }else{
-    portrait(c,225,163,126,2,lost)
-    text(s.chains+' chains   •   '+s.gold+' gold   •   '+s.xp+' XP',225,250,18)
-    rect(36,286,378,65,gold,12)
-    text('Play again',225,319,23,ink)
-    button(36,286,378,65,{kind:'reset'})
+    const won=phase==='won'
+    text(won?'Harbour secured':s.supply?'Crew defeated':'Out of supplies',225,73,32,gold,'center',true)
+    portrait(c,225,187,150,2,!won)
+    text(s.chains+' chains    •    '+s.gold+' gold    •    '+s.xp+' XP',225,302,20)
+    pill(32,383,386,65,'Play again',{kind:'reset'},gold,ink,23)
   }
+  c.restore()
 }
 function draw(){
   hits.length=0
-  if(fx && now-started>=t.effectMs)fx=undefined
+  if(fx && now-started>=t.effectMs){previous=fx;fx=queue.shift();started=now}
+  const s=fx?.state??battle.s
   rect(0,0,W,H,ink)
-  harbour()
-  const play=battle.phase==='play'
-  const s=battle.s
-  const hint=play?'Tap a tile to strike. Line up 3 for a chain.':
-    battle.phase==='loot'?'Pick a relic to sail on. All heroes heal +'+t.heal+'.':'Expedition complete'
-  text(hint,225,204,19,white)
-  text(play?crew[s.hero]+' loses '+battle.incoming+' HP  •  ×2 tiles cost '+(2*battle.incoming)+' HP':
-    'Crew level '+battle.level+'    •    '+s.chains+' chains',225,231,16,play?red:aqua)
-  c.save();c.translate(wide?450:0,wide?31:248)
-  if(play||fx)board()
-  else result()
-  c.restore()
-  c.save();c.translate(0,wide?260:630);roster();c.restore()
+  rect(0,0,W,62,'#112c40')
+  text(VERSION_STAMP,13,9,10,dim,'left')
+  text('TIDEBOUND',12,35,22,gold,'left',true)
+  text('Wave '+(s.wave+1)+' / 3',W/2,21,16,white)
+  text('Round '+s.turn,W/2,43,15,dim)
+  text('SUPPLY',W-110,20,13,dim)
+  text(s.supply+' / '+t.supplies,W-110,42,19,s.supply<=3?red:aqua)
+  pill(W-58,8,47,46,'?',{kind:'help'},'#255065',white,22)
+  c.save();c.translate(wide?450:0,67);board(false);c.restore()
+  c.save();c.translate(0,wide?67:341);board(true);c.restore()
+  c.save();c.translate((W-450)/2,wide?344:619);controls();c.restore()
+  if(fx && fx.hits.length){
+    const p=Math.min(1,(now-started)/t.effectMs)
+    const point=(home:boolean,i:number)=>[X(i)+(wide&&!home?450:0),Y(i,home)+(wide||!home?67:341)]
+    for(const actor of fx.enemy?s.foes:s.party){
+      if(!actor.hp||actor.order?.kind!=='attack')continue
+      const [x,y]=point(!fx.enemy,actor.pos)
+      for(const tile of actor.order.tiles){
+        const [tx,ty]=point(fx.enemy,tile)
+        c.save()
+        c.globalAlpha=1-p
+        const col=fx.enemy?red:aqua
+        c.strokeStyle=col;c.lineWidth=3;c.beginPath()
+        c.moveTo(x,y);c.lineTo(tx,ty);c.stroke()
+        diamond(x+(tx-x)*p,y+(ty-y)*p,7,white)
+        c.restore()
+      }
+    }
+  }
+  if(!fx && (modal||battle.phase!=='play'))overlay()
+}
+function dispatch(action:Input){
+  if(action.kind==='bag'||action.kind==='help'){modal=action.kind;return}
+  if(action.kind==='close'){modal='';return}
+  if(action.kind==='item'){
+    const before=battle.s.stock[action.index]
+    battle.act(action)
+    if(battle.s.stock[action.index]<before)modal=''
+    return
+  }
+  queue.push(...battle.act(action as Action))
+  previous=undefined
+  fx=queue.shift()
+  started=now
 }
 function measure(){
   wide=host.clientWidth>host.clientHeight*1.12
-  W=wide?900:450;H=wide?440:810
+  W=wide?900:450;H=wide?518:795
   const scale=Math.min(host.clientWidth/W,host.clientHeight/H)
   dpr=Math.min(3,Math.max(1,Math.ceil(scale*devicePixelRatio)))
   return scale
@@ -187,8 +285,7 @@ class Match extends Phaser.Scene{
       const x=p.x/dpr,y=p.y/dpr
       const hit=hits.find(r=>x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h)
       if(hit){
-        fx=battle.act(hit.action)
-        started=now
+        dispatch(hit.action)
       }
     })
   }
@@ -214,6 +311,6 @@ new Phaser.Game({type:Phaser.CANVAS,width:W*dpr,height:H*dpr,parent:'game',scene
 new ResizeObserver(()=>{dirty=true}).observe(host)
 if(new URLSearchParams(location.search).get('debug')==='1'){
   const pane=new Pane({title:'Tidebound'})
-  for(const k of Object.keys(t) as (keyof typeof t)[])pane.addBinding(t,k,{min:1,step:1})
+  for(const k of Object.keys(t) as (keyof typeof t)[])pane.addBinding(t,k,t[k]<1?{min:0,max:1,step:.01}:{min:1,step:Number.isInteger(t[k])?1:.05})
   pane.addButton({title:'Copy JSON'}).on('click',()=>navigator.clipboard.writeText(JSON.stringify(t,null,2)))
 }

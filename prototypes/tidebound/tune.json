@@ -1,7 +1,12 @@
 {
-  "power": 3, "chainPower": 8, "health": 15,
-  "enemyHealth": 24, "waveGrowth": 10, "damage": 3,
-  "heal": 9, "potions": 2, "price": 12, "reward": 18,
-  "experience": 5, "levelAt": 10, "gearPower": 1,
-  "gearChain": 4, "armor": 1, "pulse": 3, "effectMs": 630
+  "power": 3, "galePower": 1, "emberPower": 2, "health": 15, "galeHP": 3, "emberHP": 2,
+  "reefChain": 2.6, "galeChain": 2, "emberChain": 1.4, "heavy": 1.15,
+  "reefBlock": 0.35, "galeBlock": 0.55, "emberBlock": 0.4, "variance": 0.05,
+  "scoutHP": 11, "wardenHP": 22, "rayHP": 13, "bossHP": 46,
+  "damage": 3, "growth": 1, "enemyChain": 1.65, "enemyBlock": 0.45, "sweep": 0.8,
+  "stormHits": 5, "guardChance": 0.13, "moveChance": 0.13, "restChance": 0.04,
+  "heal": 9, "potions": 2, "price": 12, "reward": 18, "campHeal": 4,
+  "tonics": 1, "rations": 1, "revives": 1, "boost": 3, "refill": 4, "supplies": 12,
+  "experience": 5, "levelAt": 10, "gearPower": 1, "gearChain": 0.5, "armor": 1,
+  "pulse": 3, "effectMs": 630
 }

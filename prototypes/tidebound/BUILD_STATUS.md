@@ -1,17 +1,17 @@
 ## Current milestone
-First playable combat and progression loop.
+Two-board combat with editable party orders.
 
 ## What was implemented
-One chain per completed line. Three heroes, warning column, three encounters, potions, loot, XP, gold, local saves, defeat and replay. The debug panel opens with ?debug=1.
+Enemy forecasts, move and guard orders, line attacks for both teams, per-hit damage, interrupted chains, multi-tile enemies, supplies, four consumables, relics, wave recovery, help and replay. The first turn can chain by targeting C1, B1, A1 in crew order.
 
 ## Key technical decisions
-Combat state and line checks are independent from Phaser rendering. Procedural portraits are isolated in src/art.ts. Checked all eight lines and a crossing case. Chrome touch emulation covered a complete three-wave run, reload, gear, potion purchase, restart and rotation.
+Combat resolves into saved state plus transient playback frames. Orders and enemy plans persist across reloads. The v2 save leaves the incompatible v1 record untouched. Debug tuning is available with ?debug=1. Run node --test prototypes/tidebound/*.test.mjs from the repository root with Node 24.
 
 ## Open questions
-Confirm the provisional rules in BRIEF.md, especially whether marks should persist across turns and which tiles should clear after a chain.
+Should future encounters offer more advance information about enemy movement? The current version flags intent and hides the destination.
 
 ## Known issues
-The first playable is silent. Device checks use browser emulation.
+Placeholder art, silent combat and no physical device test. The full campaign browser test used fixed randomness for repeatability. The opening rounds were also checked with normal randomness.
 
 ## Next proposed step
-Review attack timing, enemy response and the board reset rule before commissioning art.
+Playtest the supply limit, attack masks and whether guards are worth sacrificing a chain.
