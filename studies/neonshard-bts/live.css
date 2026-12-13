@@ -1,13 +1,5 @@
-:is(#setlist,#ending,#slip){display:grid;text-align:left;gap:6px;width:100%;padding:15px 16px;margin:12px 0;background:linear-gradient(115deg,#123748,#261938 75%,#54284e);border:1px solid #76eaff77;border-left:4px solid #6affdf;font:12px Arial;color:#d2e7ff}
-:is(#setlist,#ending,#slip) span{font:bold 11px monospace;letter-spacing:.12em;color:#78ffdf}
-:is(#setlist,#ending,#slip) strong{font:bold 19px sans-serif}
-:is(#setlist,#ending,#slip):hover{border-color:#6affdf}
-#ending{background:linear-gradient(112deg,#191d39,#342039 65%,#603340);border-color:#ffbd9777;border-left-color:#ffc792}
-#slip{background:radial-gradient(ellipse at 85% 160%,#9163b8,transparent 60%),linear-gradient(110deg,#261647,#163458);border-color:#bc98ff88;border-left-color:#d7acff}
-#slip span{color:#e4caff}
 #liveUI.solo #ticket strong{background:#d7acff}
 #liveUI.solo #ticket{color:#ebdbff}
-#ending span{color:#ffc792}
 #liveUI.ed #ticket strong{background:#ffc792}
 #liveUI.ed #ticket{color:#ffd4ad}
 #liveUI.ed{background:linear-gradient(#0a0e24cc,transparent 24%,transparent 64%,#190a20ca)}

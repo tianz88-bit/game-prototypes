@@ -1,5 +1,6 @@
 import {arcade} from './arcade.js'
 import {machine,facing} from './cabinet.js'
+import {browse,deck} from './jukebox.js'
 import {concert} from './live.js'
 import {Vector3} from 'three'
 import {cast,headings,hero} from './cast.js'
@@ -95,7 +96,7 @@ export function midnight(camera,people,ambience,stage){
   }
   rail.onclick=()=>ambience.depart(clock)
   $('#snap').onclick=()=>{capture=true}
-  talk.onclick=()=>{if(near>=0&&!photo&&caption.hidden)near===people.length?launch():display(near)}
+  talk.onclick=()=>{if(near>=0&&!photo&&caption.hidden)near===people.length+1?music():near===people.length?launch():display(near)}
   function save(canvas){
     if(!capture)return
     capture=false
@@ -140,9 +141,19 @@ export function midnight(camera,people,ambience,stage){
     sound.pause(true)
     try{localStorage.setItem('neonshard-express','seen')}catch{}
   },()=>{
-    mode('')
-    sound.pause(false)
+    music()
   })
+  let fromMenu=false
+  const picker=browse(id=>live.startTrack(id),()=>{
+    sound.pause(false)
+    if(fromMenu)show()
+    else mode('')
+  })
+  function music(){
+    if(!live.active()&&body.dataset.mode!=='live')fromMenu=menu.open
+    menu.close();mode('music');sound.pause(true);picker()
+  }
+  $('#music').onclick=music
   function display(i){
     const [jp,en,color]=lines[i]
     $('#caption b').textContent=cast[i][0]
@@ -198,10 +209,11 @@ export function midnight(camera,people,ambience,stage){
   try{first=!localStorage.getItem('neonshard-express')}catch{}
   camera.rotation.set(-.078,0,0,'YXZ')
   if(location.hash==='#arcade')launch()
+  else if(location.hash==='#jukebox')music()
   else if(first)show()
   const tick=(dt,time)=>{
     clock=time
-    if(menu.open)return true
+    if(menu.open||body.dataset.mode==='music')return true
     if(body.dataset.mode==='arcade'){
       if(approach<1){
         approach=Math.min(1,approach+dt*1.65)
@@ -238,11 +250,13 @@ export function midnight(camera,people,ambience,stage){
     })
     delta.copy(machine).sub(camera.position)
     if(delta.length()<2.95&&delta.normalize().dot(forward)>best)target=people.length
+    delta.copy(deck).sub(camera.position)
+    if(delta.length()<3.25&&delta.normalize().dot(forward)>best)target=people.length+1
     if(target!==near){near=target;dwell=0}
     dwell+=dt;hold-=dt
     if(hold<=0)caption.hidden=true
     talk.hidden=photo||near<0||dwell<.16||!caption.hidden
-    if(!talk.hidden)talk.textContent=near===people.length?'Play  /  Signal Clash  ·  F':'Talk  /  '+cast[near][0]
+    if(!talk.hidden)talk.textContent=near===people.length+1?'Browse  /  Jukebox  ·  F':near===people.length?'Play  /  Signal Clash  ·  F':'Talk  /  '+cast[near][0]
     if(photo){
       rail.disabled=frozen||ambience.crossing(clock)
       rail.textContent=frozen?'Paused':rail.disabled?'In transit':'Call train'

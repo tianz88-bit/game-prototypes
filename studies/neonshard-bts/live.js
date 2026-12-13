@@ -87,9 +87,6 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     message('Tuning in…')
     song.play().catch(err=>{if(active&&err.name!=='AbortError'){play.textContent='Play';message('Playback unavailable · tap Play to retry')}})
   }
-  $('#setlist').onclick=()=>startTrack(false)
-  $('#ending').onclick=()=>startTrack(true)
-  $('#slip').onclick=()=>startTrack('M')
   function startTrack(second){
     if(active)return
     enter()
@@ -262,5 +259,5 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     renderer.setViewport(0,0,W,H)
     return true
   }
-  return {update,render,active:()=>active,paused:()=>active&&song.paused}
+  return {startTrack,update,render,active:()=>active,paused:()=>active&&song.paused}
 }

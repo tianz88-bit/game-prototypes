@@ -246,6 +246,8 @@ const rain=new T.LineSegments(rainGeometry,new T.LineBasicMaterial({color:0xabcc
 scene.add(rain)
 const ambience=district({scene,people,camera,windows:textures[20],soft})
 const attract=cabinet(scene,walls)
+const spin=buildJukebox(scene,walls,paint)
+shadow(deck.x,deck.z,1.72,1.32)
 shadow(2.69,6.08,1.55,1.65)
 const mode=midnight(camera,people,ambience,{scene,people,renderer,soft,ambience})
 const step=navigate(camera,walls,people)
@@ -264,7 +266,7 @@ renderer.setAnimationLoop(now=>{
   if(mode.playing())return
   const delta=mode.frozen()?0:dt;time+=delta
   for(const p of people)p.userData.tick(time,camera)
-  attract(time)
+  attract(time);spin(time)
   ambience(time,delta)
   for(let i=1;i<drops.length;i+=6){
     const dy=drops[i]<0?9:-delta*5.8
@@ -280,5 +282,6 @@ renderer.setAnimationLoop(now=>{
 })
 
 }
+import {buildJukebox,deck} from './jukebox.js'
 import {cabinet} from './cabinet.js'
 boot().catch(error=>{console.error(error);document.querySelector('#load').textContent='Could not load the alley. Check WebGL 2 and reload.'})
