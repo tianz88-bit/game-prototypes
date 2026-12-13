@@ -37,27 +37,22 @@ Title-first loading (owner, 6 December 2026, after approving the faster first sc
 - Removed the unused tune keys for shake and the old chain swell; added chainZoomStep, chainZoomMax, chainZoomInMs, chainZoomOutMs.
 
 ## Open questions
-- BRIEF.md does not cover title-first loading or the "Loading…" Play button. BRIEF.md may need updating.
+- BRIEF.md brought up to date on 13 December 2026 (owner: bookkeeping), including the owner's improvement brief and decisions: stars-only progression, tutorial stays at 6 levels pending funnel data, restart unchanged, one new mechanic at a time.
 - The JavaScript bundle (mostly Phaser) takes about 2 s at 8 Mbps before any of our code runs; splitting it is a bigger change, not started.
-- BRIEF.md does not cover the recovery hint or boot tracking (owner decisions of 6 December 2026). BRIEF.md may need updating.
 - Recovery hint is off on the Daily by my choice (it is a once-a-day challenge). Owner to say if it should apply there too.
 - Codex's Playgama bridge must forward or ignore the new 'boot' events (they have no level, par or taps fields); told Codex in the Kaiten thread.
-- BRIEF.md still says hearts are free on levels 1 to 10 and the gate is 20 stars per 10 levels; the owner changed both on 2 December 2026. BRIEF.md needs updating.
 - The noren art is three flat rounded boxes; code can only hang and sway it. Redrawn art (fabric panels with slits) to be briefed to Codex.
 - Bigger items from the market read, not started: a new rule twist every 10 to 15 levels, a new restaurant per set, a light stars meta (build the sushi counter), a shareable Daily result.
 - Daily swipe refused on Playgama only (not reproduced here). The pushed Playgama branch (proto/densha-domino/playgama-bridge, Codex) predates the Daily, so the tested build is Codex's local one. Suspect something Playgama adds near the top of the board catching the swipe. Codex to rebuild Playgama from the new pin and test the 1 December daily's third move.
-- BRIEF.md did not cover the Level 5 guided wrong move or the moves-left wording; both decided by the owner on 2 December 2026. BRIEF.md may need updating.
 - After a restart on Level 5 (trap already shown this visit) the coach opens with "No gap! Back up" instead of "Back it up". Owner to say if that reads oddly.
 - The sawtooth is shallow in the middle: levels 17 to 86 score within about 9 to 11, so breathers are small (0.3 to 0.7 below the peak). A stronger rhythm needs more variety in the pack (easier and harder boards), not just reordering. Owner to say if that is wanted.
 - The complexity weights are a guess with no player data yet. Owner notes on levels that feel out of place would let me tune them.
-- BRIEF.md did not cover level ordering or a bridge between the tutorial and the pack; added from this request.
 - Real-phone frame rate unknown: owner to report render fps from ?debug=1 on a mid-range phone.
 - Noren placed on the title screen instead of the top of the board (it hid behind the top-row buttons there). Owner to confirm, or say where on the board it should hang.
 - Codex's own code patch for this pack was not pushed; the features were implemented here from its notes.
 - Free undos (3 per level) relax the earlier every-undo-is-an-ad rule; owner to confirm the number.
 - Daily: one board per local date with unlimited retries (hearts apply). One try a day, or a daily leaderboard, would need a backend.
 - Train head redesign (pointier Shinkansen nose, head coloured to contrast with the track) briefed to Codex; art and R2 upload wait on the owner's approval.
-- BRIEF.md did not cover reversing in the tutorial; the new level 5 is my design from the owner's note. Owner to confirm the lesson and its place (before Double Departure).
 - Setup chains: the evidence that stopped them came partly from the cascade designer, whose generator was broken. Rerun it before treating the idea as closed?
 - 3D trains: tried as a study (Three.js cab with a Shinkansen nose, rendered in the board view) and dropped by the owner on 29 November 2026; trains stay 2D and Codex owns the art. No 3D code or dependency was added to the repo.
 - itch.io demo length (levels 1 to 20 proposed) not built. BRIEF.md may need it.
@@ -70,4 +65,4 @@ Title-first loading (owner, 6 December 2026, after approving the faster first sc
 - Generated levels have par 4 to 6 only.
 
 ## Next proposed step
-Owner approves putting title-first loading live (pin update). Then Codex rebuilds Playgama from that pin with the approved custom analytics (B) and first interstitial after level 10 (E), and reports real-phone timings, for owner review before any upload.
+Codex's one-go release (pin 03d66e82 live on Pages, Playgama rebuild with custom analytics and the first interstitial after level 10) is still pending: the live pin is a0a5f5a4. Then priority 1 polish from the improvement brief: input buffering, contextual hints, bigger board with less empty space, and the level 14 and 15 difficulty, each with owner go-ahead.

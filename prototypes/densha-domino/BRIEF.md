@@ -1,3 +1,23 @@
+# Improvement brief and status (13 December 2026, owner)
+
+Bookkeeping update. Owner's improvement brief: improve retention, satisfaction and replayability while keeping the cozy, premium Japanese sushi-restaurant look and the accessible puzzle rules. Target: easy to learn, rewarding to master, visually delightful, "one more level". Priorities in order: 1 gameplay polish and onboarding; 2 chain effects and rewards; 3 UI and level design; 4 restaurant progression and collectibles; 5 new mechanics and daily engagement.
+
+Decisions on the brief (owner, 13 December 2026):
+- Progression: stars only. Stars build the sushi restaurant; no coins or second currency. Unlockable environments and train skins, if added, are bought with stars or come with the Pass.
+- Tutorial: stays at 6 guided levels for now (swipe, honk, head facing, open a gap, back it up, two chains). Each teaches a rule the pack needs, and the measured drop-off is at launch and around levels 14 and 15, not in the tutorial. Revisit with the per-level funnel once Playgama analytics are live; lessons would move to first-time hints rather than being cut.
+- Restart: unchanged (confirmation, a heart from level 21). The brief's "instant restarts" is not taken up.
+- New mechanics: one at a time. Prototype one (track switches or frozen trains), test it, then decide on the others (traffic lights, teleport tunnels, colour exits). Each needs its own levels and solver support.
+- Contextual hints when players struggle, input buffering, bigger board with less empty space, and level difficulty around levels 14 and 15 are the next polish candidates (priority 1). Not started.
+- Customer personalities and special objectives, collectible stamps, weekly challenges and achievements: later priorities, not started.
+
+Built since 2 December 2026:
+- Star gate 12 stars per 10 levels (was 20). Hearts free on levels 1 to 20 (was 10). Both in tune.json rules.
+- Free recovery hint (6 December): after 3 restarts in a row of a campaign level (rules.recoveryRestarts), Hint is free until the first move and shows that move. Not on the tutorial or the Daily.
+- Play tracking hook (src/analytics.ts): level start, win, fail, quit, hint, undo, recovery offer, plus boot milestones (boot start, art ready, title shown, first input, first move, first win). The game only dispatches them; the Playgama bridge forwards them (owner approved Playgama custom analytics, 6 December).
+- Title-first loading (6 December, commit 03d66e82, not live yet): the title shows after its own art, and the board art loads while the player is on it.
+- Title: Menu button removed, noren hangs from the top edge and sways, customers under Play.
+- Playgama (Codex): first interstitial only after the level 10 win, owner-approved 6 December. Rewarded ads stay opt-in.
+
 # Level order (30 November 2026, owner: "rank the levels by complexity and rearrange the levels so players get into a zone")
 
 - Every level after the tutorial is scored by complexity (quality.ts: moves, setup moves, reverses, traps, biggest chain, search size, trains).
@@ -6,7 +26,7 @@
 - Sawtooth: levels after the tutorial come in sets of 10 (scripts/order-densha-levels.mjs writes order.ts). Each set climbs to a peak and the next set opens with a breather below it; set averages rise. check-densha-quality.mjs enforces this shape.
 - The tutorial order stays as it is (Back It Up before Double Departure, because reversing must come first).
 - 110 levels now. Dailies draw from the same pack boards as before, so the board for a date does not change.
-- Hearts stay free on levels 1 to 10 (owner); the hearts pill reads "Free" on those levels.
+- Hearts stay free on levels 1 to 10 (owner); the hearts pill reads "Free" on those levels. (Now levels 1 to 20, 2 December 2026.)
 - Stars are saved by level number, so testers' stars shift. Best-move records are saved by name and do not.
 
 # Counter art (30 November 2026, owner: "the art is on R2, go")
@@ -69,14 +89,14 @@ When the game needs new kinds of content, build a tool that makes it (generator 
 # Monetisation (21 November 2026, owner decisions)
 
 - Platforms: App Store, Google Play and Facebook Instant Games first; an itch.io demo of the first 20 levels ends with store links (the end of its content, not a wall).
-- Ads: rewarded and opt-in only. No forced ads between levels, ever.
+- Ads: rewarded and opt-in only. No forced ads between levels, ever. (Superseded on Playgama, 6 December 2026: one interstitial cadence starting after the level 10 win.)
 - Hearts: 5 maximum, one back every 25 minutes (tune.json rules.heartsMax / heartRefillMinutes), refilled from saved timestamps so they also refill while the game is closed. A clock moved backwards grants nothing.
-- An attempt that does not end in a win costs one heart: running out of moves, a deliberate restart, leaving a level mid-way, or reloading the page mid-attempt. Winning costs nothing. Free: levels 1 to 10 (rules.heartFreeLevels; owner, 21 November 2026), its guided rewind, and fold/rotate rebuilds. Accidental restarts were removed: a swipe across the track shows "Along the track" and a tap on a train that cannot move shows "Stuck!"; neither uses a move.
+- An attempt that does not end in a win costs one heart: running out of moves, a deliberate restart, leaving a level mid-way, or reloading the page mid-attempt. Winning costs nothing. Free: levels 1 to 10 (rules.heartFreeLevels; owner, 21 November 2026; now 1 to 20), its guided rewind, and fold/rotate rebuilds. Accidental restarts were removed: a swipe across the track shows "Along the track" and a tap on a train that cannot move shows "Stuck!"; neither uses a move.
 - Move limit tightened to par + 2 (rules.limitSlack 2); stars: 3 at par, 2 at par + 1, 1 at par + 2 (rules.starSlack 1).
 - Out of hearts (or tapping the hearts pill): next-heart countdown, "Watch ad +1" (rewarded, rules.heartAdsPerDay per day), and the Pass.
 - Rewarded helpers (owner, 23 November 2026), opt-in, from level 6 on: Undo takes back the last move including the move count (so 3 stars stay possible, no heart used); Hint shows the next best move with the tutorial glove. Pass holders skip the ad. "+3 moves" was dropped: finishing over par only rescues a low-star clear.
 - Kaiten Express Pass, $2.99 one-time: unlimited hearts, a few free hints a day (hints not built yet), and new skins. Covers all current and future levels; new level packs are free updates.
-- Star gates still control progression (20 stars per 10 levels).
+- Star gates still control progression (20 stars per 10 levels; now 12, 2 December 2026).
 - Prototype status: ads and purchases are mocks (a 3-second "Ad placeholder"; the Pass unlocks only with ?test=1 or ?debug=1 and reads "Pass soon" otherwise). Real SDKs come with the store builds (AdMob and Apple/Google purchases via Capacitor; Meta Audience Network and the Facebook Instant SDK), each needing owner approval as new dependencies.
 
 # Show, don't tell, and a framed play area (21 November 2026, owner decisions)
@@ -335,8 +355,9 @@ spacing, director bounds, ad caps.
 
 ## Out of scope for now
 
-Real ad SDK and store builds, interstitial ads, real-money purchases, accounts,
-backend or analytics service, social features, multiplayer, level editor, curved
+Real ad SDK and store builds, interstitial ads (except the Playgama cadence after
+level 10), real-money purchases, accounts, backend or analytics service (the game
+emits events; only the Playgama bridge forwards them), coins or a second currency, social features, multiplayer, level editor, curved
 tracks, real railway branding.
 
 ## Success test
