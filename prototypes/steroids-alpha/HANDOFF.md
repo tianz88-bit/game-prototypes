@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex quieter HUD and metal menus (local review)
+DID: Rank in desktop Stats, standings on demand, compact cargo, restrained weapon controls and level cards. Grouped launch panel, engraved hangar displays, utility dock and map spacing. Reworked shared frames and icons, lessons and results buttons.
+FILES: src/scenes/{flight,hangar,lessons,menu}, src/render/{combatHud,landingLayout,levelCardArt,menuArt,runResults,slotArt,stellarMap,ui}.
+SEAM: Client presentation only. No new asset dependency.
+CROSS: TypeScript, Vite, rig and landing layout checks passed. Staged headless Brave previews, no physical handset.
+FOR claude: Keep slot colour in icons and feedback, gold for evolution. Local only, same branch as the fixed cruiser changes.
+
 ## 2026-12-13 codex fixed cruisers and independent equip switches (local review)
 DID: Supersedes previous entry. Cruisers reset all fighter variants while retaining tiers. No swap cards for capitals. All owned builds enabled by default. Hangar switches opt out per browser. Icon-only controls, projected mineral field and home landing lights.
 FILES: sim/{levels,shop,unlocks,weapons}, server/src/room, src/{save,net/client,scenes/{flight,hangar,menu},render/{slotArt,flightIndicators,clanBaseArt}}, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: server/src/room.ts, src/net/client.ts, client.tune.json, src/save.ts, src
 SEAM: save.ts pilotName(); no protocol change.
 CROSS: none.
 FOR codex: nothing to draw.
-
-## 2026-12-10 claude repair pods: "HULL FULL" prompt and fewer drops at full hull
-DID: Owner 10 Dec ("we need clearer health full pickup prompt; reduce drop rates for health when you are full health"; chose to leave pods on the ground rather than consume them). At full hull your repair pods now look unavailable (dim, no glow, glint, wobble or streak, like fuel that is not yours) and the nearest one within 150 units shows a green "HULL FULL" tag on its far side from your ship, fading in and out; once damaged they light up again. Rule: a rock broken by a pilot at full hull drops a repair pod at tune.json asteroid.healthDropChanceFullHull 0.05 instead of healthDropChance 0.15; damaged pilots and rocks broken by nobody keep 0.15. Pickup rule unchanged (pods still need a damaged hull).
-FILES: sim/world.ts, sim/liveConfig.ts, tune.json, src/scenes/flight.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
-SEAM: new tune key asteroid.healthDropChanceFullHull (old live records gain it on upgrade; validated 0 to 1); client.tune.json render.hullFullTagRange.
-CROSS: none beyond the pickup presentation already logged.
-FOR codex: the "HULL FULL" tag is plain outlined text; restyle if you like.

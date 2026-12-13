@@ -87,10 +87,9 @@ export class LevelCardArt {
     const slotIndex = weapon ? card - WEAPON_CARD : SLOTS.findIndex(sl => sl.track === card), slotColour = SLOTS[slotIndex]?.colour;
     const colour = evolve ? gold : slotColour ?? steel, box = this.iconBox(face);
     g.fillStyle(0x040915).fillRoundedRect(x,y+3,w,h,6);
-    g.fillStyle(evolve?0x47321e:0x202d40).fillRoundedRect(x,y,w,h-2,6);
-    g.fillStyle(colour,weapon?.19:.07).fillRoundedRect(x+1,y+1,w-2,h-4,5);
-    g.lineStyle(weapon||evolve?2:1,colour,weapon||evolve?1:.55).strokeRoundedRect(x,y,w,h-2,6);
-    g.lineStyle(1,0xffffff,.19).lineBetween(x+7,y+2,x+w-7,y+2);
+    g.fillStyle(evolve?0x30291e:0x1b2025).fillRoundedRect(x,y,w,h-2,4);
+    g.lineStyle(1,evolve?gold:0x77808a,.83).strokeRoundedRect(x,y,w,h-2,4);
+    g.lineStyle(1,0xffffff,.17).lineBetween(x+7,y+2,x+w-7,y+2);
     const cx=x+5+box/2,cy=y+h/2-1;
     if(box){
       g.fillStyle(0x07111e,.92).fillRoundedRect(x+4,cy-box/2,box+2,box,5);
@@ -98,10 +97,10 @@ export class LevelCardArt {
     }
     if(weapon || evolve || slotIndex>=0){
       const tag=this.tags[slot],tw=weapon?Math.min(w-9,75):48;
-      g.fillStyle(weapon||evolve?colour:0x111b29).fillRoundedRect(x+5,y-6,tw,12,3);
+      g.fillStyle(evolve?gold:0x111519).fillRoundedRect(x+5,y-6,tw,12,3);
       const name=SLOTS[slotIndex]?.label;
       const label=weapon?(w>83?name+' ':'')+(tier>slots?'SWAP':'SWAP +1'):evolve?'EVOLVE':name;
-      tag.setText(label).setScale(1).setColor(weapon||evolve?'#101724':'#'+colour.toString(16).padStart(6,'0')).setFontStyle('bold').setVisible(true).setPosition(x+5+tw/2,y);
+      tag.setText(label).setScale(1).setColor(evolve?'#101724':weapon?'#ffffff':'#bbc2ca').setFontStyle('bold').setVisible(true).setPosition(x+5+tw/2,y);
       tag.setScale(Math.min(1,(tw-4)/tag.width),1);
     }
     const key = evolve ? evolutionArt[card - 10] : undefined;
@@ -114,7 +113,7 @@ export class LevelCardArt {
     if(!evolve){
       const left=x+box+(box?10:5),size=(w-(left-x)-7)/slots;
       for(let i=0;i<slots;i++){
-        g.fillStyle(i<tier?colour:0x0b1520).fillRoundedRect(left+i*size,y+h-9,size-2,4,1);
+        g.fillStyle(i===tier-1?colour:i<tier?0x96a1aa:0x090d12).fillRoundedRect(left+i*size,y+h-9,size-2,4,1);
         if(i===tier-1)g.fillStyle(0xffffff,.78).fillRect(left+i*size,y+h-9,size-2,1.5);
       }
     }

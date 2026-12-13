@@ -2,7 +2,7 @@
 // Battlefield and Overwatch. A banner (EXTRACTED or DESTROYED), five stat cards that count up one after
 // another with BEST badges for records, the banked credits rolling up, a bar toward the next unlock,
 // then PLAY AGAIN / DROP IN AGAIN and HANGAR. Display only: Flight owns the choice and the scene change.
-import { flightButton } from './ui';
+import { metalPanel } from './ui';
 import type Phaser from 'phaser';
 import { text } from '../scenes/common';
 import { clientTune } from '../clientTune';
@@ -145,7 +145,7 @@ export class RunResults {
     if (!btnReady) return [];
     for (const b of L.buttons) {
       const primary = b.id === 'respawn', bx = b.x - b.w / 2, by = b.y - b.h / 2;
-      flightButton(g,bx,by,b.w,b.h,primary);
+      metalPanel(g,bx,by,b.w,b.h,primary?'primary':'standard');
       const label = this.t(i++, L.compact ? 13 : 16, primary ? '#e7fdff' : '#d5e4f1').setText(primary ? s.primary : 'HANGAR').setOrigin(.5, .5).setPosition(b.x, b.y - (touch ? 0 : L.compact ? 5 : 8));
       label.setLetterSpacing(1);
       if (!touch) this.t(i++, L.compact ? 8 : 10, primary ? '#a2eaf9' : MUTED).setText(primary ? s.primaryKey : 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));

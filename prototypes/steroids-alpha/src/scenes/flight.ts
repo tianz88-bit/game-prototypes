@@ -194,6 +194,7 @@ export class FlightScene extends Phaser.Scene {
   /** Buttons on the death screen, in logical pixels. */
   private deathButtons: { id: 'respawn' | 'menu'; x: number; y: number; w: number; h: number; label: Phaser.GameObjects.Text }[] = [];
   /** End-of-run results (owner, 13 December 2026): best place, highest level and pilots seen this run. */
+  private currentRank = 0;
   private peakRank = Infinity;
   private peakPilots = 0;
   private peakLevel = 0;
@@ -305,7 +306,7 @@ export class FlightScene extends Phaser.Scene {
     this.tags.clear();
     this.board.clear();
     this.deathButtons = [];
-    this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
+    this.currentRank = 0; this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
     fitCamera(this);
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
@@ -427,6 +428,7 @@ export class FlightScene extends Phaser.Scene {
       this.lastOwn={...own};
       // Results screen: track the best place and level reached this run.
       const ranked=rankPilots(this.net.roster.values()),place=ranked.findIndex((r)=>r.id===this.net.myId);
+      this.currentRank=place+1;
       if(place>=0){this.peakRank=Math.min(this.peakRank,place+1);this.peakPilots=Math.max(this.peakPilots,ranked.length);}
       this.peakLevel=Math.max(this.peakLevel,levelsEarned(own.xp??0,TUNE));
     }
@@ -1838,8 +1840,9 @@ export class FlightScene extends Phaser.Scene {
     if(!p || this.net.death || this.net.extracted)return;
     const header=flightHeader(w,intents.touch);
     // Level cards replaced the upgrade drawer; only the scoreboard toggle remains.
+    const rank=this.currentRank;
     const entries = [
-      {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?'TAB':'SCOREBOARD [TAB]'},
+      {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?'TAB':(rank?'#'+rank+'  ·  ':'')+'STATS [TAB]'},
     ];
     entries.forEach(({action,rect,label},i)=>{
       const open=this.mobilePanel===action;
@@ -2013,14 +2016,14 @@ export class FlightScene extends Phaser.Scene {
    * kill, and one that climbed gets a brief glow while it moves.
    */
   private drawBoard(w: number): void {
-    if ((intents.touch&&this.mobilePanel!=='board')||this.mobilePanel==='shop'||this.net.death||this.net.extracted) {
+    if (this.mobilePanel!=='board'||this.net.death||this.net.extracted) {
       this.boardTitle.setVisible(false);for(const chip of this.board.values())chip.box.setVisible(false);return;
     }
     const ranked = rankPilots(this.net.roster.values());
-    const expanded=this.mobilePanel==='board';
+
     const viewport=logicalSize(),ct=clientTune.touch,ctrl=flightControls(w,viewport.h,ct.dashButtonMargin,ct.dashButtonRadius,ct.fireButtonRadius),boardTop=flightHeader(w,intents.touch).drawer.y-22;
-    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):expanded?9:4;
-    const rows=ranked.slice(0,intents.touch?cap-1:expanded?8:3);
+    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):9;
+    const rows=ranked.slice(0,cap-1);
     const own = ranked.find(r=>r.id===this.net.myId);
     if(own&&!rows.includes(own))rows.push(own);
     const cw = Math.min(BOARD_CHIP_W, w * 0.34);
@@ -2028,7 +2031,7 @@ export class FlightScene extends Phaser.Scene {
     const top = !intents.touch&&this.net.siege&&w<1100?110:boardTop;
     const ch=intents.touch?17:BOARD_CHIP_H;
     const now = this.time.now;
-    this.boardTitle.setPosition(right, top).setText(expanded?'LEVEL · KO · MINERALS':'TOP PILOTS · YOU PINNED').setVisible(rows.length > 0);
+    this.boardTitle.setPosition(right, top).setText('LEVEL · KO · MINERALS').setVisible(rows.length > 0);
     const keep = new Set(rows.map((r) => r.id));
     for (const [id, chip] of this.board) {
       if (!keep.has(id)) {

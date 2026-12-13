@@ -1,10 +1,11 @@
+import { metalPanel } from './ui';
 import type Phaser from 'phaser';
 import type { MenuRect } from './landingLayout';
 import { hangarStructure } from './hangarParts';
 
 const hangarLightKey = 'menu-hangar-light';
 export const menuIce = 0xa5ddeb;
-const graphite = 0x101820;
+
 
 /** Overhead service deck. Raised pieces share a short, downward-facing edge. */
 export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: MenuRect): (time:number)=>void {
@@ -78,42 +79,42 @@ export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: Menu
 }
 
 export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {
-  const panelX=warp.x-warp.w/2-9, panelW=warp.w+18, panelBottom=footer-6;
-  if(panelBottom>formTop){
-    const panelH=Math.min(panelBottom-formTop,warp.y+warp.h/2+65-formTop);
-    g.fillStyle(graphite,.93).fillRoundedRect(panelX,formTop,panelW,panelH,5);
-    g.lineStyle(1,0x546b7b,.65).strokeRoundedRect(panelX+.5,formTop+.5,panelW-1,panelH-1,5);
-    g.lineStyle(2,menuIce,.52).lineBetween(panelX+8,formTop+.5,panelX+39,formTop+.5);
+  // A single machined console holds the launch controls. The deck remains visible under the ship.
+  const inset=w>990?16:9,x=warp.x-warp.w/2-inset, width=warp.w+2*inset;
+  const bottom=Math.min(footer-3,warp.y+warp.h/2+69);
+  metalPanel(g,x,formTop-4,width,bottom-formTop+4,'recess');
+  if(formTop>85&&h>=500){
+    for(const side of [-1,1]){
+      const y=side===1?bottom+2:formTop-20;
+      g.fillStyle(0x080c10,.94).fillRect(x+16,y,width-32,14);
+      for(let i=0;i<8;i++)g.fillStyle(0x65696c,.6).fillRect(x+23+i*6,y+3,3,7);
+      g.lineStyle(1,0x969da1,.4).lineBetween(x+86,y+6,x+width-25,y+6);
+    }
   }
-  g.fillStyle(0x0a1119,.94).fillRect(0,footer,w,h-footer);
-  g.lineStyle(1,0x607789,.48).lineBetween(0,footer+.5,w,footer+.5);
+  // Small utility dock instead of a full-width opaque footer.
+  const dw=Math.min(w-12,w>=1000?432:380);
+  metalPanel(g,(w-dw)/2,footer,dw,54,'recess');
+  for(const side of [-1,1])g.lineStyle(1,0x838b91,.34).lineBetween(w/2+side*dw/6,footer+15,w/2+side*dw/6,footer+39);
 }
 
-export function warpFace(g: Phaser.GameObjects.Graphics, b: MenuRect): void {
-  const x=b.x-b.w/2,y=b.y-b.h/2,cut=Math.min(16,b.h*.28);
-  const shape=[{x,y},{x:x+b.w-cut,y},{x:x+b.w,y:y+cut},{x:x+b.w,y:y+b.h},{x:x+cut,y:y+b.h},{x,y:y+b.h-cut}];
-  g.fillStyle(0x07131e,.94).fillPoints(shape.map(p=>({x:p.x,y:p.y+4})),true);
-  g.fillStyle(0x223c4b,1).fillPoints(shape,true);
-  g.lineStyle(1.5,menuIce,.9).strokePoints(shape,true);
-  g.fillStyle(menuIce,.85).fillRect(x+5,y+8,3,b.h-16);
-  const lineX=x+b.w-42;
-  g.lineStyle(1,menuIce,.34).lineBetween(lineX,y+10,lineX,y+b.h-10);
-  g.lineStyle(2,menuIce,1);
-  for(const offset of [0,5]){
-    g.beginPath().moveTo(lineX+13+offset,b.y-6).lineTo(lineX+19+offset,b.y).lineTo(lineX+13+offset,b.y+6).strokePath();
+export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{
+  const x=b.x-b.w/2,y=b.y-b.h/2;
+  metalPanel(g,x,y,b.w,b.h,'primary');
+  // A cutaway warp gate with concentric emitter hoops and light streaks.
+  const cx=x+b.w-b.h*.73,r=b.h*.37;
+  for(let i=0;i<6;i++){
+    const dy=(i-2.5)*r*.29;
+    g.lineStyle(i%2+1,menuIce,.32).lineBetween(cx-r*(1.1+i%3*.32),b.y+dy,cx,b.y+dy);
   }
+  g.fillStyle(0x07151d).fillEllipse(cx,b.y,r*1.45,2*r);
+  for(const [offset,size,c,weight] of [[-5,1,0x708a90,3],[0,1,0xd9eef1,3],[0,.76,0x5bdcff,2],[0,.53,0x3384a4,1]]){
+    g.lineStyle(weight,c,1).strokeEllipse(cx+offset,b.y,r*size*1.35,2*r*size);
+  }
+  g.fillStyle(0xdffaff).fillTriangle(cx-r*.32,b.y-r*.3,cx+r*.35,b.y,cx-r*.32,b.y+r*.3);
 }
 
-export function menuButtonFace(g: Phaser.GameObjects.Graphics,b: MenuRect,style:'secondary'|'utility'|'selected'='secondary'): void {
-  const x=b.x-b.w/2,y=b.y-b.h/2, utility=style==='utility', selected=style==='selected';
-  g.fillStyle(0x070f17,.93).fillRoundedRect(x,y+3,b.w,b.h,4);
-  g.fillStyle(selected?0x2b414b:utility?0x17232d:0x24343f,1).fillRoundedRect(x,y,b.w,b.h,4);
-  g.lineStyle(1,selected?menuIce:0x77909e,utility?.48:.77).strokeRoundedRect(x+.5,y+.5,b.w-1,b.h-1,4);
-  g.lineStyle(1,0xa5c3cf,.32).lineBetween(x+6,y+3,x+b.w-6,y+3);
-  if(!utility){
-    g.fillStyle(selected?menuIce:0x7397aa,.72).fillRect(x+4,y+9,2,b.h-18);
-    g.lineStyle(1,0x09151e,.9).lineBetween(x+7,y+b.h-5,x+b.w-7,y+b.h-5);
-  }
+export function menuButtonFace(g:Phaser.GameObjects.Graphics,b:MenuRect,style:'secondary'|'utility'|'selected'='secondary'):void{
+  if(style!=='utility')metalPanel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,style==='selected'?'selected':'standard');
 }
 
 export function menuPressFace(g: Phaser.GameObjects.Graphics, b: MenuRect, progress: number): void {
@@ -132,14 +133,21 @@ export function utilityIcon(g: Phaser.GameObjects.Graphics, id: string, x: numbe
       g.lineBetween(x-6,y+offset,x+6,y+offset);g.fillStyle(0x96b3c4,1).fillRect(x+knob-1,y+offset-1,2,2);
     }
   }else if(id==='hangar'){
-    g.strokeRect(x-6,y-5,12,10);
-    g.lineBetween(x,y-5,x,y+5);
-    g.lineBetween(x-3,y+1,x-1,y+1);g.lineBetween(x+1,y+1,x+3,y+1);
+    // Dock shutter with a recessed open doorway.
+    g.fillStyle(0xc4cdd1).fillPoints([{x:x-9,y:y+6},{x:x-9,y:y-3},{x,y:y-8},{x:x+9,y:y-3},{x:x+9,y:y+6}],true);
+    g.fillStyle(0x222830).fillRect(x-6,y-2,12,8);
+    for(let i=0;i<3;i++)g.fillStyle(0x8e999e).fillRect(x-5,y-1+i*2,10,1);
   }else if(id==='learn'){
-    g.beginPath().moveTo(x-6,y+4).lineTo(x,y-5).lineTo(x+6,y+4).lineTo(x,y+1).closePath().strokePath();
+    for(const s of [-1,1]){
+      g.fillStyle(0xc8d2d7).fillTriangle(x,y-8,x+s*6,y+5,x,y+2);
+      g.fillStyle(0x8a969c).fillTriangle(x+s*5,y-2,x+s*11,y-2,x+s*7,y+2);
+    }
+    g.fillStyle(0x9eacb1).fillTriangle(x-2,y+4,x+2,y+4,x,y+8);
   }else if(id==='account'){
-    g.strokeCircle(x,y-3,2.4);
-    g.beginPath().arc(x,y+6,5,Math.PI,Math.PI*2,false).strokePath();
+    g.fillStyle(0xb9c5ca).fillCircle(x,y-1,7);
+    g.fillStyle(0x13181e).fillRoundedRect(x-6,y-3,12,5,2);
+    g.fillStyle(0x809098).fillRect(x-3,y+4,6,3);
+    g.lineStyle(1,0xd5e2e8).lineBetween(x-4,y,x-2,y-2);
   }else{
     g.lineBetween(x-4,y,x+4,y-4);g.lineBetween(x-4,y,x+4,y+4);
     for(const [dx,dy] of [[-4,0],[4,-4],[4,4]])g.strokeCircle(x+dx,y+dy,1.4);

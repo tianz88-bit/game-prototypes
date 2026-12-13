@@ -68,38 +68,45 @@ export class StellarMap {
     const width = Math.min(960, w - 24), height = Math.min(610, h - 24);
     const left = (w - width) / 2, top = (h - height) / 2;
     const compact=height<420,narrow=width<560&&!compact;
-    const short=this.short=height<300,detailHeight=narrow?160:short?104:136;
+    const short=this.short=height<340,detailHeight=narrow?160:short?104:136;
     this.bounds = { x: w / 2, y: h / 2, w: width, h: height };
     const g = scene.add.graphics().setDepth(200);
     g.fillStyle(0x080b10, .88); g.fillRect(0, 0, w, h);
     metalPanel(g, left, top, width, height, 'standard');
-    g.fillStyle(0x11161d,1).fillRect(left+8,top+53,width-16,height-53-detailHeight);
+    const chartH=height-53-detailHeight;
+    g.fillStyle(0x0c1015,1).fillRect(left+8,top+53,width-16,chartH);
+    for(let i=0;i<=24;i++){
+      const x=left+16+(width-32)*i/24;
+      g.lineStyle(1,metal.steel,.34).lineBetween(x,top+53,x,top+53+(i%4?3:7));
+      if(i%4===0)g.lineStyle(1,metal.steel,.065).lineBetween(x,top+60,x,top+53+chartH);
+    }
+    g.lineStyle(1,metal.steel,.5).lineBetween(left+8,top+53+chartH,left+width-8,top+53+chartH);
     // A chart, rather than a physically scaled solar system: destinations remain easy to tap.
     for (let i = 0; i < 48; i++) {
       const x = left + 18 + ((i * 113.7) % (width - 36));
       const y = top + 54 + ((i * 47.3) % Math.max(1, height - 174));
       g.fillStyle(metal.steel, i % 3 ? .18 : .45); g.fillRect(x, y, i % 5 ? 1 : 2, 1);
     }
-    text(scene, left + 20, top + 17, 'Warp map', 18, css(metal.light)).setDepth(204);
+    text(scene, left + 20, top + 17, 'WARP MAP', 17, css(metal.light)).setDepth(204);
     this.closeButton = { x: left + width - 31, y: top + 28, w: 44, h: 40 };
     metalPanel(g, this.closeButton.x - 22, top + 8, 44, 40,'recess');
     text(scene, this.closeButton.x, top + 27, '×', 24).setOrigin(.5).setDepth(204);
     this.orbit = scene.add.graphics().setDepth(201);
     this.selection = scene.add.graphics().setDepth(203);
     const bodyTop = top + 56, bodyHeight = height - 56 - detailHeight;
-    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?8:3.2),width/14));
-    this.orbit.lineStyle(1, metal.steel, .24);
+    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?8:3.2),width/15));
+    this.orbit.lineStyle(1, metal.steel, .13);
     this.orbit.strokeEllipse(w / 2, bodyTop + bodyHeight * .48, width * .85, bodyHeight * .55);
     PLANETS.forEach((p, i) => {
       // Six destinations (Arena added 29 November 2026): a row of six, or a 2-2-2 grid when narrow.
       const x = narrow ? left + width * (i % 2 ? .73 : .27) : left + width * [.09, .25, .42, .58, .75, .91][i];
-      const y = narrow ? bodyTop + bodyHeight * [.1,.1,.42,.42,.74,.74][i] : bodyTop+bodyHeight*(compact?.35:[.48,.29,.56,.36,.5,.3][i]);
+      const y = narrow ? bodyTop + bodyHeight * [.1,.1,.42,.42,.74,.74][i] : bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3][i]);
       const tint: [number, number, number] = p.id === 'arena' ? [1.15, .8, 1.45] : p.id === 'warzone' ? [1.4, .78, .5] : p.clan === 1 ? [1.35, .72, .74] : p.clan === 2 ? [.55, .82, 1.55] : p.id === 'alpha' ? [.8, .95, 1.08] : [1, .84, 1];
       const ground = new PlanetGround(scene, 202, tint, p.id==='warzone'?'warzone':undefined);
       const globe = { id: p.id, x, y, w: radius * 2 + 22, h: radius * 2 + 42, radius, ground };
       this.planets.push(globe);
-      text(scene, x, y + radius + (short?5:9), (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.label).toUpperCase(), short?9:compact?10:12, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
-      this.populations.set(p.id, text(scene, x, y + radius + 24, '', 10, '#a5bdcf').setOrigin(.5, 0).setDepth(204).setVisible(!short));
+      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.label).toUpperCase(), short?9:compact?10:12, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
+      this.populations.set(p.id, text(scene, x, y + radius + (compact?26:30), '', 10, '#a5bdcf').setOrigin(.5, 0).setDepth(204).setVisible(bodyHeight>128));
     });
     const dy=this.detailTop=top+height-detailHeight;
     g.lineStyle(1,metal.steel,.4).lineBetween(left+8,dy,left+width-8,dy);
@@ -126,8 +133,8 @@ export class StellarMap {
 
   private population(id: PlanetId): string {
     const n = this.counts?.[id];
-    const players = n === undefined || n < 0 ? 'Players unknown' : `${n} ${n === 1 ? 'player' : 'players'}`;
-    return id === 'warzone' ? `${players}\n${warLabel(this.war).text.split(' · ')[0]}` : players;
+    const players = n === undefined || n < 0 ? '—' : `${n} ${n === 1 ? 'player' : 'players'}`;
+    return id === 'warzone' && !this.short ? `${players}\n${warLabel(this.war).text.split(' · ')[0]}` : players;
   }
 
   private drawButtons():void{
@@ -149,11 +156,11 @@ export class StellarMap {
     }else add(this.notify?'CANCEL AUTO-JOIN':'AUTO-JOIN WHEN OPEN',b.x,Math.min(240,b.w-32),{kind:'notify'},this.notify);
   }
   private showDetails():void{
-    if(!this.selected){this.detail.setText('Choose a planet');this.meta.setText('');this.resource.setText('');this.note.setText('');this.prompt.setText('');this.drawButtons();return;}
+    if(!this.selected){this.detail.setText('Select a destination');this.meta.setText('');this.resource.setText('');this.note.setText('');this.prompt.setText('');this.drawButtons();return;}
     const p=PLANETS.find(p=>p.id===this.selected)!,intel=planetIntel(p.id,this.clan),war=p.id==='warzone'?warLabel(this.war):null;
     this.detail.setText(p.label).setColor(css(UI.uiText));this.meta.setText(`${intel.relation} · ${this.population(p.id).split('\n')[0]}`).setColor(css(intel.colour));if(this.short&&war)this.meta.setText(`${war.open?'OPEN':'CLOSED'} · ${this.population(p.id).split('\n')[0]}`);this.resource.setText(intel.resources);
     this.note.setText(war?war.text:'');
-    this.prompt.setText(war&&(!this.clan||!war.open)?'':'Select the planet again to warp');
+    this.prompt.setText('');
     this.drawButtons();if(this.infoOpen)this.drawInfo();
   }
   private drawInfo():void{
@@ -202,9 +209,12 @@ export class StellarMap {
         this.selection.fillStyle(0x020710, .48); this.selection.fillPoints(shade, true);
       }
       if (p.id === this.selected) {
-        this.selection.lineStyle(2, metal.light, .8 + Math.sin(time / 250) * .14);
+        this.selection.lineStyle(2, 0x91e5ff, .8 + Math.sin(time / 250) * .14);
         this.selection.strokeCircle(p.x, p.y, p.radius + 7);
-        this.selection.lineStyle(1, metal.steel, .32); this.selection.strokeCircle(p.x, p.y, p.radius + 10);
+        for(let j=0;j<4;j++){
+          const a=j*Math.PI/2+time*.00028;
+          this.selection.lineStyle(2,0xdbeef4,.8).beginPath().arc(p.x,p.y,p.radius+11,a,a+.34).strokePath();
+        }
       }
     });
   }

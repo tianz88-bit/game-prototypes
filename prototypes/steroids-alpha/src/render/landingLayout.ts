@@ -8,14 +8,14 @@ function fighterDisplaySize(w:number,h:number,viewportH:number):number{
 export function landingLayout(w:number,h:number,touch=false){
  if(!touch&&w>=1000&&h>=560){
   const fw=Math.min(1120,w-96),fh=Math.min(800,h-64),left=(w-fw)/2,top=(h-fh)/2;
-  const actionW=324,gap=76,heroW=fw-actionW-gap,bodyTop=top+140,bodyH=fh-218;
+  const actionW=352,gap=76,heroW=fw-actionW-gap,bodyTop=top+140,bodyH=fh-218;
   const heroX=left+heroW/2,actionX=left+fw-actionW/2,actionTop=bodyTop+(bodyH-216)/2;
-  const heroY=bodyTop+(bodyH-112)/2,heroH=fighterDisplaySize(heroW,bodyH-112,h);
+  const heroY=bodyTop+(bodyH-78)/2,heroH=fighterDisplaySize(heroW,bodyH-112,h);
   const shipY=heroY+heroH/2+22;
   return{desktop:true,compact:false,stack:false,logo:{x:left+195,y:top+53,w:390,h:130},pitchY:top+115,creditX:left+fw,creditY:top+24,
    hero:{x:heroX,y:heroY,w:heroW,h:heroH},shipY,paletteY:shipY+23,
-   hangar:{x:heroX,y:Math.min(bodyTop+bodyH-24,shipY+62),w:174,h:44},name:{x:actionX,y:actionTop+34,w:actionW,h:40},
-   warp:{x:actionX,y:actionTop+112,w:actionW,h:72},tutorial:{x:actionX,y:actionTop+184,w:actionW,h:44},
+   hangar:{x:actionX-actionW/4-2,y:actionTop+184,w:actionW/2-4,h:44},name:{x:actionX,y:actionTop+34,w:actionW,h:40},
+   warp:{x:actionX,y:actionTop+112,w:actionW,h:72},tutorial:{x:actionX+actionW/4+2,y:actionTop+184,w:actionW/2-4,h:44},
    utilities:['settings','account','share'].map((id,i)=>({id,x:w/2+(i-1)*140,y:top+fh-26,w:128,h:44}))};
  }
  const compact=h<300,logoH=Math.min(96,h*.16,(w-158)/3),top=logoH+(compact?20:38),bottom=h-64;
@@ -25,11 +25,12 @@ export function landingLayout(w:number,h:number,touch=false){
  const actionTop=stack?top+heroH+8:top+Math.max(0,(bodyH-actionH)/2);
  const name=compact?null:{x:actionX,y:actionTop+34,w:actionW,h:40};
  const warp={x:actionX,y:actionTop+(compact?27:91),w:actionW,h:54};
- // Owned evolutions are offered as level-up cards (owner, 20 November 2026): no equip slot here.
- const tutorial={x:actionX,y:actionTop+(compact?82:146),w:actionW,h:44};
- const heroY=top+Math.max(28,(heroH-84)/2),display=fighterDisplaySize(heroW,Math.max(34,heroH-84),h);
- const shipY=Math.min(top+heroH-(compact?64:70),heroY+display/2+17);
- const hangar={x:heroX,y:Math.min(top+heroH-20,shipY+(compact?44:50)),w:Math.min(166,heroW),h:44};
+ // Keep secondary actions side by side when both fit.
+ const paired=actionW>=230;
+ const tutorial={x:actionX+(paired?actionW/4+2:0),y:actionTop+(compact?82:146),w:paired?actionW/2-4:actionW,h:44};
+ const room=heroH-(paired?48:84),heroY=top+Math.max(28,room/2),display=fighterDisplaySize(heroW,Math.max(34,room),h);
+ const shipY=Math.min(top+heroH-(paired?28:compact?64:70),heroY+display/2+17);
+ const hangar=paired?{...tutorial,x:actionX-actionW/4-2}:{x:heroX,y:Math.min(top+heroH-20,shipY+(compact?44:50)),w:Math.min(166,heroW),h:44};
  const utilities=['settings','account','share'].map((id,i)=>({id,x:w/2+(i-1)*(Math.min(116,(w-48)/3)+8),y:h-30,w:Math.min(116,(w-48)/3),h:44}));
  return{desktop:false,compact,stack,logo:{x:16+logoH*1.5,y:8+logoH/2,w:logoH*3,h:logoH},pitchY:logoH+22,creditX:w-16,creditY:12,hero:{x:heroX,y:heroY,w:heroW,h:display},shipY,paletteY:shipY+17,hangar,name,warp,tutorial,utilities};
 }

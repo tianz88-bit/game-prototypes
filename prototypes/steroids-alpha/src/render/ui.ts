@@ -47,14 +47,40 @@ export const metal = {
 export function metalPanel(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,h:number,
   style:'recess'|'standard'|'selected'|'primary'|'evolution'='standard'):void {
   const primary=style==='primary', selected=style==='selected', evolution=style==='evolution', recess=style==='recess';
-  const edge=primary?0xd2e0e9:evolution?metal.gold:metal.steel;
-  const fill=primary?0x364450:selected?0x303a43:evolution?0x2b251e:recess?metal.well:0x272e35;
-  g.fillStyle(0x090c10,.75).fillRoundedRect(x,y+3,w,h,4);
-  g.fillStyle(fill,1).fillRoundedRect(x,y,w,h,4);
-  g.lineStyle(1,edge,primary?.95:selected?.82:evolution?.65:recess?.24:.53)
-    .strokeRoundedRect(x+.5,y+.5,w-1,h-1,4);
-  g.lineStyle(1,edge,primary?.63:recess?.16:.3).lineBetween(x+6,y+3,x+w-6,y+3);
-  if(primary||selected)g.fillStyle(edge,primary?.85:.7).fillRect(x+4,y+8,2,h-16);
+  const edge=primary?0x9eeaff:evolution?metal.gold:selected?0xd2dbe0:0x869099;
+  const face=primary?0x234856:selected?0x3b4248:recess?0x15191e:0x272c32;
+  const k=Math.min(h*.23,w*.12,h>100?14:8);
+  const path=(d:number,dy=0)=>[
+    {x:x+d+k,y:y+d+dy},{x:x+w-d,y:y+d+dy},{x:x+w-d,y:y+h-d-k+dy},
+    {x:x+w-d-k,y:y+h-d+dy},{x:x+d,y:y+h-d+dy},{x:x+d,y:y+d+k+dy}];
+  g.fillStyle(0x06090d,.94).fillPoints(path(0,3),true);
+  g.fillStyle(recess?0x0c1014:0x41464a).fillPoints(path(0),true);
+  g.fillStyle(face).fillPoints(path(2),true);
+  g.lineStyle(1,edge,primary||selected||evolution?.9:recess?.33:.55).strokePoints(path(.5),true);
+  g.lineStyle(1,0xffffff,recess?.08:.27).lineBetween(x+k+1,y+2,x+w-3,y+2);
+  g.lineStyle(1,0x000000,.64).lineBetween(x+3,y+h-3,x+w-k-1,y+h-3);
+  if(primary||selected||evolution)g.fillStyle(edge).fillRect(x+k+4,y+1,Math.min(58,w*.38),2);
+  if(h>82&&w>140){
+    for(const [px,py] of [[x+w-9,y+9],[x+9,y+h-9]]){
+      g.fillStyle(0x07090c).fillCircle(px,py,3);
+      g.fillStyle(0x6d7378).fillCircle(px,py-.5,2);
+      g.lineStyle(1,0x24282b).lineBetween(px-1,py+1,px+1,py-1);
+    }
+  }
+}
+
+/** Etched steel turntable behind hangar previews. */
+export function turntable(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,h:number){
+  if(h<32)return;
+  const r=Math.min(w,h)*.42;
+  g.fillStyle(0x090d11,.95).fillRect(x,y,w,h);
+  x+=w/2;y+=h/2;
+  g.fillStyle(0x1d2329).fillCircle(x,y,r);
+  g.lineStyle(1,0x8c969d,.28).strokeCircle(x,y,r-4);
+  for(let i=0;i<24;i++){
+    const a=i*Math.PI/12,dx=Math.cos(a),dy=Math.sin(a);
+    g.lineStyle(i%6?1:3,0xbac4ca,i%6?.24:.66).lineBetween(x+dx*r,y+dy*r,x+dx*(r+(i%6?2:5)),y+dy*(r+(i%6?2:5)));
+  }
 }
 
 export function flightControlFace(g:Phaser.GameObjects.Graphics,x:number,y:number,r:number,active:boolean):void {

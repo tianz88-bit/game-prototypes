@@ -66,9 +66,9 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
   if(pressed)g.fillStyle(c,.22).fillCircle(x,y,r+5);
   g.fillStyle(ink,.92).fillCircle(x,y+2,r+1);
   y+=sink;
-  g.fillStyle(0x425061,.98).fillCircle(x,y,r-1);
-  g.fillStyle(0x121f30,.98).fillCircle(x,y+1,r-3);
-  g.fillStyle(colour,pressed?.49:ready?.22:.08).fillCircle(x,y,r-5);
+  g.fillStyle(0x434a50,.82).fillCircle(x,y,r-1);
+  g.fillStyle(0x14181d,.94).fillCircle(x,y+1,r-3);
+  g.fillStyle(pressed?colour:0x42464b,pressed?.49:.28).fillCircle(x,y,r-5);
   // Cut facets catch the upper light, with a dark lower lip that disappears on press.
   const d=r-6;
   g.fillStyle(white,pressed?.18:.09).fillPoints([
@@ -76,7 +76,7 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
     {x:x+d*.64,y:y-d*.71},{x:x-d*.76,y:y+d*.42}
   ],true);
   if(!pressed)g.lineStyle(3.5,ink,.43).beginPath().arc(x,y,d-1,.32,2.82).strokePath();
-  g.lineStyle(3,colour,ready?1:.45).strokeCircle(x,y,r-4);
+  g.lineStyle(pressed?3:1.5,pressed?colour:0xabb4be,ready?.78:.42).strokeCircle(x,y,r-4);
   g.lineStyle(1.3,white,.56).beginPath().arc(x,y,r-2.5,3.58,5.18).strokePath();
   if(progress<1){
     g.lineStyle(4,ink,.84).beginPath().arc(x,y,r-4,-Math.PI/2+tau*Math.max(.001,progress),Math.PI*1.5).strokePath();
@@ -93,7 +93,7 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
 export function chargePlate(g:G,x:number,y:number,r:number,c:number,touch:boolean){
   const w=touch?22:58, h=touch?20:28, cx=x+(touch?r*.69:r+27), cy=y+(touch?r*.66:0);
   g.fillStyle(ink).fillRoundedRect(cx-w/2,cy-h/2,w,h,5);
-  g.lineStyle(1.6,c).strokeRoundedRect(cx-w/2,cy-h/2,w,h,5);
+  g.lineStyle(1,0x939da6).strokeRoundedRect(cx-w/2,cy-h/2,w,h,5);
   return {x:cx,y:cy};
 }
 export const slotColour=(index:number)=>SLOTS[index].colour;
