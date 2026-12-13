@@ -11,9 +11,14 @@ export function fitCamera(scene: Phaser.Scene): void {
   cam.centerOn(w / 2, h / 2);
 }
 
-/** Text sharp at the current DPR. */
+/** Supersample static menus while keeping per-frame combat labels at native resolution. */
 export function text(scene: Phaser.Scene, x: number, y: number, s: string, size: number, colour = '#dfe8ff'): Phaser.GameObjects.Text {
-  return scene.add.text(x, y, s, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, color: colour, resolution: DPR });
+  return scene.add.text(x, y, s, { fontFamily: 'DeckText, system-ui, sans-serif', fontSize: `${size}px`, color: colour, resolution: scene.sys.settings.key==='flight'?DPR:Math.max(2,DPR) });
+}
+
+// The slanted display face needs overhang room on both sides of the canvas.
+export function titleType(t:Phaser.GameObjects.Text) {
+  return t.setFontFamily('DeckTitle, DeckText, sans-serif').setFontStyle('normal').setPadding(4,0,5,0);
 }
 
 /** Tiny low-contrast version stamp in the top-left corner (repo rule). */

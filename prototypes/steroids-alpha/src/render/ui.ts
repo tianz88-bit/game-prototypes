@@ -56,6 +56,16 @@ export function metalPanel(g:Phaser.GameObjects.Graphics,x:number,y:number,w:num
   g.fillStyle(0x06090d,.94).fillPoints(path(0,3),true);
   g.fillStyle(recess?0x0c1014:0x41464a).fillPoints(path(0),true);
   g.fillStyle(face).fillPoints(path(2),true);
+  if(!recess&&h<=80){
+    // Three distinct planes keep the bevel visible on both Canvas and WebGL.
+    g.fillStyle(0xd7e3ea,selected?.17:.095).fillPoints([
+      {x:x+2,y:y+k+2},{x:x+k+2,y:y+2},{x:x+w-2,y:y+2},
+      {x:x+w-2,y:y+h*.34},{x:x+2,y:y+h*.61}],true);
+    g.fillStyle(0x070a10,.44).fillPoints([{x:x+2,y:y+h-6},{x:x+w-k+1,y:y+h-6},
+      {x:x+w-2,y:y+h-k-4},{x:x+w-2,y:y+h-k},{x:x+w-k,y:y+h-2},{x:x+2,y:y+h-2}],true);
+    g.lineStyle(1,0xf4f8fa,.31).lineBetween(x+2,y+k+2,x+k+2,y+2);
+    if(selected)g.fillStyle(0xd6f6ff).fillRect(x+7,y+h*.34,3,h*.32);
+  }
   g.lineStyle(1,edge,primary||selected||evolution?.9:recess?.33:.55).strokePoints(path(.5),true);
   g.lineStyle(1,0xffffff,recess?.08:.27).lineBetween(x+k+1,y+2,x+w-3,y+2);
   g.lineStyle(1,0x000000,.64).lineBetween(x+3,y+h-3,x+w-k-1,y+h-3);

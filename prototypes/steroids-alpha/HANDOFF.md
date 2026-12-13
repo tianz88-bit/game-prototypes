@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex menu typography and tactile controls (local review)
+DID: Tomorrow ExtraBold Italic for key titles, Barlow Semi Condensed for UI, bundled Latin fonts with system fallback. Enamel Warp key, steel button facets, hover feedback, editable pilot strip, clearer ship and map typography.
+FILES: package.json and lock, src/render/{fonts,menuArt,stellarMap,ui}, src/scenes/{boot,common,hangar,menu}.
+SEAM: Client only. Include Vite's hashed WOFF2s under assets as usual. Font licenses included with client.
+CROSS: Vite relative build, tsc, rig and responsive layout checks. Local Brave startup with all three font files blocked and allowed passed. No external font service.
+FOR claude: Local review only. Use titleType sparingly on major headings and the shared text helper for body labels.
+
 ## 2026-12-13 codex quieter HUD and metal menus (local review)
 DID: Rank in desktop Stats, standings on demand, compact cargo, restrained weapon controls and level cards. Grouped launch panel, engraved hangar displays, utility dock and map spacing. Reworked shared frames and icons, lessons and results buttons.
 FILES: src/scenes/{flight,hangar,lessons,menu}, src/render/{combatHud,landingLayout,levelCardArt,menuArt,runResults,slotArt,stellarMap,ui}.
@@ -95,12 +102,5 @@ FOR codex: trails, sparks, flash and shockwave reuse code-drawn effects; restyle
 DID: Owner 10 Dec ("when a ship with lots of cargo gets destroyed the resources can be picked up with no loss, causing the server to be saturated with minerals for quick level up"; chose option C). A destroyed ship now drops tune.json ship.deathSpillFraction 0.5 of its carried minerals (was 1); the rest is destroyed. Minerals spilled by a ship (death or hull hits, pickup.from set) give ship.lootXpFactor 0.5 of their XP; they still bank in full. Mined minerals unchanged. Example: a kill on a 200-mineral ship drops 100 minerals worth 50 XP (was 200 and 200). Live config: records from before lootXpFactor existed take both new values once (loot epoch); later owner edits survive; lootXpFactor validated 0 to 1.
 FILES: sim/world.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-alpha-sim.mjs, scripts/test-steroids-progression-balance.mjs.
 SEAM: new tune key ship.lootXpFactor; loot epoch keyed on its absence.
-CROSS: none.
-FOR codex: nothing to draw.
-
-## 2026-12-10 claude fix: kills in multiplayer skipped the death animation; unnamed pilots counted up
-DID: Owner 10 Dec ("ships killed in multiplayer and the animation doesn't play; just sync that the ship is dead and simulate the animation locally"; "an unnamed pilot gets a count-up number each time"). Death: the server sent 'deaths' and then, in the same tick, a snapshot that still held the dead ship (removal happens after), so clients re-created it as a live remote and drew it alive over its own wreck until the 1.5 s remote timeout. Server snapshots now skip ships at 0 hull; the client also ignores 0-hull ships and any ship it heard die in the last 2 s (client.tune.json net.deadIgnoreMs), so death is synced once and the collapse plays locally. Room test reproduces the old failure. Names: the server's fallback was "Pilot <join id>", and every respawn is a new join. The client now flies an unnamed pilot as one stand-in "Pilot NNNN", made once and kept in the save (autoName); the menu name field stays empty.
-FILES: server/src/room.ts, src/net/client.ts, client.tune.json, src/save.ts, src/scenes/flight.ts, src/scenes/arenaLobby.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: save.ts pilotName(); no protocol change.
 CROSS: none.
 FOR codex: nothing to draw.

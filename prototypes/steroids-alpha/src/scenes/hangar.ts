@@ -9,7 +9,7 @@ import {shipStatBars} from '../render/hangarStats';
 import Phaser from 'phaser';
 import { logicalSize } from '../base';
 import { intents } from '../input/intents';
-import { fitCamera, text, versionStamp } from './common';
+import { fitCamera, text, titleType, versionStamp } from './common';
 import { loadSave, writeSave } from '../save';
 import { css, metal, metalPanel, turntable } from '../render/ui';
 import { TUNE } from '../../sim/tune';
@@ -112,7 +112,7 @@ export class HangarScene extends Phaser.Scene {
     this.add.rectangle(w / 2, h / 2, w, h, metal.backdrop);
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
-    text(this, w / 2, 26, 'HANGAR', w<900?16:24, css(metal.light)).setOrigin(0.5);
+    titleType(text(this, w / 2, 26, 'HANGAR', w<900?18:25, css(metal.light))).setOrigin(0.5);
     // Credits on the right, always in view, with where they come from.
     text(this, w - 24, 20, `${this.credits ?? '…'} CR`, w<900?14:16, '#dfe4e9').setOrigin(1, 0.5);
     text(this, w - 24, 37, 'Bank minerals on warp out', 9, metal.muted).setOrigin(1, 0.5);
@@ -131,7 +131,7 @@ export class HangarScene extends Phaser.Scene {
       const y = 70;
       const on = i === openTab;
       if(on)metalPanel(rail,x-tw/2,y-16,tw,32,'selected');
-      text(this, x, y, t.label, 13, on ? '#ffffff' : metal.muted).setOrigin(0.5);
+      text(this, x, y, t.label, 15, on ? '#ffffff' : metal.muted).setOrigin(0.5);
       return { index: i, label: t.label, x, y, w: tw, h: 32 };
     });
     // Sub-tabs: a row of smaller chips under the tab (not shown when a tab has only one).
@@ -142,7 +142,7 @@ export class HangarScene extends Phaser.Scene {
       this.subTabs = subs.map((t, i) => {
         const x = sLeft + i * (sw + 6) + sw / 2, y = 106, on = i === openSub[openTab];
         rail.lineStyle(1,metal.seam).lineBetween(x-sw/2,y+10,x+sw/2,y+10);
-        text(this, x, y, t.label, sw < 80 ? 9 : 10, on ? '#ffffff' : metal.muted).setOrigin(0.5);
+        text(this, x, y, t.label, sw < 80 ? 10 : 12, on ? '#ffffff' : metal.muted).setOrigin(0.5);
         if (on) rail.fillStyle(metal.light, .9).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
         return { index: i, label: t.label, x, y, w: sw, h: 24 };
       });
@@ -223,7 +223,7 @@ export class HangarScene extends Phaser.Scene {
       const kit=build?'1 cannon  +  '+TUNE.missileCruiser.capacity+' missiles':'4 cannons  +  2 deck turrets';
       text(this,x,y+ch/2-39,kit,cw<260?9:11,'#e1edfa').setOrigin(.5);
       const req=build?[['ALT',TUNE.missileCruiser.minMissiles],['DEPLOY',TUNE.missileCruiser.minMines]]:[['DEFENSE',TUNE.battlecruiser.minTurrets],['PRIMARY',TUNE.battlecruiser.minGuns]];
-      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-28;text(this,sx,sy,String(label)+' LV '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(SLOTS[build?[1,3][i]:[2,0][i]].colour,.95).fillRect(sx+n*11,sy+13,7,4);});
+      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-28;text(this,sx,sy,String(label)+' LV '+count,cw<200?10:12,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(SLOTS[build?[1,3][i]:[2,0][i]].colour,.95).fillRect(sx+n*11,sy+13,7,4);});
       this.builds.push({u,x,y,w:cw,h:ch});
     }
     if(!this.note)text(this,w/2,y+ch/2+28,'Equip any combination. Reach the levels shown to draw a gold card.\nCruisers switch to fixed guns, missiles, deck turrets and mines.',w<650?9:11,metal.muted).setOrigin(.5).setAlign('center');
@@ -233,14 +233,14 @@ export class HangarScene extends Phaser.Scene {
     // Short, wide cards (phones in landscape): art on the left, stats on the right, so the ship stays big.
     if(h<300&&w>=230){this.drawShipStatsSide(chassis,name,status,x,y,w,h,palette,colour);return;}
     const left=x-w/2+10,top=y-h/2,compact=h<160,row=compact?11:h<240?13:20,statsTop=top+h-(compact?26:30)-row*5,g=this.add.graphics(),small=w<160;
-    text(this,x,top+(compact?11:15),name,compact?12:small?11:16,css(metal.light)).setOrigin(.5);
+    titleType(text(this,x,top+(compact?11:15),name.toUpperCase(),compact?12:small?11:16,css(metal.light))).setOrigin(.5);
     const artH=Math.max(20,statsTop-top-(compact?30:40));
     const artY=top+(compact?22:28);
     turntable(g,left,artY,w-20,artH);
     g.lineStyle(1,metal.seam,.65).lineBetween(left+5,artY+artH,left+w-25,artY+artH);
     shipPreview(this,chassis,palette,x,artY+artH/2,w-24,artH,{spin:true,relative:true,relativeFloor:h<240?.83:.66});
     // One line per stat: label, a bar, then the value, so bars never run through the text.
-    const size=compact||small?8:10,labelW=compact||small?42:58,valueW=compact||small?30:42,barW=Math.max(10,w-20-labelW-valueW),barH=compact?3:4;
+    const size=compact||small?10:12,labelW=compact||small?42:58,valueW=compact||small?30:42,barW=Math.max(10,w-20-labelW-valueW),barH=compact?3:4;
     shipStatBars(chassis,TUNE).forEach((stat,i)=>{
       const sy=statsTop+i*row+row/2;
       text(this,left,sy,stat.label,size,'#9fb7c8').setOrigin(0,.5);
@@ -252,19 +252,19 @@ export class HangarScene extends Phaser.Scene {
   }
 
   private drawShipStatsSide(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
-    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+26,artH=h-26-26;
-    text(this,x,top+13,name,13,css(metal.light)).setOrigin(.5);
+    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+23,artH=h-42;
+    titleType(text(this,x,top+13,name.toUpperCase(),13,css(metal.light))).setOrigin(.5);
     turntable(g,left,artTop,artW,artH);
     shipPreview(this,chassis,palette,left+artW/2,artTop+artH/2,artW-6,artH-6,{spin:true,relative:true,relativeFloor:.83});
     const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=44,valueW=34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
     rows.forEach((stat,i)=>{
       const sy=y0+i*row+row/2;
-      text(this,sx,sy,stat.label,8,'#9fb7c8').setOrigin(0,.5);
-      text(this,x+w/2-10,sy,stat.display,8,css(metal.light)).setOrigin(1,.5);
+      text(this,sx,sy,stat.label,10,'#9fb7c8').setOrigin(0,.5);
+      text(this,x+w/2-10,sy,stat.display,10,css(metal.light)).setOrigin(1,.5);
       g.fillStyle(metal.seam,.9).fillRect(sx+labelW,sy-1.5,barW,3);
       g.fillStyle(metal.steel,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
     });
-    text(this,x,top+h-13,status,10,css(colour)).setOrigin(.5);
+    text(this,x,top+h-9,status,10,css(colour)).setOrigin(.5);
   }
 
   /** Run history (the Run history unlock): the last ten runs, newest first. */

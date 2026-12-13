@@ -1,5 +1,7 @@
 // Loads the ship art, then goes to the menu (or straight to a planet with ?planet=).
 import Phaser from 'phaser';
+import { loadType } from '../render/fonts';
+const typeReady=loadType();
 import { URL_PLANET, logicalSize } from '../base';
 import { isPlanetId } from '../../sim/planets';
 import { prepareShipArt, queueShipArt } from '../render/shipArt';
@@ -39,6 +41,13 @@ export class BootScene extends Phaser.Scene {
     prepareTerrain(this);
     prepareCombatArt(this);
     prepareBuildingArt(this);
+    // Never block the loading screen on font support.
+    void Promise.race([typeReady,new Promise(resolve=>setTimeout(resolve,350))]).then(()=>{
+      if(this.scene.isActive())this.enter();
+    });
+  }
+
+  private enter(): void {
     if (new URLSearchParams(location.search).get('rigReview') === '1') this.scene.start('rig-review');
     else if (isPlanetId(URL_PLANET)) this.scene.start('flight', { planet: URL_PLANET });
     else this.scene.start('menu');

@@ -15,7 +15,7 @@ import { SHARE_URL, logicalSize, serverOrigin } from '../base';
 import QRCode from 'qrcode';
 import { goImmersive } from '../input/immersive';
 import { intents } from '../input/intents';
-import { fitCamera, text, versionStamp } from './common';
+import { fitCamera, text, titleType, versionStamp } from './common';
 import { cleanName } from '../../sim/protocol';
 import { loadSave, writeSave } from '../save';
 import { clientTune } from '../clientTune';
@@ -183,9 +183,17 @@ export class MenuScene extends Phaser.Scene {
   hangarButton: { x: number; y: number; w: number; h: number } | null = null;
   private drawName(x:number,y:number,w:number,label:string,depth=0):void{
     const f=nameField();this.nameBox={x,y,w,h:40};
-    text(this,x-w/2+3,y-36,label,10,'#bbc1c7').setDepth(depth);
+    const inline=label==='CALLSIGN';
+    if(!inline)text(this,x-w/2+3,y-36,label,11,'#bbc1c7').setDepth(depth);
     this.nameFrame=this.add.rectangle(x,y,w,40,metal.well,1).setStrokeStyle(1,metal.seam).setDepth(depth);
-    this.nameText=text(this,x-w/2+10,y,'',16).setOrigin(0,.5).setDepth(depth+1);
+    if(inline){
+      const rail=this.add.graphics(),left=x-w/2;
+      utilityIcon(rail,'account',left+18,y);
+      rail.lineStyle(1,0x515965).lineBetween(left+34,y-10,left+34,y+10);
+      rail.lineStyle(3,0xabb5bd).lineBetween(left+w-22,y+4,left+w-13,y-5);
+      rail.fillStyle(0xc4ccd0).fillTriangle(left+w-25,y+7,left+w-24,y+3,left+w-21,y+6);
+    }
+    this.nameText=text(this,x-w/2+(inline?46:10),y,'',inline?17:16).setOrigin(0,.5).setDepth(depth+1);
     if(document.activeElement!==f&&!this.codeMode)f.value=loadSave().name??'';
     f.maxLength=this.codeMode?64:16;f.setAttribute('aria-label',this.codeMode?'Recovery code':'Pilot name');
     Object.assign(f.style,{display:'block',left:`${x-w/2}px`,top:`${y-20}px`,width:`${w}px`,height:'40px'});
@@ -214,8 +222,8 @@ export class MenuScene extends Phaser.Scene {
     }
     const creditW=l.desktop?162:120, creditH=l.desktop?52:39;
     metalPanel(g,l.creditX-creditW,l.creditY-3,creditW,creditH,'recess');
-    text(this,l.creditX-10,l.creditY+3,'CREDITS',l.desktop?11:9,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
-    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?22:15,css(metal.light)).setOrigin(1,0);
+    text(this,l.creditX-10,l.creditY+3,'CREDITS',l.desktop?13:10,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
+    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?25:18,css(metal.light)).setOrigin(1,0);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
@@ -232,8 +240,8 @@ export class MenuScene extends Phaser.Scene {
         g.lineStyle(2,metal.steel,.52).lineBetween(x,l.shipY+2,x+sign*3,l.shipY-3);
       }
     }
-    text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?20:l.compact?12:14,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setFontStyle('bold');
-    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
+    titleType(text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?20:l.compact?12:14,css(metal.light))).setOrigin(.5).setLetterSpacing(l.desktop?1.2:.5);
+    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?14:12,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
     this.hangarButton=l.hangar;
     this.drawLandingButton(g,l.hangar,'hangar','Hangar',l.desktop?15:12);
 
@@ -245,8 +253,7 @@ export class MenuScene extends Phaser.Scene {
     warpFace(g,l.warp);
     this.warpPulse=this.add.graphics();
     const warpX=l.warp.x-l.warp.w/2+16;
-    text(this,warpX,l.warp.y-(l.desktop?10:8),'WARP',l.desktop?31:22,'#f0f9ff').setFontStyle('bold').setOrigin(0,.5).setLetterSpacing(l.desktop?3:1.8);
-    if(l.warp.w>=132)text(this,warpX,l.warp.y+(l.desktop?17:13),'Select destination',l.desktop?12:10,'#cee2ec').setOrigin(0,.5);
+    titleType(text(this,warpX,l.warp.y,'WARP',Math.min(l.desktop?42:30,l.warp.w*.16),'#111a22')).setOrigin(0,.5).setLetterSpacing(1);
     this.tutorialButton=l.tutorial;
     const lesson=this.tutorialButton;
     this.drawLandingButton(g,lesson,'learn','Learn to fly',l.desktop?14:12);
@@ -265,8 +272,11 @@ export class MenuScene extends Phaser.Scene {
 
   private drawLandingButton(g: Phaser.GameObjects.Graphics, b: MenuRect, icon: string, label: string, size: number, utility = false): void {
     menuButtonFace(g,b,utility?'utility':'secondary');
-    const title=text(this,b.x+(b.w>=100?7:0),b.y,label,size,'#e0ecf2').setOrigin(.5);
-    if(title.width+36<=b.w)utilityIcon(g,icon,b.x-title.width/2-8,b.y);
+    const title=text(this,b.x,b.y,utility?label:label.toUpperCase(),size+(utility?2:3),'#f2f3f4').setFontStyle(utility?'normal':'bold').setOrigin(.5);
+    if(title.width+36<=b.w){
+      title.setX(b.x+11);
+      utilityIcon(g,icon,b.x-title.width/2-6,b.y);
+    }
   }
 
   private activateLanding(button: MenuRect, action: () => void): void {
@@ -281,8 +291,8 @@ export class MenuScene extends Phaser.Scene {
     g.fillStyle(0x080b10,.88).fillRect(0,0,w,h);metalPanel(g,left,top,b.w,b.h,'recess');
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
     const label=(x:number,y:number,s:string,size=12,c='#dfe8ff')=>text(this,x,y,s,size,c).setOrigin(.5).setDepth(102);
-    const button=(x:number,y:number,w:number,s:string,on=false)=>{const box={x,y,w,h:44};menuButtonFace(g,box,on?'selected':'secondary');label(x,y,s,11);return box;};
-    label(left+18,top+23,this.utility==='news'?"What's new":this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18).setOrigin(0,.5);
+    const button=(x:number,y:number,w:number,s:string,on=false)=>{const box={x,y,w,h:44};menuButtonFace(g,box,on?'selected':'secondary');label(x,y,s,13).setFontStyle('bold');return box;};
+    titleType(label(left+18,top+23,this.utility==='news'?"What's new":this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18)).setOrigin(0,.5);
     if(this.utility==='news'){
       const small=b.h<380,size=small?10:12,gap=small?15:20;let y=top+(small?50:60);
       for(const [head,body] of NEWS){
@@ -443,7 +453,15 @@ export class MenuScene extends Phaser.Scene {
       const b = this.warpButton, pulse = .5 + .5 * Math.sin(time / 330);
       const x=b.x-b.w/2,y=b.y-b.h/2;
       this.warpPulse.clear().lineStyle(2,menuIce,.35+pulse*.55);
-      this.warpPulse.lineBetween(x+12,y+2,x+b.w-20,y+2);
+      const pointer=intents.mouse;
+      if(pointer&&!intents.touch){
+        const hover=[b,this.hangarButton,this.tutorialButton,...this.utilityButtons].find(r=>r&&Math.abs(r.x-pointer.x)<=r.w/2&&Math.abs(r.y-pointer.y)<=r.h/2);
+        if(hover){
+          const l=hover.x-hover.w/2,t=hover.y-hover.h/2;
+          this.warpPulse.fillStyle(0xe2f5ff,.12).fillRect(l+4,t+4,hover.w-8,hover.h-8);
+          this.warpPulse.lineStyle(2,menuIce).lineBetween(l+5,t+hover.h-3,l+hover.w-12,t+hover.h-3);
+        }
+      }
       this.warpPulse.lineStyle(2,menuIce,.18+pulse*.45).strokeEllipse(x+b.w-b.h*.73,b.y,b.h*.54,b.h*.8);
     }
     const closeMap = intents.consume('pause');
@@ -471,9 +489,9 @@ export class MenuScene extends Phaser.Scene {
       this.nameText.setText(code || editing ? code + caret : 'Tap to type your code').setColor(code || editing ? '#e7ebee' : '#a6adb4');
     }
     const name = this.codeMode ? loadSave().name ?? '' : cleanName(input.value);
-    if (!this.codeMode) this.nameText.setText(name || editing ? name + caret : 'Enter pilot name').setColor(name || editing ? '#e8f0ff' : '#a6adb4');
-    let shown=this.nameText.text;while(this.nameText.width>this.nameBox.w-20&&shown.length>1){shown=shown.slice(1);this.nameText.setText('…'+shown);}
-    this.nameFrame.setStrokeStyle(1, editing ? metal.steel : metal.seam);
+    if (!this.codeMode) this.nameText.setText(name || editing ? name + caret : 'Pilot name').setColor(name || editing ? '#e8f0ff' : '#a6adb4');
+    let shown=this.nameText.text;while(this.nameText.width>this.nameBox.w-(this.utility?20:84)&&shown.length>1){shown=shown.slice(1);this.nameText.setText('…'+shown);}
+    this.nameFrame.setStrokeStyle(1, editing ? metal.steel : this.utility?metal.seam:metal.well);
     for (const t of intents.drainTaps()) {
       if (this.stellarMap) {
         const action = this.stellarMap.tap(t.x, t.y);

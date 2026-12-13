@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { PLANETS, CLANS } from '../../sim/planets';
 import type { PlanetId } from '../../sim/planets';
 import { clientTune } from '../clientTune';
-import { text } from '../scenes/common';
+import { text, titleType } from '../scenes/common';
 import { PlanetGround } from './planetGround';
 import { metal, metalPanel, UI, css } from './ui';
 
@@ -87,7 +87,7 @@ export class StellarMap {
       const y = top + 54 + ((i * 47.3) % Math.max(1, height - 174));
       g.fillStyle(metal.steel, i % 3 ? .18 : .45); g.fillRect(x, y, i % 5 ? 1 : 2, 1);
     }
-    text(scene, left + 20, top + 17, 'WARP MAP', 17, css(metal.light)).setDepth(204);
+    titleType(text(scene, left + 20, top + 15, 'WARP MAP', 19, css(metal.light))).setDepth(204);
     this.closeButton = { x: left + width - 31, y: top + 28, w: 44, h: 40 };
     metalPanel(g, this.closeButton.x - 22, top + 8, 44, 40,'recess');
     text(scene, this.closeButton.x, top + 27, '×', 24).setOrigin(.5).setDepth(204);
@@ -105,7 +105,7 @@ export class StellarMap {
       const ground = new PlanetGround(scene, 202, tint, p.id==='warzone'?'warzone':undefined);
       const globe = { id: p.id, x, y, w: radius * 2 + 22, h: radius * 2 + 42, radius, ground };
       this.planets.push(globe);
-      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.label).toUpperCase(), short?9:compact?10:12, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
+      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.label).toUpperCase(), short?11:compact?12:14, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
       this.populations.set(p.id, text(scene, x, y + radius + (compact?26:30), '', 10, '#a5bdcf').setOrigin(.5, 0).setDepth(204).setVisible(bodyHeight>128));
     });
     const dy=this.detailTop=top+height-detailHeight;
@@ -143,7 +143,7 @@ export class StellarMap {
     const b=this.bounds,y=b.y+b.h/2-30,g=this.buttonGfx=this.scene.add.graphics().setDepth(205),open=warLabel(this.war).open;
     const add=(label:string,x:number,w:number,action:MapAction,primary=false,colour=metal.light)=>{
       metalPanel(g,x-w/2,y-22,w,44,primary?'primary':'standard');
-      this.buttonTexts.push(text(this.scene,x,y,label,primary?13:11,css(colour)).setOrigin(.5).setDepth(206));
+      this.buttonTexts.push(text(this.scene,x,y,label,primary?16:13,css(colour)).setOrigin(.5).setDepth(206));
       this.buttons.push({action,x,y,w,h:44});
     };
     if(this.selected!=='warzone'||(this.clan&&open)){

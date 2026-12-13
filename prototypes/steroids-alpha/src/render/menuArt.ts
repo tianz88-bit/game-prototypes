@@ -99,12 +99,27 @@ export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, fo
 
 export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{
   const x=b.x-b.w/2,y=b.y-b.h/2;
-  metalPanel(g,x,y,b.w,b.h,'primary');
+  const w=b.w,h=b.h,corner=10;
+  // Enamel launch key, with an exposed black housing under its leading edge.
+  const key=(offset:number)=>[{x,y:y+corner+offset},{x:x+corner,y:y+offset},
+    {x:x+w,y:y+offset},{x:x+w,y:y+h-corner+offset},{x:x+w-corner,y:y+h+offset},{x,y:y+h+offset}];
+  g.fillStyle(0x060c13).fillPoints(key(6),true);
+  g.fillStyle(0x6f8993).fillPoints(key(4),true);
+  g.fillStyle(0xdce6e6).fillPoints(key(0),true);
+  g.fillStyle(0xfafff8,.7).fillPoints([{x,y:y+corner},{x:x+corner,y},{x:x+w*.61,y},{x:x+w*.47,y:y+h},{x,y:y+h}],true);
+  g.lineStyle(2,0xffffff,.9).lineBetween(x+corner,y+1,x+w-2,y+1);
+  g.lineStyle(2,0x95aab3,.7).lineBetween(x+1,y+h-1,x+w-corner,y+h-1);
+  const panel=x+w-h*1.35;
+  g.fillStyle(0x152935).fillPoints([{x:panel+16,y},{x:x+w,y},{x:x+w,y:y+h-corner},{x:x+w-corner,y:y+h},{x:panel,y:y+h}],true);
+  if(w>214)for(let i=1;i<4;i++){
+    const a=panel-i*8;
+    g.fillStyle(0x192c37,.78-i*.18).fillPoints([{x:a+16,y},{x:a+21,y},{x:a+5,y:y+h},{x:a,y:y+h}],true);
+  }
   // A cutaway warp gate with concentric emitter hoops and light streaks.
   const cx=x+b.w-b.h*.73,r=b.h*.37;
   for(let i=0;i<6;i++){
     const dy=(i-2.5)*r*.29;
-    g.lineStyle(i%2+1,menuIce,.32).lineBetween(cx-r*(1.1+i%3*.32),b.y+dy,cx,b.y+dy);
+    g.lineStyle(i%2+1,menuIce,.32).lineBetween(cx-r*(.94+i%3*.21),b.y+dy,cx,b.y+dy);
   }
   g.fillStyle(0x07151d).fillEllipse(cx,b.y,r*1.45,2*r);
   for(const [offset,size,c,weight] of [[-5,1,0x708a90,3],[0,1,0xd9eef1,3],[0,.76,0x5bdcff,2],[0,.53,0x3384a4,1]]){
@@ -114,7 +129,8 @@ export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{
 }
 
 export function menuButtonFace(g:Phaser.GameObjects.Graphics,b:MenuRect,style:'secondary'|'utility'|'selected'='secondary'):void{
-  if(style!=='utility')metalPanel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,style==='selected'?'selected':'standard');
+  if(style==='utility')return;
+  metalPanel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,style==='selected'?'selected':'standard');
 }
 
 export function menuPressFace(g: Phaser.GameObjects.Graphics, b: MenuRect, progress: number): void {
