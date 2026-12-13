@@ -2,7 +2,14 @@ import * as T from 'three'
 
 // Coordinates in source pixels. Lip centre at the top of the singing mouth,
 // eye centres measured separately so the fringe and headset stay registered.
+const shut=[0,0,0,0]
 const marks={
+ G1:[[550,315,-.42,17],[480,271,-.32,26],[560,245,-.32,21]],
+ G2:[[1151,265,-.31,22],shut,shut],
+ I1:[[375,284,-.53,15],[314,246,-.22,24],[386,216,-.48,15]],
+ I2:[[1203,285,-.06,19],[1149,232,.05,25],[1227,229,-.12,22]],
+ S1:[[374,262,-.31,17],shut,shut],
+ S2:[[1172,323,-.08,19],[1205,246,-.28,25],shut],
  G:[[366,205,-.36,16],[317,181,-.31,20],[381,158,-.42,16]],
  I:[[953,223,-.29,14],[908,191,-.22,18],[971,177,-.43,14]],
  S:[[309,271,-.24,9],[319,226,-.43,16],[0,0,0,0]]
@@ -34,7 +41,8 @@ export function stageFace(map,key){
       vec2 px=vec2(vMapUv.x,1.-vMapUv.y)*sizePx;
       vec4 cel=texture2D(map,vMapUv);
       vec2 d=relativeTo(px,lip);
-      float base=lip.w<10.?0.:1.;
+      bool alt=sizePx.x>1500.;
+      float base=lip.w<10.||alt?0.:1.;
       float q=d.x*d.x;
       // Keep the old painted smile and the microphone out of the skin sample.
       vec2 ref=vec2(lip.x-4.,lip.y-6.)/sizePx;
@@ -46,6 +54,10 @@ export function stageFace(map,key){
       vec2 mic=lip.w>15.?vec2(350.,229.):vec2(939.,242.);
       cover*=mix(1.,smoothstep(.95,1.22,length((px-mic)/vec2(8.,5.5))),base);
       cel.rgb=mix(cel.rgb,skin*(1.-.045*d.y),cover);
+      if(alt){
+        float area=(1.-smoothstep(1.,1.29,abs(d.x)))*(1.-smoothstep(.21,.52,abs(d.y)));
+        cel.rgb=mix(texture2D(map,vMapUv).rgb,skin,area*smoothstep(.0,.13,song.x));
+      }
       float a=song.x;
       float width=.83+.16*a-.34*song.y;
       float x=d.x/width;
@@ -57,7 +69,7 @@ export function stageFace(map,key){
       inside=mix(inside,vec3(1.,.86,.79),smoothstep(.32,.62,a)*(1.-song.y)*(1.-smoothstep(-.65,-.48,v)));
       vec3 ink=vec3(.18,.026,.045);
       vec3 mouth=mix(ink,inside,smoothstep(.05,.32,a)*(1.-smoothstep(.54,1.,edge)));
-      cel.rgb=mix(cel.rgb,mouth,1.-smoothstep(.50,1.58,edge));
+      cel.rgb=mix(cel.rgb,mouth,(1.-smoothstep(.50,1.58,edge))*(alt?smoothstep(0.,.13,a):1.));
       if(song.z>0.)cel.rgb=eyelid(eyelid(cel.rgb,px,eyeA),px,eyeB);
       diffuseColor*=cel;
     `)

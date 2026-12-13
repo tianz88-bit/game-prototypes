@@ -169,7 +169,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         b.material.opacity=.44+.52*pulse
       })
       const [open,round]=vocal(n,t,k)
-      doubles[k].pose(true,group.rotation.y,t,n,open,round,shot.length===3,gentle)
+      doubles[k].pose(on,group.rotation.y,t,n,open,round,shot.length===3,gentle)
     }
   }
   function render(){
@@ -200,15 +200,18 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         const angle=headings[id]+hero[id]*Math.PI/4+.21*phase
         const dx=Math.sin(angle),dz=Math.cos(angle)
 
-        const center=doubles[key].center
-        const frame=Math.max(stacked ? .66:count>1?1.11:1.15,.56/cam.aspect)*(1-.13*phase)
-        const y=doubles[key].y
+        const {center,y,close,mark}=doubles[key]
+        // Wide silhouettes need room on the gesture side in narrow panels.
+        const reach={G2:.14,I2:-.15,S2:.058}[mark]??0
+        const span=mark==='I2'?.87:mark==='G2'?.82:.68
+        const frame=close?Math.min(1.54,Math.max((stacked?.81:.99)*(1-.05*phase),span/cam.aspect))
+          :Math.max(stacked?.66:count>1?1.11:1.15,.56/cam.aspect)*(1-.13*phase)
         const drift=phase*Math.min(.12,frame*cam.aspect*.1)
-        const offset=center+drift*.72
+        const offset=center+drift*(close?.15:.72)+reach*T.MathUtils.smoothstep(1/cam.aspect,1,1.63)
         const dist=1.42+.15*phase
         cam.fov=360/Math.PI*Math.atan(frame/(2*dist))
         cam.position.set(p.x+dx*dist,y+.05*phase,p.z+dz*dist)
-        cam.lookAt(p.x+dz*offset,y-frame*(stacked ? .105:.14),p.z-dx*offset)
+        cam.lookAt(p.x+dz*offset,y-frame*(close?(frame>1.25?-.01:.04):stacked ? .105:.14),p.z-dx*offset)
       }
       cam.updateProjectionMatrix()
       renderer.setViewport(x,H-top-h,w,h)
