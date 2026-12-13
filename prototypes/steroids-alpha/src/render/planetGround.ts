@@ -7,38 +7,26 @@ import Phaser from 'phaser';
 import { TUNE } from '../../sim/tune';
 import { clientTune } from '../clientTune';
 import type { PlanetFrame } from './planet';
-import { projectOffset } from './planet';
+import { paintContinents } from './terrainArt';
 
 export const GROUND_TILE = 'terrain-ground-tile';
-export const SAND_CHANNEL = 'terrain-sand-channel';
+export const SURFACE_MAP = 'terrain-world-relief';
 
 export function queueTerrain(scene: Phaser.Scene): void {
   scene.load.svg(GROUND_TILE, 'assets/loose/ground-tile.svg', { width: 512, height: 512 });
-  scene.load.svg(SAND_SOURCE, 'assets/loose/sand-channel.svg', { width: 1200, height: 900 });
 }
 
-const SAND_SOURCE = 'terrain-sand-channel-source';
-
-/**
- * Call once after loading. WebGL 1 cannot sample a texture whose sides are not powers of two the way
- * this shader needs, so the 1200 x 900 sand art is resampled once to 1024 x 1024. The shader addresses
- * it in 0..1 coordinates, so the stretch does not change how it looks on the ground.
- */
+// One map-wide relief texture, shared between flight and Warp map previews.
 export function prepareTerrain(scene: Phaser.Scene): void {
-  if (!scene.textures.exists(SAND_SOURCE) || scene.textures.exists(SAND_CHANNEL)) return;
-  const src = scene.textures.get(SAND_SOURCE).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+  if (scene.textures.exists(SURFACE_MAP)) return;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1024;
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, 0, 0, 1024, 1024);
-  scene.textures.addCanvas(SAND_CHANNEL, canvas);
-  scene.textures.remove(SAND_SOURCE);
+  paintContinents(canvas.getContext('2d')!);
+  scene.textures.addCanvas(SURFACE_MAP, canvas);
 }
 
-// The base tile repeats every 500 world units and the sand channels on a (3,-1)/(1,4) lattice over the
-// map width, so both repeat exactly across the wrapping map's seam. (The lab used 512 and a rotated
-// 1200 x 900, which do not divide the map.)
+const rasterCache = new WeakMap<object, Uint8ClampedArray>();
+
 const FRAGMENT = `
 precision highp float;
 uniform vec2 resolution;
@@ -98,63 +86,46 @@ void main() {
   float theta = asin(min(r, 1.));
   vec2 dir = r > 1e-5 ? d / (r * radiusPx) : vec2(0.);
   vec2 world = dir * worldRadius * theta + camera;
-  vec3 colour = texture2D(iChannel0, fract(world / 500.)).rgb;
-  vec2 sw = vec2(3. * world.x - world.y, world.x + 4. * world.y) / mapSize + vec2(0., .5);
-  vec4 s = texture2D(iChannel1, fract(sw));
-  colour = mix(colour, s.rgb, s.a * .66);
+  vec2 uv = world / mapSize;
+  vec3 grain = texture2D(iChannel0, fract(vec2(7.*uv.x-2.*uv.y,2.*uv.x+7.*uv.y))).rgb;
+  vec3 colour = texture2D(iChannel1, fract(uv)).rgb + (grain - vec3(.533,.396,.471))*.65;
+  float sand = smoothstep(.07,.25,colour.r-colour.b);
   // Broad mineral/dust patches remain quieter than collidable rocks and amber pickups.
   float dust = groundNoise(world, 48.);
   colour *= .91 + .18 * dust;
   colour = mix(colour, colour * vec3(1.10, .93, .97), smoothstep(.48, .82, dust) * .5);
-  // One shallow depression per selected cell. The radius stays inside its cell, so no
-  // neighbouring-cell search is needed and there are no clipped craters at tile seams.
-  vec2 cell = floor(world / mapSize * 24.);
-  vec2 id = mod(cell, 24.);
-  float seed = groundHash(id);
-  vec2 centre = vec2(.5) + (vec2(groundHash(id + 41.), groundHash(id + 73.)) - .5) * .22;
-  vec2 pit = fract(world / mapSize * 24.) - centre;
-  float size = mix(.15, .28, groundHash(id + 19.));
-  float cr = length(pit) / size;
-  float present = step(.58, seed) * (1. - s.a * .85);
-  float bowl = (1. - smoothstep(.55, .94, cr)) * present;
-  float lip = (smoothstep(.78, .94, cr) - smoothstep(.96, 1.12, cr)) * present;
-  // Relief follows the same local sun as ships and their shadows, even after map wraps.
-  vec2 slope = pit / max(length(pit), .001);
-  float relief = dot(slope, sun.xy) * (lip - bowl * .35);
-  colour *= 1. - bowl * .12 + lip * .08 + relief * .15;
-  // The alpha feather of the existing sand art supplies a small bank at either edge.
-  float bank = (smoothstep(.05, .20, s.a) - smoothstep(.25, .46, s.a));
-  colour *= 1. - bank * .10;
+  float reliefValue = dot(colour,vec3(.299,.587,.114));
   // Clan homes share the projection and relief, but have authored surface materials rather than
   // a whole-disc colour multiplication. Two periodic noise scales keep all map seams stationary.
   if (clanSkin > .5) {
-    float terrainValue = dot(colour, vec3(.299, .587, .114));
+    float terrainValue = clamp((reliefValue-.44)*1.7+.44,0.,1.);
     float continent = groundNoise(world, 16.);
     float mineral = dust; // reuse the existing fine noise; only one extra broad noise sample
     if (clanSkin < 1.5) {
       // Crimson: rust-red rock plates, peach dust channels and dark cooling seams.
       colour = mix(vec3(.25, .13, .19), vec3(.69, .36, .32), clamp(terrainValue * .8 + continent * .48, 0., 1.));
-      colour = mix(colour, vec3(.71, .48, .36), s.a * .34);
+      colour = mix(colour, vec3(.71, .48, .36), sand * .23);
       float seam = 1. - smoothstep(.012, .042, abs(mineral - .49));
-      colour *= 1. - seam * .16 * (1. - s.a);
+      colour *= 1. - seam * .045 * (1. - sand);
       colour += vec3(.12, .035, .018) * smoothstep(.70, .90, mineral) * .5;
     } else if (clanSkin < 2.5) {
       // Azure: slate-blue basins, pale glacial shelves and quiet turquoise mineral seams.
       colour = mix(vec3(.13, .23, .34), vec3(.43, .59, .66), clamp(terrainValue * .65 + continent * .6, 0., 1.));
       float frost = smoothstep(.48, .75, continent) * smoothstep(.34, .66, mineral);
       colour = mix(colour, vec3(.62, .73, .72), frost * .42);
-      colour = mix(colour, vec3(.24, .44, .51), s.a * .48);
+      colour = mix(colour, vec3(.24, .44, .51), sand * .34);
       float vein = 1. - smoothstep(.015, .04, abs(mineral - .54));
       colour += vec3(.025, .055, .06) * vein * .55;
     } else {
       // Warzone: scorched charcoal plates, ash/ochre channels and sparse cooling ember fissures.
       colour=mix(vec3(.115,.135,.17),vec3(.35,.32,.28),clamp(terrainValue*.55+continent*.55,0.,1.));
-      colour=mix(colour,vec3(.48,.39,.24),s.a*.48);
+      colour=mix(colour,vec3(.48,.39,.24),sand*.36);
       float fracture=1.-smoothstep(.006,.024,abs(mineral-.51));
-      colour*=1.-bowl*.24-fracture*.28;
+      colour*=1.-fracture*.28;
       colour+=vec3(.18,.065,.018)*fracture*smoothstep(.59,.82,continent);
-      colour=mix(colour,vec3(.19,.20,.23),lip*.35);
+      colour=mix(colour,vec3(.19,.20,.23),smoothstep(.61,.77,reliefValue)*.35);
     }
+    colour *= 1. + (reliefValue-.44)*.84;
   } else colour *= tint;
   float facing = dot(normal, sun);
   float lighting = .20 + .84 * max(0., facing);
@@ -196,7 +167,7 @@ export class PlanetGround {
     style?:'warzone',
   ) {
     this.clanSkin = style==='warzone'?3:tint[0]>1.1 ? 1 : tint[2]>1.1 ? 2 : 0;
-    if (scene.game.renderer.type === Phaser.WEBGL && scene.textures.exists(GROUND_TILE) && scene.textures.exists(SAND_CHANNEL)) {
+    if (scene.game.renderer.type === Phaser.WEBGL && scene.textures.exists(GROUND_TILE) && scene.textures.exists(SURFACE_MAP)) {
       const base = new Phaser.Display.BaseShader('planet-ground', FRAGMENT, undefined, {
         camera: { type: '2f', value: { x: 0, y: 0 } },
         radiusPx: { type: '1f', value: 100 },
@@ -208,14 +179,15 @@ export class PlanetGround {
         tint: { type: '3f', value: { x: tint[0], y: tint[1], z: tint[2] } },
         clanSkin: { type: '1f', value: this.clanSkin },
       });
-      this.shader = scene.add.shader(base, 0, 0, 16, 16, [GROUND_TILE, SAND_CHANNEL]).setOrigin(0).setDepth(depth);
+      this.shader = scene.add.shader(base, 0, 0, 16, 16, [GROUND_TILE, SURFACE_MAP]).setOrigin(0).setDepth(depth);
     } else {
-      if (scene.textures.exists(GROUND_TILE)) {
-        const tile = document.createElement('canvas');
-        tile.width = tile.height = 256;
-        const ctx = tile.getContext('2d')!;
-        ctx.drawImage(scene.textures.get(GROUND_TILE).getSourceImage() as HTMLImageElement,0,0,256,256);
-        this.tile = ctx.getImageData(0,0,256,256).data;
+      if (scene.textures.exists(SURFACE_MAP)) {
+        const map=scene.textures.get(SURFACE_MAP).getSourceImage() as HTMLCanvasElement;
+        this.tile=rasterCache.get(map);
+        if(!this.tile){
+          this.tile=map.getContext('2d')!.getImageData(0,0,map.width,map.height).data;
+          rasterCache.set(map,this.tile);
+        }
         const key = 'planet-recovery-' + PlanetGround.next++;
         this.texture = scene.textures.createCanvas(key,1,1)!;
         this.surface = scene.add.image(0,0,key).setOrigin(0).setDepth(depth);
@@ -239,7 +211,7 @@ export class PlanetGround {
   }
 
   // Invert the same spherical projection as the GPU path. Limit the raster cost
-  // independently of screen DPR. World coordinates wrap every eight terrain tiles.
+  // independently of screen DPR. One texture period spans the full map.
   private paintSurface(w:number,h:number,r:number,frame:PlanetFrame):void {
     const texture=this.texture!, tile=this.tile!, now=performance.now();
     const k=Math.min(1,360/w,220/h), width=Math.max(1,Math.round(w*k)),height=Math.max(1,Math.round(h*k));
@@ -252,15 +224,15 @@ export class PlanetGround {
     this.surface!.setDisplaySize(w,h);
     const out=this.pixels.data, sun=frame.sun, camera=frame.camera;
     const tint=[[1,1,1],[1.14,.68,.68],[.58,.95,1.25],[.66,.66,.65]][this.clanSkin];
-    const units=clientTune.render.planetRadius;
+    const units=clientTune.render.planetRadius, texels=1024/TUNE.world.width;
     for(let j=0,i=0;j<height;j++){
       const y=((j+.5)/height-.5)*h/r;
       for(let l=0;l<width;l++,i+=4){
         const x=((l+.5)/width-.5)*w/r, d2=x*x+y*y;
         if(d2>=1){out[i+3]=0;continue;}
         const d=Math.sqrt(d2), z=Math.sqrt(1-d2), f=d>0?units*Math.asin(d)/d:units;
-        const u=Math.floor((camera.x+x*f)*.512)&255, v=Math.floor((camera.y+y*f)*.512)&255;
-        const idx=(v*256+u)*4, facing=x*sun.x+y*sun.y+z*sun.z;
+        const u=Math.floor((camera.x+x*f)*texels)&1023, v=Math.floor((camera.y+y*f)*texels)&1023;
+        const idx=(v*1024+u)*4, facing=x*sun.x+y*sun.y+z*sun.z;
         const light=.21+.84*Math.max(0,facing), rim=Math.max(0,1-z*3)*(.35+light);
         out[i]=tile[idx]*light*tint[0]+19*rim;
         out[i+1]=tile[idx+1]*light*tint[1]+46*rim;
@@ -293,20 +265,6 @@ export class PlanetGround {
         ((Math.min(255,Math.round(k*r))<<16)|(Math.min(255,Math.round(0x65*frame.brightness*gr))<<8)|Math.min(255,Math.round(0x78*frame.brightness*b)));
       if(this.surface && radiusPx>0) this.paintSurface(w,h,radiusPx,frame);
       else this.disc.fillStyle(colour,1).fillCircle(w/2,h/2,radiusPx);
-      if(this.clanSkin){
-        const g=this.disc,crimson=this.clanSkin===1,cell=220;
-        const cx=Math.floor(frame.camera.x/cell),cy=Math.floor(frame.camera.y/cell);
-        for(let iy=-5;iy<=5;iy++)for(let ix=-5;ix<=5;ix++){
-          const wx=(cx+ix)*cell,wy=(cy+iy)*cell,seed=Math.abs(Math.sin((cx+ix)*17.17+(cy+iy)*43.43));
-          const p=projectOffset(wx-frame.camera.x,wy-frame.camera.y,clientTune.render.planetRadius);if(!p.visible||p.scale<.12)continue;
-          const x=w/2+p.x*viewScale,y=h/2+p.y*viewScale,k=p.scale*viewScale,r=(26+seed*34)*k;
-          if(Math.hypot(x-w/2,y-h/2)+r*1.4>radiusPx)continue;
-          const war=this.clanSkin===3;
-          g.fillStyle(war?0x20232b:crimson?0x4d2937:0x284758,.45);g.fillEllipse(x,y+r*.18,r*2,r*1.4);
-          g.lineStyle(Math.max(.7,k*2),war?0xaf8c50:crimson?0xda8b67:0x8abcbf,.4*frame.brightness);g.beginPath();g.arc(x,y,r,-2.8,-.3);g.strokePath();
-          if(seed>.55){g.fillStyle(war?0xb17c44:crimson?0xc27959:0xa2c2c1,.22);g.fillTriangle(x-r*.8,y+r*.4,x+r*.9,y+r*.1,x+r*.4,y+r*.65);}
-        }
-      }
     }
   }
 }
