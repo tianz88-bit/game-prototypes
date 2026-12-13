@@ -112,7 +112,7 @@ export class HangarScene extends Phaser.Scene {
     this.add.rectangle(w / 2, h / 2, w, h, metal.backdrop);
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
-    titleType(text(this, w / 2, 26, 'HANGAR', w<900?18:25, css(metal.light))).setOrigin(0.5);
+    titleType(text(this, w / 2, 26, 'HANGAR', w<900?18:25, '#ffac67')).setOrigin(0.5);
     // Credits on the right, always in view, with where they come from.
     text(this, w - 24, 20, `${this.credits ?? '…'} CR`, w<900?14:16, '#dfe4e9').setOrigin(1, 0.5);
     text(this, w - 24, 37, 'Bank minerals on warp out', 9, metal.muted).setOrigin(1, 0.5);
@@ -130,7 +130,11 @@ export class HangarScene extends Phaser.Scene {
       const x = tLeft + i * (tw + gap) + tw / 2;
       const y = 70;
       const on = i === openTab;
-      if(on)metalPanel(rail,x-tw/2,y-16,tw,32,'selected');
+      if(on){
+        metalPanel(rail,x-tw/2,y-16,tw,32,'standard');
+        rail.fillStyle(0xff8835,.17).fillRect(x-tw/2+5,y-11,tw-10,22);
+        rail.fillStyle(0xff8835).fillRect(x-tw/2+10,y+12,tw-20,3);
+      }
       text(this, x, y, t.label, 15, on ? '#ffffff' : metal.muted).setOrigin(0.5);
       return { index: i, label: t.label, x, y, w: tw, h: 32 };
     });
@@ -143,7 +147,7 @@ export class HangarScene extends Phaser.Scene {
         const x = sLeft + i * (sw + 6) + sw / 2, y = 106, on = i === openSub[openTab];
         rail.lineStyle(1,metal.seam).lineBetween(x-sw/2,y+10,x+sw/2,y+10);
         text(this, x, y, t.label, sw < 80 ? 10 : 12, on ? '#ffffff' : metal.muted).setOrigin(0.5);
-        if (on) rail.fillStyle(metal.light, .9).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
+        if (on) rail.fillStyle(t.label==='EVOLUTIONS'?metal.gold:0xff9043,.98).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
         return { index: i, label: t.label, x, y, w: sw, h: 24 };
       });
     }

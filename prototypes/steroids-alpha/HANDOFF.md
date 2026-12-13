@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex functional button accents (local review)
+DID: Cyan launch gate, orange hangar, mint flight school, blue settings, violet pilot and teal share icons. Combat pads use small matching ready arcs and retain cooldown sweeps.
+FILES: src/render/{menuArt,slotArt,ui}, src/scenes/{hangar,lessons,menu}.
+SEAM: Client presentation only. No external assets, input or gameplay changes.
+CROSS: Relative Vite build, rig, responsive layouts and TypeScript passed.
+FOR claude: Preserve gold for evolution. Keep colour on badges and state indicators so the metal housing stays neutral. Pending local review.
+
 ## 2026-12-13 codex menu typography and tactile controls (local review)
 DID: Tomorrow ExtraBold Italic for key titles, Barlow Semi Condensed for UI, bundled Latin fonts with system fallback. Enamel Warp key, steel button facets, hover feedback, editable pilot strip, clearer ship and map typography.
 FILES: package.json and lock, src/render/{fonts,menuArt,stellarMap,ui}, src/scenes/{boot,common,hangar,menu}.
@@ -97,10 +104,3 @@ FILES: src/scenes/flight.ts, src/render/shipView.ts, src/render/shipDestruction.
 SEAM: DeathCrash gains openPicks, opened, burstAt; ShipView.remainingParts().
 CROSS: death visuals are Codex's lane; owner request.
 FOR codex: trails, sparks, flash and shockwave reuse code-drawn effects; restyle freely.
-
-## 2026-12-10 claude loot balance: half the cargo burns on a kill, looted minerals give half XP
-DID: Owner 10 Dec ("when a ship with lots of cargo gets destroyed the resources can be picked up with no loss, causing the server to be saturated with minerals for quick level up"; chose option C). A destroyed ship now drops tune.json ship.deathSpillFraction 0.5 of its carried minerals (was 1); the rest is destroyed. Minerals spilled by a ship (death or hull hits, pickup.from set) give ship.lootXpFactor 0.5 of their XP; they still bank in full. Mined minerals unchanged. Example: a kill on a 200-mineral ship drops 100 minerals worth 50 XP (was 200 and 200). Live config: records from before lootXpFactor existed take both new values once (loot epoch); later owner edits survive; lootXpFactor validated 0 to 1.
-FILES: sim/world.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-alpha-sim.mjs, scripts/test-steroids-progression-balance.mjs.
-SEAM: new tune key ship.lootXpFactor; loot epoch keyed on its absence.
-CROSS: none.
-FOR codex: nothing to draw.

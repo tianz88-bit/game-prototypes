@@ -110,10 +110,10 @@ export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{
   g.lineStyle(2,0xffffff,.9).lineBetween(x+corner,y+1,x+w-2,y+1);
   g.lineStyle(2,0x95aab3,.7).lineBetween(x+1,y+h-1,x+w-corner,y+h-1);
   const panel=x+w-h*1.35;
-  g.fillStyle(0x152935).fillPoints([{x:panel+16,y},{x:x+w,y},{x:x+w,y:y+h-corner},{x:x+w-corner,y:y+h},{x:panel,y:y+h}],true);
+  g.fillStyle(0x103856).fillPoints([{x:panel+16,y},{x:x+w,y},{x:x+w,y:y+h-corner},{x:x+w-corner,y:y+h},{x:panel,y:y+h}],true);
   if(w>214)for(let i=1;i<4;i++){
     const a=panel-i*8;
-    g.fillStyle(0x192c37,.78-i*.18).fillPoints([{x:a+16,y},{x:a+21,y},{x:a+5,y:y+h},{x:a,y:y+h}],true);
+    g.fillStyle(i===1?0x008ad6:0x1e4d6b,.98-i*.16).fillPoints([{x:a+16,y},{x:a+21,y},{x:a+5,y:y+h},{x:a,y:y+h}],true);
   }
   // A cutaway warp gate with concentric emitter hoops and light streaks.
   const cx=x+b.w-b.h*.73,r=b.h*.37;
@@ -121,11 +121,11 @@ export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{
     const dy=(i-2.5)*r*.29;
     g.lineStyle(i%2+1,menuIce,.32).lineBetween(cx-r*(.94+i%3*.21),b.y+dy,cx,b.y+dy);
   }
-  g.fillStyle(0x07151d).fillEllipse(cx,b.y,r*1.45,2*r);
-  for(const [offset,size,c,weight] of [[-5,1,0x708a90,3],[0,1,0xd9eef1,3],[0,.76,0x5bdcff,2],[0,.53,0x3384a4,1]]){
+  g.fillStyle(0x063259).fillEllipse(cx,b.y,r*1.45,2*r);
+  for(const [offset,size,c,weight] of [[-5,1,0x008fe9,4],[0,1,0x39edff,4],[0,.9,0xf4ffff,1.6],[0,.69,0x068ce6,2],[0,.52,0x29cffa,1]]){
     g.lineStyle(weight,c,1).strokeEllipse(cx+offset,b.y,r*size*1.35,2*r*size);
   }
-  g.fillStyle(0xdffaff).fillTriangle(cx-r*.32,b.y-r*.3,cx+r*.35,b.y,cx-r*.32,b.y+r*.3);
+  g.fillStyle(0xffffff).fillTriangle(cx-r*.32,b.y-r*.3,cx+r*.35,b.y,cx-r*.32,b.y+r*.3);
 }
 
 export function menuButtonFace(g:Phaser.GameObjects.Graphics,b:MenuRect,style:'secondary'|'utility'|'selected'='secondary'):void{
@@ -142,30 +142,59 @@ export function menuPressFace(g: Phaser.GameObjects.Graphics, b: MenuRect, progr
   g.fillStyle(0xd5f5ff,.85*alpha).fillRect(b.x-spread/2,y+b.h-7,spread,2);
 }
 
-export function utilityIcon(g: Phaser.GameObjects.Graphics, id: string, x: number, y: number): void {
-  g.lineStyle(1.25,0x96b3c4,.95);
-  if(id==='settings'){
-    for(const [offset,knob] of [[-4,-2],[0,3],[4,-1]]){
-      g.lineBetween(x-6,y+offset,x+6,y+offset);g.fillStyle(0x96b3c4,1).fillRect(x+knob-1,y+offset-1,2,2);
-    }
-  }else if(id==='hangar'){
-    // Dock shutter with a recessed open doorway.
-    g.fillStyle(0xc4cdd1).fillPoints([{x:x-9,y:y+6},{x:x-9,y:y-3},{x,y:y-8},{x:x+9,y:y-3},{x:x+9,y:y+6}],true);
-    g.fillStyle(0x222830).fillRect(x-6,y-2,12,8);
-    for(let i=0;i<3;i++)g.fillStyle(0x8e999e).fillRect(x-5,y-1+i*2,10,1);
+// Only the icon end of a key is enamel. Keep the label over dark steel.
+export const actionTint:Record<string,number>={
+  hangar:0xff8835, learn:0x36edb4, settings:0x6cbdff, account:0xb4a0ff, share:0x59ead6, warp:0x3be6ff
+};
+
+export function actionBadge(g:Phaser.GameObjects.Graphics,b:MenuRect,id:string){
+  const c=actionTint[id],x=b.x-b.w/2+3,y=b.y-b.h/2+3,h=b.h-7,w=Math.min(44,b.w*.31);
+  const field=[{x,y:y+7},{x:x+7,y},{x:x+w,y},{x:x+w-9,y:y+h},{x,y:y+h}];
+  g.fillStyle(c,.13).fillPoints(field,true);
+  g.lineStyle(2,c,.85).lineBetween(x+w,y,x+w-9,y+h);
+  g.lineStyle(2,c).lineBetween(x+7,y,x+w,y);
+  utilityIcon(g,id,x+(w-5)/2,b.y,Math.min(1.18,w/35));
+  return w-4;
+}
+
+export function utilityIcon(g:Phaser.GameObjects.Graphics,id:string,x:number,y:number,k=1){
+  const c=actionTint[id],ink=0x09131f,white=0xf2fcff;
+  const poly=(colour:number,...v:number[])=>{
+    const pts=[];
+    for(let i=0;i<v.length;i+=2)pts.push({x:x+v[i]*k,y:y+v[i+1]*k});
+    g.fillStyle(colour).fillPoints(pts,true);
+  };
+  const disk=(t:number,a:number,b:number,d:number)=>g.fillStyle(t).fillCircle(x+a*k,y+b*k,d*k);
+  if(id==='hangar'){
+    // Orange blast doors and the silhouette of a fighter on the lift.
+    poly(ink,-12,9,-12,-4,0,-11,12,-4,12,9);
+    poly(c,-11,8,-11,-3,0,-10,11,-3,11,8,7,8,7,-1,0,-5,-7,-1,-7,8);
+    poly(0xffda94,-11,-3,0,-10,11,-3,11,-1,0,-8,-11,-1);
+    poly(white,0,-3,2,2,6,5,2,5,1,8,-1,8,-2,5,-6,5,-2,2);
+    for(const s of [-1,1])poly(0xb64314,7*s,4,11*s,1,11*s,4,7*s,7);
   }else if(id==='learn'){
+    // Flight school wings.
     for(const s of [-1,1]){
-      g.fillStyle(0xc8d2d7).fillTriangle(x,y-8,x+s*6,y+5,x,y+2);
-      g.fillStyle(0x8a969c).fillTriangle(x+s*5,y-2,x+s*11,y-2,x+s*7,y+2);
+      poly(c,3*s,-4,13*s,-4,10*s,0,5*s,0);
+      poly(0x0eaf97,6*s,2,9*s,2,7*s,5);
     }
-    g.fillStyle(0x9eacb1).fillTriangle(x-2,y+4,x+2,y+4,x,y+8);
+    poly(white,0,-11,6,5,0,2,-6,5);
+    poly(c,0,-6,2,1,0,0,-2,1);
+    poly(c,-3,5,0,4,3,5,0,10);
+  }else if(id==='settings'){
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      g.lineStyle(3.6*k,c).lineBetween(x+5*k*Math.cos(a),y+5*k*Math.sin(a),x+9*k*Math.cos(a),y+9*k*Math.sin(a));
+    }
+    disk(c,0,0,7);disk(ink,0,0,4.7);disk(white,0,0,2.6);
   }else if(id==='account'){
-    g.fillStyle(0xb9c5ca).fillCircle(x,y-1,7);
-    g.fillStyle(0x13181e).fillRoundedRect(x-6,y-3,12,5,2);
-    g.fillStyle(0x809098).fillRect(x-3,y+4,6,3);
-    g.lineStyle(1,0xd5e2e8).lineBetween(x-4,y,x-2,y-2);
-  }else{
-    g.lineBetween(x-4,y,x+4,y-4);g.lineBetween(x-4,y,x+4,y+4);
-    for(const [dx,dy] of [[-4,0],[4,-4],[4,4]])g.strokeCircle(x+dx,y+dy,1.4);
+    disk(c,0,-1,8);poly(0x7365da,-7,0,7,0,5,7,0,9,-5,7);
+    poly(ink,-7,-3,7,-3,6,2,0,4,-6,2);
+    poly(white,-6,-2,-1,-2,-4,1,-6,1);
+    poly(0xdecfff,-3,5,3,5,2,7,-2,7);
+  }else if(id==='share'){
+    poly(c,-10,-1,10,-9,5,9,-1,4,-5,8,-5,2);
+    poly(ink,-5,2,7,-6,-1,4,-4,7);
+    poly(white,-10,-1,10,-9,-5,0);
   }
 }

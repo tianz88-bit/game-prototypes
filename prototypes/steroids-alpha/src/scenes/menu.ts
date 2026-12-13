@@ -23,7 +23,7 @@ import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
-import { drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
+import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
 import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
 import { isMuted, play, setMuted } from '../audio/sfx';
@@ -273,7 +273,10 @@ export class MenuScene extends Phaser.Scene {
   private drawLandingButton(g: Phaser.GameObjects.Graphics, b: MenuRect, icon: string, label: string, size: number, utility = false): void {
     menuButtonFace(g,b,utility?'utility':'secondary');
     const title=text(this,b.x,b.y,utility?label:label.toUpperCase(),size+(utility?2:3),'#f2f3f4').setFontStyle(utility?'normal':'bold').setOrigin(.5);
-    if(title.width+36<=b.w){
+    if(!utility&&b.w>=104){
+      const inset=actionBadge(g,b,icon);
+      title.setX(b.x+inset/2).setScale(Math.min(1,(b.w-inset-12)/title.width));
+    }else if(title.width+36<=b.w){
       title.setX(b.x+11);
       utilityIcon(g,icon,b.x-title.width/2-6,b.y);
     }
@@ -458,8 +461,9 @@ export class MenuScene extends Phaser.Scene {
         const hover=[b,this.hangarButton,this.tutorialButton,...this.utilityButtons].find(r=>r&&Math.abs(r.x-pointer.x)<=r.w/2&&Math.abs(r.y-pointer.y)<=r.h/2);
         if(hover){
           const l=hover.x-hover.w/2,t=hover.y-hover.h/2;
-          this.warpPulse.fillStyle(0xe2f5ff,.12).fillRect(l+4,t+4,hover.w-8,hover.h-8);
-          this.warpPulse.lineStyle(2,menuIce).lineBetween(l+5,t+hover.h-3,l+hover.w-12,t+hover.h-3);
+          const colour=actionTint[hover===b?'warp':hover===this.hangarButton?'hangar':hover===this.tutorialButton?'learn':'id' in hover?String(hover.id):'warp']??menuIce;
+          this.warpPulse.fillStyle(colour,.16).fillRect(l+4,t+4,hover.w-8,hover.h-8);
+          this.warpPulse.lineStyle(2,colour).lineBetween(l+5,t+hover.h-3,l+hover.w-12,t+hover.h-3);
         }
       }
       this.warpPulse.lineStyle(2,menuIce,.18+pulse*.45).strokeEllipse(x+b.w-b.h*.73,b.y,b.h*.54,b.h*.8);

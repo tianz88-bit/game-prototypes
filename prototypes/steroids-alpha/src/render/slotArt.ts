@@ -53,7 +53,7 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
       poly(c,-5,-3,-11,4,-11,10,-4,6,4,6,11,10,11,4,5,-3);
       poly(light,0,-16,4,-10,5,-5,4,4,-4,4,-5,-5,-4,-10);
       g.fillStyle(ink).fillCircle(x,y-5*k,k*2.6);
-      poly(c,-4,6,4,6,0,17);poly(light,-2,6,2,6,0,12);break;
+      poly(ready?0xff8835:c,-4,6,4,6,0,17);poly(light,-2,6,2,6,0,12);break;
     case 'dash':
       poly(light,-3,-12,6,-12,16,0,6,12,-3,12,6,0);
       poly(c,-14,-10,-7,-10,1,0,-7,10,-14,10,-6,0);break;
@@ -68,7 +68,7 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
   y+=sink;
   g.fillStyle(0x434a50,.82).fillCircle(x,y,r-1);
   g.fillStyle(0x14181d,.94).fillCircle(x,y+1,r-3);
-  g.fillStyle(pressed?colour:0x42464b,pressed?.49:.28).fillCircle(x,y,r-5);
+  g.fillStyle(colour,pressed?.52:ready?.19:.08).fillCircle(x,y,r-5);
   // Cut facets catch the upper light, with a dark lower lip that disappears on press.
   const d=r-6;
   g.fillStyle(white,pressed?.18:.09).fillPoints([
@@ -83,6 +83,10 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
     g.lineStyle(2.6,c,1).beginPath().arc(x,y,r-4,-Math.PI/2,-Math.PI/2+tau*Math.max(.001,progress)).strokePath();
   }
   if (ready && progress>=1) {
+    // Twin enamel grips. Only the cooldown gets a full sweep.
+    for(const a of [-.58,Math.PI-.58]){
+      g.lineStyle(3.6,colour).beginPath().arc(x,y,r-4,a,a+1.16).strokePath();
+    }
     for(const a of [2.68,5.82]) {
       g.lineStyle(2,ink,.88).lineBetween(x+Math.cos(a)*(r-6),y+Math.sin(a)*(r-6),x+Math.cos(a)*r,y+Math.sin(a)*r);
     }
@@ -93,7 +97,7 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
 export function chargePlate(g:G,x:number,y:number,r:number,c:number,touch:boolean){
   const w=touch?22:58, h=touch?20:28, cx=x+(touch?r*.69:r+27), cy=y+(touch?r*.66:0);
   g.fillStyle(ink).fillRoundedRect(cx-w/2,cy-h/2,w,h,5);
-  g.lineStyle(1,0x939da6).strokeRoundedRect(cx-w/2,cy-h/2,w,h,5);
+  g.lineStyle(1,c,.8).strokeRoundedRect(cx-w/2,cy-h/2,w,h,5);
   return {x:cx,y:cy};
 }
 export const slotColour=(index:number)=>SLOTS[index].colour;

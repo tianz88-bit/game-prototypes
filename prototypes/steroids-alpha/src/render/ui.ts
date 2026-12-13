@@ -47,8 +47,8 @@ export const metal = {
 export function metalPanel(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,h:number,
   style:'recess'|'standard'|'selected'|'primary'|'evolution'='standard'):void {
   const primary=style==='primary', selected=style==='selected', evolution=style==='evolution', recess=style==='recess';
-  const edge=primary?0x9eeaff:evolution?metal.gold:selected?0xd2dbe0:0x869099;
-  const face=primary?0x234856:selected?0x3b4248:recess?0x15191e:0x272c32;
+  const edge=primary?0x52e6ff:evolution?metal.gold:selected?0x74c8ff:0x869099;
+  const face=primary?0x075a86:selected?0x214365:recess?0x15191e:0x272c32;
   const k=Math.min(h*.23,w*.12,h>100?14:8);
   const path=(d:number,dy=0)=>[
     {x:x+d+k,y:y+d+dy},{x:x+w-d,y:y+d+dy},{x:x+w-d,y:y+h-d-k+dy},
@@ -64,7 +64,7 @@ export function metalPanel(g:Phaser.GameObjects.Graphics,x:number,y:number,w:num
     g.fillStyle(0x070a10,.44).fillPoints([{x:x+2,y:y+h-6},{x:x+w-k+1,y:y+h-6},
       {x:x+w-2,y:y+h-k-4},{x:x+w-2,y:y+h-k},{x:x+w-k,y:y+h-2},{x:x+2,y:y+h-2}],true);
     g.lineStyle(1,0xf4f8fa,.31).lineBetween(x+2,y+k+2,x+k+2,y+2);
-    if(selected)g.fillStyle(0xd6f6ff).fillRect(x+7,y+h*.34,3,h*.32);
+    if(selected)g.fillStyle(0x68ecff).fillRect(x+7,y+h*.34,3,h*.32);
   }
   g.lineStyle(1,edge,primary||selected||evolution?.9:recess?.33:.55).strokePoints(path(.5),true);
   g.lineStyle(1,0xffffff,recess?.08:.27).lineBetween(x+k+1,y+2,x+w-3,y+2);
