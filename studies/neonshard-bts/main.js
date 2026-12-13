@@ -19,7 +19,7 @@ let seed=12345
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
 const loader=new T.TextureLoader()
 const paths=import.meta.glob('./art/*.webp',{eager:true,query:'?url',import:'default'})
-const textures=await Promise.all([...Array(9).keys(),'night','district',...cast.map((_,i)=>'turn'+i)].map(async name=>{
+const textures=await Promise.all([...Array(9).keys(),'night','district',...cast.map((_,i)=>'turn'+i),'train'].map(async name=>{
   const map=await loader.loadAsync(paths['./art/'+name+'.webp'])
   map.colorSpace=T.SRGBColorSpace; map.anisotropy=4
   return map
@@ -117,11 +117,11 @@ for(const side of [-1,1]){
   for(const [i,z] of zones.entries()){
     const id=(side<0?[4,2,6,5,1,3,7]:[1,5,4,2,7,6,3])[i]
     const c=id===1?amber:id===2?mint:i%2?pink:0x6d62ff
-    box(side*5.2,5,z,2,10,4,ink)
+    box(side*5.2,1.85,z,2,3.7,4,ink)
     panel(id,X,1.85,z,4,3.7,a,id===3?0xb9afd5:0xffeeff)
-    plane(city,X,8.35,z,4,9.4,a,0x9483b7)
+
     box(side*3.88,3.67,z,.8,.22,4,steel)
-    box(side*3.48,3.58,z,.045,.047,3.74,c,true)
+    box(side*3.47,3.58,z,.045,.047,3.74,c,true)
     box(side*4.02,1.78,z-1.95,.29,3.6,.16,steel)
     drum(side*3.88,2.8,z-1.88,.071,5.6,trim)
     for(let j=0;j<4;j++)drum(side*3.88,j*1.22+.35,z-1.88,.093,.09,ink)
@@ -138,21 +138,41 @@ for(const side of [-1,1]){
     }
     // Layered balconies, vent housings and a distant lit skyline.
     const H=12+rand()*19
-    box(side*7,H/2,z,3,H,4.2,ink)
+    if(z===-4){
+      // A full four-metre right of way through both sides of the block.
+      for(const dir of [-1,1]){
+        box(side*12,6,z+dir*1.82,16,4,.32,ink)
+        box(side*3.96,6.3,z+dir*1.62,.28,3.5,.25,trim)
+        box(side*3.81,6.3,z+dir*1.62,.035,3.18,.056,amber,true)
+      }
+      box(side*12,8.38,z,16,1,4,ink)
+      box(side*3.97,7.94,z,.34,.35,3.97,steel)
+      box(side*3.77,7.89,z,.08,.07,3.32,mint,true)
+      box(side*5.2,10.58,z,2,5,4,ink)
+      plane(city,X,10.58,z,4,5,a,0x9483b7)
+      continue
+    }
+    box(side*5.2,8.36,z,2,9.32,4,ink)
+    plane(city,X,8.4,z,4,9.4,a,0x9483b7)
+    box(side*7,H/2,z,3,H,4,ink)
     plane(city,side*5.45,H-7,z,4.2,14,a)
     box(side*3.67,5.94,z,1,.16,4,steel)
     box(side*3.22,6.82,z,.065,.075,4,trim)
     for(let k=-2;k<2;k+=.45)box(side*3.22,6.36,z+k,.045,.9,.045,steel)
     box(side*3.91,4.44,z+.95,.57,.85,1.28,steel)
     for(let k=0;k<9;k++)box(side*3.61,4.15+k*.07,z+.95,.05,.038,1.1,ink)
-    if(i%2===0) sign((side<0?['電脳街','夜市','食堂','楽園']:['月光','音楽','ホテル','深夜'])[i/2],side*3.15,4.25,z-1,.86,2.78,0,c,true)
+    if(i%2===0){
+      for(const y of [4.02,5.37])box(side*3.59,y,z-1,1.12,.08,.115,trim)
+      sign((side<0?['電脳街','夜市','食堂','楽園']:['月光','音楽','ホテル','深夜'])[i/2],side*2.88,4.25,z-1,.86,2.78,0,c,true)
+    }
   }
-  for(let j=0;j<3;j++)pipe([[side*3.7,5+j*.17,-14],[side*3.7,4.8+j*.17,0],[side*3.7,5+j*.17,14]],.055,trim)
+  for(let j=0;j<3;j++)pipe([[side*3.7,8.55+j*.15,-14],[side*3.7,8.38+j*.15,0],[side*3.7,8.55+j*.15,14]],.055,trim)
   box(side*3.98,.064,0,.43,.128,28,steel)
   for(let j=-13;j<=13;j++)box(side*3.753,.095,j,.03,.08,.44,j%3?ink:amber,j%3===0)
 }
 for(let i=0;i<15;i++){
-  const z=rand()*26-13,y=5.7+rand()*6
+  const z=rand()*26-13,y=9.5+rand()*4
+  if(z>-8.4&&z<-1.6)continue
   pipe([[-4.2,y,z],[0,y-1.9*rand()-1,z+1],[4.2,y-.4,z+2]],.018+rand()*.025,ink)
 }
 for(const s of [-1,1]){
@@ -224,8 +244,8 @@ for(let i=0;i<drops.length;i+=6){
 rainGeometry.setAttribute('position',new T.BufferAttribute(drops,3))
 const rain=new T.LineSegments(rainGeometry,new T.LineBasicMaterial({color:0xabccff,transparent:true,opacity:.24,depthWrite:false}))
 scene.add(rain)
-const ambience=district({scene,people,camera,paint,soft})
-const mode=midnight(camera,people)
+const ambience=district({scene,people,camera,windows:textures[20],soft})
+const mode=midnight(camera,people,ambience)
 const step=navigate(camera,walls,people)
 function size(){
   const ratio=innerWidth/innerHeight
@@ -237,18 +257,21 @@ function size(){
 size();addEventListener('resize',size)
 let last=performance.now(),time=0
 renderer.setAnimationLoop(now=>{
-  const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now;time+=dt
+  const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now
   if(!mode(dt,time))step(dt)
+  const delta=mode.frozen()?0:dt;time+=delta
   for(const p of people)p.userData.tick(time,camera)
-  ambience(time,dt)
+  ambience(time,delta)
   for(let i=1;i<drops.length;i+=6){
-    const dy=drops[i]<0?9:-dt*5.8
+    const dy=drops[i]<0?9:-delta*5.8
     drops[i]+=dy;drops[i+3]+=dy
   }
   rainGeometry.attributes.position.needsUpdate=true
   glows.forEach((g,i)=>g.material.opacity=g.userData.base*(1.18+.13*Math.sin(time*2.1+i*4)))
   floor.material.uniforms.clock.value=time
+  rain.visible=mode.raining()
   renderer.render(scene,camera)
+  mode.afterRender(canvas)
   document.body.classList.add('ready')
 })
 

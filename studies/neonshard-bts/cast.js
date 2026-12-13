@@ -11,7 +11,7 @@ export const cast = [
   ['Roxxy',    1.64, 2.13,1.79,342,145,3.87,4.4], // night shop
   ['Kimi',      1.47,-3.05,1.94,409,143,4.54,4.71], // moonlit stall
   ['Cid',       1.46, 6.32,1.81,352,167,2.88,2.93], // arcade
-  ['Ginni',    -1.47,-3.06,1.02,494,223,3.24,3.66]  // projecting film
+  ['Ginni',    -1.47,-3.06,1.64,560,210,3.24,3.66]  // checking her camera
 ]
 
 // One ellipse per visible eye in the 160x80 facial crop. Entries give
@@ -25,7 +25,7 @@ const eyes = [
   [[64,48,24,11,-.18,1,1],[119,31,15,9,-.72,0,0]],
   [[63,45,16,8,-.19,0,0],[101,36,10,9,-.46,0,0]],
   [[50,51,21,12,.12,-4,0],[106,31,21,14,-.47,-5,0]],
-  [[46,52,30,15,-.15,0,-1],[122,28,18,12,-.75,0,0]]
+  [[65,42,26,13,.18,0,0],[111,47,13,10,-.52,0,0]]
 ]
 
 // Each WebP contains one whole body plus a 160x80 registered blink inset.
@@ -82,6 +82,39 @@ export function sector(bearing,last){
   return (Math.round(bearing/slice)%8+8)%8
 }
 
+// Keep the small atlas resident for instantaneous turns. Stream only nearby
+// views at twice the resolution and cap the decoded cache per character.
+const frames=import.meta.glob('./art/hd/*.webp',{eager:true,query:'?url',import:'default'})
+const loader=new T.TextureLoader()
+function details(i,material,atlas){
+  const cache=new Map()
+  let loading=false
+  return (index,near)=>{
+    if(!near||index===hero[i]){
+      material.map=atlas
+      if(!near&&cache.size){
+        for(const tex of cache.values())tex?.dispose()
+        cache.clear()
+      }
+      return
+    }
+    const tex=cache.get(index)
+    material.map=tex??atlas
+    if(cache.has(index)||loading)return
+    loading=true
+    loader.load(frames['./art/hd/'+i+'-'+index+'.webp'],map=>{
+      map.colorSpace=T.SRGBColorSpace
+      map.anisotropy=4
+      cache.set(index,map)
+      if(cache.size>3){
+        const first=cache.keys().next().value
+        cache.get(first)?.dispose()
+        cache.delete(first)
+      }
+      loading=false
+    },undefined,()=>{loading=false;cache.set(index,null)})
+  }
+}
 export function idleSprite(i,map,atlas){
   const [name,x,z,h,ex,ey,period,interval]=cast[i]
   const {width,height}=map.image, body=height-88
@@ -114,6 +147,7 @@ export function idleSprite(i,map,atlas){
   const original=actor.material
   const angles=new T.MeshBasicMaterial({map:atlas,transparent:true,alphaTest:.075,
     color:0xfff6ff,depthWrite:false})
+  const detail=details(i,angles,atlas)
   const cellW=atlas.image.width/4, cellH=atlas.image.height/2
   const pad=8
   atlas.repeat.set((cellW-2*pad)/atlas.image.width,(cellH-2*pad)/atlas.image.height)
@@ -155,6 +189,7 @@ export function idleSprite(i,map,atlas){
     const yaw=Math.atan2(camera.position.x-group.position.x,camera.position.z-group.position.z)
     actor.rotation.y=yaw
     view(sector(yaw-headings[i],last))
+    detail(last,camera.position.distanceToSquared(group.position)<24)
     const f=t*2*Math.PI/period+phase
     const inhale=.5-.5*Math.cos(f+.18*Math.sin(f))
     chest.position.y=(i===7?.012:.009)*inhale

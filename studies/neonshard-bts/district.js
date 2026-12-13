@@ -42,28 +42,55 @@ function cetacean(){
   return fish
 }
 
-export function district({scene,people,camera,paint,soft}){
-  const windows=paint(1024,256,c=>{
-    c.fillStyle='#221d3b';c.fillRect(0,0,1024,256)
-    c.fillStyle='#e24276';c.fillRect(12,189,1000,21)
-    c.fillStyle='#ffcc87';c.fillRect(12,182,1000,4)
-    for(let i=0;i<8;i++){
-      const x=22+124*i
-      c.fillStyle='#494467';c.fillRect(x-6,21,117,142)
-      c.fillStyle=i%3?'#fff4c9':'#ffb469';c.fillRect(x,28,105,125)
-      c.fillStyle='#483550'
-      if(i%3){c.beginPath();c.arc(x+61,104,19,0,tau);c.fill();c.fillRect(x+35,121,50,32)}
-      c.fillRect(x+15,28,4,125);c.fillRect(x,34,105,8)
-    }
-    c.fillStyle='#8ae8ff';c.fillRect(12,219,1000,6)
-  })
-  windows.wrapS=T.RepeatWrapping;windows.repeat.x=4
-  const train=new T.Mesh(new T.BoxGeometry(32,1.84,1.48),new T.MeshBasicMaterial({map:windows}))
-  const rail=new T.Mesh(new T.BoxGeometry(9,.32,1.78),new T.MeshLambertMaterial({color:0x292545}))
-  rail.position.set(0,5.22,-4.7)
+export function district({scene,people,camera,windows,soft}){
+  // Separate car walls, ends and running gear. The viaduct continues into
+  // lined portals in the 4 m break in the buildings centred on z = -4.
+  const train=new T.Group()
+  const steel=new T.MeshLambertMaterial({color:0x3a3c52})
+  const enamel=new T.MeshBasicMaterial({color:0x141529})
+  const stripe=new T.MeshBasicMaterial({color:0x75dfe8})
+  const side=new T.MeshBasicMaterial({map:windows})
+  const unit=new T.BoxGeometry()
+  function bar(parent,material,x,y,z,w,h,d){
+    const part=new T.Mesh(unit,material)
+    part.scale.set(w,h,d);part.position.set(x,y,z);parent.add(part)
+  }
+  bar(scene,steel,0,4.81,-4,38,.44,2.95)
+  for(const sign of [-1,1]){
+    bar(scene,enamel,0,4.78,-4+sign*1.48,16,.27,.07)
+    bar(scene,stripe,0,4.72,-4+sign*1.52,8.3,.028,.04)
+    bar(scene,steel,0,5.10,-4+sign*.7,38,.15,.13)
+    bar(scene,steel,sign*3.54,4.12,-4,.39,.94,2.93)
+  }
+  // Exposed underside visible on foot, with cross beams and service lights.
+  for(let j=-4;j<=4;j++){
+    bar(scene,enamel,j*.78,4.53,-4,.115,.15,2.91)
+    if(j%3===0)bar(scene,stripe,j*.78,4.447,-4,.074,.026,1.23)
+  }
+  for(const z of [-5.16,-2.84])bar(scene,steel,0,4.38,z,7.33,.17,.16)
+  const coaches=[]
+  for(let i=-2;i<=2;i++){
+    const x=i*6.6
+    const wall=side.clone()
+    coaches.push({wall,x})
+    bar(train,[enamel,enamel,steel,enamel,wall,wall],x,6.48,0,6.37,2.08,2.24)
+    bar(train,steel,x,7.56,0,6.32,.09,2.1)
+    bar(train,enamel,x,5.31,0,5.64,.265,1.86)
+    if(i<2)bar(train,enamel,x+3.3,6.41,0,.24,1.9,1.68)
+  }
   const lamp=new T.PointLight(0xff945c,0,9,1.5)
+  // Give the corridor depth even between services.
+  const edge=new T.MeshBasicMaterial({color:0xff9055})
+  for(const sign of [-1,1]){
+    // Keep the track open at both ends. The cars dim inside the tunnels.
+    for(let j=0;j<4;j++){
+      const x=sign*(4.35+j*3.6)
+      bar(scene,steel,x,7.79,-4,.24,.2,3.17)
+      bar(scene,edge,x,7.675,-4,.16,.03,1.25)
+    }
+  }
   const whale=cetacean()
-  scene.add(train,rail,lamp,whale)
+  scene.add(train,lamp,whale)
   const mist=[]
   for(let i=0;i<8;i++){
     const s=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,opacity:.12,depthWrite:false}))
@@ -85,10 +112,12 @@ export function district({scene,people,camera,paint,soft}){
   const path=t=>[1.98*cos(t*.57)-.38,2.35+.34*sin(t*1.14),1.08*sin(t*.57)-.18]
   let skate=0
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
-  return (t,dt)=>{
-    const x=((t+2)%21)*5.65-22
-    train.visible=x<21;train.position.set(x,6.32,-4.7)
-    lamp.position.set(x+15,4.8,-4.7);lamp.intensity=reduced?0:58
+  let depart=-4.5
+  const update=(t,dt)=>{
+    const x=((t-depart)%24)*6-36
+    train.visible=x<36;train.position.set(x,0,-4)
+    for(const car of coaches)car.wall.color.setScalar(1-.98*T.MathUtils.smoothstep(Math.abs(car.x+x),6,13))
+    lamp.position.set(x+15,4.4,-2.38);lamp.intensity=reduced?0:45
     const [wx,wy,wz]=path(t)
     whale.position.set(wx,wy,wz);whale.rotation.y=Math.atan2(.55*cos(t*.57),sin(t*.57))
     whale.rotation.z=-.16*cos(t*1.14);whale.userData.clock.value=t
@@ -114,8 +143,11 @@ export function district({scene,people,camera,paint,soft}){
     }
     puddles.instanceMatrix.needsUpdate=true;sparks.attributes.position.needsUpdate=true
     for(const p of people){
-      const a=1/(1+p.position.distanceToSquared(lamp.position)*.14)
+      const a=reduced?0:1/(1+p.position.distanceToSquared(lamp.position)*.14)
       p.children[0].material.color.setRGB(.9+.83*a,.88+.32*a,.99-.12*a)
     }
   }
+  update.depart=t=>{depart=t-2.34}
+  update.crossing=t=>(t-depart)%24<9.5
+  return update
 }

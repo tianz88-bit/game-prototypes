@@ -61,12 +61,59 @@ function soundtrack(){
     }
   }
 }
-export function midnight(camera,people){
+export function midnight(camera,people,ambience){
   const body=document.body,menu=$('dialog'),caption=$('#caption'),sound=soundtrack()
   const order=[0,7,5,3,8,6,2,1,4],duration=4.4
   const forward=new Vector3(),delta=new Vector3(),saved=camera.position.clone()
   let index=0,elapsed=0,paused=false,shown=-1,hold=0,near=-1,dwell=0,first=true
+  const talk=$('#talk'),roll=$('#roll'),rail=$('#rail'),tools=$('#tools')
+  let photo=false,frozen=false,rain=true,capture=false,clock=0,subject=-1,notice=0
+  const shots=new Set()
+  try{for(const i of JSON.parse(localStorage.getItem('ns-contact')||'[]'))shots.add(i)}catch{}
+  function toggle(){
+    photo=!photo
+    body.classList.toggle('photo',photo)
+    tools.hidden=!photo;$('#camera').textContent=photo?'Done':'Photo'
+    caption.hidden=true;sound.stop();hold=0;notice=0
+    if(!photo){
+      frozen=false;$('#freeze').textContent='Freeze'
+      camera.zoom=1;camera.updateProjectionMatrix()
+      $('#lens').textContent='1×'
+    }
+    window.dispatchEvent(new Event('suspend-walk'))
+  }
+  $('#camera').onclick=toggle
+  $('#weather').onclick=()=>{rain=!rain;$('#weather').textContent=rain?'Rain on':'Rain off'}
+  $('#freeze').onclick=()=>{frozen=!frozen;$('#freeze').textContent=frozen?'Resume':'Freeze'}
+  $('#lens').onclick=()=>{
+    camera.zoom=camera.zoom===1?1.5:camera.zoom===1.5?2:1
+    camera.updateProjectionMatrix()
+    $('#lens').textContent=camera.zoom+'×'
+  }
+  rail.onclick=()=>ambience.depart(clock)
+  $('#snap').onclick=()=>{capture=true}
+  talk.onclick=()=>{if(near>=0&&!photo&&caption.hidden)display(near)}
+  function save(canvas){
+    if(!capture)return
+    capture=false
+    const id=subject
+    canvas.toBlob(blob=>{
+      notice=performance.now()+1600
+      if(!blob){roll.textContent='Capture failed';return}
+      const a=document.createElement('a')
+      a.download='NEONSHARD-'+(cast[id]?.[0]||'Street')+'-'+Date.now()+'.png'
+      a.href=URL.createObjectURL(blob);a.click()
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+      if(id>=0){
+        shots.add(id)
+        try{localStorage.setItem('ns-contact',JSON.stringify([...shots]))}catch{}
+      }
+      roll.textContent='Captured  /  '+shots.size+' of 9'
+    },'image/png')
+  }
   function mode(value){
+    if(photo)toggle()
+    talk.hidden=true
     if(value)body.dataset.mode=value
     else delete body.dataset.mode
     window.dispatchEvent(new Event('suspend-walk'))
@@ -83,7 +130,7 @@ export function midnight(camera,people){
   function enter(film){
     if(first||film)sound.enable(true)
     first=false
-    try{localStorage.setItem('neonshard-midnight-1','seen')}catch{}
+    try{localStorage.setItem('neonshard-night-camera-2','seen')}catch{}
     menu.close()
     mode(film?'film':'')
     if(film){
@@ -110,6 +157,11 @@ export function midnight(camera,people){
   $('#walk').onclick=()=>enter(false);$('#intro').onclick=()=>enter(true)
   menu.oncancel=e=>{e.preventDefault();first=false;enter(false)}
   addEventListener('keydown',e=>{
+    if(!body.dataset.mode&&!e.repeat){
+      if(e.code==='KeyP'||(photo&&e.key==='Escape'))toggle()
+      if(e.code==='KeyF'&&!talk.hidden)talk.click()
+      if(photo&&e.code==='Space'){e.preventDefault();capture=true}
+    }
     if(body.dataset.mode!=='film')return
     if(e.key==='Escape')leave()
     if(e.key==='ArrowRight')next()
@@ -119,10 +171,11 @@ export function midnight(camera,people){
     if(document.hidden&&body.dataset.mode==='film'&&!paused)$('#pause').click()
     else if(document.hidden)sound.stop()
   })
-  try{first=!localStorage.getItem('neonshard-midnight-1')}catch{}
+  try{first=!localStorage.getItem('neonshard-night-camera-2')}catch{}
   camera.rotation.set(-.078,0,0,'YXZ')
   if(first)show()
-  return dt=>{
+  const tick=(dt,time)=>{
+    clock=time
     if(menu.open)return true
     if(body.dataset.mode==='film'){
       if(paused&&shown>=0)return true
@@ -150,8 +203,28 @@ export function midnight(camera,people){
     if(target!==near){near=target;dwell=0}
     dwell+=dt;hold-=dt
     if(hold<=0)caption.hidden=true
-    if(target<0&&dwell>.85&&hold<=0)shown=-1
-    if(target>=0&&dwell>.36&&shown!==target&&hold<=0)display(target)
+    talk.hidden=photo||near<0||dwell<.16||!caption.hidden
+    if(!talk.hidden)talk.textContent='Talk  /  '+cast[near][0]
+    if(photo){
+      rail.disabled=frozen||ambience.crossing(clock)
+      rail.textContent=frozen?'Paused':rail.disabled?'In transit':'Call train'
+      subject=-1
+      camera.updateMatrixWorld()
+      let min=.31
+      for(const [i,p] of people.entries()){
+        delta.copy(p.position)
+        delta.y+=cast[i][3]*.78
+        if(delta.distanceTo(camera.position)>6)continue
+        delta.project(camera)
+        const d=delta.x**2+delta.y**2
+        if(delta.z>0&&delta.z<1&&d<min){min=d;subject=i}
+      }
+      if(performance.now()>notice)roll.textContent=(shots.size===9?'SET COMPLETE':shots.size+' / 9')+'   '+(subject<0?'STREET':cast[subject][0]+(shots.has(subject)?' ✓':''))
+    }
     return false
   }
+  tick.afterRender=save
+  tick.frozen=()=>frozen
+  tick.raining=()=>rain
+  return tick
 }
