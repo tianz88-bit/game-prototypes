@@ -25,7 +25,7 @@ import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
 import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
-import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
+import { HangarCrane3D } from '../render/hangarCrane3d';
 import { isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
 
@@ -100,7 +100,7 @@ export class MenuScene extends Phaser.Scene {
   settingsTabs:{id:'clan'|'controls'|'sound';x:number;y:number;w:number;h:number}[]=[];
   settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
-  /** Crane study (?crane=1, preview only). */
+  /** Shared hangar animation for the GPU and compatibility renderers. */
   crane:HangarCrane3D|null=null;
   private warpPulse!: Phaser.GameObjects.Graphics;
   private updateHangar: (time:number)=>void = ()=>{};
@@ -228,10 +228,9 @@ export class MenuScene extends Phaser.Scene {
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
     this.heroPreview=shipPreview(this,chassis,palette,hero.x,hero.y,fighterSize,fighterSize,{spin:true});
-    const crane3d=hangarCraneAvailable(this);
-    // Light layers need WebGL blend modes; the Canvas recovery renderer keeps the plain title.
-    this.updateLight=this.game.renderer.type===Phaser.WEBGL?menuLight(this,w,h,hero,chassis,palette,fighterSize,crane3d):()=>{};
-    if(crane3d){const padW=Math.min(hero.w*.84,hero.h*1.32);this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));}
+    this.updateLight=menuLight(this,w,h,hero,chassis,palette,fighterSize,true);
+    const padW=Math.min(hero.w*.84,hero.h*1.32);
+    this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));
     const plateW=l.desktop?218:Math.min(158,hero.w-8);
     if(!l.compact){
       metalPanel(g,hero.x-plateW/2,l.shipY-(l.desktop?16:11),plateW,l.desktop?52:39,'recess');
@@ -439,7 +438,7 @@ export class MenuScene extends Phaser.Scene {
     // Nothing laid out yet (or a layout was interrupted): never touch destroyed text objects.
     if(!this.nameText?.active){intents.drainTaps();return;}
     if(menuScreenLeaving(this)){intents.drainTaps();return;}
-    if(!this.utility&&!this.mapOpen){this.updateHangar(time);this.updateLight(time);}
+    if(!this.utility&&!this.mapOpen){this.updateHangar(time);this.updateLight(time);this.crane?.updateFallback(time);}
     if(this.launching){this.stepLaunch(time);return;}
     if(this.landingPress){
       const {button,started,action}=this.landingPress;

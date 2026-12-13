@@ -1785,8 +1785,8 @@ export class FlightScene extends Phaser.Scene {
       this.pendingCardFace = null;
     }
     if (picks < this.lastCardPick) this.pendingCardFace = null;
+    this.levelCardArt.begin(now, show, picks !== this.lastCardPick);
     this.lastCardPick = picks;
-    this.levelCardArt.begin(now, show);
     this.cardRowTop = null;
     if (p && show) {
       const { w, h } = logicalSize(), mobile = intents.touch, tt = clientTune.touch;
@@ -1817,7 +1817,7 @@ export class FlightScene extends Phaser.Scene {
           label.setScale(Math.min(1,room/Math.max(1,label.width)),1);
         };
         const short:Record<string,string>={'CHAIN LIGHTNING':'LIGHTNING','REPAIR DRONES':'REPAIR','GRAVITY WELL':'GRAVITY','SPREAD SHOT':'SPREAD','MISSILE CRUISER':'MISSILE CR.','BATTLECRUISER':'BATTLE CR.'};
-        fit(t.title,(space<93?short[title]:null)??title,narrow?10:mobile?11:12,y+cardHeight*.31,c.evolve?'#ffe2a1':'#ffffff',space-(mobile?0:20));
+        fit(t.title,(space<93?short[title]:null)??title,narrow?10:mobile?11:12,y+cardHeight*.31,c.evolve?'#ffe2a1':c.weapon?css(SLOTS[c.slot].colour):'#ffffff',space-(mobile?0:20));
         const effect=c.evolve ? cruiserTraits(card===11).offer :
           c.weapon ? c.sub.replace('twin guns','guns') : c.sub.replace(' auto drone',' drone');
         fit(t.sub,effect,narrow?9:mobile?10:11,y+cardHeight*(c.evolve?.65:.6),c.evolve?'#ffe2a1':'#d1deea',space);

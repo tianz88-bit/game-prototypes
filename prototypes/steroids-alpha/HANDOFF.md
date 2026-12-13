@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex/steroids-hangar-recovery (local)
+DID: Reproduced simpler title on build 157 without WebGL. Reused crane poses and set in compatibility mode. Restored persistent slot highlights and pulsing perk tray, including consecutive picks.
+FILES: src/render/{hangarCrane3d,menuLight,levelCardArt}.ts, src/scenes/{menu,flight}.ts.
+SEAM: Same WebGL2 scene. Canvas and WebGL1 use flat projected solids at up to 20 fps. No sim or wire changes.
+CROSS: Local build, layout, rig, typecheck, headless Brave WebGL2 desktop and forced Canvas phone tests.
+FOR claude: Keep the fallback alongside any new hangar models. Canvas omits the long tinted ship shadow. Physical device renderer remains unknown.
+
 ## 2026-12-13 codex/steroids-slot-art approved release
 DID: Owner approved the six local passes below together. Supersedes their local-only notes and the first pass's variable cruiser weapons. New HUD, menus, card art, slot VFX, zone lighting, fixed cruiser kits and independent equip switches.
 FILES: src, sim, server/src/room.ts, root font dependencies, sim regression tests.
@@ -96,11 +103,4 @@ DID: Owner 12 Dec ("what happens when I open multiple instances in the same brow
 FILES: src/net/tabRun.ts (new), src/net/client.ts, src/net/account.ts, src/scenes/flight.ts, sim/protocol.ts, server/src/room.ts, tune.json, scripts/test-steroids-alpha-sim.mjs.
 SEAM: CLOSE.SUPERSEDED 4012; NetClient.shareRun and takeOver(token); flight init data resume; tune key net.silentInputIdleSeconds.
 CROSS: none.
-FOR codex: nothing to draw.
-
-## 2026-12-12 claude fix: black screen on first launch
-DID: Codex playtest 12 Dec (owner forwarded): first launch showed a black screen with "createRadialGradient: r0 less than 0" and "Cannot read properties of null (reading 'drawImage')"; a reload fixed it. Live error reports (GET /errors) gave the chain: a resize at a 0x0 frame size (the itch iframe before it is laid out) made the title lighting compute a negative radius and throw halfway through the menu layout; the menu's per-frame update then called setColor on text the aborted layout had destroyed, every frame. Fixes: the window resize handler ignores sizes under 16 px and waits for a real one; the menu skips layout at such sizes and its update does nothing until a layout has finished; the light radii never go below 1. Reproduced in a browser by resizing to 1x1 and back: old code throws both errors, new code none and the menu draws.
-FILES: src/main.ts, src/scenes/menu.ts, src/render/menuLight.ts.
-SEAM: none.
-CROSS: menuLight.ts is Codex's title lighting; guard only, no look change.
 FOR codex: nothing to draw.
