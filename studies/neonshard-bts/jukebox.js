@@ -56,7 +56,7 @@ export function browse(play,exit){
      img.style.backgroundPosition=x+'% '+y+'%'
      el.append(img)
    }
-   el.insertAdjacentHTML('beforeend','<b>'+jp+'</b><em>NS • 00'+(i+1)+'</em>')
+   el.insertAdjacentHTML('beforeend','<b>'+jp+'</b><em>NEONSHARD</em>')
    el.onclick=()=>{if(!dragged)i===index?start.click():select(i)}
    rack.append(el);return el
  })
@@ -64,7 +64,7 @@ export function browse(play,exit){
    index=(n+cds.length)%cds.length
    const [,,en,who,time,color]=discs[index]
    d.style.setProperty('--lit',color)
-   info.textContent='DISC 0'+(index+1)+' / 0'+cds.length+'     ◉  STEREO     '+time
+   info.textContent='◉  STEREO     '+time
    title.textContent=en;cast.textContent=who
    cds.forEach((el,i)=>{
      const offset=(i-index+cds.length+1)%cds.length-1

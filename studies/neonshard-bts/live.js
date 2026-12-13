@@ -98,7 +98,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     $('#liveUI').classList.toggle('solo',solo)
     beat=solo?period:ed?.8:.4379
     $('#liveUI').classList.toggle('ed',ed)
-    $('#ticket strong').textContent=solo?'03':ed?'ED 01':'8:17'
+    $('#ticket strong').textContent=solo?'♪':ed?'ED':'8:17'
     $('#trackTitle').textContent=solo?'　すり抜ける · Slip Through':ed?'　明日を忘れても':'　EXPRESS TO SUMMER'
     ready=false
     song.src=solo?soloTrack:ed?masterB:track
