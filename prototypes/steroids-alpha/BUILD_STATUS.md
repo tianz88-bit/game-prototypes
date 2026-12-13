@@ -1,5 +1,7 @@
 ## Current milestone
 
+Approved release (13 December 2026) — Fighter-only weapon swaps with dedicated effects and matching card/control icons. Both unlocked cruisers are equipped by default with local opt-outs in Hangar. Evolutions retain slot levels and switch to fixed weapons. The Missile Cruiser starts with eight missiles. Updated menu type, buttons, combat HUD, results, map and projected zone lighting. See HANDOFF for the optional auth field.
+
 Slot upgrades (owner, 13 December 2026, preview on branch): cards are grouped into four coloured slots, and every third level offers a new weapon for a slot: spread shot, chain lightning, repair drones or a gravity well. See HANDOFF 2026-12-13.
 
 Results screen (owner, 13 December 2026, preview on branch): runs end on a rewarding results screen with counting stat cards, records, a credits roll and progress to the next unlock. See HANDOFF 2026-12-13.

@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex/steroids-slot-art approved release
+DID: Owner approved the six local passes below together. Supersedes their local-only notes and the first pass's variable cruiser weapons. New HUD, menus, card art, slot VFX, zone lighting, fixed cruiser kits and independent equip switches.
+FILES: src, sim, server/src/room.ts, root font dependencies, sim regression tests.
+SEAM: Optional disabledEvolutions on auth removes owned builds from the draw. Protocol 38 unchanged. Ship Worker and itch together.
+CROSS: Rebased on aa516728. Typecheck, sim, bank, live config, rig, layout, build and staged Brave checks passed.
+FOR claude: Fighters only swap weapons. Both owned cruisers default on. Account purchases persist, opt-outs are per device. Physical handset feel still needs owner feedback.
+
 ## 2026-12-13 codex cruiser ability cards (local review)
 DID: Hangar now pairs rotating cruiser art and build requirements with its signature weapon, role and trade-offs. Short combat offers draw from the same trait helper.
 FILES: src/render/evolutionCard.ts, src/scenes/{flight,hangar}.ts.
@@ -97,10 +104,3 @@ FILES: src/main.ts, src/scenes/menu.ts, src/render/menuLight.ts.
 SEAM: none.
 CROSS: menuLight.ts is Codex's title lighting; guard only, no look change.
 FOR codex: nothing to draw.
-
-## 2026-12-10 claude quiet ring around the ship; gold XP bar
-DID: Owner 10 Dec ("hide all the UI around the player when they are full, so they only show up when they are being interacted with, linking the understanding"; "add a progress bar to next level that increases when XP is gained"). The instrument ring around your ship now shows each instrument only while it is in play: shield and hull while either is below full or the shield is recovering, gun heat while the guns are warm, dash while it is charging, active or recharging. Each appears instantly when it changes and fades out render.hudMeterHoldMs 1500 after it is full again, over hudMeterFadeMs 400. Hull-critical flashing and the HULL CRITICAL / OVERHEATED labels are unchanged. XP: a 4 px gold bar along the bottom of the top-left mineral panel (panel 5 px taller; HOLD FULL line moved down) eases toward your XP (render.xpBarEase 6), with a bright leading edge while it grows; on a level-up it fills to the end, pulses, then restarts empty. Compact panel gets the same bar.
-FILES: src/render/combatHud.ts, client.tune.json.
-SEAM: none.
-CROSS: HUD presentation is Codex's lane; owner request.
-FOR codex: the XP bar is a plain gold fill; restyle if you like.
