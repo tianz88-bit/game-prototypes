@@ -34,7 +34,42 @@ deadline for this project.
   `~/workspace/goals/steroids-alpha-itch-page-and-playtest-party/files/steroids-alpha-a4-stand.pdf`
   (+ `.png`) — **awaiting Tian's wording check before printing**.
 
-## Current status (8 Dec 2026)
+## Update 13 Dec 2026 (final run, supersedes the 8 Dec section where they differ)
+
+Very active: about 40 merged PRs since 8 Dec (#730 to #813), by Claude and
+Codex. Realtime **protocol 38** (ship Worker and itch together). Version
+counter 162; Codex's HANDOFF notes #808 went live as build 158.
+
+- **Approved release (13 Dec):** slot-art pass with new HUD, menus, card
+  art, slot VFX, zone lighting, fixed cruiser kits and per-device cruiser
+  opt-outs in the Hangar (fighters swap weapons; both owned cruisers on by
+  default; Missile Cruiser starts with 8 missiles).
+- **New since 8 Dec (merged):** slot upgrades with four new weapons
+  (spread shot, chain lightning, repair drones, gravity well; numbers are
+  first guesses); results screen with records and credits roll; hangar
+  launch sequence into hyperspace; ship outlines by side; mechanical
+  engine/impact audio with hangar and flight scores; Prismatic exhaust and
+  a separate crystal wallet (Epic Prismatic at 100 crystals); one run per
+  browser (a new tab takes over); violent crash deaths; half cargo burns
+  on death and looted minerals give half XP; HULL FULL repair pods; glowing
+  pickups; gold bottom-centre level cards; quiet HUD with an XP bar;
+  turrets lead targets and the Lawless gang hunts the top pilot; one gun
+  hit downs a missile; hangar crane title is the default; shop in three
+  tabs, first new ship 500 credits.
+- **Phone fix (13 Dec, #813):** phones start on WebGL2 again (the itch
+  iframe starts at 0x0 and had forced the Canvas fallback, losing 3D rocks
+  and outlines).
+- **Pending owner review (Codex, local only):** hangar shop credits and
+  purchase confirmation (Worker change: deploy Worker before itch);
+  spatial render batching. Codex asks for an owner review of the Canvas
+  fallback rocks.
+- Open: slot-weapon numbers need playtests; BRIEF.md does not yet describe
+  slots, weapon swaps, the results-screen PLAY AGAIN flow or one run per
+  account; physical handset feel and fps still unreported.
+- `CLAUDE_BACKLOG.md` is unchanged since its last entry; the newest state
+  is in `HANDOFF.md` (top entries dated 13 Dec).
+
+## Status as of 8 Dec 2026
 
 - Latest (8 Dec): Hangar is three tabs — SHIPS (FIGHTERS, EVOLUTIONS), STYLE
   (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log).

@@ -24,7 +24,33 @@ progress local-only, no cloud save.
   or BUILD_STATUS.md). The 2 Dec playtest and its fix list live only in chat
   / local notes (see Open items).
 
-## Current status (8 Dec 2026)
+## Update 13 Dec 2026 (final run, supersedes the 8 Dec section where they differ)
+
+- **Correction:** the 8 Dec section says "no December commits". Work did
+  continue, on branch **`claude/friendly-pasteur-lhoowh`** (not on main,
+  not on `codex/densha-domino-sushi`). That branch is now the active
+  Kaiten Express source.
+- **Live build:** `.github/kaiten-express-ref` on main pins `a0a5f5a4`
+  (6 Dec) from that branch. Live therefore has: lower star gate (12 per 10
+  levels), free hearts to level 20, title polish (no Menu button, swaying
+  noren), level 5 guided wrong move, menu-over-result fix, play-tracking
+  hook (`kaiten:analytics` events), boot milestones, and a free recovery
+  hint after 3 restarts of the same level.
+- **On the branch, not live yet (13 Dec):** title-first loading, the
+  owner's improvement brief priority 1 (swipe input buffering during
+  moves, "Stuck?" hint nudge after 40 s idle or 3 refused swipes), and
+  `BRIEF.md` brought up to date with recent decisions. To ship: bump
+  `.github/kaiten-express-ref` to the branch tip.
+- Open (from branch BUILD_STATUS): Playgama-only Daily swipe refusal (Codex
+  to rebuild its Playgama build from the current source; Codex's bridge
+  must handle the new `boot` events); recovery hint off on the Daily
+  (owner to confirm); 3 free undos per level (owner to confirm); noren and
+  train-head redraws briefed to Codex; real-phone fps unknown; itch demo
+  (levels 1 to 20) not built.
+- Source of truth now: the branch's `prototypes/densha-domino/BRIEF.md`
+  and `BUILD_STATUS.md`, read before the files on main.
+
+## Status as of 8 Dec 2026
 
 - Last real work 30 Nov 2026 (#664): level order + counter art live. No
   December commits.

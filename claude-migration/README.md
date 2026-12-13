@@ -10,18 +10,19 @@ account access ends 15 Dec 2026 (subscription).**
 3. Then read the "Source of truth" files listed at the bottom of each
    project file, in the listed order. The repo files are the authority; these
    handover notes are a map to them, not a replacement.
-4. Repo state was verified live on 8 Dec 2026. Where a handover note and a
+4. Repo state was verified live on 8 Dec 2026 and re-verified on 13 Dec
+   2026 (final run by the outgoing Claude). Where a handover note and a
    repo file disagree, trust the repo file — and tell Tian.
 
 ## Index: project files
 
 | File | Project | Repo | State at handover |
 |---|---|---|---|
-| `warfield.md` | Warfield — browser top-down Battlefield-like | `tianz88-bit/game-prototypes`, `prototypes/warfield/` | Built through scope step 3 + full district rollout (protocol v11). Live server OFF; itch build plays offline war with bots. **Not yet human-playtested.** |
-| `prospectors.md` | Prospectors — incremental dice-dig SLG | `tianz88-bit/game-prototypes`, `prototypes/prospectors/` | Backend build 1 done, live on staging. Production not deployed. Frontend briefed (`CLIENT_BRIEF.md`), not built. |
-| `chimera-reels.md` | Chimera Reels — 3D monster battler | `tianz88-bit/game-prototypes`, `prototypes/chimera-reels/` | Built through scope step 11. **Loop judged not interesting enough (8 Dec); loop-v2 brief decision pending Tian.** |
-| `steroids-alpha.md` | Steroids-Alpha — realtime PvP extraction shooter | `tianz88-bit/game-prototypes`, `prototypes/steroids-alpha/` | Live on itch. **Playtest Party Sat 19 Dec 2026, Toa Payoh Public Library.** A4 stand wording check pending. |
-| `kaiten-express.md` | Kaiten Express — cozy sushi-train puzzle | `tianz88-bit/game-prototypes`, `prototypes/densha-domino/` | 110 levels live on Pages; Playgama Sandbox live. Last repo work 30 Nov. Playgama fix list (2 Dec) is not in the repo. |
+| `warfield.md` | Warfield — browser top-down Battlefield-like | `tianz88-bit/game-prototypes`, `prototypes/warfield/` | **13 Dec:** protocol v15, live server switch `on`. Landing menu, tutorial, Team Deathmatch with 3v3 private rooms, online prediction and lag compensation. TDM not yet human-playtested. |
+| `prospectors.md` | Prospectors — incremental dice-dig SLG | `tianz88-bit/game-prototypes`, `prototypes/prospectors/` | Backend build 1 live on staging; **client build 1 built (8 Dec)** and on the hub. Production Worker not deployed. No commits since 8 Dec. |
+| `chimera-reels.md` | Chimera Reels — 3D monster battler | `tianz88-bit/game-prototypes`, `prototypes/chimera-reels/` | **13 Dec:** both variants moved: real-time `chimera-reels` (combat promises, auto-attack) and `chimera-reels-prep` (Spin, Plan, Clash, pass 3). Ask Tian which leads. |
+| `steroids-alpha.md` | Steroids-Alpha — realtime PvP extraction shooter | `tianz88-bit/game-prototypes`, `prototypes/steroids-alpha/` | Live on itch, protocol 38, ~40 PRs since 8 Dec (slot weapons, results screen, launch sequence, phone WebGL fix). **Playtest Party Sat 19 Dec 2026, Toa Payoh Public Library.** A4 stand wording check pending. |
+| `kaiten-express.md` | Kaiten Express — cozy sushi-train puzzle | `tianz88-bit/game-prototypes`, `prototypes/densha-domino/` | **Active source is branch `claude/friendly-pasteur-lhoowh`**; live pin `a0a5f5a4` (6 Dec); 13 Dec input buffering and hint nudge not live yet. Playgama fix list (2 Dec) not in the repo. |
 | `tidal-protocol.md` | Tidal Protocol — Playdate item-finding game | `tianz88-bit/playdate`, `games/tidal-protocol/` | DESIGN.md Draft v0.1 on main. **Prototype 0.1 exists on unmerged branch `ccr-67646686-kpb08b` (8 Nov).** Cheated-hours system still to be designed. |
 | `dice-dig.md` | Dice-dig prototype (Prospectors) | `tianz88-bit/game-prototypes`, `prototypes/dice-dig/` | Scope steps 1–2 of 8. Last commit 14 Oct. Tuning verdict pending; superseded as the implementation by the Prospectors backend. |
 | `punchies.md` | Punchies: top-down mobile boxing (+ Playable, Tuner, Analytics) | `tianz88-bit/game-prototypes`, `prototypes/punchies/` | Production game untouched on main since 15 Oct; in the itch WIP slot. **Relaunch rig + combat lab on unmerged branch (10 Nov).** |
@@ -32,6 +33,9 @@ account access ends 15 Dec 2026 (subscription).**
 | `playdate-games.md` | Bobble Bay, Tairot Readers, Tour de Cina, Wyrmcrank, Stroids Alpha (Playdate) | `tianz88-bit/playdate` (private) | Bobble Bay v1.0 sold on itch. Main idle since 13 Nov. Wyrmcrank 0.5.0 and Stroids Alpha exist only off main. |
 | `godot-games.md` | Neonshard, Eternity Jetty, Gemma Card, Effects Lab, Battleshield | `tianz88-bit/Godot-games` (private), `godot-effects-lab`, `game-prototypes/godot/` | All idle since 1 Nov. |
 | `studies-and-tech.md` | Studies, mp-net / mp-console, shared packages | `tianz88-bit/game-prototypes` | Reference only. |
+| `tidebound.md` | Tidebound: two-board 3x3 turn-based tactics (new 12 Dec) | `tianz88-bit/game-prototypes`, `prototypes/tidebound/` | Combat and party orders built, on the hub. Playtest pending. |
+| `skyline-shift.md` | Skyline Shift: three-lane rooftop courier runner (new 12 Dec) | `tianz88-bit/game-prototypes`, `prototypes/skyline-shift/` | First playable + mobile layout, on the hub. Physical phone check pending. |
+| `neonshard-bts.md` | NEONSHARD: Behind the Scenes, walkable Three.js alley study (new 12 Dec) | `tianz88-bit/game-prototypes`, `studies/neonshard-bts/` | Very active 12–13 Dec (live shows, jukebox, Signal Clash card arcade). ~47 MB media committed in git: ask Tian. |
 | `workflow.md` | How Tian works with Claude and Codex, Agent Comms reconnect, accounts and hosting | n/a | Read this second, after this README. |
 
 All project files live in GitHub — that is why this pack is context only:
@@ -104,15 +108,18 @@ says differently from chat memory:
   values are placeholders. Two backend interpretations need Tian's
   sign-off (tool dice = number of dice thrown; board layers = rows).
 - **Chimera Reels:** the 8 Dec loop verdict ("not interesting enough") and
-  the loop-v2 proposal exist only in chat. The repo still reads as "play
-  the slot-first build". The incoming Claude must ask Tian for the pick.
+  the loop-v2 proposal exist only in chat. Since then (13 Dec) both the
+  real-time build and the prep variant got new passes. The incoming Claude
+  must ask Tian which variant leads.
 - **Steroids-Alpha:** BRIEF.md is stale in several places (three-tab shop,
   bot threat, tutorial v2, Arena, 3D rocks). BUILD_STATUS carries an older
   line ("Live itch remains 201126r0113 from PR605, protocol 35") — verify
   the live version before asserting it. The A4 stand and itch page assets
   are local files, not in the repo.
 - **Kaiten Express:** the Playgama Sandbox URL and the 2 Dec playtest fix
-  list are not in the repo at all. Last repo commit 30 Nov.
+  list are not in the repo at all. (The 8 Dec note "last repo commit 30
+  Nov" was wrong: work continued on branch `claude/friendly-pasteur-lhoowh`
+  through 13 Dec; see `kaiten-express.md`.)
 - **Tidal Protocol:** no code on main (last main commit 13 Nov), but a
   playable prototype 0.1 exists on unmerged playdate branch
   `ccr-67646686-kpb08b` (8 Nov). The cheated-hours system design is the
@@ -140,6 +147,25 @@ says differently from chat memory:
   "816 total HP" figures from an earlier draft; verified figures are
   630/148/48 rolls and ~1,085 total HP.
 
+## Gaps found in the final run (13 Dec 2026)
+
+- **Kaiten Express:** the active branch is not main and not the Codex
+  sushi branch. Live is pinned to 6 Dec; the 13 Dec work needs a pin bump
+  to go live.
+- **Warfield:** server switch is now `on`; the 8 Dec "live server OFF"
+  note is outdated. BRIEF.md still lacks TDM, the private room lobby, the
+  fire button and off-role chip damage.
+- **Steroids-Alpha:** BRIEF.md does not describe slot weapons, the results
+  screen flow or one run per account. Codex has two local passes waiting
+  for owner review (shop credits needs the Worker deployed before itch).
+- **NEONSHARD BTS:** ~47 MB of `.mp3` / `.bin` / `.webp` committed in
+  `studies/neonshard-bts/`, against the repo's art-in-R2 rule. Commits go
+  straight to main without PRs.
+- **No change since 8 Dec:** Operation C, Punchies, Suits of Madness,
+  Firestorm Arena, dig family, dice-dig, Prospectors server, all Playdate
+  and Godot repos (playdate main last 13 Nov, Godot-games 1 Nov, Effects
+  Lab 24 Oct). Their 8 Dec notes still hold.
+
 ## Verification notes
 
 - Verified 8 Dec 2026 by reading each project's BRIEF.md, BUILD_STATUS.md
@@ -159,3 +185,9 @@ says differently from chat memory:
   remote branch's latest commit date and merge state. Live URLs were not
   re-fetched in this pass; itch and Butler targets were read from the
   workflows.
+- Final run, 13 Dec 2026 (outgoing Claude): re-read main of all four game
+  repos and every branch updated since 8 Dec. Added `tidebound.md`,
+  `skyline-shift.md`, `neonshard-bts.md`; added "Update 13 Dec" sections
+  to Warfield, Steroids-Alpha, Kaiten Express, Prospectors and Chimera
+  Reels. Live URLs were not re-fetched; live versions come from the repo
+  (pin files, server switch, HANDOFF notes).

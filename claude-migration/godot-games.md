@@ -1,6 +1,8 @@
 # Godot games (Neonshard, Eternity Jetty, Gemma Card, Effects Lab, Battleshield): handover
 
 Verified live from the repos on 8 Dec 2026. Repo state wins over chat memory.
+Re-checked 13 Dec 2026 (final run): the Godot repos are unchanged since 8 Dec.
+The NEONSHARD studies in game-prototypes moved a lot; see `neonshard-bts.md`.
 
 ## Repos
 

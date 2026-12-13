@@ -1,6 +1,7 @@
 # Dig family (Dig Match, Dig Tap, Digger Legacy): handover
 
 Verified live from the repo on 8 Dec 2026. Repo state wins over chat memory.
+Re-checked 13 Dec 2026 (final run): no repo changes since 8 Dec.
 Dice-dig has its own file (`dice-dig.md`); Prospectors is the current
 direction for dice digging (`prospectors.md`).
 
