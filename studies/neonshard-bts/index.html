@@ -67,8 +67,9 @@ body.photo #camera{background:#6affdf;color:#080d23}
 <div id="shade"></div><header>NEONSHARD<small>Behind the scenes</small></header>
 <footer><kbd>W</kbd> <kbd>S</kbd> Walk　 <kbd>A</kbd> <kbd>D</kbd> Strafe　 Drag to look</footer>
 <div class="pad" id="stick"><span>MOVE</span><i></i></div><div class="pad" id="look"><span>LOOK</span><i></i></div>
-<nav><button id="camera">Photo</button><button id="sound">Sound off</button><button id="news">What’s new</button></nav>
-<dialog><label>What’s new　 /　Stage 09</label><h1>MIDNIGHT SHIFT</h1>
+<nav><button id="camera">Photo</button><button id="sound">Sound off</button><button id="news">Menu ♫</button></nav>
+<dialog><label>Stage 09　 /　After hours</label><h1>MIDNIGHT SHIFT</h1>
+<button id="setlist"><span>♫　PLAYLIST　 /　01　　　　 02:50</span><strong>▶　8:17　夏行き急行</strong>Express to Summer · Gemma, Ginni &amp; D. Seeker</button>
 <p><strong>Meet the nine.</strong> Get close and tap a name to hear her line. Walking past stays quiet.</p>
 <p><strong>Borrow Ginni’s camera.</strong> Find all nine in Photo mode. Freeze the scene, walk around, zoom in or call the new train. The shutter saves a clean PNG.</p>
 <p><strong>Watch the opening.</strong> Nine moving portraits, Japanese voices and an original synth loop.</p>
@@ -84,6 +85,12 @@ body.photo #camera{background:#6affdf;color:#080d23}
     <button id="lens">1×</button>
   </div>
   <button id="snap" aria-label="Save photo"></button>
+</section>
+<div id="panels"></div>
+<section id="liveUI" aria-label="Concert controls">
+  <div id="ticket"><strong>8:17</strong>　EXPRESS TO SUMMER <span id="liveStatus" role="status"></span></div>
+  <div id="liveButtons"><button id="livePlay">Pause</button><button id="skip" aria-label="Next section">Next ›</button><button id="liveExit">Exit</button></div>
+  <div id="timeline"><input id="seek" type="range" min="0" max="169.6" step=".05" value="0" aria-label="Song position"><span id="stamp"></span></div>
 </section>
 <div id="cue"></div><div id="transport"><button id="pause">Pause</button><button id="next">Next →</button><button id="exit">Exit</button></div>
 <div id="caption" hidden><b></b><div id="ja" lang="ja"></div><div id="en"></div></div><div id="progress"></div>

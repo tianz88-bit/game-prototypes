@@ -1,0 +1,34 @@
+#setlist{display:grid;text-align:left;gap:6px;width:100%;padding:15px 16px;margin:12px 0;background:linear-gradient(115deg,#123748,#261938 75%,#54284e);border:1px solid #76eaff77;border-left:4px solid #6affdf;font:12px Arial;color:#d2e7ff}
+#setlist span{font:bold 11px monospace;letter-spacing:.12em;color:#78ffdf}
+#setlist strong{font:bold 19px sans-serif}
+#setlist:hover{border-color:#6affdf}
+#liveUI,#panels,body[data-mode=live] header{display:none}
+body[data-mode=live] #liveUI,body[data-mode=live] #panels{display:block;position:fixed;inset:0;pointer-events:none}
+#liveUI{background:linear-gradient(#08071bba,transparent 17%,transparent 74%,#08071bcc)}
+#liveButtons{position:absolute;right:3%;top:max(10px,env(safe-area-inset-top));display:flex;gap:5px;pointer-events:auto}
+#liveButtons button{padding:7px 12px}
+#ticket{position:absolute;left:3%;top:max(19px,env(safe-area-inset-top));font:bold 12px monospace;color:#87ffe5;letter-spacing:.09em;text-shadow:0 1px 5px black}
+#ticket strong{background:#6effe2;color:#0b1326;padding:4px 8px;text-shadow:none}
+#liveStatus{display:block;margin-top:10px;font-size:11px;color:white}
+#timeline{position:absolute;inset:auto 4% max(6px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:14px;font:bold 12px monospace}
+#seek{min-width:0;flex:1;height:32px;pointer-events:auto;cursor:pointer;accent-color:#70ffdf}
+body[data-mode=live] #caption{left:50%;transform:translateX(-50%);bottom:calc(46px + env(safe-area-inset-bottom));box-sizing:border-box;width:min(620px,94%);max-width:94%;background:linear-gradient(103deg,#08091df5,#13102dea);box-shadow:0 6px 30px #07052166}
+#panels div{position:absolute;box-sizing:border-box;box-shadow:inset 2px 0 var(--ink);color:var(--ink);font:bold 12px monospace;text-shadow:1px 1px 4px black;letter-spacing:.15em;text-transform:uppercase;padding:12vh 0 0 2vw}
+@media(max-aspect-ratio:86/100){
+ #panels div{box-shadow:inset 0 2px var(--ink);padding:10px 0 0 3vw}
+}
+@media(max-width:620px){
+ #ticket{font-size:0;top:16px}
+ #ticket strong{font-size:13px}
+ #liveButtons{top:5px}
+ #liveButtons button{padding:5px 9px}
+ body[data-mode=live] #caption{padding:8px 12px}
+ #en{font-size:13px}
+}
+@media(max-height:540px){
+ #panels div{padding-top:15vh}
+ body[data-mode=live] #caption{padding:5px 10px;bottom:36px;width:max-content}
+ #timeline{bottom:0}
+ #liveButtons button{min-height:31px}
+ #ja{margin:2px 0}
+}

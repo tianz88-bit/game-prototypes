@@ -1,3 +1,4 @@
+import {concert} from './live.js'
 import {Vector3} from 'three'
 import {cast,headings,hero} from './cast.js'
 
@@ -61,7 +62,7 @@ function soundtrack(){
     }
   }
 }
-export function midnight(camera,people,ambience){
+export function midnight(camera,people,ambience,stage){
   const body=document.body,menu=$('dialog'),caption=$('#caption'),sound=soundtrack()
   const order=[0,7,5,3,8,6,2,1,4],duration=4.4
   const forward=new Vector3(),delta=new Vector3(),saved=camera.position.clone()
@@ -119,6 +120,16 @@ export function midnight(camera,people,ambience){
     window.dispatchEvent(new Event('suspend-walk'))
     caption.hidden=true;sound.stop();near=shown=-1;hold=dwell=0
   }
+  const live=concert(stage,()=>{
+    first=false
+    menu.close()
+    mode('live')
+    sound.pause(true)
+    try{localStorage.setItem('neonshard-express','seen')}catch{}
+  },()=>{
+    mode('')
+    sound.pause(false)
+  })
   function display(i){
     const [jp,en,color]=lines[i]
     $('#caption b').textContent=cast[i][0]
@@ -130,7 +141,7 @@ export function midnight(camera,people,ambience){
   function enter(film){
     if(first||film)sound.enable(true)
     first=false
-    try{localStorage.setItem('neonshard-night-camera-2','seen')}catch{}
+    try{localStorage.setItem('neonshard-express','seen')}catch{}
     menu.close()
     mode(film?'film':'')
     if(film){
@@ -171,12 +182,13 @@ export function midnight(camera,people,ambience){
     if(document.hidden&&body.dataset.mode==='film'&&!paused)$('#pause').click()
     else if(document.hidden)sound.stop()
   })
-  try{first=!localStorage.getItem('neonshard-night-camera-2')}catch{}
+  try{first=!localStorage.getItem('neonshard-express')}catch{}
   camera.rotation.set(-.078,0,0,'YXZ')
   if(first)show()
   const tick=(dt,time)=>{
     clock=time
     if(menu.open)return true
+    if(live.active()){live.update(time);return true}
     if(body.dataset.mode==='film'){
       if(paused&&shown>=0)return true
       if(!paused)elapsed+=dt
@@ -224,7 +236,8 @@ export function midnight(camera,people,ambience){
     return false
   }
   tick.afterRender=save
-  tick.frozen=()=>frozen
+  tick.renderLive=live.render
+  tick.frozen=()=>frozen||live.paused()
   tick.raining=()=>rain
   return tick
 }
