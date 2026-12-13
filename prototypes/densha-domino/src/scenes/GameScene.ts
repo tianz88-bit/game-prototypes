@@ -385,6 +385,10 @@ export class GameScene extends Phaser.Scene {
         hintShown: () => !!this.hint,
         recovery: () => ({ restarts: this.restartsInRow, offered: this.recoveryOffered(), tag: !!(this.hintBtn.container.getByName('hint-free') as Phaser.GameObjects.Container | null)?.visible, adBadge: !!(this.hintBtn.container.getByName('ad-badge') as Phaser.GameObjects.Container | null)?.visible, dialog: this.dialogOpen }),
         tapHint: () => this.requestHint(),
+        nudge: () => ({ nudged: this.nudged, refused: this.refusedSwipes, idleMs: Math.round(this.time.now - this.idleSince), tag: !!(this.hintBtn.container.getByName('hint-nudge') as Phaser.GameObjects.Container | null)?.visible }),
+        tune: () => tune,
+        animating: () => this.phase === 'animating',
+        buffered: () => !!this.buffered,
         slow: (s: number) => (this.testSlow = s),
         levels: () => LEVELS.length,
         layout: () => ({ w: WIDTH, h: HEIGHT }),
@@ -494,7 +498,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Reports a play event for the current level (see analytics.ts). */
-  private report(name: AnalyticsName, extra: { stars?: number; reason?: 'restart' | 'leave' | 'close'; free?: boolean; restarts?: number } = {}): void {
+  private report(name: AnalyticsName, extra: { stars?: number; reason?: 'restart' | 'leave' | 'close' | 'idle' | 'blocked'; free?: boolean; restarts?: number } = {}): void {
     const daily = this.levelIndex === DAILY;
     track({ name, level: daily ? 'daily' : this.levelIndex + 1, levelName: this.level.name, par: this.par, taps: this.taps,
       ms: Date.now() - this.levelStartedAt, longestChain: this.longestChain, ...extra });
@@ -524,6 +528,11 @@ export class GameScene extends Phaser.Scene {
     if (this.attemptLive && !this.freeRestart) this.endAttempt(true);
     else this.endAttempt(false);
     this.freeRestart = false;
+    this.buffered = null;
+    this.idleSince = this.time.now;
+    this.refusedSwipes = 0;
+    this.nudged = false;
+    this.setHintNudge(false);
     if (index !== this.levelIndex) this.trapLevel = -1;
     this.history = [];
     this.freeUndos = tune.rules.freeUndos;
@@ -756,6 +765,47 @@ export class GameScene extends Phaser.Scene {
     this.placeAssist();
   }
 
+  /**
+   * Contextual hint nudge (owner, 13 December 2026): when a player seems stuck, the Hint button pulses with a
+   * "Stuck?" tag. Stuck means no move for rules.nudgeIdleSeconds, or rules.nudgeRefusedSwipes refused swipes
+   * ("Stuck!", "No room!", "Along the track") in one attempt. Once per attempt, never on tutorial levels, never
+   * while the free recovery hint is offered. It only points at Hint; nothing opens or blocks.
+   */
+  private idleSince = 0;
+  private refusedSwipes = 0;
+  private nudged = false;
+  private countRefused(): void {
+    if (this.phase !== 'play') return;
+    this.refusedSwipes++;
+    if (tune.rules.nudgeRefusedSwipes > 0 && this.refusedSwipes >= tune.rules.nudgeRefusedSwipes) this.nudgeHint('blocked');
+  }
+  private checkIdleNudge(): void {
+    const s = tune.rules.nudgeIdleSeconds;
+    if (s > 0 && this.time.now - this.idleSince >= s * 1000) this.nudgeHint('idle');
+  }
+  private nudgeHint(reason: 'idle' | 'blocked'): void {
+    if (this.nudged || this.phase !== 'play' || this.dialogOpen || this.titleOpen || COACH[this.levelIndex] || this.recoveryOffered() || this.hint) return;
+    this.nudged = true;
+    this.report('hint_nudge', { reason });
+    this.setHintNudge(true);
+  }
+  private setHintNudge(on: boolean): void {
+    const c = this.hintBtn?.container;
+    if (!c) return;
+    let tag = c.getByName('hint-nudge') as Phaser.GameObjects.Container | null;
+    if (!tag && !on) return;
+    if (!tag) {
+      tag = this.add.container(0, -27).setName('hint-nudge');
+      tag.add([this.add.graphics().fillStyle(0xfff9ee, 1).fillRoundedRect(-30, -10, 60, 20, 10).lineStyle(2, 0x387d68, 1).strokeRoundedRect(-30, -10, 60, 20, 10),
+        this.hudText(0, 0, 12, '#2f6b57').setText('Stuck?')]);
+      c.add(tag);
+    }
+    this.tweens.killTweensOf(tag);
+    tag.setVisible(on).setScale(1);
+    if (on && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      this.tweens.add({ targets: tag, scale: 1.15, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+  }
+
   /** "Free" tag on the Hint button while the recovery hint is offered, with a gentle pulse (never blocks input). */
   private setHintFree(on: boolean): void {
     const c = this.hintBtn.container;
@@ -858,6 +908,27 @@ export class GameScene extends Phaser.Scene {
   // ----------------------------------------------------------------- intents
 
   /** The train under a point, or -1. */
+  /**
+   * Input buffering (owner, 13 December 2026): a swipe made while trains are still moving is kept (the latest one)
+   * and played when the move ends, if that is within feel.inputBufferMs and the swiped train did not move meanwhile.
+   * The train is picked from where trains were drawn before the move, since that is what the player saw.
+   */
+  private buffered: { intent: Intent; train: number; pos: number; at: number } | null = null;
+  private bufferSwipe(intent: Intent & { type: 'swipe' }): void {
+    const c = Math.floor((intent.x - this.ox) / this.cs), r = Math.floor((intent.y - this.oy) / this.cs);
+    if (c < 0 || r < 0 || c >= this.level.cols || r >= this.level.rows) return;
+    const train = trainAt(this.level, this.visualState, c, r);
+    if (train < 0) return;
+    this.buffered = { intent, train, pos: this.visualState[train], at: this.time.now };
+  }
+  private flushBuffered(): void {
+    const b = this.buffered;
+    this.buffered = null;
+    if (!b || this.phase !== 'play' || this.dialogOpen || this.titleOpen || this.restarting) return;
+    if (this.time.now - b.at > tune.feel.inputBufferMs || this.state[b.train] !== b.pos) return;
+    this.onIntent(b.intent);
+  }
+
   private locate(x: number, y: number): number {
     const c = Math.floor((x - this.ox) / this.cs);
     const r = Math.floor((y - this.oy) / this.cs);
@@ -900,6 +971,7 @@ export class GameScene extends Phaser.Scene {
     if (intent.type === 'press') return this.phase === 'play' ? this.liftTrain(this.locate(intent.x, intent.y)) : undefined;
     if (intent.type === 'dragEnd') { this.dropLift(); return this.clearPreview(); }
     if (intent.type === 'drag') return this.phase === 'play' ? this.updatePreview(intent) : this.clearPreview();
+    if (this.phase === 'animating' && intent.type === 'swipe') return this.bufferSwipe(intent);
     if (this.phase !== 'play') return;
     this.finishIntro();
     if (intent.type === 'tap') {
@@ -987,6 +1059,8 @@ export class GameScene extends Phaser.Scene {
     const before=this.state.slice();this.visualState=before.slice();
     const res = applyTap(this.level, this.state, { train, dir }, this.rules);
     this.taps++;
+    this.idleSince = this.time.now;
+    this.setHintNudge(false);
     trackBoot('first_move', this.levelIndex === DAILY ? 'daily' : this.levelIndex + 1);
     this.state = res.state;
     this.phase = 'animating';
@@ -1195,6 +1269,7 @@ export class GameScene extends Phaser.Scene {
 
   private requestHint(): void {
     if (this.phase !== 'play' || this.dialogOpen) return;
+    this.setHintNudge(false);
     const free = this.recoveryOffered();
     const show = () => { const m = solve(this.level, this.state, 400000, this.rules).moves[0]; if (m) { this.report('hint', free ? { free } : {}); this.clearHint(); this.drawHint(m); } };
     if (this.save.pass || free) show(); else this.mockRewardedAd(show);
@@ -1202,6 +1277,7 @@ export class GameScene extends Phaser.Scene {
 
   /** A short cue instead of a restart, for a swipe across the track or a tap on a train that cannot move. */
   private stuckCue(train: number, text: string): void {
+    this.countRefused();
     const v = this.views.get(train);
     if (!v) return;
     this.bonk(v);
@@ -1214,6 +1290,7 @@ export class GameScene extends Phaser.Scene {
 
   private noRoom(train: number, dir: Dir): void {
     this.noRoomCount++;
+    this.countRefused();
     this.pending = null;
     this.arrows.clear();
     const v = this.views.get(train);
@@ -1722,6 +1799,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.phase = 'play';
     this.updateCoach();
+    this.flushBuffered();
   }
 
   // ------------------------------------------------------------ tutorial
@@ -2264,6 +2342,9 @@ export class GameScene extends Phaser.Scene {
 
   update(_time:number,delta:number): void {
     if (!this.boardReady) return;
+    // Idle time only counts while the board is in play (not on the title, a dialog, the menu or a result).
+    if (this.phase !== 'play' || this.dialogOpen || this.titleOpen) this.idleSince += delta;
+    else if (!this.nudged) this.checkIdleNudge();
     this.coach.setVisible(this.coach.text.length>0);
     this.refreshHearts();
     const assist = this.phase === 'play' && !this.titleOpen && !this.dialogOpen && !COACH[this.levelIndex];

@@ -7,7 +7,9 @@ Decisions on the brief (owner, 13 December 2026):
 - Tutorial: stays at 6 guided levels for now (swipe, honk, head facing, open a gap, back it up, two chains). Each teaches a rule the pack needs, and the measured drop-off is at launch and around levels 14 and 15, not in the tutorial. Revisit with the per-level funnel once Playgama analytics are live; lessons would move to first-time hints rather than being cut.
 - Restart: unchanged (confirmation, a heart from level 21). The brief's "instant restarts" is not taken up.
 - New mechanics: one at a time. Prototype one (track switches or frozen trains), test it, then decide on the others (traffic lights, teleport tunnels, colour exits). Each needs its own levels and solver support.
-- Contextual hints when players struggle, input buffering, bigger board with less empty space, and level difficulty around levels 14 and 15 are the next polish candidates (priority 1). Not started.
+- Input buffering (built 13 December): a swipe made while trains are still moving is kept (latest only) and played when the move ends, if within feel.inputBufferMs (1000) and the swiped train did not move meanwhile.
+- Contextual hints (built 13 December): after rules.nudgeIdleSeconds (40) without a move, or rules.nudgeRefusedSwipes (3) refused swipes ("Stuck!", "No room!", "Along the track") in one attempt, the Hint button pulses with a "Stuck?" tag. Once per attempt; not on tutorial levels or while the free recovery hint is offered. Hint itself is unchanged (rewarded, or free for the Pass and after 3 restarts).
+- Bigger board with less empty space, and level difficulty around levels 14 and 15, are the next polish candidates (priority 1). Not started.
 - Customer personalities and special objectives, collectible stamps, weekly challenges and achievements: later priorities, not started.
 
 Built since 2 December 2026:

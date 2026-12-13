@@ -4,7 +4,7 @@
  * buffered events from window.__kaitenAnalytics for anything fired before it attached, and forwards them.
  * On the Pages build nothing listens, so nothing leaves the browser.
  */
-export type AnalyticsName = 'level_start' | 'level_win' | 'level_fail' | 'level_quit' | 'hint' | 'undo' | 'recovery_offer';
+export type AnalyticsName = 'level_start' | 'level_win' | 'level_fail' | 'level_quit' | 'hint' | 'undo' | 'recovery_offer' | 'hint_nudge';
 
 export interface AnalyticsEvent {
   name: AnalyticsName;
@@ -18,8 +18,9 @@ export interface AnalyticsEvent {
   ms: number;
   stars?: number;
   longestChain?: number;
-  /** For level_quit: 'restart', 'leave' (another level, the menu or the daily) or 'close' (page hidden or closed). */
-  reason?: 'restart' | 'leave' | 'close';
+  /** For level_quit: 'restart', 'leave' (another level, the menu or the daily) or 'close' (page hidden or closed).
+   * For hint_nudge: 'idle' (no move for a while) or 'blocked' (several refused swipes). */
+  reason?: 'restart' | 'leave' | 'close' | 'idle' | 'blocked';
   /** For hint: true when it was the free recovery hint (no ad). */
   free?: boolean;
   /** For recovery_offer: restarts of this level in a row so far. */
