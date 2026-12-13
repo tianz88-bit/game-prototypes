@@ -17,7 +17,7 @@ const arenaRoom = (match: string): string => `arena-${match}`;
 import { Room, acceptBinary } from './room';
 import { ArenaLobby } from './arenaLobby';
 import type { ArenaSeat } from './arenaLobby';
-import { accountFor, balanceOf, buyUnlock, createAccount, creditExtraction, ownedUnlocks, recoverAccount } from './bank';
+import { accountFor, balanceOf, crystalsOf, buyUnlock, createAccount, creditExtraction, ownedUnlocks, recoverAccount } from './bank';
 import { claimMarker, effectiveOwned, unclaimedLegacy, unlockById, unlockPrice } from '../../sim/unlocks';
 import { TUNE } from '../../sim/tune';
 import type { D1Like } from './bank';
@@ -77,22 +77,23 @@ async function accountRoute(request: Request, env: Env, path: string): Promise<R
     if (path === '/account' && request.method === 'GET') {
       const secret = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
       const account = await accountFor(db, secret);
-      return account ? json({ balance: await balanceOf(db, account), unlocks: await ownedUnlocks(db, account) }) : json({ error: 'unknown account' }, 401);
+      return account ? json({ balance: await balanceOf(db, account), crystals: await crystalsOf(db,account), unlocks: await ownedUnlocks(db, account) }) : json({ error: 'unknown account' }, 401);
     }
     if (path === '/account/buy' && request.method === 'POST') {
       const secret = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
-      const body = (await readBounded(request, 1024)) as { unlock?: unknown; expectedPrice?: unknown };
+      const body = (await readBounded(request, 1024)) as { unlock?: unknown; expectedPrice?: unknown; currency?: unknown };
       const u = unlockById(body?.unlock);
       // Price from the server's catalogue. Palettes converted from tints count as owned; a gold or ice
       // tint may be exchanged for any one palette free.
       const r = await buyUnlock(db, secret, u?.id, (owned) => {
         if (!u) return null;
         if (effectiveOwned(owned).has(u.id)) return 'owned';
+        if (u.crystalPrice !== undefined) return {price:u.crystalPrice,currency:'crystals'};
         const legacy = u.slot === 'palette' ? unclaimedLegacy(owned) : null;
         if (legacy) return { price: 0, grant: claimMarker(legacy) };
         const price = unlockPrice(u, TUNE, owned);
         return price === null ? null : { price };
-      }, body.expectedPrice);
+      }, body.expectedPrice, body.currency);
       return json(r, r.ok ? 200 : r.error === 'unknown account' ? 401 : 409);
     }
     if (path === '/account/recover' && request.method === 'POST') {

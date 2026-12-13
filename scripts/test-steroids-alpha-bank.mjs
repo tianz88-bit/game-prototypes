@@ -51,6 +51,28 @@ function d1() {
   };
 }
 
+// Separate currency, including stale 800 CR builds and retries.
+{
+  const db=d1(), a=await B.createAccount(db), id=await B.accountFor(db,a.secret);
+  const item=B.unlockById('flame.prismatic');
+  assert.equal(item.crystalPrice,100);
+  const quote=()=>({price:item.crystalPrice,currency:'crystals'});
+  const buy=(price,currency)=>B.buyUnlock(db,a.secret,item.id,quote,price,currency);
+  await B.creditExtraction(db,a.secret,1100,'premium-test');
+  assert.equal(await B.crystalsOf(db,id),0);
+  assert.equal((await buy(100,'crystals')).error,'not enough crystals');
+  db.raw.prepare("INSERT INTO crystal_ledger VALUES ('grant-test',?,'grant',125,1)").run(id);
+  for(const args of [[800],[100],[100,'credits'],[99,'crystals'],[undefined,'crystals']]){
+    assert.equal((await buy(...args)).error,'price changed');
+  }
+  assert.equal((await buy(100,'crystals')).crystals,25);
+  assert.equal((await buy(100,'crystals')).error,'owned');
+  assert.equal(await B.crystalsOf(db,id),25);
+  assert.equal(await B.balanceOf(db,id),1100);
+  const moved=await B.recoverAccount(db,a.recovery);
+  assert.equal(await B.crystalsOf(db,await B.accountFor(db,moved.secret)),25);
+}
+
 // Codes and secrets.
 {
   const code = B.newRecoveryCode();
@@ -192,7 +214,7 @@ function d1() {
   assert.equal((await B.buyUnlock(db, B.newSecret(), 'palette.2', quoteFor('palette.2'))).error, 'unknown account');
   assert.equal((await B.buyUnlock(db, a.secret, 'free.everything', quoteFor('free.everything'))).error, 'not for sale');
   // Every item for sale is priced; nothing sold is a stat.
-  for (const u of B.UNLOCKS) if (!u.free && !u.legacy && !u.premium) assert(B.unlockPrice(u, tune) > 0, `${u.id} priced`);
+  for (const u of B.UNLOCKS) if (!u.free && !u.legacy && !u.crystalPrice) assert(B.unlockPrice(u, tune) > 0, `${u.id} priced`);
   assert(B.UNLOCKS.every((u) => ['ship', 'palette', 'tint', 'flame', 'shield', 'killfx', 'badge', 'tag', 'evolution', 'qol'].includes(u.slot)), 'cosmetic, ship-choice, evolution-loadout and QoL slots only');
 
   // Legacy tints: crimson owners own the crimson palette; a gold owner claims any one palette free, once.

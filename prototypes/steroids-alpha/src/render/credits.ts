@@ -21,14 +21,15 @@ export function creditMark(g:Phaser.GameObjects.Graphics,x:number,y:number,size:
 }
 
 /** Balance and transient receipt share the same corner across menu and store. */
-export function wallet(scene:Phaser.Scene,right:number,top:number,balance:number|null,large=false) {
-  const w=large?184:140,h=large?58:40,x=right-w;
+export function wallet(scene:Phaser.Scene,right:number,top:number,balance:number|null,large=false,premium=false) {
+  const w=premium?106:large?184:140,h=large?58:40,x=right-w;
   const g=scene.add.graphics();
   metalPanel(g,x,top,w,h,'recess');
-  g.fillStyle(0x44ffdf,.10).fillRect(x+5,top+5,w-10,h-10);
-  g.fillStyle(0x67eed6).fillRect(x+9,top+h-3,w-18,2);
-  creditMark(g,x+h*.54,top+h*.5,h*.74);
-  const label=text(scene,right-12,top+(large?6:3),'CREDITS',large?12:9,'#92e9db').setOrigin(1,0).setLetterSpacing(1);
+  g.fillStyle(premium?0xc16bff:0x44ffdf,.10).fillRect(x+5,top+5,w-10,h-10);
+  g.fillStyle(premium?0xe3aaff:0x67eed6).fillRect(x+9,top+h-3,w-18,2);
+  if(premium)crystalMark(scene,x+h*.50,top+h*.5,30);
+  else creditMark(g,x+h*.54,top+h*.5,h*.74);
+  const label=text(scene,right-12,top+(large?6:3),premium?'CRYSTALS':'CREDITS',large?12:9,premium?'#efbcff':'#92e9db').setOrigin(1,0).setLetterSpacing(1);
   const amount=text(scene,right-12,top+(large?19:13),'',large?30:21,'#effffb').setOrigin(1,0);
   const update=(value:number|null)=>{
     amount.setText(value===null?'—':cr(value));
@@ -39,21 +40,55 @@ export function wallet(scene:Phaser.Scene,right:number,top:number,balance:number
 }
 
 /** Shared action rail on all hangar cards, including both cruisers. */
-export function shopAction(scene:Phaser.Scene,x:number,y:number,w:number,h:number,label:string,price:number|null,active:boolean,short=false) {
+export function shopAction(scene:Phaser.Scene,x:number,y:number,w:number,h:number,label:string,price:number|null,active:boolean,short=false,premium=false) {
   const g=scene.add.graphics(), left=x-w/2,top=y-h/2;
   const buy=price!==null, highlight=buy&&!short;
-  const edge=short?0xe69169:buy?0x79f3d9:active?0x7ebedb:0x98aebb;
-  g.fillStyle(highlight?0x135149:short?0x352524:active?0x142839:0x293644).fillRoundedRect(left,top,w,h,4);
+  const edge=premium?0xd7a1ff:short?0xe69169:buy?0x79f3d9:active?0x7ebedb:0x98aebb;
+  g.fillStyle(premium?0x402362:highlight?0x135149:short?0x352524:active?0x142839:0x293644).fillRoundedRect(left,top,w,h,4);
   g.lineStyle(1.1,edge,active?.6:1).strokeRoundedRect(left,top,w,h,4);
   g.fillStyle(edge,.45).fillRect(left+5,top+2,w-10,1);
   const size=Math.min(16,Math.max(10,h*.5));
-  const t=text(scene,x,y,label,size,highlight?'#cefff4':short?'#ffd2b8':'#dbeaf4').setOrigin(.5);
+  const t=text(scene,x,y,label,size,premium?'#f4dfff':highlight?'#cefff4':short?'#ffd2b8':'#dbeaf4').setOrigin(.5);
   if(buy && price>0){
     const mark=Math.min(22,h*.83),v=text(scene,0,y,cr(price),size,'#ffffff').setOrigin(0,.5);
     const space=Math.min(w-12,t.width+v.width+mark+19);
     const start=x+space/2-v.width;
     v.setX(start);
-    creditMark(g,start-mark/2-4,y,mark);
+    if(premium) crystalMark(scene,start-mark/2-4,y,mark);
+    else creditMark(g,start-mark/2-4,y,mark);
     t.setOrigin(0,.5).setX(x-space/2).setScale(Math.min(1,Math.max(1,space-v.width-mark-9)/t.width),1);
   } else t.setScale(Math.min(1,(w-10)/Math.max(1,t.width)),1);
+}
+
+/** A faceted violet shard with a white star cut, distinct from the teal credit hexagon. */
+export function crystalMark(scene:Phaser.Scene,x:number,y:number,size:number){
+  const key='premium-crystal';
+  if(!scene.textures.exists(key)){
+    scene.textures.generate(key,{
+      pixelWidth:1,pixelHeight:1,
+      palette:{'0':'#190f35','1':'#6332bc','2':'#9752ff','3':'#e780ff',
+               '4':'#ffbcfa','5':'#ffffff','6':'#78eaff','7':'#4144ac',
+               '8':'#b79fff','9':'#ffeaff',A:'#db6bfa',B:'#ddc2ff',
+               C:'#9ebeff',D:'#6e5bd1',E:'#b47aff',F:'#682388'},
+      data:[
+        '.......00.......',
+        '......0550......',
+        '.....054430.....',
+        '....05434330....',
+        '...0543353320...',
+        '..054335553220..',
+        '.05433555552210.',
+        '.06333355522110.',
+        '.06632335221170.',
+        '..062223221170..',
+        '...0622321170...',
+        '....06232170....',
+        '.....062170.....',
+        '......0610......',
+        '.......00.......',
+        '................'
+      ]
+    });
+  }
+  return scene.add.image(x,y,key).setDisplaySize(size,size);
 }
