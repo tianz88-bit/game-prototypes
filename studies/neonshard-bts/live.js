@@ -10,10 +10,27 @@ const $=s=>document.querySelector(s)
 const leads={G:0,I:8,S:3}, colors={G:'#ffabe9',I:'#ffc770',S:'#6de6ff'}
 const names=k=>cast[leads[k]][0]
 const stops=[0,19.62,37.08,44.08,71.12,85.88,103.65,117.65,147.12,161.36]
-const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const preference=matchMedia('(prefers-reduced-motion: reduce)')
 const beat=.4379
-const replyAt={37.08:37.84,38.6:39.83,63.6:65.14}
+import {makeScore} from './phrasing.js'
 export function concert({scene,people,renderer,soft,ambience},enter,exit){
+  const motion=$('#motion')
+  let gentle=preference.matches
+  try{
+    const saved=localStorage.getItem('expressMotion')
+    if(saved)gentle=saved==='gentle'
+  }catch{}
+  function showMotion(){
+    motion.textContent=gentle?'Motion · Soft':'Motion · Full'
+    motion.setAttribute('aria-pressed',String(!gentle))
+  }
+  motion.onclick=()=>{
+    gentle=!gentle
+    showMotion()
+    try{localStorage.setItem('expressMotion',gentle?'gentle':'full')}catch{}
+  }
+  showMotion()
+  let vocal=makeScore()
   const doubles=duet(scene,people)
   const song=new Audio(), play=$('#livePlay'), seek=$('#seek'), status=$('#liveStatus')
   const cams=Array.from({length:3},()=>new T.PerspectiveCamera(42,1,.035,80))
@@ -69,7 +86,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     play.textContent='Pause'
     // 50 Hz pairs of bass and vocal-band energy measured from the master.
     if(!levels)fetch(envelope).then(r=>{if(r.ok)return r.arrayBuffer()})
-      .then(data=>{if(data)levels=new Uint8Array(data)}).catch(()=>{})
+      .then(data=>{if(data){levels=new Uint8Array(data);vocal=makeScore(levels)}}).catch(()=>{})
     song.currentTime=0
     seek.value=0
     idx=lastT=-1
@@ -82,7 +99,6 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     song.pause()
     for(const actor of Object.values(doubles))actor.pose(false,0,0,0)
     for(const [light,v] of lights)light.intensity=v
-    for(const id of Object.values(leads))people[id].userData.sing(0,0)
     $('#panels').replaceChildren()
     exit()
   }
@@ -108,7 +124,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     const t=song.currentTime
     let n=lyrics.length-1
     while(n>0&&lyrics[n][0]>t)n--
-    const [at,shot,jp,en]=lyrics[n]
+    const [,shot,jp,en]=lyrics[n]
     if(idx!==n||Math.abs(t-lastT)>1){
       idx=n
       let first=n
@@ -135,16 +151,15 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     seek.value=t
     $('#stamp').textContent=stamp(t)+' / '+stamp(Math.round(song.duration||169.6))
     const j=Math.floor(t*50)*2
-    const pulse=reduced.matches?0:levels?Math.max(levels[j]||0,(levels[j-6]||0)*.7)/255:Math.exp(-6*((t+.03)%beat)/beat)
-    const voice=(levels?.[j+1]??170)/255
-    const sway=reduced.matches?0:Math.sin((t-2.16)*Math.PI/beat)
+    const pulse=gentle?0:levels?Math.max(levels[j]||0,(levels[j-6]||0)*.7)/255:Math.exp(-6*((t+.03)%beat)/beat)
+    const sway=gentle?0:Math.sin((t-2.16)*Math.PI/beat)
     for(const [light,v] of lights)light.intensity=v*(.84+.85*pulse)
-    for(const [k,id] of Object.entries(leads)){
+    for(const k of Object.keys(leads)){
       const {group,wash,beams,bars}=rigs[k]
       const on=shot.includes(k)
       group.visible=on
       bars.forEach((bar,i)=>{
-        const v=reduced.matches ? .55:Math.max(0,1-Math.abs(i%7-6*pulse)*.31)
+        const v=gentle ? .55:Math.max(0,1-Math.abs(i%7-6*pulse)*.31)
         bar.material.opacity=.18+.81*v
         bar.scale.x=.38+v
       })
@@ -153,12 +168,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         b.rotation.z=(i?1:-1)*(.29+.14*sway)
         b.material.opacity=.44+.52*pulse
       })
-      const response=at in replyAt
-      const singing=on&&jp&&(!response||k===shot[Number(t>=replyAt[at])])
-      const mouth=singing?Math.min(1,voice*1.9)*(.61+.29*Math.sin(t*26)+.1*Math.sin(t*39)):0
-      const motion=on?sway*(k==='I'?-.84:1):0
-      if(doubles[k])doubles[k].pose(true,group.rotation.y,mouth,motion)
-      else people[id].userData.sing(mouth,motion)
+      const [open,round]=vocal(n,t,k)
+      doubles[k].pose(true,group.rotation.y,t,n,open,round,shot.length===3,gentle)
     }
   }
   function render(){
@@ -179,22 +190,21 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       const panel=panels[i]
       if(panel)Object.assign(panel.style,{left:x+'px',top:top+'px',width:w+'px',height:h+'px'})
       cam.aspect=w/h
-      const phase=reduced.matches?0:Math.sin((t-start)*.47+i*2-.95)
+      const phase=gentle?0:Math.sin((t-start)*.47+i*2-.95)
       if(key==='T'){
         cam.fov=38
         cam.position.set(phase*1.7,3.58,2.4)
         cam.lookAt(0,6.36,-4)
       }else{
         const id=leads[key],p=people[id].position
-        const [,,,height,ex,ey]=cast[id],tex=people[id].children[0].material.map.image
         const angle=headings[id]+hero[id]*Math.PI/4+.21*phase
         const dx=Math.sin(angle),dz=Math.cos(angle)
-        const scale=height/(tex.height-88)
-        const center=doubles[key]?.center??(ex-tex.width/2)*scale
+
+        const center=doubles[key].center
         const frame=Math.max(stacked ? .66:count>1?1.11:1.15,.56/cam.aspect)*(1-.13*phase)
-        const y=doubles[key]?.y??(p.y+height-ey*scale)
+        const y=doubles[key].y
         const drift=phase*Math.min(.12,frame*cam.aspect*.1)
-        const offset=center+drift
+        const offset=center+drift*.72
         const dist=1.42+.15*phase
         cam.fov=360/Math.PI*Math.atan(frame/(2*dist))
         cam.position.set(p.x+dx*dist,y+.05*phase,p.z+dz*dist)

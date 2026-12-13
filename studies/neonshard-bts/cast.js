@@ -30,12 +30,11 @@ const eyes = [
 
 // Each WebP contains one whole body plus a 160x80 registered blink inset.
 // Keep the rest of the art completely stable when the eyelids close.
-function faceMaterial(map,x,y,blink,regions,mouth){
+function faceMaterial(map,x,y,blink,regions){
   const material=new T.MeshBasicMaterial({map,transparent:true,alphaTest:.075,
     color:0xfff6ff,depthWrite:false})
   material.onBeforeCompile=shader=>{
     shader.uniforms.closed=blink
-    shader.uniforms.phrase=mouth
     shader.uniforms.eyeXY={value:new T.Vector2(x,y+88)}
     shader.uniforms.sheet={value:new T.Vector2(map.image.width,map.image.height)}
     const [a,b=a]=regions
@@ -45,7 +44,6 @@ function faceMaterial(map,x,y,blink,regions,mouth){
     shader.uniforms.alignB={value:new T.Vector3(...b.slice(4))}
     shader.fragmentShader=`
       uniform float closed;
-      uniform vec4 phrase;
       uniform vec2 eyeXY;
       uniform vec2 sheet;
       uniform vec4 areaA,areaB;
@@ -66,15 +64,6 @@ function faceMaterial(map,x,y,blink,regions,mouth){
         vec2 inset=(p+vec2(4.)+(a>b?alignA.yz:alignB.yz))/sheet;
         vec4 lids=textureGrad(map,vec2(inset.x,1.-inset.y),dFdx(vMapUv),dFdy(vMapUv));
         cel.rgb=mix(cel.rgb,lids.rgb,max(a,b)*lids.a);
-      }
-      // Seeker’s mouth is registered relative to her eye anchor.
-      if(phrase.w>0.){
-        vec2 q=local-phrase.xy;
-        q.y-=q.x*phrase.z;
-        float r=phrase.w;
-        float lip=length(vec2(q.x/(7.+r*1.4),(q.y-3.*r)/(.85+5.*r)));
-        vec3 shade=mix(vec3(.116,.018,.048),vec3(.68,.21,.25),smoothstep(3.,6.,q.y));
-        cel.rgb=mix(cel.rgb,shade,1.-smoothstep(.73,1.15,lip));
       }
       diffuseColor*=cel;
     `)
@@ -147,8 +136,7 @@ export function idleSprite(i,map,atlas){
   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
   geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
   const closed={value:0}
-  const mouth={value:new T.Vector4(-9,41,-.24,0)}
-  const actor=new T.SkinnedMesh(geo,faceMaterial(map,ex,ey,closed,eyes[i],mouth))
+  const actor=new T.SkinnedMesh(geo,faceMaterial(map,ex,ey,closed,eyes[i]))
   const root=new T.Bone(), chest=new T.Bone()
   actor.add(root);root.add(chest)
   actor.bind(new T.Skeleton([root,chest]))
@@ -197,21 +185,16 @@ export function idleSprite(i,map,atlas){
   group.position.set(x,i===0?.15:.003,z)
   const phase=i*2.4
   let next=.85+(i*1.39)%3.8, cycle=0
-  let rhythm=0
-  group.userData.sing=(open,sway)=>{
-    rhythm=sway
-    mouth.value.w=open
-  }
   group.userData.tick=(t,camera)=>{
     const yaw=Math.atan2(camera.position.x-group.position.x,camera.position.z-group.position.z)
     const live=document.body.dataset.mode==='live'&&i===3
     actor.rotation.y=live?headings[i]+hero[i]*slice:yaw
     view(live?hero[i]:sector(yaw-headings[i],last))
-    chest.position.x=.016*rhythm
+
     detail(last,camera.position.distanceToSquared(group.position)<24)
     const f=t*2*Math.PI/period+phase
     const inhale=.5-.5*Math.cos(f+.18*Math.sin(f))
-    chest.position.y=(i===7?.012:.009)*inhale+.009*Math.abs(rhythm)
+    chest.position.y=(i===7?.012:.009)*inhale
     if(i===4)group.position.y=.68+.055*Math.sin(f-.65)
     const age=t-next
     closed.value=age>=0&&age<.122?1:0 // clean cel change, no double lashes

@@ -32,3 +32,7 @@ body[data-mode=live] #caption{left:50%;transform:translateX(-50%);bottom:calc(46
  #liveButtons button{min-height:31px}
  #ja{margin:2px 0}
 }
+
+#liveButtons #motion{color:#82ffe1;font-size:12px}
+@media(max-width:680px){#ticket{font-size:0}#ticket strong{font-size:12px}}
+@media(max-width:370px){#liveButtons button{padding:4px 5px;font-size:12px}#ticket strong{display:none}}
