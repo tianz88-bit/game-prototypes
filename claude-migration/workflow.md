@@ -11,9 +11,11 @@ repo is public).
   `CLAUDE.md` / `AGENTS.md`.
 - **Codex** runs on Tian's Windows PC: art prep, rendering, releases,
   anything that needs the local machine, local SDKs (Playdate), hardware,
-  or credentials (Cloudflare, itch/Butler). Several games are Codex-led
-  on `codex/*` branches (Kaiten Express sushi edition, Steroids-Alpha
-  render lane, Godot tasks).
+  or credentials (Cloudflare, itch/Butler). Codex works on `codex/*`
+  branches (Steroids-Alpha render and shop lane, Warfield art kits, Godot
+  tasks). Kaiten Express is now developed by Claude on
+  `claude/friendly-pasteur-lhoowh`, with Codex on art and the Playgama
+  build.
 - Steroids-Alpha has a formal lane split (`COLLAB.md`, `HANDOFF.md`,
   `CLAUDE_BACKLOG.md`); see `steroids-alpha.md`.
 

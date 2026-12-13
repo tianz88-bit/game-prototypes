@@ -24,7 +24,28 @@ slot-first build".
 - Live: https://tianz88-bit.github.io/game-prototypes/prototypes/chimera-reels/
   (verified 200) and the `-prep` variant at the same prefix.
 
-## Current status (8 Dec 2026)
+## Update 13 Dec 2026 (final run, supersedes the 8 Dec section where they differ)
+
+Both variants moved on 13 Dec, so the 8 Dec "loop verdict only in chat"
+gap is partly overtaken. Ask Tian which variant leads.
+
+- **`prototypes/chimera-reels/` (real-time):** #807 auto-attack, threat
+  interrupts and bigger spectacle; #812 reliable, readable "combat
+  promises" (fun to watch hands-free, rewarding to interrupt with one
+  thumb). A tap on the reels hands the roll over ("YOUR CALL"; built as yes
+  without a brief line). Next: phone playtest of hands-off, mixed and
+  manual fights. Supers stay rare (0 in six comparison fights).
+- **`prototypes/chimera-reels-prep/` ("Spin, Plan, Clash"):** active again
+  after Tian's second playtest (13 Dec, #803 and later): exact predictions
+  on a shared clash timeline, clearer stash, honest onboarding text,
+  gentler nudge economy, clash speed controls, starter playstyle cards.
+  Next: Tian replays and tunes with `?debug=1`. Interactive tutorial
+  deferred by Tian.
+- Open: Super frequency target; first-fight hint per run or per browser;
+  Skyreave's 2 free nudges (intended?); faster 4x clash and hidden enemy
+  numbers on later floors (not asked, left as built).
+
+## Status as of 8 Dec 2026
 
 - Scope step 11 done: banked rolls, tile readability, two middle-row badges,
   Floor 1 balance, defeat screen, title build label "CHIMERAS! · real-time".

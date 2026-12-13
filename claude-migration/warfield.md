@@ -28,7 +28,37 @@ playtested by a person**.
   the itch deploy on the same commit succeeded — **use itch, not Pages, for
   playtests**. That Pages failure is not recorded in the repo.
 
-## Current status (8 Dec 2026)
+## Update 13 Dec 2026 (final run, supersedes the 8 Dec section where they differ)
+
+About 50 merged PRs since 8 Dec (#737 to #794). Now **protocol v15**
+(client and Worker deploy together). **Live server switch is `on`**
+(`.github/warfield-server`), so the 8 Dec line "live server OFF" is out of
+date.
+
+- **New modes and menus:** landing menu with Campaign, Career and How to
+  play; basic tutorial; **Team Deathmatch** (tanks only with free
+  alternates, combat commanders, 3v3 private rooms with a lobby, host map
+  pick from arenas that passed a fairness soak, about 3 minute rounds,
+  scoreboard, rematch to lobby, draw sting).
+- **Netcode:** own-vehicle prediction with lag-compensated human shots;
+  jitter buffer for other players' commands; rewound shots no longer hit
+  through cover.
+- **Combat:** shots hit the drawn hull box; javelin damage on impact with
+  a top-down strike; infantry rifle/javelin poses; off-role chip damage,
+  stronger mines, fluid handling.
+- **Look:** every building from Codex's model kit, diagonal avenues, river
+  banks, rail lines, roof atlas and Codex textures from R2 with flat
+  fallbacks, Codex VFX batch, relight, top-down modelling rule (now in the
+  repo CLAUDE.md). 2D convoy title intro on trial (3D intro behind
+  `?intro=3d`).
+- **Phone controls:** MOBA-arc action buttons, tap-to-shoot fire button
+  with target outline and hit markers, more aiming room on the right.
+- Open (BUILD_STATUS): no human playtest of TDM yet (bots only); BRIEF.md
+  needs TDM, the private room lobby, fire button, off-role chip and
+  infantry attacks written in; off-role chip and shorter vehicle life need
+  a playtest; `tune.json` `aim.tapMs` is no longer read.
+
+## Status as of 8 Dec 2026
 
 - Latest work: landmark look pass (8 Dec, protocol v11) — Old Town citadel walls
   and towers, Airfield hangars, control tower, fuel tanks, all code-drawn and

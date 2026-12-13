@@ -30,7 +30,22 @@ just been briefed, not built.
   Tuning proposal v0.2 (local only):
   `~/workspace/goals/prospectors-incremental-game/files/dice-dig-tune-v02.md`.
 
-## Current status (8 Dec 2026)
+## Update 13 Dec 2026 (final run, supersedes the 8 Dec section where they differ)
+
+- **Client build 1 added** (8 Dec, #741/#742): a Phaser client for
+  `CLIENT_BRIEF.md` phase 1 at `prototypes/prospectors/`, on the hub as
+  "Prospectors", talking to the staging Worker. Staging tools sit behind a
+  long press on the version stamp. Server gained cost previews and nominal
+  idle rates in player state.
+- No Prospectors commits since 8 Dec.
+- **Production Worker still not deployed** (manual: Run workflow, target
+  production).
+- Open (BUILD_STATUS): phone playtest of the full loop against staging
+  with `test_l5`; which API the public build uses once production opens
+  (`VITE_PROSPECTORS_API`); hidden staging panel acceptable?; design PDF
+  still not in the repo; dice tool and board layer model need sign-off.
+
+## Status as of 8 Dec 2026
 
 - **Backend build 1 DONE** (merged in #732, first deploy `081226r0001`).
   Live on staging: https://prospectors-server-staging.tianz-88.workers.dev
