@@ -1,3 +1,4 @@
+import {rifflePose} from './riffle.js';
 // Table coordinates use the height of the inspection view as a unit.
 // Cards retain identity when their deck order or hand arrangement changes.
 export function createTable(THREE, names, createCard, camera, controls, inspect, motionAllowed) {
@@ -73,32 +74,7 @@ export function createTable(THREE, names, createCard, camera, controls, inspect,
       const from=anim.start.get(n),to=dest.get(n),i=anim.oldOrder.indexOf(n);
       let p;
       if(anim.action==='shuffle'){
-        const time=raw*anim.duration, rank=anim.riffle.indexOf(n);
-        const side=i<anim.split?-1:1, local=i<anim.split?i:i-anim.split;
-        const unit=.022, rise=.005;
-        const stackPose=rank=>[0,to[1]+(rank-deck.indexOf(n))*rise,rank*unit,0,Math.PI,-.07,scale];
-        const packet=stackPose(local);
-        packet[0]=side*scale*1.15;packet[5]+=side*.09;
-        const merged=stackPose(rank);
-        if(time<.19){
-          p=blend(from,packet,progress(time,0,.19));
-        }else if(time<.78){
-          // Each card leaves its packet in the same alternating order used by the deck.
-          const step=progress(time,.20+rank*.056,.13);
-          p=blend(packet,merged,step);
-          p[2]+=.16*Math.sin(Math.PI*step);
-        }else{
-          const top=rank>=anim.cut;
-          const apart=progress(time,.78,.14);
-          const swap=progress(time,.92,.09);
-          const close=progress(time,1.01,.17);
-          // Separate horizontally before swapping depth, then seat the two packets.
-          const sideTravel=(top?1.7:-.65)*scale*easeOut(apart)*(1-easeOut(close));
-          p=blend(merged,to,swap);
-          p[0]+=sideTravel;
-          p[1]+=(top?.18:-.05)*scale*easeOut(apart)*(1-easeOut(close));
-          p[5]+=(top?.09:-.035)*easeOut(apart)*(1-easeOut(close));
-        }
+        p=rifflePose(raw*anim.duration,i,anim.riffle.indexOf(n),anim.split,anim.cut,deck.indexOf(n),from,to,scale);
       }else{
         const stagger=anim.action==='draw'?0:.045*i/Math.max(1,anim.oldOrder.length-1);
         const t=progress(anim.time,stagger,anim.duration-(anim.action==='draw'?0:.045));

@@ -1,3 +1,5 @@
+import {arcade} from './arcade.js'
+import {machine,facing} from './cabinet.js'
 import {concert} from './live.js'
 import {Vector3} from 'three'
 import {cast,headings,hero} from './cast.js'
@@ -93,7 +95,7 @@ export function midnight(camera,people,ambience,stage){
   }
   rail.onclick=()=>ambience.depart(clock)
   $('#snap').onclick=()=>{capture=true}
-  talk.onclick=()=>{if(near>=0&&!photo&&caption.hidden)display(near)}
+  talk.onclick=()=>{if(near>=0&&!photo&&caption.hidden)near===people.length?launch():display(near)}
   function save(canvas){
     if(!capture)return
     capture=false
@@ -120,6 +122,17 @@ export function midnight(camera,people,ambience,stage){
     window.dispatchEvent(new Event('suspend-walk'))
     caption.hidden=true;sound.stop();near=shown=-1;hold=dwell=0
   }
+  const before=camera.position.clone(),rotation=camera.quaternion.clone()
+  const approachEnd=machine.clone().add(new Vector3(Math.sin(facing)*1.26,0,Math.cos(facing)*1.26))
+  let approach=0
+  const openClash=arcade(()=>{
+    camera.position.copy(before);camera.quaternion.copy(rotation);mode('');sound.pause(false)
+  })
+  function launch(){
+    menu.close();first=false;before.copy(camera.position);rotation.copy(camera.quaternion)
+    sound.pause(true);mode('arcade');approach=0
+  }
+  $('#playClash').onclick=launch
   const live=concert(stage,()=>{
     first=false
     menu.close()
@@ -184,10 +197,21 @@ export function midnight(camera,people,ambience,stage){
   })
   try{first=!localStorage.getItem('neonshard-express')}catch{}
   camera.rotation.set(-.078,0,0,'YXZ')
-  if(first)show()
+  if(location.hash==='#arcade')launch()
+  else if(first)show()
   const tick=(dt,time)=>{
     clock=time
     if(menu.open)return true
+    if(body.dataset.mode==='arcade'){
+      if(approach<1){
+        approach=Math.min(1,approach+dt*1.65)
+        const u=1-(1-approach)**3
+        camera.position.lerpVectors(before,approachEnd,u)
+        camera.lookAt(machine);camera.quaternion.slerp(rotation,1-u)
+        if(approach===1)openClash()
+      }
+      return true
+    }
     if(live.active()){live.update(time);return true}
     if(body.dataset.mode==='film'){
       if(paused&&shown>=0)return true
@@ -212,11 +236,13 @@ export function midnight(camera,people,ambience,stage){
       const d=delta.length(),score=delta.normalize().dot(forward)
       if(d<2.5&&score>best){target=i;best=score}
     })
+    delta.copy(machine).sub(camera.position)
+    if(delta.length()<2.95&&delta.normalize().dot(forward)>best)target=people.length
     if(target!==near){near=target;dwell=0}
     dwell+=dt;hold-=dt
     if(hold<=0)caption.hidden=true
     talk.hidden=photo||near<0||dwell<.16||!caption.hidden
-    if(!talk.hidden)talk.textContent='Talk  /  '+cast[near][0]
+    if(!talk.hidden)talk.textContent=near===people.length?'Play  /  Signal Clash  ·  F':'Talk  /  '+cast[near][0]
     if(photo){
       rail.disabled=frozen||ambience.crossing(clock)
       rail.textContent=frozen?'Paused':rail.disabled?'In transit':'Call train'
@@ -235,6 +261,7 @@ export function midnight(camera,people,ambience,stage){
     }
     return false
   }
+  tick.playing=()=>body.dataset.mode==='arcade'&&approach===1
   tick.afterRender=save
   tick.renderLive=live.render
   tick.frozen=()=>frozen||live.paused()

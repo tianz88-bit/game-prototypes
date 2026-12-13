@@ -1,0 +1,92 @@
+body[data-mode=arcade] header,body[data-mode=arcade] #shade,#clash [hidden],#clash[hidden]{display:none}
+#playClash{width:100%;margin:5px 0;background:#163045;border-color:#65efe2;color:#84fff2}
+#clash{--a:#62ffee;--b:#ff6499;position:fixed;inset:0;z-index:90;overflow:auto;text-align:center;color:#f5f6ff;background:radial-gradient(ellipse at 85% 0%,#4c1b45a8,transparent 55%),radial-gradient(ellipse at 10% 100%,#123655,transparent 55%),linear-gradient(115deg,#101326,#060717)}
+#clash,#clash *{touch-action:pan-y}
+#clash button{min-height:0}
+#clash button:focus-visible{outline:2px solid white}
+#clash .cabBar{display:flex;align-items:center;gap:8px;height:max(44px,7dvh);padding:0 3%;background:#060617ad;border-bottom:1px solid #ffffff26}
+#clash .mark{font:italic 1000 clamp(17px,3.2vh,31px) Arial;letter-spacing:-.05em;margin-right:auto;text-shadow:2px 2px #874698}
+#clash b,.sc-label{color:var(--a)}
+.sc-label{font:bold 11px monospace;letter-spacing:.13em}
+#clash h2{font:italic 1000 clamp(26px,5dvh,55px)/1 Arial;letter-spacing:-.045em;margin:1.75dvh 0;text-transform:uppercase}
+#clash p{color:#d6dfef;font:14px/1.45 Arial;margin:1.6dvh 0}
+#clash .lobby{margin:auto;width:min(95%,970px);min-height:91dvh;display:flex;flex-direction:column;justify-content:center;padding:12px}
+.records,.rivals,.rack,.score{display:flex;justify-content:center}
+.records{gap:4%;font: bold clamp(10px,1.4vh,15px) monospace;color:#bebcdb;margin:1.6dvh 0}
+.records b{display:block;font-size:1.65em}
+.rivals{gap:1%;margin:1dvh 0}
+#clash .rivals button{flex:1;display:flex;align-items:flex-start;justify-content:flex-end;flex-direction:column;text-align:left;height:clamp(210px,48dvh,420px);padding:14px;background:linear-gradient(transparent 35%,#070822ed 83%),var(--art) center 24%/cover;border-radius:10px;transition:.2s}
+#clash .rivals button:hover{transform:translateY(-5px);box-shadow:0 6px 24px #56ffe92a}
+.rivals strong{font:italic 1000 25px Arial}
+.rivals b{margin:5px 0;text-transform:uppercase}
+.rivals span{color:#d6dfef;line-height:1.3;min-height:32px}
+#clash .arena{position:relative;display:flex;align-items:center;flex-direction:column;isolation:isolate;--w:min(27vw,14dvh);--h:min(33vw,16dvh);--edge:clamp(13px,2dvh,22px)}
+.arena:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#0e102a22,#0a0a20 44%,#0a0a20 56%,#0e102a28),var(--rival) left 20%/60% auto no-repeat,var(--rival) right 50%/65% auto no-repeat;opacity:.22;filter:blur(4px)}
+.score{width:min(94vw,56dvh);align-items:center;justify-content:space-between;font:bold clamp(12px,2dvh,18px) Arial;height:5dvh;color:var(--a)}
+#clash .score b{color:white}
+.score span:last-child{color:var(--b)}
+.rack{gap:1vw;align-items:center}
+#clash .grid{display:grid;grid-template-columns:repeat(3,var(--w));grid-auto-rows:var(--h);gap:4px;perspective:800px}
+#clash .tile,#clash .rack button,#clash .socket,.large{position:relative;padding:0;border:2px solid var(--team,#ebd282);overflow:hidden;background:#101526;border-radius:7px}
+#clash .tile:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 14px var(--team,#f2bc52)}
+#clash .socket{border:1px dashed #7dc9de77;background:#1924409c;color:#93edff80;font-size:24px}
+#clash .socket b{position:absolute;bottom:7%;width:100%;left:0;font:bold 13px monospace}
+#clash .aim{background:#216575}
+#clash .target{outline:2px solid #fff;filter:brightness(1.35)}
+.rivalHand,[data-owner="-1"]{--team:var(--b)}
+.mine,[data-owner="1"]{--team:var(--a)}
+.ccard{display:block;width:100%;height:100%;background-size:cover;background-position:50% 26%}
+.edge{position:absolute;font:1000 var(--edge)/1.17 Arial;background:#06091ae8;border-radius:4px;color:white;min-width:1.2em;text-align:center}
+.e0{top:0;left:50%;transform:translateX(-50%)}
+.e2{bottom:0;left:50%;transform:translateX(-50%)}
+.e1,.e3{top:50%;transform:translateY(-50%)}
+.e1{right:0}.e3{left:0}
+.ccard em{position:absolute;bottom:0;left:0;font:bold min(1.25vh,2.35vw) Arial;color:white;background:#040617cf;padding:2px}
+.rivalHand{height:12dvh;--edge:clamp(10px,1.65dvh,17px)}
+.rivalHand button{height:88%;width:min(20vw,9dvh)}
+.rack em{display:none}
+.mine{height:15dvh}
+.mine button{height:88%;width:min(22vw,11dvh)}
+#clash .mine button[aria-pressed=true]{border-color:white;box-shadow:0 0 15px #3dffdbaf;transform:translateY(-.7dvh)}
+.tip,.power{display:flex;align-items:center;justify-content:center;height:5dvh;font:bold clamp(11px,1.65dvh,16px) Arial;color:#ffe4ad;padding:0 10px}
+.power{display:block;color:#dfe4ff;max-width:96vw}
+.power b{display:block;margin:2px}
+.veil,.shuffle{position:fixed;inset:0;background:#06081bcd;display:grid;place-items:center;z-index:40;backdrop-filter:blur(8px)}
+.shuffle{inset:7dvh 0 0;z-index:1}
+.shuffle div{position:absolute;width:min(24vw,23vh);aspect-ratio:2/3;background-size:cover}
+.clashPanel{width:min(95vw,465px);max-height:95dvh;overflow:auto;background:#11132a;border:1px solid #42748f;padding:22px;border-radius:12px}
+.clashPanel p{text-align:left}
+#clash .go{color:#041225;background:var(--a)}
+.large{margin:auto;max-width:63vw;width:34dvh;aspect-ratio:2/3;--edge:3.3dvh}
+@media(max-width:660px){
+.rivals{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#clash .rivals button{height:clamp(172px,26dvh,300px);padding:9px;background-position:center 20%}
+.rivals strong{font-size:20px}
+#clash .lobby{padding:8px}
+.sc-label{letter-spacing:.04em}
+.arena:before{display:none}
+}
+@media(max-height:535px) and (orientation:landscape){
+#clash .arena{--w:16vw;--h:22dvh;--edge:13px}
+#clash .rack{position:absolute;top:12dvh;display:grid;grid-template-columns:repeat(2,1fr);height:auto;gap:3px}
+#clash .rack button{height:24dvh;width:11vw}
+.mine{left:1%}.rivalHand{right:1%}
+.score{width:50vw;height:7dvh}.tip{height:8dvh}
+.power{position:absolute;left:0;top:64dvh;width:24vw}
+.ccard em{display:none}
+}
+#clash .mark span{color:var(--a)}
+#clash .portrait{display:none}
+#clash b{font:inherit;letter-spacing:inherit}
+#clash .records b{font:bold 1.65em monospace}
+#clash .power b,#clash .rivals b{font:bold 13px Arial}
+#clash .score b{font:bold clamp(12px,1.9dvh,18px) Arial}
+#clash .tile em{max-width:39%;overflow:hidden}
+@media(min-width:820px) and (min-aspect-ratio:6/5) and (min-height:536px){
+ #clash .portrait{display:block;position:absolute;top:16dvh;width:min(26vw,36vh);color:#ebebfc;font-size:clamp(13px,1.65vh,18px)}
+ #clash .portrait div{background-size:cover;aspect-ratio:2/3;border-radius:4%;box-shadow:0 14px 45px #01011599}
+ #clash .portrait b{display:block;margin:2vh 0 .8vh;font:italic 1000 2.4vh Arial}
+ #clash .foe{right:5vw}
+ #clash .foe b{color:var(--b)}
+ #clash .player{left:5vw}
+}

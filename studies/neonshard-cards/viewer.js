@@ -3,17 +3,7 @@ import {createTable} from './table.js';
 import characterShader from './character.frag?raw';
 import myuseShader from './myuse.frag?raw';
 
-const fronts = {
-"Gemma - Prism Breach": new URL('./art/gemma-prism-breach.webp', import.meta.url).href,
-"Roxxy - Event Horizon": new URL('./art/roxxy-event-horizon.webp', import.meta.url).href,
-"Cid - Off Beat": new URL('./art/cid-off-beat.webp', import.meta.url).href,
-"G.P. Tee - Blind Interval": new URL('./art/g-p-tee-blind-interval.webp', import.meta.url).href,
-"Claudia - Hold Fire": new URL('./art/claudia-hold-fire.webp', import.meta.url).href,
-"D. Seeker - Deep Signal": new URL('./art/d-seeker-deep-signal.webp', import.meta.url).href,
-"Myuse - Null Field": new URL('./art/myuse-null-field.webp', import.meta.url).href,
-"Kimi - One Will": new URL('./art/kimi-one-will.webp', import.meta.url).href
-};
-const reverse = new URL('./art/reverse.webp', import.meta.url).href;
+import {fronts,reverse} from './cards.js';
 const canvas=document.querySelector('canvas'), menu=document.querySelector('select');
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(34,1,.65,25);
 const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:false});
@@ -68,6 +58,7 @@ const editions={
  'D. Seeker': [3,'Send signal',new URL('./art/d-seeker-deep-signal-layers.webp',import.meta.url).href,new URL('./art/d-seeker-deep-signal-plate.webp',import.meta.url).href],
  'Roxxy': [4,'Gravity well',new URL('./art/roxxy-event-horizon-layers.webp',import.meta.url).href,new URL('./art/roxxy-event-horizon-plate.webp',import.meta.url).href],
  'Kimi': [5,'One will',new URL('./art/kimi-one-will-layers.webp',import.meta.url).href,new URL('./art/kimi-one-will-plate.webp',import.meta.url).href],
+ 'Ginni': [7,'Mirror Break',new URL('./art/ginni-mirror-break-layers.webp',import.meta.url).href,new URL('./art/ginni-mirror-break-plate.webp',import.meta.url).href],
  'Cid': [6,'Shield impact',new URL('./art/cid-off-beat-layers.webp',import.meta.url).href,new URL('./art/cid-off-beat-plate.webp',import.meta.url).href],
 };
 const livingMaterials=new Map();
@@ -127,7 +118,7 @@ function trigger(){if(inspecting()&&frontVisible()&&motionOn)elapsed=0}
 activate.onclick=trigger;
 motion.onclick=()=>{motionOn=!motionOn;rotating=false;resetEffect();controls()};
 reduced.addEventListener('change',e=>{motionOn=!e.matches;rotating=false;resetEffect();controls()});
-menu.value=Object.keys(fronts).find(n=>n.startsWith('Myuse'));select();menu.onchange=select;
+menu.value=Object.keys(fronts).find(n=>n.startsWith(location.hash==='#ginni'?'Ginni':'Myuse'));select();menu.onchange=select;
 document.querySelector('#flip').onclick=()=>{yaw=(Math.round(yaw/Math.PI)+1)*Math.PI;pitch=0;hoverX=hoverY=0;elapsed=-1};
 canvas.onpointerdown=e=>{
  if(drag||e.button!==0)return;rotating=false;controls();

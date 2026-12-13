@@ -1,4 +1,4 @@
-// kind: 0 Gemma, 1 Tee, 2 Claudia, 3 Seeker, 4 Roxxy, 5 Kimi, 6 Cid
+// kind: 0 Gemma, 1 Tee, 2 Claudia, 3 Seeker, 4 Roxxy, 5 Kimi, 6 Cid, 7 Ginni
 uniform sampler2D art,chamber,masks;
 uniform float kind,clockSec,activation,enabledMotion;
 uniform vec2 tilt;
@@ -65,17 +65,27 @@ void main(){
    light+=vec3(.24,.53,.98)*ranks*band(p.y-(.16+.50*a),.034)*beat;
    light+=vec3(.88,.76,.50)*band(length(metric(p-vec2(.50,.088)))-.047,.011)*(.25*idle+beat);
    tint=vec3(.48,.68,1.);
- }else{
+ }else if(kind<6.5){
    // Light expands from the shield impact.
    float r=length(metric(p-vec2(.922,.437)));
    light+=vec3(.45,.80,1.)*band(r-.22*a,.016)*beat*exp(-r*5.);
    tint=vec3(.20,.9,1.);
+ }else{
+   // Keep wisps and fingertips together. The prism rides independently.
+   person=p-.48*drift;
+   prop=p-1.06*drift;
+   tint=vec3(1.,.64,.23);
+   vec2 q=metric(p-vec2(.784,.178));
+   float r=length(q);
+   float crossRay=band(q.x+.15*q.y,.004)+band(q.y-.09*q.x,.004);
+   light+=tint*crossRay*exp(-r*8.)*(.38*idle+2.*beat);
+   light+=(.55+.45*cos(r*36.-travel+vec3(0.,2.,4.)))*band(r-.53*a,.028)*beat*.88;
  }
  bg=mix(p,bg,frameTravel);
  person=mix(p,person,frameTravel);
  prop=mix(p,prop,frameTravel);
  // The shield touches Cid's glove. Share its displacement at the contact.
- if(kind>5.5) prop=person;
+ if(kind>5.5 && kind<6.5) prop=person;
  float character=maskAt(person).g,feature=maskAt(prop).b;
  bool kimi=kind>4.5 && kind<5.5;
  vec3 scenery=plate(bg);
