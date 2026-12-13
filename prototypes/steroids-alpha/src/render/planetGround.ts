@@ -2,7 +2,7 @@
 // Port of the handoff's PlanetGround (environment-lab/planet-ground.mjs): the same textures, lighting,
 // horizon tint, Soft Light rim and outer halo. The lab used a mesh to avoid per-pixel trig; here the
 // inverse projection is done per pixel, which keeps it a single Phaser Shader object with no uploads
-// per frame. Needs WebGL; on the Canvas renderer the planet is a flat disc.
+// per frame. Needs WebGL; Canvas uses a bounded CPU projection of the same tile.
 import Phaser from 'phaser';
 import { TUNE } from '../../sim/tune';
 import { clientTune } from '../clientTune';
@@ -178,6 +178,12 @@ export class PlanetGround {
   private shader: Phaser.GameObjects.Shader | null = null;
   private disc: Phaser.GameObjects.Graphics | null = null;
   private clanSkin = 0;
+  private surface?: Phaser.GameObjects.Image;
+  private texture?: Phaser.Textures.CanvasTexture;
+  private tile?: Uint8ClampedArray;
+  private pixels?: ImageData;
+  private lastPaint = -Infinity;
+  private static next = 0;
 
   /**
    * The existing Crimson/Azure tint signatures select their authored materials; [1,1,1] retains
@@ -204,6 +210,17 @@ export class PlanetGround {
       });
       this.shader = scene.add.shader(base, 0, 0, 16, 16, [GROUND_TILE, SAND_CHANNEL]).setOrigin(0).setDepth(depth);
     } else {
+      if (scene.textures.exists(GROUND_TILE)) {
+        const tile = document.createElement('canvas');
+        tile.width = tile.height = 256;
+        const ctx = tile.getContext('2d')!;
+        ctx.drawImage(scene.textures.get(GROUND_TILE).getSourceImage() as HTMLImageElement,0,0,256,256);
+        this.tile = ctx.getImageData(0,0,256,256).data;
+        const key = 'planet-recovery-' + PlanetGround.next++;
+        this.texture = scene.textures.createCanvas(key,1,1)!;
+        this.surface = scene.add.image(0,0,key).setOrigin(0).setDepth(depth);
+        this.surface.once('destroy',()=>{if(scene.textures.exists(key)) scene.textures.remove(key);});
+      }
       this.disc = scene.add.graphics().setDepth(depth);
     }
   }
@@ -212,11 +229,47 @@ export class PlanetGround {
   setPosition(x: number, y: number): void {
     this.shader?.setPosition(x, y);
     this.disc?.setPosition(x, y);
+    this.surface?.setPosition(x,y);
   }
 
   destroy(): void {
     this.shader?.destroy();
     this.disc?.destroy();
+    this.surface?.destroy();
+  }
+
+  // Invert the same spherical projection as the GPU path. Limit the raster cost
+  // independently of screen DPR. World coordinates wrap every eight terrain tiles.
+  private paintSurface(w:number,h:number,r:number,frame:PlanetFrame):void {
+    const texture=this.texture!, tile=this.tile!, now=performance.now();
+    const k=Math.min(1,360/w,220/h), width=Math.max(1,Math.round(w*k)),height=Math.max(1,Math.round(h*k));
+    const ctx=texture.getContext();
+    if(this.pixels?.width!==width || this.pixels.height!==height){
+      texture.setSize(width,height);
+      this.pixels=ctx.createImageData(width,height);
+    }else if(now-this.lastPaint < (w<250?100:40))return;
+    this.lastPaint=now;
+    this.surface!.setDisplaySize(w,h);
+    const out=this.pixels.data, sun=frame.sun, camera=frame.camera;
+    const tint=[[1,1,1],[1.14,.68,.68],[.58,.95,1.25],[.66,.66,.65]][this.clanSkin];
+    const units=clientTune.render.planetRadius;
+    for(let j=0,i=0;j<height;j++){
+      const y=((j+.5)/height-.5)*h/r;
+      for(let l=0;l<width;l++,i+=4){
+        const x=((l+.5)/width-.5)*w/r, d2=x*x+y*y;
+        if(d2>=1){out[i+3]=0;continue;}
+        const d=Math.sqrt(d2), z=Math.sqrt(1-d2), f=d>0?units*Math.asin(d)/d:units;
+        const u=Math.floor((camera.x+x*f)*.512)&255, v=Math.floor((camera.y+y*f)*.512)&255;
+        const idx=(v*256+u)*4, facing=x*sun.x+y*sun.y+z*sun.z;
+        const light=.21+.84*Math.max(0,facing), rim=Math.max(0,1-z*3)*(.35+light);
+        out[i]=tile[idx]*light*tint[0]+19*rim;
+        out[i+1]=tile[idx+1]*light*tint[1]+46*rim;
+        out[i+2]=tile[idx+2]*(light+.10)*tint[2]+68*rim;
+        out[i+3]=255;
+      }
+    }
+    ctx.putImageData(this.pixels,0,0);
+    texture.refresh();
   }
 
   /** w, h: logical screen size. viewScale: screen pixels per world unit. */
@@ -238,8 +291,8 @@ export class PlanetGround {
       const base=this.clanSkin===3?[65,63,59]:this.clanSkin===1?[137,70,67]:this.clanSkin===2?[61,94,111]:null;
       const colour=base?((Math.round(base[0]*frame.brightness)<<16)|(Math.round(base[1]*frame.brightness)<<8)|Math.round(base[2]*frame.brightness)):
         ((Math.min(255,Math.round(k*r))<<16)|(Math.min(255,Math.round(0x65*frame.brightness*gr))<<8)|Math.min(255,Math.round(0x78*frame.brightness*b)));
-      this.disc.fillStyle(colour,1);
-      this.disc.fillCircle(w / 2, h / 2, radiusPx);
+      if(this.surface && radiusPx>0) this.paintSurface(w,h,radiusPx,frame);
+      else this.disc.fillStyle(colour,1).fillCircle(w/2,h/2,radiusPx);
       if(this.clanSkin){
         const g=this.disc,crimson=this.clanSkin===1,cell=220;
         const cx=Math.floor(frame.camera.x/cell),cy=Math.floor(frame.camera.y/cell);

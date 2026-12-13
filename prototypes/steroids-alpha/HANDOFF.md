@@ -1,5 +1,19 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex hangar shop and credits (local review)
+DID: Credit chip and balance in main menu and hangar, matching prices and results. Catalogue previews, explicit purchase confirmation and server-confirmed spending animation. No prices changed.
+FILES: src/render/{credits,shopArt,evolutionCard,runResults}.ts, src/scenes/{menu,hangar}.ts, src/net/account.ts, server/src/{bank,index}.ts, scripts/test-steroids-alpha-bank.mjs.
+SEAM: New clients send optional expectedPrice on /account/buy. Worker rejects stale prices before debit, retaining its own catalogue. Deploy Worker before itch. No schema or realtime protocol change.
+CROSS: Typecheck, build, layout, rig, bank including stale quote. Isolated Brave desktop and two phone widths with simulated account, cancellation, confirmation, debit, rejected and insufficient purchases. No live credits used.
+FOR claude: This follows the local graphics pass. Both pending owner release. Flames now use the actual ShipView, ThrusterVFX, CelFx and EnergyFx at top speed on the selected fighter, including the confirmation dialog. Other cosmetic previews remain illustrative. Run history preview uses example data.
+
+## 2026-12-13 codex/steroids-spatial-render (local review)
+DID: Left crane, static prop and rich rock batching, Settings renderer reason and retry, Canvas terrain, projected stone and building tilt. Wrapped cell broad phase for asteroid rendering, bullet visuals and crowded snapshot fan-out. Empty ordnance lists only on initial sync and transitions.
+FILES: index.html, src/render, src/scenes, src/net/client.ts, sim/mapCells.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
+SEAM: No protocol, combat rules or tuning changes. Cells retain final distance checks. Small rooms scan directly. Canvas still approximates the shader, geodes and mesh tilt.
+CROSS: Brave WebGL2 desktop/phone and forced Canvas Crimson scene, Retry 3D, layout, rig, build, typecheck, sim including eight-viewer grid and clear transition.
+FOR claude: #808 is live build 158. This pass is local only. No physical handset FPS measurement. Keep the actual renderer and fallback reason visible.
+
 ## 2026-12-13 codex/steroids-hangar-recovery (local)
 DID: Reproduced simpler title on build 157 without WebGL. Reused crane poses and set in compatibility mode. Restored persistent slot highlights and pulsing perk tray, including consecutive picks.
 FILES: src/render/{hangarCrane3d,menuLight,levelCardArt}.ts, src/scenes/{menu,flight}.ts.
@@ -90,17 +104,3 @@ FILES: src/render/shipView.ts, src/scenes/flight.ts, client.tune.json, sim/liveC
 SEAM: ShipView.setOutline(colour|null); DrawnShip.setOutline?.
 CROSS: ship presentation is Codex's lane; owner request.
 FOR codex: outline colours and thickness are code values; tune or replace with art rim light if preferred.
-
-## 2026-12-12 claude HUD clarity from the Codex playtest: hold full, board level, warp reset
-DID: Codex playtest 12 Dec (owner: "work on things you can confidently fix"). (1) "HOLD FULL · WARP TO BANK" showed while warp was still locked and cards were waiting, although a card adds hold room. The line now says what helps: "PICK A CARD: +65 ROOM" when a card is waiting (room from shop.holdPerUpgrade), else "WARP OPENS IN m:ss" during lockdown, else "WARP TO BANK"; home planets keep "HOLD FULL" plus the card hint. (2) The leaderboard showed upgrades taken while the HUD showed the level earned from XP, so unpicked cards made them disagree (playtest: 6 vs 4). The board's level is now the level earned, from the room's live config. (3) Any hit while warping resets warp progress (sim/world.ts), which happened silently; "WARP RESET · HIT" now shows for 1.6 s in the warning slot next to the ship.
-FILES: src/render/combatHud.ts, src/scenes/flight.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: roster level is now levels earned (rank order follows it).
-CROSS: HUD text only.
-FOR codex: nothing to draw.
-
-## 2026-12-12 claude one live run per browser; quiet pilots go hands-off
-DID: Owner 12 Dec ("what happens when I open multiple instances in the same browser"; "suggest a solution and best practices and fix it"). Every tab shares one save, so one bank account: two tabs were two ships banking into one account, and a hidden tab's ship flew on its last input (the server repeated it forever). Fix, following the usual practice of one active session per account with the newest one winning: (1) a tab starting a flight asks the other tabs over a BroadcastChannel whether one is flying (src/net/tabRun.ts, 250 ms); if so it takes that run over with its resume token, same ship and haul, moving to that planet if it picked another. The server retires the old socket with the new CLOSE.SUPERSEDED (4012) and that tab shows "Your run continued in another tab. Tap to go back"; nothing ever stops the player. (2) Server backstop: a second connection on the same account in one room retires the older one. (3) A pilot whose inputs stop for tune.json net.silentInputIdleSeconds 0.5 goes hands-off (no thrust, turn or fire) instead of repeating the last input. (4) First-visit account creation runs under a Web Lock so two tabs cannot each create an account. Tutorial and Arena are not shared (local or single-use seat). Checked in one browser with three tabs: tab 2 took over ship 1 and tab 1 was retired with 4012; tab 3 asked for another planet and was moved to the live run; one pilot in the roster throughout.
-FILES: src/net/tabRun.ts (new), src/net/client.ts, src/net/account.ts, src/scenes/flight.ts, sim/protocol.ts, server/src/room.ts, tune.json, scripts/test-steroids-alpha-sim.mjs.
-SEAM: CLOSE.SUPERSEDED 4012; NetClient.shareRun and takeOver(token); flight init data resume; tune key net.silentInputIdleSeconds.
-CROSS: none.
-FOR codex: nothing to draw.

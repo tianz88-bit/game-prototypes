@@ -67,13 +67,14 @@
         const canvasMode = url.searchParams.get('renderer') === 'canvas';
         let timer;
         let finished = false;
-        function recover() {
+        function recover(reason = 'timeout') {
           if (finished) return;
           finished = true;
           clearTimeout(timer);
           if (!canvasMode) {
             message.textContent = 'Restarting with compatibility graphics…';
             url.searchParams.set('renderer', 'canvas');
+            url.searchParams.set('fallback', reason);
             location.replace(url.href);
           } else {
             message.textContent = 'Couldn’t start Steroids-Alpha.';
@@ -83,14 +84,15 @@
         function waitForFrame() {
           if (finished) return;
           clearTimeout(timer);
-          if (!document.hidden && innerWidth > 0 && innerHeight > 0) timer = setTimeout(recover, 14000);
+          if (!document.hidden && innerWidth > 0 && innerHeight > 0) timer = setTimeout(recover, 30000);
         }
         retry.addEventListener('click', () => location.reload());
         document.addEventListener('visibilitychange', waitForFrame);
         window.addEventListener('resize', waitForFrame);
-        document.addEventListener('webglcontextlost', recover, true);
+        document.addEventListener('webglcontextlost', () => recover('context'), true);
         window.addEventListener('error', event => {
-          if (event.target === window || event.target instanceof HTMLScriptElement) recover();
+          if (event.target instanceof HTMLScriptElement ||
+              (event.target === window && event.filename && event.filename.startsWith(location.origin + '/'))) recover('error');
         }, true);
         window.addEventListener('steroids:loading', event => {
           if (finished) return;

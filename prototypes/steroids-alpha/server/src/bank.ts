@@ -123,7 +123,7 @@ export async function ownedUnlocks(db: D1Like, account: string): Promise<string[
   return (res.results ?? []).map((r) => r.unlock_id);
 }
 
-export type BuyResult = { ok: true; balance: number; unlocks: string[] } | { ok: false; error: 'unknown account' | 'not for sale' | 'owned' | 'not enough credits'; balance?: number };
+export type BuyResult = { ok: true; balance: number; unlocks: string[] } | { ok: false; error: 'unknown account' | 'not for sale' | 'owned' | 'not enough credits' | 'price changed'; balance?: number };
 
 /**
  * Buy an unlock: one atomic batch. The purchase row is written only if the balance covers the
@@ -137,7 +137,7 @@ export type BuyResult = { ok: true; balance: number; unlocks: string[] } | { ok:
  */
 export type Quote = { price: number; grant?: string } | 'owned' | null;
 
-export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, quoteOrPrice: number | null | ((owned: string[]) => Quote)): Promise<BuyResult> {
+export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, quoteOrPrice: number | null | ((owned: string[]) => Quote), expectedPrice?: unknown): Promise<BuyResult> {
   const account = await accountFor(db, secret);
   if (!account) return { ok: false, error: 'unknown account' };
   if (typeof unlockId !== 'string') return { ok: false, error: 'not for sale' };
@@ -146,6 +146,9 @@ export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, 
     typeof quoteOrPrice === 'function' ? quoteOrPrice(already) : already.includes(unlockId) ? 'owned' : quoteOrPrice !== null && quoteOrPrice > 0 ? { price: quoteOrPrice } : null;
   if (quote === 'owned') return { ok: false, error: 'owned', balance: await balanceOf(db, account) };
   if (!quote || !(quote.price >= 0)) return { ok: false, error: 'not for sale' };
+  // A stale confirmation must never spend more than the displayed first-ship or legacy offer.
+  // Older clients omit this field. Only the server quote decides the debit.
+  if (expectedPrice !== undefined && quote.price !== expectedPrice) return {ok:false,error:'price changed'};
   const price = quote.price;
   const key = `purchase:${account}:${unlockId}`;
   const now = Date.now();

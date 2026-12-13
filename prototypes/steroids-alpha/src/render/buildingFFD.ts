@@ -3,7 +3,7 @@ import {clientTune} from '../clientTune';
 import { buildingTiltPoint } from './buildingGeometry';
 import type { Point } from './buildingGeometry';
 
-/** Reusable nine-point mesh per plate; original sprite is the Canvas/context-loss fallback. */
+/** Reusable nine-point mesh per plate; Canvas uses local-axis compression on the layered sprites. */
 export class BuildingFFD {
   private mesh:Phaser.GameObjects.Mesh|null=null;
   private links:{vertex:Phaser.Geom.Mesh.Vertex;u:number;v:number}[]=[];
@@ -11,6 +11,13 @@ export class BuildingFFD {
   constructor(private scene:Phaser.Scene){}
   draw(image:Phaser.GameObjects.Image,lean:Point):void {
     const gl=(this.scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer).gl;
+    // Canvas lacks mesh vertices. Approximate the same foreshortening along
+    // the plate's local axes. The building rig resets display size each frame.
+    if(!gl && image.visible && clientTune.render.ffdEnabled>=.5){
+      const c=Math.cos(image.rotation),s=Math.sin(image.rotation);
+      const x=buildingTiltPoint(c,s,lean),y=buildingTiltPoint(-s,c,lean);
+      image.setScale(image.scaleX*Math.hypot(x.x,x.y),image.scaleY*Math.hypot(y.x,y.y));
+    }
     if(!image.visible||clientTune.render.ffdEnabled<.5||!gl||gl.isContextLost()||this.failed||Math.hypot(lean.x,lean.y)<.001){this.mesh?.setVisible(false);return;}
     try{
       if(!this.mesh){

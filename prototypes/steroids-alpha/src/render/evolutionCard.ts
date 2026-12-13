@@ -6,6 +6,7 @@ import { SLOTS } from '../../sim/weapons';
 import { text, titleType } from '../scenes/common';
 import { shipPreview } from './shipPreview';
 import { css, metal, metalPanel, turntable } from './ui';
+import { shopAction } from './credits';
 import { emblem } from './slotArt';
 
 function bonus(factor:number){
@@ -35,7 +36,7 @@ export function cruiserTraits(missiles:boolean){
 }
 
 export function evolutionCard(scene:Phaser.Scene,build:0|1,name:string,status:string,active:boolean,
-    x:number,y:number,w:number,h:number,palette:number){
+    x:number,y:number,w:number,h:number,palette:number,price:number|null,short:boolean){
   const missile=build===1,trait=cruiserTraits(missile),slot=SLOTS[trait.slot];
   const g=scene.add.graphics(),left=x-w/2,top=y-h/2,bottom=top+h;
   const compact=h<330,small=h<165,accent=slot.colour;
@@ -85,6 +86,5 @@ export function evolutionCard(scene:Phaser.Scene,build:0|1,name:string,status:st
     label(tx+tw/2+2,ry,'REQ  '+track.label+'  LV '+level,compact?11:14,css(track.colour),tw-12);
   });
   const by=bottom-foot/2-1;
-  g.fillStyle(active?metal.gold:0x404b56).fillRoundedRect(left+10,bottom-foot+1,w-20,foot-5,3);
-  label(x,by,status,compact?11:15,active?'#18140c':'#f2f7fa',w-30);
+  shopAction(scene,x,by,w-20,foot-5,status,price,active,short);
 }

@@ -11,7 +11,8 @@ import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sim = path.join(root, 'prototypes/steroids-alpha/sim');
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'steroids-sim-'));
-const entry = `export * from ${JSON.stringify(path.join(sim, 'world.ts'))};
+const entry = `export * from ${JSON.stringify(path.join(sim, 'mapCells.ts'))};
+export * from ${JSON.stringify(path.join(sim, 'world.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'ship.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'turrets.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'shop.ts'))};
@@ -34,6 +35,25 @@ await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle:
 const S = await import(pathToFileURL(path.join(tmp, 'sim.mjs')).href);
 rmSync(tmp, { recursive: true, force: true });
 const tune = JSON.parse(readFileSync(path.join(root, 'prototypes/steroids-alpha/tune.json'), 'utf8'));
+// Cell broad phase must never omit a neighbour or duplicate it across wrapped seams.
+{
+  const grid = new S.MapCells(4000,3200,12);
+  const pts = Array.from({length:400},(_,i)=>({x:(i*149)%4000,y:(i*313)%3200}));
+  for (const p of pts) grid.add(p,p.x,p.y);
+  for (const x of [-1,0,1210,3999]) for (const y of [1,800,3201]) for (const r of [0,85,950,1400,2500,6000]) {
+    const near = grid.near(x,y,r), set = new Set(near);
+    assert.equal(set.size,near.length);
+    for (const p of pts) if (S.wrapDist2(x,y,p.x,p.y,4000,3200)<=r*r) assert(set.has(p));
+  }
+  grid.clear();
+  assert.equal(grid.near(0,0,6000).length,0);
+  const room = new S.Room(), player = {ship:{x:1,y:1}};
+  const mine = {id:1,kind:'mine',owner:1,target:0,x:3999,y:1,hp:1,armAt:10,heading:0};
+  assert.equal(S.decodeServer(room.ordnanceFor(player,[])).items.length,0);
+  assert.equal(room.ordnanceFor(player,[]),null);
+  assert.equal(S.decodeServer(room.ordnanceFor(player,[mine])).items.length,1);
+  assert.equal(S.decodeServer(room.ordnanceFor(player,[])).items.length,0);
+}
 // Run levels replace the shop live (owner, 19 November 2026); levelTune keeps those rules for the
 // level tests below. The older fixtures here exercise the shop module directly, so they switch the
 // level system off and give the hold the full wallet cap.
@@ -1926,6 +1946,31 @@ assert.equal(S.cleanName(null), '');
     const it = frames.at(-1).items.find((o) => o.id === 77);
     assert(it && it.kind === 1 && !it.armed, 'nearby mine streamed, not yet armed');
     near(it.hp, 0.5, 0.01, 'hp sent as a fraction');
+  }
+  // Actual fan-out: the indexed result equals a full toroidal scan for each viewer.
+  {
+    class Sock extends EventTarget { sent = []; send(v) { this.sent.push(v); } close() {} }
+    const room = new S.Room(1);
+    room.setBots(false);
+    for(let i=0;i<8;i++){ room.join(new Sock(),'Viewer'+i); room.stop(); }
+    assert.equal(room.players.size,8);
+    for (let i=0;i<96;i++) room.world.ordnance.set(i+1,{
+      id:i+1,kind:'mine',owner:999,x:i*141.3%4000,y:i*735.6%4000,heading:0,hp:tune.mine.hp,
+      life:1e6,armAt:1e9,target:0,damage:0,blast:0,turn:0,
+    });
+    room.step();
+    const frames = p=>p.ws.sent.filter(x=>typeof x!=='string').map(S.decodeServer).filter(x=>x?.type===S.MSG.ORDNANCE);
+    for(const p of room.players.values()){
+      const expected=[...room.world.ordnance.values()].filter(o=>S.wrapDist2(p.ship.x,p.ship.y,o.x,o.y,4000,4000)<=tune.net.interestRadius**2);
+      assert.deepEqual(new Set(frames(p).at(-1).items.map(o=>o.id)),new Set(expected.map(o=>o.id)));
+    }
+    room.world.ordnance.clear();
+    for(let i=0;i<30;i++)room.step();
+    for(const p of room.players.values()){
+      const sent=frames(p);
+      assert.equal(sent.length,2);
+      assert.equal(sent[1].items.length,0);
+    }
   }
   // Bounty: the strongest real player, never a bot, only with two or more players; the holder
   // keeps it on a tie; its position goes to everyone. A launched missile's lock reaches clients.

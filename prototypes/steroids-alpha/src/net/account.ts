@@ -48,14 +48,14 @@ async function ensureAccountNow(): Promise<AccountState | null> {
 }
 
 /** Buy an unlock. The server sets the price and checks the balance. */
-export async function buyUnlock(id: string): Promise<AccountState | { error: string }> {
+export async function buyUnlock(id: string, expectedPrice: number): Promise<AccountState | { error: string }> {
   try {
     const secret = loadSave().account?.secret;
     if (!secret) return { error: 'No account yet' };
-    const r = await fetch(`${httpOrigin()}/account/buy`, { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ unlock: id }), cache: 'no-store' });
+    const r = await fetch(`${httpOrigin()}/account/buy`, { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ unlock: id, expectedPrice }), cache: 'no-store' });
     const a = (await r.json()) as { ok?: boolean; balance?: number; unlocks?: string[]; error?: string };
     if (a.ok) return { balance: Number(a.balance) || 0, unlocks: a.unlocks ?? [] };
-    return { error: a.error === 'not enough credits' ? 'Not enough credits' : a.error === 'owned' ? 'Already owned' : 'Bank unavailable, try again' };
+    return { error: a.error === 'price changed' ? 'Price changed · Review the new price' : a.error === 'not enough credits' ? 'Not enough credits' : a.error === 'owned' ? 'Already owned' : 'Bank unavailable, try again' };
   } catch {
     return { error: 'Bank unavailable, try again' };
   }
