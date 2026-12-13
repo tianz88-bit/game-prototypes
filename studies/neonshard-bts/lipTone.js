@@ -5,6 +5,8 @@ import {contours} from './contours.js'
 const widths=[.81,.805,.46,.765,.61]
 export function makeHybrid(tex,pose,anchor){
  const lip=new T.Vector4(anchor[0],anchor[1],anchor[3],anchor[2])
+ // M2 faces screen right. Mirror the vocal shape in lip space only.
+ const facing=pose===2?-1:1
  const profile=new Float32Array(50)
  const voice=new T.Vector4()
  const closed={value:0}
@@ -46,10 +48,10 @@ export function makeHybrid(tex,pose,anchor){
    voice.set(half,Math.min(1,active),teeth,round*active)
  }
  material.onBeforeCompile=s=>{
-   for(let [k,value] of Object.entries({lip,profile,voice,seam,closed}))s.uniforms[k]={value}
+   for(let [k,value] of Object.entries({lip,profile,voice,seam,closed,facing}))s.uniforms[k]={value}
    s.fragmentShader=`
    uniform vec4 lip,voice;
-   uniform float closed;
+   uniform float closed, facing;
    uniform vec2 profile[25];
    uniform float seam[21];
    float restingY(float u){
@@ -84,9 +86,10 @@ export function makeHybrid(tex,pose,anchor){
       vec2 origin=vec2(lip.x,sizePx.y-lip.y)/sizePx;
       vec2 unit=vec2(1.,-1.)*lip.w/sizePx;
       float width=mix(1.,voice.x,activity);
-      float u=(d.x+.046*voice.w)/width;
+      float u=(d.x+facing*.046*voice.w)/width;
+      float vocalX=facing*u;
       float rest=restingY(u);
-      vec2 boundary=mix(vec2(rest),trace(u),activity);
+      vec2 boundary=mix(vec2(rest),trace(vocalX),activity);
       float h=max(.001,boundary.y-boundary.x);
       float dy=d.y-boundary.x;
       float under=d.y-boundary.y;
@@ -113,9 +116,9 @@ export function makeHybrid(tex,pose,anchor){
       vec3 edgeColor=textureLod(map,origin+axis*vec2(clamp(u,-.89,.89),rest)*unit,.4).rgb;
       vec3 dark=skin*vec3(.18,.055,.065);
       vec3 cavity=mix(dark,skin*vec3(.48,.18,.24),v*v);
-      float tongue=smoothstep(.47,.66,v-.26*(u-.2)*(u-.2)+.08*u);
+      float tongue=smoothstep(.47,.66,v-.26*(vocalX-.2)*(vocalX-.2)+.08*vocalX);
       cavity=mix(cavity,skin*mix(vec3(.56,.23,.32),vec3(.97,.54,.57),v),tongue);
-      float band=min(.137,h*.38)*voice.z*max(0.,1.-1.25*(u+.24)*(u+.24));
+      float band=min(.137,h*.38)*voice.z*max(0.,1.-1.25*(vocalX+.24)*(vocalX+.24));
       float enamel=(1.-smoothstep(band-aa,band+aa,dy-.015))*smoothstep(.02,.115,h)*smoothstep(.015,.08,band);
       cavity=mix(cavity,mix(skin,vec3(.98,.87,.77),.57),enamel);
       vec3 ink=mix(edgeColor,dark,.30);

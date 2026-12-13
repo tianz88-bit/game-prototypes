@@ -2,7 +2,7 @@ import {sheets,poses,markAt,gesture} from './choreography.js'
 import * as T from 'three'
 import art from './duet.webp?url'
 import {makeHybrid} from './lipTone.js'
-import {slip,period} from './slip.js'
+import {slip,period,soloDrive} from './slip.js'
 const mouths=[[390,391,9,0],[355,350,14,-.32],[1210,293,20,-.27]]
 import {stageFace} from './stageFace.js'
 
@@ -91,28 +91,28 @@ export function duet(scene,people){
           actor.rotation.y=angle
           const b=solo?(t-40.06)/period:ballad?(t-88)/.8:(t-2.16)/beat
           const phase=b*Math.PI+(ballad?(key==='P'?0:2.65):gem?0:seek?.46:2.88)
-          const drive=(reduced?.46:1)*(solo?(chorus?.8:.48):ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
+          const drive=(reduced?.46:1)*(solo?soloDrive(t):ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
           // Answer phrases lean into the other panel. The three beeps cue a hand flick.
           const reply=!solo&&!ballad&&(n===12||n===13||n===22)?Math.sin(Math.PI*open*.5):0
           const dip=.5+.5*Math.cos(2*Math.PI*b-.56)
           const cue=(n===16||n===20||n===39||n===43)?dip:0
-          const groove=Math.sin(phase*.5)*drive
-          const accent=Math.sin(phase-.55)*drive
-          const lift=solo?.022*groove-.012*dip*drive:ballad?.023*groove:drive*(.032-.065*dip+.012*Math.cos(phase))
+          const groove=Math.sin(phase*(solo?.25:.5))*drive
+          const accent=Math.sin(phase*(solo?.25:1)-.55)*drive
+          const lift=solo?.010*groove:ballad?.023*groove:drive*(.032-.065*dip+.012*Math.cos(phase))
           const belt=!ballad&&(n===19||n===42||n===46||n===37)
           const leap=!solo&&!ballad&&(n===21||n===44)?Math.max(0,1-((t-(n===21?62.79:136.3))/.30)**2):0
-          actor.position.y=ground+(solo&&!reduced?.037*Math.sin(phase*.25):0)+(reduced?0:.105*leap*drive)
+          actor.position.y=ground+(solo&&!reduced?.014*Math.sin(phase*.125):0)+(reduced?0:.105*leap*drive)
           spine.position.copy(rest)
           spine.position.x+=.048*groove
           spine.position.y+=lift
           spine.rotation.z=.065*accent-.053*groove
           spine.rotation.y=.13*groove+.055*drive*reply
-          neck.rotation.z=.093*groove+.042*accent+(seek?.064:.024)*drive*(dip-.5)
-          neck.rotation.x=.10*drive*(dip-.55)-.045*open*drive
-          neck.position.y=(hip-ny)*scale+.012*drive*Math.sin(phase*2-.85)
+          neck.rotation.z=solo?.03*groove:.093*groove+.042*accent+(seek?.064:.024)*drive*(dip-.5)
+          neck.rotation.x=solo?.014*groove:.10*drive*(dip-.55)-.045*open*drive
+          neck.position.y=(hip-ny)*scale+(solo?0:.012*drive*Math.sin(phase*2-.85))
           arm.rotation.z=gem?.25*accent+.11*groove+.16*drive*cue:.066*accent
           arm.position.y=(hip-ay)*scale+(gem?.023:.012)*accent
-          cape.rotation.z=.105*drive*Math.sin(phase*.5-.81)
+          cape.rotation.z=.105*drive*Math.sin(phase*(solo?.25:.5)-.81)
           if(alt){
             arm.position.x=(ax-left-w/2)*scale
             gesture(mark,t,n,drive,phase,spine,neck,arm)

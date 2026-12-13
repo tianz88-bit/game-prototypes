@@ -56,12 +56,15 @@ export function markAt(key,t){
 export function gesture(mark,t,n,drive,phase,spine,neck,arm){
   if(mark[0]==='M'){
     const reach=mark==='M2'
-    const attack=Math.sin(Math.min(Math.PI,(t-slip[n][0])*2.4))*drive
+    // Ease into the lyric without snapping back at short cue boundaries.
+    const start=slip[n][0],duration=Math.min(1.6,slip[n][5]-start,(slip[n+1]?.[0]??Infinity)-start)
+    const progress=duration>0?Math.max(0,Math.min(1,(t-start)/duration)):0
+    const attack=Math.sin(Math.PI*progress)**2*drive
     spine.rotation.z*=.53
-    neck.rotation.z=drive*.045*Math.sin(phase*.25)+(reach?-.052:.08)*attack
+    neck.rotation.z=drive*.028*Math.sin(phase*.25)+(reach?-.038:.045)*attack
     if(reach){
-      arm.position.y+=.048*attack
-      arm.rotation.z=-.14*attack+.065*drive*Math.sin(phase*.5)
+      arm.position.y+=.038*attack
+      arm.rotation.z=-.11*attack+.032*drive*Math.sin(phase*.25)
     }
     return
   }
