@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex cruiser ability cards (local review)
+DID: Hangar now pairs rotating cruiser art and build requirements with its signature weapon, role and trade-offs. Short combat offers draw from the same trait helper.
+FILES: src/render/evolutionCard.ts, src/scenes/{flight,hangar}.ts.
+SEAM: UI only. Uses the configured missile factors, capacity, refill timing, gun mounts, turret minimum and burst size.
+CROSS: Staged Brave desktop, folded and small phone previews, rig, layout, build and type checks.
+FOR claude: Four alternating barrels, not a damage multiplier. Damage and lock range compare cruiser missiles to normal missiles of the same tier. Local only.
+
 ## 2026-12-13 codex functional button accents (local review)
 DID: Cyan launch gate, orange hangar, mint flight school, blue settings, violet pilot and teal share icons. Combat pads use small matching ready arcs and retain cooldown sweeps.
 FILES: src/render/{menuArt,slotArt,ui}, src/scenes/{hangar,lessons,menu}.
@@ -97,10 +104,3 @@ FILES: src/render/combatHud.ts, client.tune.json.
 SEAM: none.
 CROSS: HUD presentation is Codex's lane; owner request.
 FOR codex: the XP bar is a plain gold fill; restyle if you like.
-
-## 2026-12-10 claude violent ship death: instant break-up, burning parts, full burst, shake
-DID: Owner 10 Dec ("the death animation needs to be more violent with parts flying off and satisfaction"; approved all six changes). On death 2 or 3 parts (render.deathOpenParts 2, plus one half the time) tear off at once with sparks and a white-hot pop. Torn parts fly harder and longer (deathPartSpeed 1300, was 900; deathPartLifeMs 900, was 550) and leave a fire-to-smoke trail. Small blasts are twice the size (deathBlastScale 2) with a white-hot core. The final explosion adds a white flash, a shockwave ring with 16 shards, and blows every remaining part off the rig, hull core included; the empty rig carries its flying parts until they burn out. A short screen shake (deathShakeMs 220, deathShakeIntensity 0.006) plays for the killer, at half strength for a wreck within deathShakeRange 700 of you; the killer also hears the heavier blast sound. Same 0.8 s collapse timing.
-FILES: src/scenes/flight.ts, src/render/shipView.ts, src/render/shipDestruction.ts, client.tune.json, scripts/test-steroids-ram-tutorial.mjs.
-SEAM: DeathCrash gains openPicks, opened, burstAt; ShipView.remainingParts().
-CROSS: death visuals are Codex's lane; owner request.
-FOR codex: trails, sparks, flash and shockwave reuse code-drawn effects; restyle freely.

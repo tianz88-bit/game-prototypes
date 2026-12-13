@@ -46,6 +46,7 @@ import { cardText, pendingPicks, levelsEarned } from '../../sim/levels';
 import { RunResults, runBests } from '../render/runResults';
 import type { RunSummary, ResultsButton } from '../render/runResults';
 import { ensureAccount } from '../net/account';
+import { cruiserTraits } from '../render/evolutionCard';
 import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
 import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
@@ -1817,8 +1818,7 @@ export class FlightScene extends Phaser.Scene {
         };
         const short:Record<string,string>={'CHAIN LIGHTNING':'LIGHTNING','REPAIR DRONES':'REPAIR','GRAVITY WELL':'GRAVITY','SPREAD SHOT':'SPREAD','MISSILE CRUISER':'MISSILE CR.','BATTLECRUISER':'BATTLE CR.'};
         fit(t.title,(space<93?short[title]:null)??title,narrow?10:mobile?11:12,y+cardHeight*.31,c.evolve?'#ffe2a1':'#ffffff',space-(mobile?0:20));
-        const evo=card===11?TUNE.missileCruiser.capacity+' missiles':'4 cannons';
-        const effect=c.evolve ? evo+(mobile?'\nFixed kit':' · Fixed kit') :
+        const effect=c.evolve ? cruiserTraits(card===11).offer :
           c.weapon ? c.sub.replace('twin guns','guns') : c.sub.replace(' auto drone',' drone');
         fit(t.sub,effect,narrow?9:mobile?10:11,y+cardHeight*(c.evolve?.65:.6),c.evolve?'#ffe2a1':'#d1deea',space);
         if (!mobile) {
