@@ -43,7 +43,7 @@ import { LevelCardArt } from '../render/levelCardArt';
 import type { CardFace } from '../render/levelCardArt';
 import { cardText, pendingPicks } from '../../sim/levels';
 import type { ShipState } from '../../sim/ship';
-import { wrap, wrapDelta } from '../../sim/wrap';
+import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
 import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
 import { clientTune } from '../clientTune';
 import { intents } from '../input/intents';
@@ -195,10 +195,17 @@ export class FlightScene extends Phaser.Scene {
 
   /** Arena: the match and seat ticket from the lobby, and our side. */
   private arenaSeat: { match: string; ticket: string; side: number } | null = null;
+  /**
+   * Launch heading from the title's hangar launch (screen radians), until the arrival has swung the
+   * view to the ship's real heading. Hyperspace and the approach keep moving this way at first.
+   */
+  private launchHeading: number | null = null;
+  private displayBearing = 0;
   /** A run handed over from another tab of this browser (src/net/tabRun.ts). */
   private takeOverToken: string | null = null;
-  init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number; resume?: string }): void {
+  init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number; resume?: string; launch?: number }): void {
     this.planet = data.planet;
+    this.launchHeading = typeof data.launch === 'number' && Number.isFinite(data.launch) ? data.launch : null;
     this.takeOverToken = data.resume ?? null;
     this.arenaSeat = isArenaPlanet(data.planet) && data.match && data.ticket ? { match: data.match, ticket: data.ticket, side: data.side === 2 ? 2 : 1 } : null;
   }
@@ -240,6 +247,7 @@ export class FlightScene extends Phaser.Scene {
       else net.connect();
     });
     this.build();
+    if(this.launchHeading!==null)this.cameras.main.fadeIn(380,0,0,0);
     this.game.events.on('dpr', this.build, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off('dpr', this.build, this);
@@ -407,7 +415,16 @@ export class FlightScene extends Phaser.Scene {
     const leaving=extracted && !dead && this.orbit.phase==='exit';
     const cameraShip=leaving?this.lastOwn:own;
     // After our ship is destroyed the view stays on the wreck.
-    const bearing=(extracted?this.lastOwn:cameraShip)?.heading??0;
+    let bearing=(extracted?this.lastOwn:cameraShip)?.heading??0;
+    // Fresh from the hangar launch: hyperspace flows the way the ship left, then the approach swings to
+    // the ship's real heading over the first launchBlendShare of the arrival (no sudden turn).
+    if(this.launchHeading!==null){
+      const phase=this.orbit.phase,real=bearing;
+      if(phase==='waiting'||(phase==='entry'&&!own))bearing=this.launchHeading;
+      else if(phase==='entry'){const k=Math.max(0,Math.min(1,this.orbit.progress/Math.max(.05,clientTune.render.launchBlendShare))),e=k*k*(3-2*k);bearing=this.launchHeading+angleDelta(real,this.launchHeading)*e;}
+      else this.launchHeading=null;
+    }
+    this.displayBearing=bearing;
     // Look-ahead (owner, 6 December 2026): the view leans toward where the ship is flying, eased.
     const nowMs = performance.now(), lookDt = Math.min(0.1, (nowMs - (this.look.at || nowMs)) / 1000), la = clientTune.camera;
     this.look.at = nowMs;
@@ -1267,6 +1284,8 @@ export class FlightScene extends Phaser.Scene {
     // (Each ship's art already has its own size; only power growth scales it here.)
     at.scale *= powerGrowth(s.hullMax, TUNE);
     const orbital=mine && (this.orbit.phase==='entry' || this.orbit.phase==='exit');
+    // During a launch arrival the ship faces the way the view is moving (see launchHeading).
+    if(orbital&&this.launchHeading!==null)s={...s,heading:this.displayBearing,travelHeading:this.displayBearing};
     // Hyperspace stays behind a level, full-speed pilot. The globe, not the ship, approaches.
     if(orbital){at.x=this.view.w/2;at.y=this.view.h/2;at.visible=true;at.scale=this.view.h/clientTune.render.referenceHeight*powerGrowth(s.hullMax,TUNE);}
     let opacity=1,trail=0;

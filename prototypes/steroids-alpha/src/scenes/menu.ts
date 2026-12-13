@@ -3,7 +3,8 @@ import { selectedFighter } from '../../sim/unlocks';
 import { chassisStats } from '../../sim/chassis';
 import { TUNE } from '../../sim/tune';
 import { combatKey } from '../render/combatSprites';
-import { shipPreview } from '../render/shipPreview';
+import { shipPreview, previewSpinAngle } from '../render/shipPreview';
+import { rigAngle } from '../render/shipRig';
 import { menuLight } from '../render/menuLight';
 import { PALETTES } from '../render/palette';
 // Main menu: name, clan, loadout and a two-step destination choice through the Warp stellar map.
@@ -343,7 +344,7 @@ export class MenuScene extends Phaser.Scene {
     if (this.notifyWar && this.stellarMap && this.selectedPlanet==='warzone' && this.war && warLabel(this.war).open && (loadSave().clan ?? 0)) {
       this.notifyWar = false;
       goImmersive(intents.touch);
-      this.scene.start('flight', { planet: 'warzone' });
+      this.launchTo('warzone');
     }
   }
 
@@ -364,12 +365,61 @@ export class MenuScene extends Phaser.Scene {
     nameField().blur();this.utility=next;this.codeMode=false;this.accountNote='';nameField().value=loadSave().name??'';this.layout();revealMenuScreen(this);
   }
 
+  /**
+   * Launch sequence (owner, 13 December 2026): warping out from the title returns to the hangar, turns
+   * the ship to the launch ramp and flies it out, fades to black and hands its heading to the flight
+   * scene, whose hyperspace keeps moving the same way. Any tap or key skips to the fade. Relaunching
+   * from a run (play again, drop in again) never plays it and starts in hyperspace.
+   */
+  private launching:{planet:PlanetId;at:number;from:number;heading:number;x:number;y:number;scale:number;sx:number;sy:number;fadeAt:number;endAt:number;gfx:Phaser.GameObjects.Graphics}|null=null;
+  private launchTo(planet:PlanetId):void{
+    const heading=clientTune.render.launchAngleDeg*Math.PI/180;
+    if(this.mapOpen){this.stellarMap?.destroy();this.stellarMap=null;this.mapOpen=false;this.notifyWar=false;this.layout();}
+    const hero=this.heroPreview;
+    if(!hero?.active||window.matchMedia('(prefers-reduced-motion: reduce)').matches){this.scene.start('flight',{planet,launch:heading});return;}
+    nameField().blur();nameField().style.display='none';intents.drainTaps();
+    hero.setDepth(2); // the launching ship flies over the gantry and crane
+    const shadow=this.children.getByName('hero-shadow') as Phaser.GameObjects.Container|null;
+    this.launching={planet,at:this.time.now,from:previewSpinAngle(this.time.now),heading,x:hero.x,y:hero.y,scale:hero.scaleX,sx:shadow?.x??hero.x,sy:shadow?.y??hero.y,fadeAt:-1,endAt:-1,gfx:this.add.graphics().setDepth(1.99)};
+  }
+  private stepLaunch(time:number):void{
+    const L=this.launching!,t=clientTune.render,age=time-L.at,hero=this.heroPreview;
+    const go=()=>{this.launching=null;this.scene.start('flight',{planet:L.planet,launch:L.heading});};
+    if(!hero?.active){go();return;}
+    const fade=(ms:number)=>{if(L.fadeAt>=0)return;L.fadeAt=time;L.endAt=time+ms;this.cameras.main.fadeOut(ms,0,0,0);};
+    // Skip: any tap or key goes straight to the fade.
+    if(intents.drainTaps().length||intents.consume('primary')||intents.consume('warp')||intents.consume('pause'))fade(160);
+    if(L.endAt>=0&&time>=L.endAt){go();return;}
+    // 1. Turn on the pad to face the ramp, from wherever the idle spin had it.
+    const turn=Math.min(1,age/t.launchTurnMs),ease=turn*turn*(3-2*turn);
+    const delta=((rigAngle(L.heading)-L.from+540)%360)-180,angle=L.from+delta*ease;
+    // 2. Lift and accelerate out along the ramp, off the screen.
+    const run=Math.max(0,age-t.launchTurnMs)/t.launchRunMs,{w,h}=logicalSize();
+    const dist=Math.hypot(w,h)*1.05*Math.pow(Math.min(run,1.3),2.4),dx=Math.cos(L.heading),dy=Math.sin(L.heading);
+    const lift=1+.14*Math.min(1,run*2.2);
+    hero.setData('angle',angle).setPosition(L.x+dx*dist,L.y+dy*dist).setScale(L.scale*lift);
+    const shadow=this.children.getByName('hero-shadow') as Phaser.GameObjects.Container|null;
+    if(shadow?.active)shadow.setData('angle',angle).setPosition(L.sx+dx*dist*.92,L.sy+dy*dist*.92).setAlpha(.62*Math.max(0,1-run*2.4));
+    // Engine flame behind the ship, growing with speed.
+    const g=L.gfx.clear();
+    if(run>0){
+      const k=Math.min(1,run*1.6),size=hero.getBounds().width*.5/lift,len=(size*.6+size*2.6*k);
+      const rx=hero.x-dx*size*.42,ry=hero.y-dy*size*.42,px=-dy,py=dx,wid=size*(.16+.08*k);
+      for(const [c,a,s] of [[0x2fb7ff,.35,1.6],[0x7fe9ff,.55,1],[0xffffff,.85,.45]] as const){
+        g.fillStyle(c,a*Math.min(1,run*4)).fillTriangle(rx+px*wid*s,ry+py*wid*s,rx-px*wid*s,ry-py*wid*s,rx-dx*len*s,ry-dy*len*s);
+      }
+    }
+    // 3. Fade to black as it leaves; the flight scene opens in hyperspace moving the same way.
+    if(age>=t.launchTurnMs+t.launchRunMs-t.launchFadeMs)fade(t.launchFadeMs);
+  }
+
   update(time: number): void {
     intents.consume('shop');intents.consume('board');
     // Nothing laid out yet (or a layout was interrupted): never touch destroyed text objects.
     if(!this.nameText?.active){intents.drainTaps();return;}
     if(menuScreenLeaving(this)){intents.drainTaps();return;}
     if(!this.utility&&!this.mapOpen){this.updateHangar(time);this.updateLight(time);}
+    if(this.launching){this.stepLaunch(time);return;}
     if(this.landingPress){
       const {button,started,action}=this.landingPress;
       const progress=(time-started)/115;
@@ -424,7 +474,7 @@ export class MenuScene extends Phaser.Scene {
         if(action?.kind==='chooseSide'){writeSave({name,clan:action.clan});this.layout();return;}
         if (action?.kind === 'joinAs') {
           writeSave({ name, clan: action.clan }); goImmersive(intents.touch);
-          this.scene.start('flight', { planet: 'warzone' }); return;
+          this.launchTo('warzone'); return;
         }
         if (action?.kind === 'notify') {
           this.notifyWar = !this.notifyWar;
@@ -435,7 +485,7 @@ export class MenuScene extends Phaser.Scene {
           writeSave({ name }); goImmersive(intents.touch);
           // The Arena starts in its lobby (owner, 29 November 2026), never straight in a room.
           if (action.planet === 'arena') { this.scene.start('arena-lobby'); return; }
-          this.scene.start('flight', { planet: action.planet }); return;
+          this.launchTo(action.planet); return;
         }
         continue;
       }

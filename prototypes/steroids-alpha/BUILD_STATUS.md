@@ -1,6 +1,8 @@
 ## Current milestone
 
-Ship outline (owner, 13 December 2026, preview on branch): every ship has a crisp edge highlight, white for you, green for allies, red-orange for enemies. See HANDOFF 2026-12-13.
+Launch sequence (owner, 13 December 2026, preview on branch): warping from the title flies the ship off the hangar pad into hyperspace in one continuous direction; skippable, and relaunches start in hyperspace. See HANDOFF 2026-12-13.
+
+Ship outline (owner, 13 December 2026, preview on branch): every ship has a crisp edge highlight, white for you, green for allies, red for enemies. See HANDOFF 2026-12-13.
 
 HUD clarity (12 December 2026, from the Codex playtest): the hold-full line says to pick a card or when warp opens, the leaderboard level matches your HUD, and a hit that resets your warp says so next to the ship. See HANDOFF 2026-12-12.
 

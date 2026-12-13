@@ -56,7 +56,7 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   // 3. Long ship shadow, thrown away from the lamp (down and to the right), under the ship's own contact shadow.
   const away = { x: Math.cos(dir), y: Math.sin(dir) }, throwLen = hero.h * .2;
   const shadow = shipPreview(scene, chassis, palette, hero.x + away.x * throwLen, hero.y + away.y * throwLen, fighterSize, fighterSize, { spin: true });
-  shadow.setDepth(-2.5).setAlpha(.62);
+  shadow.setDepth(-2.5).setAlpha(.62).setName('hero-shadow');
   shadow.each((child: Phaser.GameObjects.GameObject) => (child as Phaser.GameObjects.Image).setTintFill(0x050a1a));
 
   // 4. Dust motes drifting slowly through the shaft (additive, static under reduced motion).
