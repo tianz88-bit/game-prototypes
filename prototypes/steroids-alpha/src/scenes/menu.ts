@@ -25,7 +25,8 @@ import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
 import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
-import { HangarCrane3D } from '../render/hangarCrane3d';
+import { rocks3dAvailable } from '../render/rocks3d';
+import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
 import { isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
 
@@ -98,6 +99,7 @@ export class MenuScene extends Phaser.Scene {
   panelClose:{x:number;y:number;w:number;h:number}|null=null;
   restoreButton:{x:number;y:number;w:number;h:number}|null=null;
   settingsTabs:{id:'clan'|'controls'|'sound';x:number;y:number;w:number;h:number}[]=[];
+  private retry3D:MenuRect|null=null;
   settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
   /** Shared hangar animation for the GPU and compatibility renderers. */
@@ -206,7 +208,7 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
-    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
+    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
 
@@ -303,6 +305,18 @@ export class MenuScene extends Phaser.Scene {
         y+=Math.max(gap,t.height+(small?4:7));
       }
     }else if(this.utility==='settings'){
+      const opts=new URLSearchParams(location.search), full=hangarCraneAvailable(this);
+      const reasons:Record<string,string>={timeout:'Startup stalled',context:'Graphics reset',error:'Startup error'};
+      const reason=opts.get('renderer')==='canvas'?reasons[opts.get('fallback')??'']??'Canvas requested':
+        opts.get('rocks3d')==='0'?'3D disabled':'WebGL2 unavailable';
+      const mode=full?(rocks3dAvailable(this)?'Full 3D · WebGL2':'3D hangar · 2D rocks'):'Compatibility · '+reason;
+      const canRetry=!full||opts.get('rocks3d')==='0';
+      const status=label(left+b.w-60,top+(canRetry?16:23),mode,11,full?'#8fe9d4':'#ffcc8d').setOrigin(1,.5);
+      status.setScale(Math.min(1,(b.w-163)/status.width));
+      if(canRetry){
+        label(left+b.w-60,top+32,'RETRY 3D ↻',11,'#94e5ff').setOrigin(1,.5);
+        this.retry3D={x:left+b.w-116,y:top+24,w:120,h:44};
+      }
       this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+74,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
       if(this.settingsTab==='sound'){
         // Placeholder sound (owner, 4 December 2026): on by default; M also toggles it in flight.
@@ -522,6 +536,13 @@ export class MenuScene extends Phaser.Scene {
       if(this.utility){
         const frame=menuDialog(logicalSize().w,logicalSize().h);
         if(hit(this.panelClose)||!hit(frame)){this.openUtility(null);return;}
+        if(hit(this.retry3D)){
+          const url=new URL(location.href);
+          for(const key of ['renderer','fallback','rocks3d'])url.searchParams.delete(key);
+          url.searchParams.delete('planet');
+          location.replace(url.href);
+          return;
+        }
         const tab=this.settingsTabs.find(hit);if(tab){this.settingsTab=tab.id;this.layout();return;}
         const clan=this.clanButtons.find(hit);if(clan){writeSave({clan:clan.id});this.layout();return;}
         const controls=this.controlButtons.find(hit);if(controls){intents.setScheme(controls.id);this.layout();return;}

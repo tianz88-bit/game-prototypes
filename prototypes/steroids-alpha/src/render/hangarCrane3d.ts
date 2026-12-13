@@ -12,6 +12,7 @@
 // 8 December 2026 (owner); non-WebGL2 renderers project this same set into Phaser graphics.
 import Phaser from 'phaser';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { threeFor } from './rocks3d';
 import type { MenuRect } from './landingLayout';
 
@@ -165,7 +166,7 @@ export class HangarCrane3D {
     // Sizes follow the pad (about 250 px tall on the desktop title).
     const s = this.s = padH / 250 * CHUNK;
     const edge = Math.min(28, Math.max(10, padW * .12)), innerW = padW - edge * 1.64, innerH = padH - edge * 1.64;
-    const grateX = hero.x + padW / 2 + gutter * .59;
+    const grateX = hero.x - padW / 2 - gutter * .59;
     this.base = new THREE.Vector2(grateX, hero.y - padH / 2 + 2 * s);
     // Slot 0 is the deck/bay lift; slots 1 and 2 are cradles in the pad's lower corners, either side of the ship.
     this.slots = [
@@ -174,16 +175,28 @@ export class HangarCrane3D {
       new THREE.Vector2(hero.x + innerW * .37, hero.y + innerH * .36),
     ];
     this.hub = new THREE.Vector2(hero.x, hero.y);
-    this.park = new THREE.Vector2(this.base.x - 30 * s, this.base.y + 40 * s);
+    this.park = new THREE.Vector2(this.base.x + 30 * s, this.base.y + 40 * s);
     const reach = Math.max(...this.slots.map(p => p.distanceTo(this.base)));
     this.L1 = reach * .56; this.L2 = reach * .52;
     this.lean.set(1, 0, 0, 0, 0, 1, this.tilt, 2000 * this.tilt, 0, 0, 1, 0, 0, 0, 0, 1);
     const sh = LIT.shadow;
     this.flatten.set(1, 0, sh.x, 0, 0, 1, -sh.y, 0, 0, 0, 0, .3, 0, 0, 0, 1);
     this.cable = this.build();
-    const layers: [THREE.Scene, number][] = [[this.deck, DECK_DEPTH], [this.scene3, DEPTH]];
+    const layers: [THREE.Scene, number][] = [[this.deck, DECK_DEPTH], [this.scene3, DEPTH], [this.high, -1]];
+    const starts = layers.map(([layer]) => layer.children.length);
+    const firstShadow = this.shadows.length;
     this.buildProps(hero, padW, padH, gutter, innerW, innerH);
-    layers.push([this.high, -1]);
+    if (this.three) {
+      // Only the fixed set built by buildProps. Jaws, lift, ore and arm stay independent.
+      for (const [layer] of layers) layer.updateMatrixWorld(true);
+      for (let i = firstShadow; i < this.shadows.length; i++) {
+        const sh = this.shadows[i];
+        sh.matrix.multiplyMatrices(this.flatten, this.casters[i].matrixWorld);
+        sh.matrixWorld.copy(sh.matrix);
+      }
+      this.casters.length = this.shadows.length = firstShadow;
+      layers.forEach(([layer], i) => this.batchSet(layer, starts[i]));
+    }
     if (!this.three) {
       for (const [layer, depth] of layers) this.fallback.push([layer, scene.add.graphics().setDepth(depth)]);
       this.updateFallback(scene.time.now);
@@ -193,6 +206,28 @@ export class HangarCrane3D {
       const ext = scene.add.extern().setDepth(depth) as Phaser.GameObjects.Extern & { render: (r: Phaser.Renderer.WebGL.WebGLRenderer, c: Phaser.Cameras.Scene2D.Camera) => void };
       ext.render = (r, c) => this.render(r, c, layer);
       this.externs.push(ext);
+    }
+  }
+
+  /** Bake fixed transforms once. Distinct beacon materials keep their animated colours. */
+  private batchSet(layer: THREE.Scene, start: number): void {
+    const groups = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const node of layer.children.slice(start)) node.traverse(obj => {
+      if (!(obj instanceof THREE.Mesh) || !obj.geometry.index) return;
+      const group = groups.get(obj.material) ?? [];
+      group.push(obj);
+      groups.set(obj.material, group);
+    });
+    for (const [material, meshes] of groups) {
+      if (meshes.length < 2) continue;
+      const pieces = meshes.map(m => m.geometry.clone().applyMatrix4(m.matrixWorld));
+      const merged = mergeGeometries(pieces);
+      pieces.forEach(g => g.dispose());
+      if (!merged) continue;
+      const batch = new THREE.Mesh(this.own(merged), material);
+      batch.renderOrder = meshes[0].renderOrder;
+      layer.add(batch);
+      for (const mesh of meshes) mesh.removeFromParent();
     }
   }
 
@@ -510,7 +545,7 @@ export class HangarCrane3D {
   private buildProps(hero: MenuRect, padW: number, padH: number, gutter: number, innerW: number, innerH: number): void {
     const s = this.s, u = (px: number): number => px / s, small = padH < HANGAR.smallPad;
     // The set reads as three working areas around the lift: launch (track and hatch, top), cargo
-    // (crane and loading bay, right) and ore intake (rail from the wall, left). Props sit on those
+    // (left-hand crane and lower lift) and ore intake (upper left rail). Props sit on those
     // areas' lines, square to them, so their placement explains what they are for.
 
     // Gantry: a wall pillar carries an overhead beam to a collar on top of the crane mast. On small
@@ -579,10 +614,10 @@ export class HangarCrane3D {
     // Cargo: a painted loading bay around the cargo lift beside the crane. Fuel canisters wait in a row on
     // its outer edge; supply crates wait on its front line.
     const bay = this.at(this.deck, this.slots[0].x, this.slots[0].y);
-    this.floorFrame(bay, -27, small ? -24 : -44, 49, 24);
+    this.floorFrame(bay, -49, small ? -24 : -44, 27, 24);
     for (const y of [-13, 0, 13]) {
-      this.drum(bay, 5.5, 15, this.housing, 38, y, 0);
-      this.drum(bay, 5.8, 2.5, FUEL, 38, y, 9);
+      this.drum(bay, 5.5, 15, this.housing, -38, y, 0);
+      this.drum(bay, 5.8, 2.5, FUEL, -38, y, 9);
     }
     if (!small) {
       this.box(bay, 16, 16, 11, this.mark, -18, -35, 0);
@@ -594,7 +629,7 @@ export class HangarCrane3D {
 
     // Ore intake: a rail comes in through a hatch in the left wall and ends at a buffer stop by the
     // lift. A cart on it carries a fresh asteroid chunk with gold veins; salvage cases line the rail.
-    const railY = hero.y + padH * .12, railEnd = hero.x - padW / 2 - gutter * 1.25, railStart = -20;
+    const railY = hero.y - padH * .10, railEnd = hero.x - padW / 2 - gutter * 1.25, railStart = -20;
     const rlen = u(railEnd - railStart);
     const rail = this.at(this.deck, railStart, railY);
     for (let x = 4; x < rlen; x += 10) this.box(rail, 3, 26, 1, this.housingDark, x, 0, 0, false);
@@ -690,9 +725,9 @@ export class HangarCrane3D {
     const d = THREE.MathUtils.clamp(Math.hypot(dx, dy), Math.abs(this.L1 - this.L2) + 1, this.L1 + this.L2 - 1);
     const elbow = Math.acos(THREE.MathUtils.clamp((this.L1 ** 2 + this.L2 ** 2 - d * d) / (2 * this.L1 * this.L2), -1, 1));
     const inner = Math.acos(THREE.MathUtils.clamp((this.L1 ** 2 + d * d - this.L2 ** 2) / (2 * this.L1 * d), -1, 1));
-    const yaw = Math.atan2(dy, dx) + inner;
+    const yaw = Math.atan2(dy, dx) - inner;
     this.turret.rotation.z = yaw;
-    this.link2.rotation.z = -(Math.PI - elbow);
+    this.link2.rotation.z = Math.PI - elbow;
     this.wrist.rotation.z = -(yaw + this.link2.rotation.z);
     // Gripper hangs below the wrist; the cable stretches between them.
     const wristZ = 44 * s;

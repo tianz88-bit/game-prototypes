@@ -13,6 +13,7 @@ import type { BaseLayout } from '../../sim/clanBase';
 import { TUNE, stepSeconds } from '../../sim/tune';
 import { copyShip, stepShip, shipVelocity } from '../../sim/ship';
 import { muzzleVolley, weaponIn } from '../../sim/weapons';
+import { MapCells } from '../../sim/mapCells';
 import { asteroidPos, asteroidRadius } from '../../sim/asteroids';
 import { richCrystalHit } from '../render/crystalChipMotion';
 import type { CrystalChipEvent } from '../render/crystalChipMotion';
@@ -227,6 +228,25 @@ export class NetClient {
   banked: { amount: number; balance: number | null; error: string } | null = null;
   /** Every asteroid on the planet, by id. */
   readonly asteroids = new Map<number, Asteroid>();
+  private readonly rockCells = new MapCells<Asteroid>(W,H,16);
+  private indexedTick = -Infinity;
+  private maxRockSpeed = 0;
+
+  // Keep the full deterministic asteroid stream. Inflate the query by the maximum
+  // possible drift since indexing so fast split fragments never pop at a cell edge.
+  private nearbyRocks(x:number, y:number, radius:number, tick:number): readonly Asteroid[] {
+    if (tick < this.indexedTick || tick-this.indexedTick >= TUNE.net.tickHz/4) {
+      this.indexedTick = tick;
+      this.rockCells.clear();
+      this.maxRockSpeed = 0;
+      for (const a of this.asteroids.values()) {
+        const p = asteroidPos(a,tick,TUNE);
+        this.rockCells.add(a,p.x,p.y);
+        this.maxRockSpeed = Math.max(this.maxRockSpeed,Math.abs(a.vx),Math.abs(a.vy));
+      }
+    }
+    return this.rockCells.near(x,y,radius + this.maxRockSpeed*(tick-this.indexedTick)/TUNE.net.tickHz);
+  }
   /** When each asteroid was last hit (performance.now), for the hit flash. */
   readonly asteroidHitAt = new Map<number, number>();
   bullets: VisualBullet[] = [];
@@ -515,6 +535,7 @@ export class NetClient {
           const p=asteroidPos(a,this.asteroidTick(),TUNE);
           this.fx.push({kind:'crystal',mode:'hit',id:a.id,size:a.size,x:p.x,y:p.y,vx:a.vx,vy:a.vy});
         }
+        this.indexedTick = -Infinity;
         this.asteroids.set(a.id, a);
       }
       return;
@@ -523,6 +544,7 @@ export class NetClient {
       for (const g of msg.gone) {
         const a = this.asteroids.get(g.id);
         if (!a) continue;
+        this.indexedTick = -Infinity;
         this.asteroids.delete(g.id);
         this.asteroidHitAt.delete(g.id);
         this.fx.push({ kind: 'burst', x: g.x, y: g.y, size: a.size });
@@ -747,9 +769,10 @@ export class NetClient {
 
   /** Move the drawn bullets; one that reaches an asteroid or another ship stops there with a spark. */
   private stepBullets(deltaMs: number): void {
+    if (!this.bullets.length) return;
     const dt = deltaMs / 1000;
     const tick = this.asteroidTick();
-    const rocks = [...this.asteroids.values()].map((a) => ({ p: asteroidPos(a, tick, TUNE), r: asteroidRadius(a, TUNE) }));
+    const radius = Math.max(...TUNE.asteroid.radius)*Math.max(1,TUNE.asteroid.richRadiusFactor);
     const ships = this.remoteRender().map((r) => r.s);
     this.bullets = this.bullets.filter((b) => {
       b.x = wrap(b.x + b.vx * dt, W);
@@ -757,7 +780,10 @@ export class NetClient {
       b.life -= deltaMs;
       if (b.life <= 0) return false;
       const near = (x: number, y: number, r: number): boolean => wrapDelta(b.x, x, W) ** 2 + wrapDelta(b.y, y, H) ** 2 <= r * r;
-      const struck = rocks.some((k) => near(k.p.x, k.p.y, k.r)) || (b.mine && ships.some((s) => near(s.x, s.y, TUNE.ship.radius)));
+      const struck = this.nearbyRocks(b.x,b.y,radius,tick).some(a => {
+        const pos = asteroidPos(a,tick,TUNE);
+        return near(pos.x,pos.y,asteroidRadius(a,TUNE));
+      }) || (b.mine && ships.some((s) => near(s.x, s.y, TUNE.ship.radius)));
       if (struck) this.fx.push({ kind: 'spark', x: b.x, y: b.y, angle: Math.atan2(-b.vy,-b.vx) });
       return !struck;
     });
@@ -775,11 +801,13 @@ export class NetClient {
   }
 
   /** Asteroids with their current positions. */
-  asteroidRender(): { a: Asteroid; x: number; y: number }[] {
+  asteroidRender(view?: {x:number;y:number;radius:number}): { a: Asteroid; x: number; y: number }[] {
     const tick = this.asteroidTick();
     const out: { a: Asteroid; x: number; y: number }[] = [];
-    for (const a of this.asteroids.values()) {
+    const rocks = view ? this.nearbyRocks(view.x,view.y,view.radius,tick) : this.asteroids.values();
+    for (const a of rocks) {
       const p = asteroidPos(a, tick, TUNE);
+      if (view && wrapDelta(p.x,view.x,W)**2 + wrapDelta(p.y,view.y,H)**2 > view.radius**2) continue;
       out.push({ a, x: p.x, y: p.y });
     }
     return out;

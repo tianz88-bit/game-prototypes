@@ -115,7 +115,7 @@ function rng(seed: number): () => number {
 const randDir = (r: () => number) => new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize();
 interface Part { body: THREE.BufferGeometry; hull: THREE.BufferGeometry }
 interface GeodeSpot { geode: Part; ore: Part; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: number }
-interface RockModel { rock: Part; veins: Part | null; cracks: [Part, Part]; geodes: GeodeSpot[] }
+interface RockModel { rock: Part; veins: Part | null; cracks: [Part, Part] }
 
 function colored(geo: THREE.BufferGeometry, col: THREE.Color): THREE.BufferGeometry {
   const n = geo.attributes.position.count, arr = new Float32Array(n * 3);
@@ -231,7 +231,7 @@ function rockModel(variant: number, stage: number, rich: boolean): RockModel {
     return mergeGeometries(tubes)!;
   };
   const cracks: [Part, Part] = [facetAndHull(walk(2, 0.035, CRACK, 0.985)), facetAndHull(walk(3, 0.04, CRACK, 0.985))];
-  if (!rich) return { rock, veins: null, cracks, geodes: [] };
+  if (!rich) return { rock, veins: null, cracks };
   const grow = stage === 0 ? 1 : stage === 1 ? 1.25 : 1.5;
   const veins = facetAndHull(walk(stage === 0 ? 3 : 2, 0.075 * grow, GOLD, 0.99));
   const shell = STONE.clone().multiplyScalar(0.8), geodes: GeodeSpot[] = [];
@@ -240,7 +240,20 @@ function rockModel(variant: number, stage: number, rich: boolean): RockModel {
     const a = a0 + (k / n) * Math.PI * 2 + (r() - 0.5) * 0.5, dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.25 + r() * 0.3).normalize();
     geodes.push({ ...geodeModel(variant * 10 + k + stage * 100, shell), position: surf(dir).multiplyScalar(0.85), quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir), scale: [0.5, 0.56, 0.62][stage] });
   }
-  return { rock, veins, cracks, geodes };
+  // Geodes are rigidly attached. Bake each into the stone / ore passes once per
+  // cached variant, keeping separate smooth ink shells and dynamic damage layers.
+  for (const spot of geodes) {
+    const matrix = new THREE.Matrix4().compose(spot.position,spot.quaternion,new THREE.Vector3().setScalar(spot.scale));
+    for (const part of [spot.geode,spot.ore]) {
+      part.body.applyMatrix4(matrix);
+      part.hull.applyMatrix4(matrix);
+    }
+  }
+  const combine = (parts: Part[]): Part => ({
+    body: mergeGeometries(parts.map(p=>p.body))!,
+    hull: mergeGeometries(parts.map(p=>p.hull))!,
+  });
+  return { rock:combine([rock,...geodes.map(g=>g.geode)]), veins:combine([veins,...geodes.map(g=>g.ore)]), cracks };
 }
 const models = new Map<string, RockModel>();
 function modelFor(variant: number, stage: number, rich: boolean): RockModel {
@@ -248,6 +261,57 @@ function modelFor(variant: number, stage: number, rich: boolean): RockModel {
   let m = models.get(key);
   if (!m) models.set(key, (m = rockModel(variant, stage, rich)));
   return m;
+}
+
+// Compatibility renderer. Project the original stone mesh without a WebGL context.
+// Draw the convex front faces with stepped lighting and simplified ore and damage marks.
+export class ProjectedRocks {
+  private g: Phaser.GameObjects.Graphics;
+  private total=0;
+  private time=0;
+  private readonly points=Array.from({length:3},()=>new THREE.Vector3());
+  private readonly normal=new THREE.Vector3();
+  private readonly rotation=new THREE.Matrix4();
+  private readonly euler=new THREE.Euler();
+  constructor(scene:Phaser.Scene){this.g=scene.add.graphics().setDepth(DEPTH);}
+  begin():void {this.total=0;this.g.clear();this.time=performance.now()*.001;}
+  count():number{return this.total;}
+  destroy():void{if(this.g.active)this.g.destroy();}
+  end():void {}
+  draw(id:number,x:number,y:number,r:number,hp:number,flash:boolean,light:number,sun:Sun,project:Project,size:number,_family:number,rich=false):void {
+    const at=project(x,y), k=r*(at.scale??1);
+    if(!at.visible||k<1)return;
+    this.total++;
+    const stage=Math.max(0,Math.min(2,size)), variant=id%VARIANTS;
+    const geo=modelFor(variant,stage,false).rock.body, g=this.g;
+    const phase=this.time*TUMBLE[stage]+id, spin=id*2.399+this.time*(id%2?1:-1)*(.25+((id*.37)%1)*.25)*TUMBLE[stage];
+    const rot=this.rotation.makeRotationFromEuler(this.euler.set(.19*Math.sin(phase*.7),.19*Math.cos(phase*.5),spin));
+    const pos=geo.getAttribute('position'), normals=geo.getAttribute('normal');
+    const a=this.points[0],b=this.points[1],c=this.points[2];
+    const off=shipShadow({x:sun.x,y:sun.y,z:sun.z??1},1);
+    g.fillStyle(0x060d20,.28*Math.max(0,Math.min(1,(sun.z??1)*5))).fillEllipse(at.x+off.x*k*.55,at.y+off.y*k*.55,k*1.95,k*1.68);
+    for(let i=0;i<pos.count;i+=3){
+      const n=this.normal.fromBufferAttribute(normals,i).applyMatrix4(rot);
+      if(n.z<=0)continue;
+      const facing=n.x*sun.x-n.y*sun.y+n.z*.6;
+      const shade=Math.floor(Math.min(216,(facing>.65?194:facing>.22?147:facing>0?109:79)*light));
+      const colour=flash?0xfdf5de:(shade<<16)|((shade*.94)<<8)|(shade*.9);
+      for(let j=0;j<3;j++){
+        const v=this.points[j].fromBufferAttribute(pos,i+j).applyMatrix4(rot);
+        v.x=at.x+v.x*k;v.y=at.y-v.y*k;
+      }
+      g.fillStyle(colour).fillTriangle(a.x,a.y,b.x,b.y,c.x,c.y);
+      g.lineStyle(.8,colour).strokeTriangle(a.x,a.y,b.x,b.y,c.x,c.y);
+    }
+    if(rich)for(let i=0;i<3;i++){
+      const t=spin+i*2.094,dx=k*Math.cos(t),dy=k*Math.sin(t);
+      const px=at.x+dx*.76,py=at.y+dy*.76;
+      g.lineStyle(Math.max(1,k*.08),0xffc543).lineBetween(at.x,at.y,px,py);
+      g.fillStyle(0xffb126).fillTriangle(px-dy*.21,py+dx*.21,px+dy*.21,py-dx*.21,px+dx*.68,py+dy*.68);
+      g.fillStyle(0xfff1a3).fillTriangle(px,py,px+dy*.21,py-dx*.21,px+dx*.68,py+dy*.68);
+    }
+    if(hp<.7)g.lineStyle(1.5,0x301f29).lineBetween(at.x,at.y,at.x+k*Math.cos(spin),at.y+k*Math.sin(spin));
+  }
 }
 
 // --- Per-rock views --------------------------------------------------------------------------------
@@ -343,13 +407,6 @@ export class Rocks3D {
     addPart(spin, m.rock, stone);
     const cracks: [THREE.Mesh, THREE.Mesh] = [addPart(spin, m.cracks[0], stone, fineOutline), addPart(spin, m.cracks[1], stone, fineOutline)];
     if (m.veins) addPart(spin, m.veins, ore);
-    for (const g of m.geodes) {
-      const geode = addPart(spin, g.geode, stone);
-      geode.position.copy(g.position);
-      geode.quaternion.copy(g.quaternion);
-      geode.scale.setScalar(g.scale);
-      addPart(geode, g.ore, ore, fineOutline);
-    }
     const shadow = new THREE.Mesh(shadowGeo, this.shadowMat);
     shadow.renderOrder = -1;
     return { key, group, spin, cracks, shadow, stone, ore, phase: 0, spinRate: 0, wobble: 0.12 + ((variant * 0.29) % 1) * 0.14, stage, flashAt: -1e9 };

@@ -13,7 +13,8 @@ import type { ShipInput, ShipState } from '../../sim/ship';
 import { selectedFighter, cleanLook, evolutionBuild, equippedBuilds } from '../../sim/unlocks';
 import type { Look } from '../../sim/unlocks';
 import { World } from '../../sim/world';
-import type { WorldEvents } from '../../sim/world';
+import { MapCells } from '../../sim/mapCells';
+import type { Ordnance, WorldEvents } from '../../sim/world';
 import { TURRET_SIDE } from '../../sim/turrets';
 import { BOT_NAMES, botThink, newBrain, tutorialBotThink } from '../../sim/bots';
 import type { TutorialBotKind } from '../../sim/bots';
@@ -92,6 +93,7 @@ interface Player {
    * on idle input, until this tick; the pilot can resume it before then. -1 while connected.
    */
   awayUntil: number;
+  sentEmptyOrdnance?: boolean;
   /** Room tick the connection dropped (-1 while connected). */
   droppedAt?: number;
   /** Hit in the moments before dropping: the ship stays exposed for net.disconnectSafeSeconds. */
@@ -129,6 +131,8 @@ export class Room {
   private nextId = 1;
   /** Game rules for this planet: ships, bullets, asteroids. Its tick is the room's clock. */
   private world: World;
+  private readonly shipCells = new MapCells<{id:number;ship:ShipState;down?:number}>(TUNE.world.width,TUNE.world.height,8);
+  private readonly itemCells = new MapCells<Ordnance>(TUNE.world.width,TUNE.world.height,8);
 
   /** shipHp (any value) makes ships take no damage, for local test runs only (see TEST_SHIP_HP in index.ts). */
   private config:ConfigRecord=bundledRecord();
@@ -830,6 +834,7 @@ export class Room {
     ws.addEventListener('error', () => this.dropped(player, ws));
 
     this.send(player,JSON.stringify({type:'config',record:this.config,lagComp:1}));
+    player.sentEmptyOrdnance = false;
     this.send(player, encodeWelcome(player.id, this.tick));
     this.send(player, encodeAsteroids([...this.world.asteroids.values()]));
     this.send(player, JSON.stringify({ type: 'pickups', add: [...this.world.pickups.values()].map(({ id, x, y, kind, value, mined }) => ({ id, x, y, kind, value, mined })), remove: [] }));
@@ -1133,11 +1138,22 @@ export class Room {
       this.broadcastBounty();
     }
     if (this.tick % this.snapshotEvery === 0 || dead.size) {
+      const full = this.tick % this.snapshotEvery === 0;
+      // Build once per fan-out, after this tick's movement, never on join or config updates.
+      const ships = [...this.players.values(), ...this.bots.values()];
+      const indexed = full && this.players.size >= 6;
+      const shipGrid = indexed && ships.length >= 48;
+      const itemGrid = indexed && this.world.ordnance.size >= 48;
+      this.shipCells.clear();
+      this.itemCells.clear();
+      if (shipGrid) for (const o of ships) this.shipCells.add(o,o.ship.x,o.ship.y);
+      if (itemGrid) for (const o of this.world.ordnance.values()) this.itemCells.add(o,o.x,o.y);
       for (const p of this.players.values()) {
-        if (this.tick % this.snapshotEvery === 0 || dead.has(p.id)) {
-          this.send(p, this.snapshotFor(p));
-          this.send(p, this.ordnanceFor(p));
-        }
+        if (p.awayUntil >= 0 || (!full && !dead.has(p.id))) continue;
+        const {x,y} = p.ship, r = TUNE.net.interestRadius;
+        this.send(p, this.snapshotFor(p, shipGrid ? this.shipCells.near(x,y,r) : ships));
+        const frame = this.ordnanceFor(p, itemGrid ? this.itemCells.near(x,y,r) : this.world.ordnance.values());
+        if (frame) this.send(p,frame);
       }
     }
     // A destroyed bot leaves too and a new one comes after respawnSeconds.
@@ -1313,12 +1329,12 @@ export class Room {
   }
 
   /** Everything near this player, using wrapped distance. Their own ship always comes first. */
-  private snapshotFor(p: Player): ArrayBuffer {
+  private snapshotFor(p: Player, candidates: readonly {id:number;ship:ShipState;down?:number}[] = [...this.players.values(), ...this.bots.values()]): ArrayBuffer {
     const r2 = TUNE.net.interestRadius * TUNE.net.interestRadius;
     const ships: SnapshotShip[] = [{ id: p.id, ...copyShip(p.ship) }];
-    for (const o of [...this.players.values(), ...this.bots.values()]) {
+    for (const o of candidates) {
       // A destroyed ship is never sent as a live one; its death went out in 'deaths' and plays locally.
-      if (o.id === p.id || ((o as Partial<Player>).down ?? -1) >= 0 || o.ship.hp <= 0) continue;
+      if (o.id === p.id || (o.down ?? -1) >= 0 || o.ship.hp <= 0) continue;
       if (wrapDist2(o.ship.x, o.ship.y, p.ship.x, p.ship.y, TUNE.world.width, TUNE.world.height) > r2) continue;
       ships.push({ id: o.id, ...copyShip(o.ship) });
     }
@@ -1328,14 +1344,18 @@ export class Room {
   }
 
   /** Missiles and mines near this player. */
-  private ordnanceFor(p: Player): ArrayBuffer {
+  private ordnanceFor(p: Player, candidates: Iterable<Ordnance>): ArrayBuffer | null {
     const r2 = TUNE.net.interestRadius * TUNE.net.interestRadius;
     const items: OrdnanceView[] = [];
-    for (const o of this.world.ordnance.values()) {
+    for (const o of candidates) {
       if (wrapDist2(o.x, o.y, p.ship.x, p.ship.y, TUNE.world.width, TUNE.world.height) > r2) continue;
       const max = o.kind === 'missile' ? this.tune.missile.hp : this.tune.mine.hp;
       items.push({ id: o.id, kind: o.kind === 'missile' ? o.heavy?2:0 : 1, owner: o.owner, target: Math.max(0,o.target), x: o.x, y: o.y, heading: o.heading, hp: o.hp / max, armed: this.tick >= o.armAt });
     }
+    // Reliable ordered socket: send the first empty list (including after reconnect)
+    // and each transition back to empty, then suppress identical clears.
+    if (!items.length && p.sentEmptyOrdnance) return null;
+    p.sentEmptyOrdnance = items.length === 0;
     return encodeOrdnance(items);
   }
 
