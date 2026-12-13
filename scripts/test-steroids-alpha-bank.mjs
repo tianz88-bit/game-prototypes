@@ -176,6 +176,9 @@ function d1() {
   const db = d1();
   const a = await B.createAccount(db);
   await B.creditExtraction(db, a.secret, 2500, 'r1');
+  for (const price of [800, undefined]) {
+    assert.equal((await B.buyUnlock(db,a.secret,'flame.prismatic',quoteFor('flame.prismatic'),price)).error,'not for sale');
+  }
   const pal = tune.unlockPrices.palette;
   assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal-1), {ok:false,error:'price changed'}, 'stale displayed price cannot debit credits');
   assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal), { ok: true, balance: 2500 - pal, unlocks: ['palette.1'] }, 'palette bought at the server price');
@@ -189,7 +192,7 @@ function d1() {
   assert.equal((await B.buyUnlock(db, B.newSecret(), 'palette.2', quoteFor('palette.2'))).error, 'unknown account');
   assert.equal((await B.buyUnlock(db, a.secret, 'free.everything', quoteFor('free.everything'))).error, 'not for sale');
   // Every item for sale is priced; nothing sold is a stat.
-  for (const u of B.UNLOCKS) if (!u.free && !u.legacy) assert(B.unlockPrice(u, tune) > 0, `${u.id} priced`);
+  for (const u of B.UNLOCKS) if (!u.free && !u.legacy && !u.premium) assert(B.unlockPrice(u, tune) > 0, `${u.id} priced`);
   assert(B.UNLOCKS.every((u) => ['ship', 'palette', 'tint', 'flame', 'shield', 'killfx', 'badge', 'tag', 'evolution', 'qol'].includes(u.slot)), 'cosmetic, ship-choice, evolution-loadout and QoL slots only');
 
   // Legacy tints: crimson owners own the crimson palette; a gold owner claims any one palette free, once.
@@ -364,7 +367,7 @@ console.log('Steroids-Alpha bank: codes, hashed accounts, idempotent capped cred
 // Permanent evolution purchases and authoritative pre-mission equipment, owner18 Nov2026.
 {
  const tune=JSON.parse(readFileSync(path.join(root,'prototypes/steroids-alpha/tune.json'),'utf8')),db=d1(),acct=await B.createAccount(db);
- assert.equal(B.unlockPrice(B.unlockById('flame.prismatic'),tune),2*tune.unlockPrices.flame);
+ assert.equal(B.unlockPrice(B.unlockById('flame.prismatic'),tune),null);
  assert.deepEqual(B.cleanLook({flame:'flame.prismatic'},[]),{});
  assert.deepEqual(B.cleanLook({flame:'flame.prismatic'},['flame.prismatic']),{flame:'flame.prismatic'});
  const quote=id=>owned=>{const u=B.unlockById(id);return B.effectiveOwned(owned).has(id)?'owned':u?{price:B.unlockPrice(u,tune)}:null;};
