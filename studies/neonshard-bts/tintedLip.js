@@ -46,11 +46,29 @@ export const tintedLip=`
    float band=min(.114,depth*.32)*voice.z*max(0.,1.-1.38*(u-(front?0.:.14))*(u-(front?0.:.14)));
    float teeth=(1.-smoothstep(band-feather,band+feather,dy))*smoothstep(.01,.072,band);
    cavity=mix(cavity,mix(skin,vec3(1.,.92,.86),.75),teeth);
-   float tint=(myuse?.32:tee?.28:front?.65:profileView?.49:.24)*arch;
-   float upper=(dy+.079)*8.,lower=(d.y-lowerY-.122)*6.;
-   base=mix(base,skin*vec3(1.02,.41,.52),tint*(.78*exp(-upper*upper)+exp(-lower*lower)));
-   vec2 shine=vec2((q-(myuse?0.:front?-.09:.31))*6.5,(d.y-lowerY-.155)*20.);
-   base+=(myuse?.28:tee?.40:1.)*vec3(.32,.22,.18)*exp(-dot(shine,shine));
+   if(!front){
+     // Roxxy's three paintings have different lip volumes and highlights.
+     // Carry each painted lip outward from its own moving edge. Keep the
+     // sampling within the lip so the chin prop never travels with it.
+     float lipX=clamp((d.x-.058*voice.w)/mix(1.,width,.56),-.92,.92);
+     float fullness=max(0.,1.-lipX*lipX);
+     float paintedY=profileView?.095-.061*lipX:.225*fullness-.026*lipX;
+     bool lowerLip=d.y>(upperY+lowerY)*.5;
+     float gap=max(0.,lowerLip?d.y-lowerY:-dy);
+     float span=lowerLip?(profileView?.69:lipStyle==2?.40:.35):(profileView?.29:.19);
+     span*=mix(.50,1.,fullness);
+     float sampleY=paintedY+(lowerLip?1.:-1.)*clamp(gap,.068,span);
+     vec3 pigment=textureLod(map,origin+axis*vec2(lipX,sampleY)*unit,.22).rgb;
+     float fade=1.-smoothstep(span*.65,span*1.22,gap);
+     fade*=smoothstep(.04,.36,fullness)*smoothstep(-.64,-.39,d.y)*(1.-smoothstep(1.25,1.50,d.y));
+     base=mix(base,pigment,fade);
+   }else{
+     float tint=(myuse?.32:tee?.28:.65)*arch;
+     float upper=(dy+.079)*8.,lower=(d.y-lowerY-.122)*6.;
+     base=mix(base,skin*vec3(1.02,.41,.52),tint*(.78*exp(-upper*upper)+exp(-lower*lower)));
+     vec2 shine=vec2((q-(myuse?0.:-.09))*6.5,(d.y-lowerY-.155)*20.);
+     base+=(myuse?.28:tee?.40:1.)*vec3(.32,.22,.18)*exp(-dot(shine,shine));
+   }
    float line=1.-smoothstep(inkWidth-feather,inkWidth+feather,edge);
    float inside=(1.-smoothstep(-feather,feather,edge+inkWidth*.67))*smoothstep(.015,.115,depth);
    vec3 result=mix(base,mix(ink,cavity,inside),line);

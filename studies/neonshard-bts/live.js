@@ -3,7 +3,8 @@ import {sceneCut} from './sceneCut.js'
 import {soloCamera,soloStage} from './soloStage.js'
 import soloTrack from './slip.mp3?url'
 import soloEnvelope from './slip.bin?url'
-import {slip,stops as soloStops,period,chorus} from './slip.js'
+import {slip,period,chorus} from './slip.js'
+import {discs} from './jukebox.js'
 import {nullField} from './nullField.js'
 import {duet} from './duet.js'
 import * as T from 'three'
@@ -20,9 +21,7 @@ const $=s=>document.querySelector(s)
 const leads={M:4,P:1,C:2,G:0,I:8,S:3}, colors={M:'#d1acff',P:"#b5ceff",C:"#ffb775",G:'#ffabe9',I:'#ffc770',S:'#6de6ff'}
 for(const [key,s] of Object.entries(shows)){leads[key]=s.id;colors[key]=s.color}
 const names=k=>cast[leads[k]][0]
-const expressStops=[0,19.62,37.08,44.08,71.12,85.88,103.65,117.65,147.12,161.36]
 const preference=matchMedia('(prefers-reduced-motion: reduce)')
-const endingStops=[0,13.12,37.74,63.03,88,128,140.25,161.48,169.94,182.27,206.28,223.31]
 import {makeScore} from './phrasing.js'
 export function concert({scene,people,renderer,soft,ambience},enter,exit){
   const motion=$('#motion')
@@ -86,7 +85,12 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
   let special=null
   const field=nullField(rigs.M.group)
   let solo=false,active=false,levels,idx=-1,keys='',start=0,lastT=-1,panels=[],ready=false
-  let lyrics=express,stops=expressStops,ed=false,beat=.4379
+  let lyrics=express,disc=0,ed=false,beat=.4379
+  const autoplay=$('#autoplay')
+  try{autoplay.checked=localStorage.getItem('ns-autoplay')==='on'}catch{}
+  autoplay.onchange=()=>{
+    try{localStorage.setItem('ns-autoplay',autoplay.checked?'on':'off')}catch{}
+  }
   const cache=new Map()
   const stageToggle=$('#stageToggle')
   function playback(label,paused=false){
@@ -112,11 +116,20 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     if(active)return
     enter()
     active=rig.visible=true
+    loadDisc(discs.findIndex(([id])=>id===second))
+  }
+  function changeDisc(step){
+    if(!active)return
+    const paused=song.paused&&!song.ended&&!song.error
+    sceneCut(()=>loadDisc((disc+step+discs.length)%discs.length,paused||document.hidden))
+  }
+  function loadDisc(index,paused=false){
+    disc=index
+    const [second,,,,duration]=discs[disc]
     solo=second==='M'
     ed=second===true
     special=shows[second]
     lyrics=special?special.lyrics:solo?slip:ed?ending:express
-    stops=special?special.stops:solo?soloStops:ed?endingStops:expressStops
     $('#liveUI').classList.toggle('solo',solo)
     beat=special?special.beat:solo?period:ed?.8:.4379
     $('#liveUI').classList.toggle('ed',ed)
@@ -137,11 +150,12 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       }
     }).catch(()=>{})
     song.currentTime=0
-    $('#stamp').textContent=special?'0:00':solo?'0:00 / 2:52':ed?'0:00 / 4:09':'0:00 / 2:50'
+    $('#stamp').textContent='0:00 / '+duration
     seek.value=0
     idx=lastT=-1
     keys=''
-    resume()
+    if(paused){song.pause();playback('Paused',true)}
+    else resume()
   }
   function stop(){
     if(active)sceneCut(endShow)
@@ -153,9 +167,9 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     for(const actor of Object.values(doubles))actor.pose(false,0,0,0)
     for(const [light,v] of lights)light.intensity=v
     $('#panels').replaceChildren()
-    exit()
+    exit(disc)
   }
-  song.onended=stop
+  song.onended=()=>{if(song.ended)autoplay.checked?changeDisc(1):stop()}
   song.onplaying=()=>{if(active&&!song.paused)playback('Playing')}
   song.onpause=()=>{if(active&&song.paused&&!song.ended&&!song.error)playback('Paused',true)}
   song.onwaiting=()=>{if(active&&!song.paused)playback('Buffering…')}
@@ -165,13 +179,17 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
   stageToggle.onclick=()=>play.click()
   play.onclick=()=>{if(song.paused||song.error){if(song.error)song.load();resume()}else song.pause()}
   seek.oninput=()=>{if(ready)song.currentTime=+seek.value}
-  $('#skip').onclick=()=>{if(ready)song.currentTime=stops.find(t=>t>song.currentTime+.4)??0}
+  $('#livePrev').onclick=()=>changeDisc(-1)
+  $('#skip').onclick=()=>changeDisc(1)
   document.addEventListener('visibilitychange',()=>{if(active&&document.hidden)song.pause()})
   addEventListener('keydown',e=>{
     if(!active)return
     if(e.key==='Escape')stop()
-    if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();if(!e.repeat)play.click()}
-    if(e.key==='ArrowRight'&&e.target!==seek)$('#skip').click()
+    if(e.code==='Space'&&e.target.tagName!=='BUTTON'&&e.target!==autoplay){e.preventDefault();if(!e.repeat)play.click()}
+    if(e.target!==seek&&!e.repeat&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+      e.preventDefault()
+      changeDisc(e.key==='ArrowLeft'?-1:1)
+    }
   })
   const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
   function update(time){
@@ -204,7 +222,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     if(shot==='T')ambience.depart(time-(t-start)-.57)
     lastT=t
     seek.value=t
-    $('#stamp').textContent=stamp(t)+' / '+stamp(Math.round(song.duration||(solo?172:ed?249:169.6)))
+    $('#stamp').textContent=stamp(t)+' / '+(ready&&song.duration?stamp(Math.round(song.duration)):discs[disc][4])
     const j=Math.floor(t*50)*2
     const pulse=gentle?0:levels?Math.max(levels[j]||0,(levels[j-6]||0)*.7)/255:Math.exp(-6*((t+.03)%beat)/beat)
     const sway=gentle?0:Math.sin((t-(solo?40.06:ed?88:2.16))*Math.PI/beat)

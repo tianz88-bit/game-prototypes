@@ -142,8 +142,8 @@ export function midnight(camera,people,ambience,stage){
     mode('live')
     sound.pause(true)
     try{localStorage.setItem('neonshard-express','seen')}catch{}
-  },()=>{
-    music()
+  },index=>{
+    music(index)
   })
   let fromMenu=false
   const picker=browse(id=>live.startTrack(id),()=>{
@@ -151,11 +151,11 @@ export function midnight(camera,people,ambience,stage){
     if(fromMenu)show()
     else mode('')
   },live.prepareTrack)
-  function music(){
+  function music(index){
     if(!live.active()&&body.dataset.mode!=='live')fromMenu=menu.open
-    menu.close();mode('music');sound.pause(true);picker()
+    menu.close();mode('music');sound.pause(true);picker(index)
   }
-  $('#music').onclick=music
+  $('#music').onclick=()=>music()
   const turns=dialogue.map(([, ...options],i)=>{
     try{return Math.abs(parseInt(localStorage.getItem('ns-line-'+i),10))%options.length||0}catch{return 0}
   })

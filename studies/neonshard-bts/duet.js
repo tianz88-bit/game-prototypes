@@ -26,6 +26,7 @@ export function stageLip(map,mark){
    lipStyle:{R:0,R1:1,R2:2,K2:3,P2:4}[mark],
    cidPose:mark[0]==='D'?Number(mark[1]||0):undefined,
    blink:{P:1,C:2,S:3,R:5,K:6,D:7}[mark],
+   pointing:mark==='G',
    // Two full-body poses have a painted open smile.
    smile:{G:[350,229],I:[939,242]}[mark]
  })

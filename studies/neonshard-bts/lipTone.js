@@ -65,7 +65,7 @@ export function makeHybrid(tex,pose,anchor,custom=null){
  }
  // Only Myuse's seated pose is straight-on. Keep her inset blink path intact.
  const cid=custom?.cidPose,style=!custom&&pose===0?5:custom?.lipStyle
- material.customProgramCacheKey=()=>style!==undefined?'tinted-'+style:cid!==undefined?'cid-hybrid-'+cid:inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
+ material.customProgramCacheKey=()=>custom?.pointing?'gemma-point':style!==undefined?'tinted-'+style:cid!==undefined?'cid-hybrid-'+cid:inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
  material.onBeforeCompile=s=>{
    if(inset)applyEyes(s)
    for(let [k,value] of Object.entries({lip,profile,voice,seam,facing,crop,mic}))s.uniforms[k]={value}
@@ -110,14 +110,19 @@ export function makeHybrid(tex,pose,anchor,custom=null){
       // and lower-lip catchlight in their own local coordinates.
       vec2 origin=vec2(lip.x,sizePx.y-lip.y)/sizePx;
       vec2 unit=vec2(1.,-1.)*lip.w/sizePx;
-      float width=mix(1.,voice.x,activity);
-      float u=(d.x+facing*.046*voice.w)/width;
+      // Keep d in painted space for cleanup. Level the pointing pose by
+      // eight degrees and lower the animated seam by two atlas pixels.
+      vec2 mouth=${custom?.pointing?'(d-vec2(0.,.12))*mat2(.9903,.1392,-.1392,.9903)':'d'};
+      float width=mix(1.,voice.x,activity)${custom?.pointing?'*.80':''};
+      float u=(mouth.x+facing*.046*voice.w)/width;
       float vocalX=facing*u;
       float rest=restingY(u);
-      vec2 boundary=mix(vec2(rest),trace(vocalX),activity);
+      vec2 vowel=trace(vocalX);
+      ${custom?.pointing?'vowel=.75*mix(vowel,trace(-vocalX),.35);':''}
+      vec2 boundary=mix(vec2(rest),vowel,activity);
       float h=max(.001,boundary.y-boundary.x);
-      float dy=d.y-boundary.x;
-      float under=d.y-boundary.y;
+      float dy=mouth.y-boundary.x;
+      float under=mouth.y-boundary.y;
       float edge=max(max(-dy,under),(abs(u)-1.)*width);
       float mask=1.-smoothstep(-aa*1.22,aa*1.22,edge);
       float v=clamp(dy/h,0.,1.);

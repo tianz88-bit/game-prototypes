@@ -108,15 +108,13 @@ export function soloCamera(cam,key,p,actor,t,soft){
  const show=shows[key],{mark,y,center,close}=actor
  const cid=key==='D',kimi=key==='K'
  if(cid){
-   // Frame the fingertip and face together. Slide parallel to the artwork
-   // instead of orbiting it or reversing direction at each section.
+   // Lock each shot to its mark. Cid supplies the beat motion herself.
    const angle=headings[show.id]+hero[show.id]*Math.PI/4
    const dx=Math.sin(angle),dz=Math.cos(angle)
-   const drift=soft?0:Math.sin(t*.34)
    const point=mark==='D2'
    const span=point?.58:close?.61:.91
-   const height=Math.max(span/cam.aspect,close?1.04:1.68+.05*drift)
-   const offset=(point?-.10:close?-.088:center)+(point?0:.009*drift)
+   const height=Math.max(span/cam.aspect,close?1.04:1.68)
+   const offset=point?-.10:close?-.088:center
    // Keep the bottom of the cropped stage art below the viewport.
    const target=y-(close?Math.min(.085,.75-height*.5):.2*height)
    const dist=1.46

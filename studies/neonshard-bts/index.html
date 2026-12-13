@@ -91,8 +91,18 @@ body.photo #camera{background:#6affdf;color:#080d23}
 <section id="liveUI" aria-label="Concert controls">
   <button id="stageToggle" aria-label="Pause performance" tabindex="-1"><span aria-hidden="true">Paused</span></button>
   <div id="ticket"><strong>8:17</strong><span id="trackTitle">　EXPRESS TO SUMMER</span> <span id="liveStatus" role="status"></span></div>
-  <div id="liveButtons"><button id="motion" title="Toggle concert motion">Motion</button><button id="livePlay">Pause</button><button id="skip" aria-label="Next section">Next ›</button><button id="liveExit">Exit</button></div>
-  <div id="timeline"><input id="seek" type="range" min="0" max="169.6" step=".05" value="0" aria-label="Song position"><span id="stamp"></span></div>
+  <div id="liveButtons">
+    <button id="motion" title="Toggle concert motion">Motion</button>
+    <button id="livePrev" aria-label="Previous song" title="Previous song (←)">‹ Prev</button>
+    <button id="livePlay">Pause</button>
+    <button id="skip" aria-label="Next song" title="Next song (→)">Next ›</button>
+    <button id="liveExit">Exit</button>
+  </div>
+  <div id="timeline">
+    <input id="seek" type="range" min="0" max="169.6" step=".05" value="0" aria-label="Song position">
+    <span id="stamp"></span>
+    <label title="Play all songs on repeat"><input id="autoplay" type="checkbox">Autoplay</label>
+  </div>
 </section>
 <div id="cue"></div><div id="transport"><button id="pause">Pause</button><button id="next">Next →</button><button id="exit">Exit</button></div>
 <div id="caption" hidden><b></b><div id="ja" lang="ja"></div><div id="en"></div></div><div id="progress"></div>

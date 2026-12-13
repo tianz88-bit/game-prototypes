@@ -5,7 +5,7 @@ import {fronts} from '../neonshard-cards/cards.js'
 import './jukebox.css'
 
 export const deck=new T.Vector3(-2.89,1.36,5.05)
-const discs=[
+export const discs=[
  [false,'夏行き急行','8:17 • Express to Summer','Gemma, Ginni & D. Seeker','2:50','#70f7ed',[['Gemma',51,20],['Ginni',36,21],['D. Seeker',65,35]]],
  [true,'明日を忘れても','Even If I Forget Tomorrow','G.P. Tee & Claudia','4:09','#ffb27f',[['G.P. Tee',33,19],['Claudia',48,11]]],
  ['M','すり抜ける','Slip Through','Myuse','2:52','#d6a0ff',[['Myuse',61,28]]],
@@ -126,5 +126,5 @@ export function browse(play,exit,prepare){
    down=null
  }
  rack.onpointercancel=()=>{down=null}
- return ()=>{select(index);d.showModal();start.focus()}
+ return (current=index)=>{select(current);d.showModal();start.focus()}
 }
