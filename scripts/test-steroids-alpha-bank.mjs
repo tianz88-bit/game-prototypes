@@ -197,15 +197,15 @@ function d1() {
   };
   const db = d1();
   const a = await B.createAccount(db);
-  await B.creditExtraction(db, a.secret, 2500, 'r1');
+  await B.creditExtraction(db, a.secret, 9000, 'r1');
   for (const price of [800, undefined]) {
     assert.equal((await B.buyUnlock(db,a.secret,'flame.prismatic',quoteFor('flame.prismatic'),price)).error,'not for sale');
   }
   const pal = tune.unlockPrices.palette;
   assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal-1), {ok:false,error:'price changed'}, 'stale displayed price cannot debit credits');
-  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal), { ok: true, balance: 2500 - pal, unlocks: ['palette.1'] }, 'palette bought at the server price');
-  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1')), { ok: false, error: 'owned', balance: 2500 - pal }, 'cannot buy twice');
-  assert.equal((await B.buyUnlock(db, a.secret, 'ship.interceptor', quoteFor('ship.interceptor'))).balance, 2500 - pal - tune.unlockPrices.ship, 'interceptor bought');
+  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal), { ok: true, balance: 9000 - pal, unlocks: ['palette.1'] }, 'palette bought at the server price');
+  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1')), { ok: false, error: 'owned', balance: 9000 - pal }, 'cannot buy twice');
+  assert.equal((await B.buyUnlock(db, a.secret, 'ship.interceptor', quoteFor('ship.interceptor'))).balance, 9000 - pal - tune.unlockPrices.ship, 'interceptor bought');
   assert.equal((await B.buyUnlock(db, a.secret, 'tint.gold', quoteFor('tint.gold'))).error, 'not for sale', 'tints no longer sold');
   assert.equal((await B.buyUnlock(db, a.secret, 'palette.0', quoteFor('palette.0'))).error, 'owned', 'default palette is free and owned');
   assert.equal((await B.buyUnlock(db, a.secret, 'ship.sparrow', quoteFor('ship.sparrow'))).error, 'owned', 'starter ship is owned');
@@ -260,7 +260,7 @@ function d1() {
   const room3=new B.Room(1,()=>{},undefined,owned);room3.setBots(false);room3.join(new Sock(),'LockedFalcon');room3.stop();
   const [p3]=room3.players.values();room3.onMessage(p3,JSON.stringify({type:'auth',secret:poor.secret,look:{ship:'ship.scrappy'}}));
   await new Promise(r=>setTimeout(r,30));assert.equal(p3.ship.chassis,3,'forged locked Falcon stays Sparrow');
-  await B.creditExtraction(db,a.secret,2500,'falcon-fixture-funds');
+  await B.creditExtraction(db,a.secret,tune.unlockPrices.ship,'falcon-fixture-funds');
   const before=await B.balanceOf(db,await B.accountFor(db,a.secret));
   const bought=await B.buyUnlock(db,a.secret,'ship.scrappy',quoteFor('ship.scrappy'));assert.equal(bought.ok,true);assert.equal(bought.balance,before-tune.unlockPrices.ship,'Falcon sidegrade charges existing ship price');
   assert.equal((await B.buyUnlock(db,a.secret,'ship.scrappy',quoteFor('ship.scrappy'))).error,'owned','Falcon cannot be purchased twice');
@@ -393,13 +393,13 @@ console.log('Steroids-Alpha bank: codes, hashed accounts, idempotent capped cred
  assert.deepEqual(B.cleanLook({flame:'flame.prismatic'},[]),{});
  assert.deepEqual(B.cleanLook({flame:'flame.prismatic'},['flame.prismatic']),{flame:'flame.prismatic'});
  const quote=id=>owned=>{const u=B.unlockById(id);return B.effectiveOwned(owned).has(id)?'owned':u?{price:B.unlockPrice(u,tune)}:null;};
- assert.equal(B.unlockPrice(B.unlockById('evolution.battlecruiser'),tune),500);assert.equal(B.unlockPrice(B.unlockById('evolution.missile-cruiser'),tune),500);
+ assert.equal(B.unlockPrice(B.unlockById('evolution.battlecruiser'),tune),4500);assert.equal(B.unlockPrice(B.unlockById('evolution.missile-cruiser'),tune),4500);
  assert(!B.effectiveOwned([]).has('evolution.battlecruiser'));assert.deepEqual(B.cleanLook({evolution:'evolution.missile-cruiser'},[]),{});
  assert.equal((await B.buyUnlock(db,acct.secret,'evolution.battlecruiser',quote('evolution.battlecruiser'))).error,'not enough credits');
- await B.creditExtraction(db,acct.secret,499,'evo-credit-short');
+ await B.creditExtraction(db,acct.secret,tune.unlockPrices.evolution-1,'evo-credit-short');
  assert.equal((await B.buyUnlock(db,acct.secret,'evolution.battlecruiser',quote('evolution.battlecruiser'))).error,'not enough credits');
- await B.creditExtraction(db,acct.secret,501,'evo-credit');
- const first=await B.buyUnlock(db,acct.secret,'evolution.battlecruiser',quote('evolution.battlecruiser'));assert(first.ok);assert.equal(first.balance,500);
+ await B.creditExtraction(db,acct.secret,tune.unlockPrices.evolution+1,'evo-credit');
+ const first=await B.buyUnlock(db,acct.secret,'evolution.battlecruiser',quote('evolution.battlecruiser'));assert(first.ok);assert.equal(first.balance,tune.unlockPrices.evolution);
  const duplicate=await B.buyUnlock(db,acct.secret,'evolution.battlecruiser',quote('evolution.battlecruiser'));assert.equal(duplicate.error,'owned');
  const second=await B.buyUnlock(db,acct.secret,'evolution.missile-cruiser',quote('evolution.missile-cruiser'));assert(second.ok);assert.equal(second.balance,0);
  assert.deepEqual(B.cleanLook({evolution:'evolution.missile-cruiser'},second.unlocks),{evolution:'evolution.missile-cruiser'});
@@ -418,5 +418,5 @@ console.log('Steroids-Alpha bank: codes, hashed accounts, idempotent capped cred
   await pick(f,10);assert.equal(f.p.ship.chassis,4,'one evolution per run');
   const replacement=new Sock();assert(f.room.join(replacement,'Resumed',f.p.resume));f.room.stop();assert.equal(f.p.ship.chassis,4,'resume keeps the evolved ship');
   f.room.onMessage(f.p,JSON.stringify({type:'auth',secret:acct.secret,look:{}}));assert.equal(replacement.closed,B.CLOSE.BAD_PROTOCOL,'a second auth is refused');f.room.stop();}
- console.log('PASS evolution unlocks: 500 credits each, permanent/insufficient/idempotent purchases, owned clean look, owned evolutions offered as level cards, stale/unowned/second picks refused, free evolving and resume kept.');
+ console.log('PASS evolution unlocks: 4500 credits each, permanent/insufficient/idempotent purchases, owned clean look, owned evolutions offered as level cards, stale/unowned/second picks refused, free evolving and resume kept.');
 }

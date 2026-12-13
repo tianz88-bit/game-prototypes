@@ -16,6 +16,12 @@ for(const[w,h]of[[2560,1440],[1920,1080],[1280,720],[1000,560],[960,540],[960,32
  const header=flightHeader(w,touch),nav=[header.warp,header.shop,header.board];
  for(const a of nav){assert(a.x-a.w/2>=0&&a.x+a.w/2<=w);for(const b of nav)if(a!==b)assert(!overlap(a,b),'header buttons stay separate');}
 }
+for(const [w,h] of [[1920,1080],[2560,1080],[2560,1440],[3440,1440]]) {
+ const l=landingLayout(w,h,false);
+ assert(l.warp.w>=500&&l.name.h>=56&&l.utilities[0].h>=60,'large PC controls scale together');
+ assert(l.logo.x+l.logo.w/2<l.warp.x-l.warp.w/2,'logo clears console');
+ assert(l.hero.h<=220,'larger controls preserve native ship scale');
+}
 // Foldables can move between these sizes without switching to another game scene.
 for(const [rawW,rawH,turned] of [[344,848,true],[412,915,true],[500,880,false],[514,882,false],[600,840,false],[673,881,false],[740,670,false]]){
  assert.equal(turnCoverScreen(rawW,rawH,true),turned);

@@ -1,3 +1,4 @@
+import { play } from '../audio/sfx';
 import { evolutionCard } from '../render/evolutionCard';
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { shopArt, HangarEffects } from '../render/shopArt';
@@ -354,6 +355,7 @@ export class HangarScene extends Phaser.Scene {
 
   private async tapCard(u: Unlock): Promise<void> {
     if (this.owned(u.id)) {
+      play(u.slot==='qol'?'tap':'equip');
       this.armed = null;
       if (u.slot === 'evolution') {
         const disabled=new Set(loadSave().disabledEvolutions ?? []);
@@ -377,6 +379,7 @@ export class HangarScene extends Phaser.Scene {
     const price = this.priceOf(u);
     if (price === null) return;
     if(this.armed!==u.id){
+      play('tap');
       this.armed=u.id;
       this.confirmAt=this.time.now+240;
       this.note='';
@@ -399,6 +402,7 @@ export class HangarScene extends Phaser.Scene {
       if(current){this.crystals=current.crystals??0;this.credits=current.balance;this.unlocks=current.unlocks;}
     }
     else {
+      play(price>0?'purchase':'equip');
       const remaining=premium?r.crystals:r.balance;
       if(price>0&&remaining!==undefined)this.receipt={premium,from:remaining+price,to:remaining,at:this.time.now};
       if(r.crystals!==undefined)this.crystals=r.crystals;
@@ -432,6 +436,7 @@ export class HangarScene extends Phaser.Scene {
             const item=UNLOCKS.find(u=>u.id===this.armed);
             if(item)void this.tapCard(item);
           }else if(Math.abs(t.x-d.x+dx)<=d.w/2||(!d.canBuy&&Math.abs(t.x-d.x-dx)<=d.w/2)){
+            play('tap');
             this.armed=null;this.layout();
           }
         }
@@ -445,6 +450,7 @@ export class HangarScene extends Phaser.Scene {
       const tab = this.tabs.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       const sub = this.subTabs.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       if (sub) {
+        play('tap');
         openSub[openTab] = sub.index;
         this.armed = null;
         this.note = '';
@@ -452,6 +458,7 @@ export class HangarScene extends Phaser.Scene {
         return;
       }
       if (tab) {
+        play('tap');
         openTab = tab.index;
         this.armed = null;
         this.note = '';
@@ -460,6 +467,7 @@ export class HangarScene extends Phaser.Scene {
       }
       const b = this.backButton;
       if (Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2) {
+        play('tap');
         leaveMenuScreen(this,()=>this.scene.start('menu'));
         return;
       }

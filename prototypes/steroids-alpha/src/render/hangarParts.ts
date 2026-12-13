@@ -1,12 +1,12 @@
 import type Phaser from 'phaser';
 
 const key='menu-hangar-parts';
-type Part='wall'|'brace'|'crate'|'grate';
+type Part='wall'|'brace'|'crate'|'grate'|'freight'|'coolant';
 
 /** Compact painted metal pieces used by the hangar composition on both renderers. */
 function parts(scene:Phaser.Scene):boolean{
   if(scene.textures.exists(key))return true;
-  const texture=scene.textures.createCanvas(key,512,96);
+  const texture=scene.textures.createCanvas(key,768,96);
   if(!texture)return false;
   const c=texture.getContext();
   function paint(id:Part,index:number,draw:()=>void):void{
@@ -55,6 +55,25 @@ function parts(scene:Phaser.Scene):boolean{
     bolts([[17,22],[110,22],[17,68],[110,68]]);
     c.fillStyle='#a4aaa1';c.fillRect(51,39,25,3);
   });
+  for(const [id,index,rib,face] of [
+    ['freight',4,'#cb8b44','#7c5f46'],['coolant',5,'#78b0bc','#35505d']
+  ] as const){
+    paint(id,index,()=>{
+      c.fillStyle='#0c141d';c.fillRect(8,12,112,72);
+      metal(10,14,108,66,face,'#26313b');
+      metal(12,14,104,53,face,'#303b47');
+      for(const x of [25,94]){
+        c.fillStyle='#17222b';c.fillRect(x-2,15,12,62);
+        metal(x,15,8,53,rib,face);
+        c.fillStyle=rib;c.fillRect(x,14,8,4);
+      }
+      c.fillStyle='#151e27';c.fillRect(43,26,40,25);
+      for(let i=0;i<3;i++){c.fillStyle=face;c.fillRect(47,29+i*7,32,4);}
+      c.fillStyle='#dfd9bc';c.fillRect(64,55,19,6);
+      c.fillStyle='#192632';c.fillRect(10,67,108,4);
+      bolts([[16,21],[110,21],[16,61],[110,61]]);
+    });
+  }
   paint('grate',3,()=>{
     metal(0,0,128,96,'#4b5a61','#37444c');
     c.fillStyle='#233039';c.fillRect(4,4,120,88);
@@ -87,11 +106,33 @@ export function hangarStructure(scene:Phaser.Scene,w:number,h:number,x:number,y:
     for(let py=wallH/2;py<h;py+=wallH){
       scene.add.image(edge+side*wallW/2,py,key,'wall').setDisplaySize(wallW,wallH-2).setDepth(-3.6).setTint(0x879aa4);
     }
-    const crateW=Math.min(68,gutter*1.45);
-    for(let i=0;i<2;i++){
-      const px=edge+side*(gutter+crateW*.55+i*crateW*.47),py=h*.79-i*crateW*.77;
-      if(Math.abs(px-x)<padW/2+crateW*.4&&Math.abs(py-y)<padH/2+crateW*.35)continue;
-      scene.add.image(px,py,key,'crate').setDisplaySize(crateW,crateW*.77).setDepth(-3).setTint(i?0x8ea5ad:0xb1c1c2);
+    // Pallet bays are staggered so the stacks break up the long walls.
+    // Alpha over the shadow works in Canvas too, where sprite tints are ignored.
+    const wide=w>=1000&&h>=560;
+    const crateW=wide?Math.min(112,h*.113):Math.min(60,gutter*1.35);
+    const columns=wide?Math.max(2,Math.min(5,Math.floor((w*.19-gutter)/(.88*crateW)))):1;
+    const shadow=scene.add.graphics().setDepth(-3.45);
+    const bays=wide?[.23,.70,.89]:[.81];
+    for(const [bay,py] of bays.entries()){
+      for(let row=0;row<(wide?2:1);row++){
+        const count=columns-((bay+row+(side<0?1:0))%2 && columns>1?1:0);
+        for(let i=0;i<count;i++){
+          const inset=gutter+crateW*(.45+i*.89+(row ? .11 : 0));
+          const cx=edge+side*inset,cy=h*py+row*crateW*.60;
+          if(Math.abs(cx-x)<padW*.6+crateW*1.5&&Math.abs(cy-y)<padH*.75+crateW)continue;
+          const layers=1+(i+row*2+bay+(side<0?1:0))%3;
+          const light=Math.min(1,.17+.83*(inset-gutter)/(columns*crateW*.8));
+          shadow.fillStyle(0x080f16,.82).fillRoundedRect(cx-crateW*.45,cy-crateW*.28,crateW*.92,crateW*.64,4);
+          for(let level=0;level<layers;level++){
+            const px=cx+side*level*crateW*.022,oy=cy-level*crateW*.105;
+            const style=(bay*2+i+row+level+(side<0?1:0))%5;
+            const frame=style===0?'freight':style===2?'coolant':'crate';
+            scene.add.image(px,oy,key,frame).setDisplaySize(crateW,crateW*.76)
+              .setDepth(-3.4+bay*.09+row*.04+level*.01)
+              .setAlpha(light*(level===layers-1?1:.54));
+          }
+        }
+      }
     }
   }
   const exhaust: {x:number; band:number; sprite:Phaser.GameObjects.Image}[]=[];

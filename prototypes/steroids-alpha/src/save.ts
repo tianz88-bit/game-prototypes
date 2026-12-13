@@ -11,7 +11,11 @@ export interface Save {
   tipsSeen?: string[];
   steer?: 'marker' | 'craft';
   mobileSteer?: 'marker' | 'craft';
-  /** Sound effects off (owner, 4 December 2026: sound is on by default; Settings or M toggles it). */
+  musicVolume?: number;
+  sfxVolume?: number;
+  musicMuted?: boolean;
+  sfxMuted?: boolean;
+  /** Master mute, also toggled with M in flight. */
   muted?: boolean;
   /** The "what's new" card last shown (owner, 6 December 2026): shown once per update. */
   newsSeen?: string;

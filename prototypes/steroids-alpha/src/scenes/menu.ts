@@ -28,7 +28,7 @@ import { StellarMap, warLabel } from '../render/stellarMap';
 import { wallet } from '../render/credits';
 import { rocks3dAvailable } from '../render/rocks3d';
 import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
-import { isMuted, play, setMuted } from '../audio/sfx';
+import { changeChannel, channelState, type Channel, isMuted, play, setMuted } from '../audio/sfx';
 import type { WarStatus } from '../render/stellarMap';
 
 export interface MenuButton {
@@ -73,7 +73,7 @@ const NEWS: [string, string][] = [
   ['HITS', 'Shots count where you saw the enemy. Every hit flashes and bursts, with new sounds.'],
   ['AIMING', 'White diamond: where to aim at the enemy ahead. Red edge arrows: enemies just off screen.'],
   ['LAWLESS', 'Bots sharpen as the top pilot levels up. Evolve, and three of them hunt you together.'],
-  ['HANGAR', 'Shop in three tabs: Ships, Style, Extras. Your first new ship costs 500 credits.'],
+  ['HANGAR', `Ships, Style and Extras. Your first additional fighter costs ${TUNE.unlockPrices.firstShip.toLocaleString('en-US')} credits.`],
   ['ARENA', '5v5 team deathmatch on the Warp map. Most kills in 5:00 wins. Nothing banks.'],
 ];
 
@@ -85,7 +85,7 @@ export class MenuScene extends Phaser.Scene {
   controlButtons: { id: 'marker' | 'craft'; x: number; y: number; w: number; h: number }[] = [];
   /** KEY HINTS on/off (PC only). */
   hintButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
-  soundButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
+  soundButtons: { channel: Channel | "master"; action: -1 | 0 | 1; x: number; y: number; w: number; h: number }[] = [];
   fireModeButtons: { mode: 'hold' | 'toggle' | 'auto'; x: number; y: number; w: number; h: number }[] = [];
   private nameText!: Phaser.GameObjects.Text;
   private nameFrame!: Phaser.GameObjects.Rectangle;
@@ -184,11 +184,11 @@ export class MenuScene extends Phaser.Scene {
   accountButton: { x: number; y: number; w: number; h: number } | null = null;
   evolutionButton: { x: number; y: number; w: number; h: number } | null = null;
   hangarButton: { x: number; y: number; w: number; h: number } | null = null;
-  private drawName(x:number,y:number,w:number,label:string,depth=0):void{
-    const f=nameField();this.nameBox={x,y,w,h:40};
+  private drawName(x:number,y:number,w:number,label:string,depth=0,height=40):void{
+    const f=nameField();this.nameBox={x,y,w,h:height};
     const inline=label==='CALLSIGN';
     if(!inline)text(this,x-w/2+3,y-36,label,11,'#bbc1c7').setDepth(depth);
-    this.nameFrame=this.add.rectangle(x,y,w,40,metal.well,1).setStrokeStyle(1,metal.seam).setDepth(depth);
+    this.nameFrame=this.add.rectangle(x,y,w,height,metal.well,1).setStrokeStyle(1,metal.seam).setDepth(depth);
     if(inline){
       const rail=this.add.graphics(),left=x-w/2;
       utilityIcon(rail,'account',left+18,y);
@@ -196,11 +196,11 @@ export class MenuScene extends Phaser.Scene {
       rail.lineStyle(3,0xabb5bd).lineBetween(left+w-22,y+4,left+w-13,y-5);
       rail.fillStyle(0xc4ccd0).fillTriangle(left+w-25,y+7,left+w-24,y+3,left+w-21,y+6);
     }
-    this.nameText=text(this,x-w/2+(inline?46:10),y,'',inline?17:16).setOrigin(0,.5).setDepth(depth+1);
+    this.nameText=text(this,x-w/2+(inline?46:10),y,'',inline?Math.round(17*height/40):16).setOrigin(0,.5).setDepth(depth+1);
     if(document.activeElement!==f&&!this.codeMode)f.value=loadSave().name??'';
     f.maxLength=this.codeMode?64:16;f.setAttribute('aria-label',this.codeMode?'Recovery code':'Pilot name');
-    Object.assign(f.style,{display:'block',left:`${x-w/2}px`,top:`${y-20}px`,width:`${w}px`,height:'40px'});
-    intents.textBox={zone:{x,y,hw:w/2,hh:20},field:f};
+    Object.assign(f.style,{display:'block',left:`${x-w/2}px`,top:`${y-height/2}px`,width:`${w}px`,height:`${height}px`});
+    intents.textBox={zone:{x,y,hw:w/2,hh:height/2},field:f};
   }
 
   private layout():void{
@@ -214,16 +214,16 @@ export class MenuScene extends Phaser.Scene {
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
 
     const hero=l.hero,footer=Math.min(...l.utilities.map(item=>item.y-item.h/2))-5;
-    const formTop=l.name?l.name.y-41:l.warp.y-l.warp.h/2-9;
+    const formTop=l.name?l.name.y-41*l.scale:l.warp.y-l.warp.h/2-9;
     this.updateHangar=menuHangar(this,w,h,hero);
     this.updateHangar(this.time.now);
-    drawMenuStage(g,l.warp,formTop,footer,w,h);
+    drawMenuStage(g,l.warp,formTop,footer,w,h,l.scale);
     if(this.textures.exists(combatKey('title-portals'))){
       this.add.image(l.logo.x,l.logo.y,combatKey('title-portals')).setDisplaySize(l.logo.w,l.logo.h);
     }else{
       text(this,l.logo.x-l.logo.w/2,l.logo.y,'STEROIDS–α',Math.min(30,w/13),css(metal.light)).setOrigin(0,.5);
     }
-    wallet(this,l.creditX,l.creditY-3,this.credits,l.desktop);
+    wallet(this,l.creditX,l.creditY-3,this.credits,l.desktop,false,l.scale);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
@@ -231,40 +231,45 @@ export class MenuScene extends Phaser.Scene {
     this.updateLight=menuLight(this,w,h,hero,chassis,palette,fighterSize,true);
     const padW=Math.min(hero.w*.84,hero.h*1.32);
     this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));
-    const plateW=l.desktop?218:Math.min(158,hero.w-8);
+    const plateW=l.desktop?218*l.scale:Math.min(158,hero.w-8);
     if(!l.compact){
-      metalPanel(g,hero.x-plateW/2,l.shipY-(l.desktop?16:11),plateW,l.desktop?52:39,'recess');
+      metalPanel(g,hero.x-plateW/2,l.shipY-(l.desktop?16*l.scale:11),plateW,l.desktop?52*l.scale:39,'recess');
       for(const sign of [-1,1])for(let j=0;j<3;j++){
         const x=hero.x+sign*(plateW/2-14-j*4);
         g.lineStyle(2,metal.steel,.52).lineBetween(x,l.shipY+2,x+sign*3,l.shipY-3);
       }
     }
-    titleType(text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?20:l.compact?12:14,css(metal.light))).setOrigin(.5).setLetterSpacing(l.desktop?1.2:.5);
-    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?14:12,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
+    titleType(text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?Math.round(20*l.scale):l.compact?12:14,css(metal.light))).setOrigin(.5).setLetterSpacing(l.desktop?1.2:.5);
+    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?Math.round(14*l.scale):12,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
     this.hangarButton=l.hangar;
-    this.drawLandingButton(g,l.hangar,'hangar','Hangar',l.desktop?15:12);
+    this.drawLandingButton(g,l.hangar,'hangar','Hangar',l.desktop?Math.round(15*l.scale):12);
 
     this.nameBox={x:-1000,y:-1000,w:0,h:0};
     this.nameFrame=this.add.rectangle(-1000,-1000,1,1,0,0);
     this.nameText=text(this,-1000,-1000,'',16).setVisible(false);
-    if(l.name)this.drawName(l.name.x,l.name.y,l.name.w,'CALLSIGN');
+    if(l.name)this.drawName(l.name.x,l.name.y,l.name.w,'CALLSIGN',0,l.name.h);
     this.warpButton=l.warp;
     warpFace(g,l.warp);
     this.warpPulse=this.add.graphics();
-    const warpX=l.warp.x-l.warp.w/2+16;
-    titleType(text(this,warpX,l.warp.y,'WARP',Math.min(l.desktop?42:30,l.warp.w*.16),'#111a22')).setOrigin(0,.5).setLetterSpacing(1);
+    const warpX=l.warp.x-l.warp.w/2+16*l.scale;
+    titleType(text(this,warpX,l.warp.y,'WARP',Math.min(l.desktop?Math.round(42*l.scale):30,l.warp.w*.16),'#111a22')).setOrigin(0,.5).setLetterSpacing(1);
     this.tutorialButton=l.tutorial;
     const lesson=this.tutorialButton;
-    this.drawLandingButton(g,lesson,'learn','Learn to fly',l.desktop?14:12);
+    this.drawLandingButton(g,lesson,'learn','Learn to fly',l.desktop?Math.round(14*l.scale):12);
     this.utilityButtons=l.utilities;
     for(const b of l.utilities){
 
       const label=b.id[0].toUpperCase()+b.id.slice(1);
-      this.drawLandingButton(g,b,b.id,label,l.desktop?13:11,true);
+      this.drawLandingButton(g,b,b.id,label,l.desktop?Math.round(13*l.scale):11,true);
       if(b.id==='account')this.accountButton=b;
     }
     this.pressGraphic=this.add.graphics().setDepth(1);
-    versionStamp(this);this.showCounts();
+    if (!this.utility && !this.mapOpen) {
+      const stamp = versionStamp(this).setOrigin(0,1).setPosition(9,h-4).setAlpha(.88).setColor('#b1c5d4');
+      stamp.setFontSize(l.desktop ? 13 : 10);
+      if (l.utilities[0].x-l.utilities[0].w/2 < stamp.width+14) stamp.setY(footer);
+    }
+    this.showCounts();
     if(this.utility)this.drawUtility(w,h);
     if(this.mapOpen){nameField().blur();nameField().style.display='none';intents.textBox=null;intents.copyZone=null;this.stellarMap=new StellarMap(this,w,h,loadSave().clan??0,this.selectedPlanet,this.counts,this.war,this.notifyWar);this.buttons=this.stellarMap.planets.map(({id,x,y,w,h})=>({id,x,y,w,h}));}
   }
@@ -288,7 +293,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private drawUtility(w:number,h:number):void{
-    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,this.settingsTab==='controls'?248:208);const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
+    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,this.settingsTab==='sound'?260:this.settingsTab==='controls'?248:208);const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
     if(this.utility!=='account'){nameField().blur();nameField().style.display='none';intents.textBox=null;}
     g.fillStyle(0x080b10,.88).fillRect(0,0,w,h);metalPanel(g,left,top,b.w,b.h,'recess');
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
@@ -317,9 +322,23 @@ export class MenuScene extends Phaser.Scene {
       }
       this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+74,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
       if(this.settingsTab==='sound'){
-        // Placeholder sound (owner, 4 December 2026): on by default; M also toggles it in flight.
-        label(b.x,top+110,'Sound effects (M toggles them in flight)',11,'#9fb5c7');
-        this.soundButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+151,b.w*.4,on?'ON':'OFF',!isMuted()===on)}));
+        const gap = Math.min(52, (b.h - 102) / 3);
+        const right = left + b.w - 16;
+        for (const [i, channel] of (['music','sfx'] as const).entries()) {
+          const { level, muted } = channelState(channel);
+          const y = top + 99 + gap * (i + .5);
+          const center = left + (b.w - 78) * .58;
+          label(left+16,y,channel === 'music' ? 'Music' : 'SFX',13).setOrigin(0,.5);
+          label(center,y-5,level+'%',13,muted ? '#9fb5c7' : '#94e5ff');
+          g.fillStyle(0x344151).fillRect(center-24,y+9,48,4);
+          g.fillStyle(muted ? 0x8794a1 : 0x65daf9).fillRect(center-24,y+9,48*level/100,4);
+          for (const action of [-1,1] as const) {
+            this.soundButtons.push({channel,action,...button(center+action*53,y,44,action<0?'−':'+')});
+          }
+          this.soundButtons.push({channel,action:0,...button(right-36,y,72,muted?'UNMUTE':'MUTE',muted)});
+        }
+        this.soundButtons.push({channel:'master',action:0,...button(b.x,top+99+gap*2.5,b.w-32,
+          (isMuted()?'UNMUTE ALL':'MUTE ALL')+(intents.touch?'':'   [M]'),isMuted())});
       }else if(this.settingsTab==='clan'){
         label(b.x,top+110,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+151,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
@@ -404,8 +423,8 @@ export class MenuScene extends Phaser.Scene {
    */
   private launching:{ignited?:boolean;planet:PlanetId;at:number;from:number;heading:number;x:number;y:number;scale:number;sx:number;sy:number;fadeAt:number;endAt:number;gfx:Phaser.GameObjects.Graphics}|null=null;
   private launchTo(planet:PlanetId):void{
-    const heading=clientTune.render.launchAngleDeg*Math.PI/180;
     if(this.mapOpen){this.stellarMap?.destroy();this.stellarMap=null;this.mapOpen=false;this.notifyWar=false;this.layout();}
+    const heading=this.crane?.launchHeading??clientTune.render.launchAngleDeg*Math.PI/180;
     const hero=this.heroPreview;
     if(!hero?.active||window.matchMedia('(prefers-reduced-motion: reduce)').matches){this.scene.start('flight',{planet,launch:heading});return;}
     nameField().blur();nameField().style.display='none';intents.drainTaps();
@@ -545,7 +564,13 @@ export class MenuScene extends Phaser.Scene {
         const clan=this.clanButtons.find(hit);if(clan){writeSave({clan:clan.id});this.layout();return;}
         const controls=this.controlButtons.find(hit);if(controls){intents.setScheme(controls.id);this.layout();return;}
         const hints=this.hintButtons.find(hit);if(hints){writeSave({keyHints:hints.on});this.layout();return;}
-        const sound=this.soundButtons.find(hit);if(sound){setMuted(!sound.on);play('tap');this.layout();return;}
+        const sound=this.soundButtons.find(hit);
+        if(sound){
+          if(sound.channel==='master') setMuted(!isMuted());
+          else changeChannel(sound.channel,sound.action);
+          if(sound.channel!=='music') play('tap');
+          this.layout();return;
+        }
         const fire=this.fireModeButtons.find(hit);if(fire){intents.setFireMode(fire.mode);play('tap');this.layout();return;}
         if(hit(this.restoreButton)){if(this.codeMode)void this.submitCode();else{writeSave({name});this.codeMode=true;this.accountNote='';input.value='';this.layout();}return;}
         continue;

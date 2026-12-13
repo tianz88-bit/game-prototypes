@@ -362,17 +362,17 @@
     "minGuns": 4
   },
   "unlockPrices": {
-    "ship": 1500,
-    "firstShip": 500,
-    "palette": 400,
+    "ship": 5000,
+    "firstShip": 2500,
+    "palette": 2000,
     "tint": 300,
-    "flame": 400,
-    "shield": 400,
-    "killfx": 600,
-    "badge": 250,
-    "tag": 250,
-    "runlog": 500,
-    "evolution": 500
+    "flame": 2500,
+    "shield": 2500,
+    "killfx": 3500,
+    "badge": 1000,
+    "tag": 1000,
+    "runlog": 1500,
+    "evolution": 4500
   },
   "asteroid": {
     "radius": [

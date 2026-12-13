@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="168" viewBox="0 0 288 168">
+  <defs>
+    <path id="cell" d="M0-54 46-27V27L0 54-46 27V-27Z" fill="#14283b" stroke="#2b485b"/>
+    <g id="sparrow">
+      <use href="#cell"/>
+      <path fill="#547891" d="M-3-34H3V-24L10-14 13 0 27 12V23L14 19 11 27H4L0 20-4 27H-11L-14 19-27 23V12L-13 0-10-14-3-24Z"/>
+      <path fill="#162d42" d="M0-21 6-6 4 9H-4L-6-6ZM-21 14-11 7-9 12ZM21 14 11 7 9 12Z"/>
+      <path fill="#7dddeb" d="M0-15 4-5 0-3-4-5ZM-11 29H-5V32H-11ZM5 29H11V32H5Z"/>
+    </g>
+    <g id="falcon">
+      <use href="#cell"/>
+      <path fill="#618196" d="M0-26 10-14 12-3 16-9V-29H22V-11L29-5V21H24V28H12V19L0 12-12 19V28H-24V21H-29V-5L-22-11V-29H-16V-9L-12-3-10-14Z"/>
+      <path fill="#163149" d="M0-19 7-7 5 8H-5L-7-7ZM13 2H25V17H13ZM-13 2H-25V17H-13Z"/>
+      <path fill="#ee9d59" d="M14-3 19-8 25-4V5H14ZM-14-3-19-8-25-4V5H-14Z"/>
+      <path fill="#7dddeb" d="M0-15 4-7 0-4-4-7ZM12 30H24V33H12ZM-12 30H-24V33H-12Z"/>
+    </g>
+    <g id="bat">
+      <use href="#cell"/>
+      <path fill="#4b87b4" d="M0-28 10-12 12-1 19-9 31-23 35 6 30 19 25 13 22 27H11L6 15 0 21-6 15-11 27H-22L-25 13-30 19-35 6-31-23-19-9-12-1-10-12Z"/>
+      <path fill="#11293e" d="M0-20 7-6 0 9-7-6ZM12 4 27-9 21 16H13ZM-12 4-27-9-21 16H-13Z"/>
+      <path fill="#74d4ef" d="M0-13 5-6 0-3-5-6ZM11 29H22V32H11ZM-11 29H-22V32H-11Z"/>
+    </g>
+    <g id="row">
+      <use href="#sparrow" x="48"/><use href="#falcon" x="144"/><use href="#bat" x="240"/>
+    </g>
+  </defs>
+  <use href="#row"/><use href="#row" y="168"/>
+  <g transform="translate(0 84) rotate(180)">
+    <use href="#bat"/><use href="#sparrow" x="-96"/><use href="#falcon" x="-192"/><use href="#bat" x="-288"/>
+  </g>
+</svg>

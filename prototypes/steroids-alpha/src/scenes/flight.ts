@@ -119,7 +119,7 @@ export class FlightScene extends Phaser.Scene {
   private deathSeen=new Map<number,number>();
   shipDeathSmall=0;shipDeathFinals=0;ramAttackFrames=0;
   /** Where each ship was last drawn (world), to aim shield hits. */
-  private shipAt = new Map<number, { x: number; y: number }>();
+  private shipAt = new Map<number, { x: number; y: number; chassis: number }>();
   /** Shield hits shown so far (test hook). */
   shieldHitCount = 0;
   ramCount = 0;
@@ -897,7 +897,15 @@ export class FlightScene extends Phaser.Scene {
     const { w, h } = logicalSize(), me = this.net.myId;
     const at = (x: number, y: number) => { const s = this.toScreen(x, y); return spatial(s.x, s.y, w, h, s.visible); };
     for (const f of fx) {
-      if (f.kind === 'shot') { if (f.id === me) play('shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
+      if (f.kind === 'shot') { if (f.id === me) play(this.net.predicted && weaponIn(this.net.predicted,0)?'spread':'shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
+      else if (f.kind === 'turret') {
+        const own = f.id === me;
+        const ship = own ? this.net.predicted : this.shipAt.get(f.id);
+        if (ship) {
+          const pos = own ? { volume: 1, pan: 0 } : at(ship.x, ship.y);
+          play(isCapital(ship.chassis) ? 'ciws' : 'drone', pos);
+        }
+      }
       else if (f.kind === 'landed') play(f.hull ? 'hitHull' : 'hitShield');
       else if (f.kind === 'hull') { if (f.id === me) play('hurt'); }
       else if (f.kind === 'shield') { if (f.id === me) play('shieldDamage', { volume: 0.72 }); }
@@ -911,8 +919,8 @@ export class FlightScene extends Phaser.Scene {
     const s = this.net.predicted, prev = this.soundPrev;
     if (s && s.hp > 0) {
       if (s.dashTime > 0 && prev.dash <= 0) play('dash');
-      if (prev.missiles >= 0 && s.missileShots > prev.missiles) { this.lastCast[0]=this.time.now; play(weaponIn(s,1)?'hitShield':'missile'); }
-      if (prev.mines >= 0 && s.mineShots > prev.mines) { this.lastCast[1]=this.time.now; play(weaponIn(s,3)?'fuel':'mine'); }
+      if (prev.missiles >= 0 && s.missileShots > prev.missiles) { this.lastCast[0]=this.time.now; play(weaponIn(s,1)?'chain':'missile'); }
+      if (prev.mines >= 0 && s.mineShots > prev.mines) { this.lastCast[1]=this.time.now; play(weaponIn(s,3)?'gravity':'mine'); }
       prev.dash = s.dashTime; prev.missiles = s.missileShots; prev.mines = s.mineShots;
     } else { prev.dash = 0; prev.missiles = -1; prev.mines = -1; }
     const cards = this.net.cards.length;
@@ -1336,7 +1344,7 @@ export class FlightScene extends Phaser.Scene {
       ship = shipArtStatus === 'ready' ? new RigShip(this, mine, s.chassis, palette) : new PlaceholderShip(this, mine, s.chassis, palette);
       this.ships.set(id, ship);
     }
-    this.shipAt.set(id, { x: s.x, y: s.y });
+    this.shipAt.set(id, { x: s.x, y: s.y, chassis: s.chassis });
     const at = this.toScreen(s.x, s.y);
     // Power makes ships bigger: drawn at the same growth as their hit radius.
     // (Each ship's art already has its own size; only power growth scales it here.)
