@@ -81,6 +81,8 @@ export interface Fighter {
   /** Most tiles of one type the pocket holds (3 allows supers; floor 1 enemies get 2). */
   stackCap: number;
   aiWait: number;
+  /** The player took over this roll (tapped the reels or burned): Auto waits for them. */
+  autoHeld: boolean;
 }
 
 export type CombatEvent =
@@ -217,7 +219,7 @@ export function makeFighter(side: Side, spec: MonsterSpec, scale: FighterScale =
     shield: Math.round(hp * (soul.startShieldPct ?? 0)), shieldMult: Math.max(0.2, shieldMult),
     stats, armour, parts, strips: [[], [], []], reelPos: [0, 0, 0],
     cooldown: tune.timing.baseCooldownSec * (side === 'player' ? 0.35 : 0.55),
-    banked: 0, quick: false, spinLeft: 0, spinTotal: 0, tease: false, landed: false, pocket, pocketSize, aiWait: 0,
+    banked: 0, quick: false, spinLeft: 0, spinTotal: 0, tease: false, landed: false, pocket, pocketSize, aiWait: 0, autoHeld: false,
     stackCap: scale.stackCap ?? tune.pocket.stackCap,
   };
 }
@@ -382,6 +384,80 @@ export function previewExecute(c: Combat, side: Side): Preview | null {
   if (!isMove(m.move) || !isTarget(m.target)) return null;
   const zone = zoneOf(m.target);
   return { move: m.move, zone, tier: m.tier, hit: computeHit(f, c.fighters[other(side)], m.move, zone, lineMult(m), superPierce(m.tier), m.tier >= 3) };
+}
+
+// ---------------------------------------------------------------- action plan
+// One calculation feeds the buttons, the reels, Auto and the tests, so what
+// the HUD promises is what a press does.
+
+/** A stored move stack on its way to a Super: armed at 3 (a Claw on the line then fires SUPER CLAW). */
+export interface SuperTrack { move: MoveId; count: number; armed: boolean }
+
+export function superTracks(f: Fighter): SuperTrack[] {
+  if (f.stackCap < 3) return [];
+  return pocketGroups(f)
+    .filter((g) => isMove(g.id))
+    .map((g) => ({ move: g.id as MoveId, count: Math.min(3, g.count), armed: g.count >= 3 }));
+}
+
+export interface ExecutePlan {
+  move: MoveId;
+  zone: ZoneId;
+  tier: number;
+  /** True only when Execute fires a Super (3 stored copies of the line move). */
+  isSuper: boolean;
+  hit: HitCalc;
+  /** Name of the part this hit breaks, or null. Exact at the moment of the press. */
+  breaks: string | null;
+  mut: TileId;
+  mutStack: number;
+}
+
+export interface PocketPlan {
+  store: number;
+  discard: number;
+  /** Move whose stack this Pocket completes (arms a Super), or null. */
+  charges: MoveId | null;
+  /** Move stacks that grow without completing, with their new count. */
+  grows: { move: MoveId; to: number }[];
+}
+
+export interface ActionPlan {
+  /** Null when the line has no attack (whiff) or no target. */
+  execute: ExecutePlan | null;
+  miss: 'whiff' | 'no target' | null;
+  pocket: PocketPlan;
+  /** What Auto will press when the countdown ends. */
+  auto: 'execute' | 'pocket';
+}
+
+export function actionPlan(c: Combat, side: Side = 'player'): ActionPlan | null {
+  const f = c.fighters[side];
+  if (!f.landed || c.winner) return null;
+  const m = executeMatches(f);
+  const pv = previewExecute(c, side);
+  let execute: ExecutePlan | null = null;
+  if (pv) {
+    const foe = c.fighters[other(side)];
+    const part = foe.parts[pv.hit.part];
+    const breaks = part.slot !== 'body' && !part.broken && pv.hit.toHp > 0 && pv.hit.toHp >= part.hp && pv.hit.toHp < foe.hp ? PARTS[part.id].name : null;
+    execute = { move: pv.move, zone: pv.zone, tier: pv.tier, isSuper: pv.tier >= 3, hit: pv.hit, breaks, mut: m.mut, mutStack: m.mut === 'blank' ? 0 : 1 + m.mutMatches };
+  }
+  const plan = planPocket(f);
+  const grows: { move: MoveId; to: number }[] = [];
+  let charges: MoveId | null = null;
+  for (const id of new Set(plan.store.map((t) => t.id))) {
+    if (!isMove(id) || f.stackCap < 3) continue;
+    const to = Math.min(3, countIn(f.pocket, id) + plan.store.filter((t) => t.id === id).length);
+    if (to >= 3 && countIn(f.pocket, id) < 3) charges = charges ?? id;
+    else if (to > countIn(f.pocket, id)) grows.push({ move: id, to });
+  }
+  return {
+    execute,
+    miss: pv ? null : isMove(m.move) ? 'no target' : 'whiff',
+    pocket: { store: plan.store.length, discard: plan.discard.length, charges, grows },
+    auto: autoChoice(f),
+  };
 }
 
 /** Damage of burning `n` target tiles at a zone: flat, soaked by shields like any hit. */
@@ -619,8 +695,8 @@ export function burn(c: Combat, side: Side, id: TileId): boolean {
   const n = removeFromPocket(f, id, 3).length;
   if (!n) return false;
   c.events.push({ type: 'burn', side, id, count: n, from: Array(n).fill(stack) });
-  // Burning is deciding: the auto-attack countdown starts again.
-  if (side === 'player') f.aiWait = 0;
+  // Burning is taking over: Auto leaves this roll to the player.
+  if (side === 'player') f.autoHeld = true;
   const log = newEntry(c, side, 'burn', id);
   log.count = n;
   if (isMove(id)) {
@@ -723,6 +799,7 @@ export function tick(c: Combat, dt: number) {
         f.spinLeft = 0;
         f.landed = true;
         f.aiWait = 0;
+        f.autoHeld = false;
         c.events.push({ type: 'land', side });
       }
       continue;
@@ -748,16 +825,28 @@ export function autoChoice(f: Fighter): 'execute' | 'pocket' {
   return attacks || pocketRoom(f) <= 0 ? 'execute' : 'pocket';
 }
 
-/** Seconds until the waiting player roll plays itself, or null when auto is off or nothing waits. */
+/** Seconds until the waiting player roll plays itself, or null when auto is off, held or nothing waits. */
 export function autoLeft(c: Combat): number | null {
   const f = c.fighters.player;
-  if (!c.autoPlayer || !f.landed || c.winner) return null;
+  if (!c.autoPlayer || f.autoHeld || !f.landed || c.winner) return null;
   return Math.max(0, tune.auto.decideSec - f.aiWait);
+}
+
+/** Turn Auto on or off. Off cancels a pending automatic action; on starts a fresh countdown. */
+export function setAuto(c: Combat, on: boolean) {
+  if (on && !c.autoPlayer) c.fighters.player.aiWait = 0;
+  c.autoPlayer = on;
+}
+
+/** The player takes over the current roll; Auto resumes on the next one. */
+export function holdAuto(c: Combat) {
+  const f = c.fighters.player;
+  if (f.landed && !c.winner) f.autoHeld = true;
 }
 
 function playerAuto(c: Combat, dt: number) {
   const f = c.fighters.player;
-  if (!c.autoPlayer || !f.landed || c.winner) return;
+  if (!c.autoPlayer || f.autoHeld || !f.landed || c.winner) return;
   f.aiWait += dt;
   if (f.aiWait < tune.auto.decideSec) return;
   if (autoChoice(f) === 'execute') execute(c, 'player');

@@ -9,6 +9,8 @@ export const LIGHT = {
   uKey: { value: new THREE.Vector3(-0.45, 0.8, 0.4).normalize() },
   uFill: { value: new THREE.Vector3(0.85, -0.05, 0.25).normalize() },
   uFillCol: { value: new THREE.Color('#6f86ff') },
+  /** Stage rim light: a coloured edge on the shadow side, so silhouettes lift off the floor. */
+  uRimCol: { value: new THREE.Color('#c58bff') },
 };
 
 const NOISE_GLSL = `
@@ -29,7 +31,7 @@ void main(){
 const TOON_FS = `
 uniform vec3 uBase, uShade, uDeep, uSpec;
 uniform float uGloss, uSpecAmt, uRim, uWear, uFlash;
-uniform vec3 uKey, uFill, uFillCol;
+uniform vec3 uKey, uFill, uFillCol, uRimCol;
 varying vec3 vN; varying vec3 vW; varying vec3 vO;
 ${NOISE_GLSL}
 void main(){
@@ -53,6 +55,8 @@ void main(){
   float rim = 1.0 - max(dot(N, V), 0.0);
   rim = smoothstep(0.66, 0.72, rim) * uRim * (0.35 + 0.65 * lit);
   col = mix(col, uSpec, rim * 0.45);
+  float backRim = smoothstep(0.62, 0.7, 1.0 - max(dot(N, V), 0.0)) * (1.0 - lit);
+  col += uRimCol * backRim * 0.22;
   float n = vnoise(vO * 7.0) * 0.6 + vnoise(vO * 23.0) * 0.4;
   col *= 1.0 + (n - 0.5) * uWear;
   col = mix(col, vec3(1.0, 0.96, 0.85), uFlash);
@@ -76,7 +80,7 @@ export function toon(base: string, o: { gloss?: number; spec?: number; rim?: num
       uBase: { value: b }, uShade: { value: shade }, uDeep: { value: deep }, uSpec: { value: spec },
       uGloss: { value: o.gloss ?? 40 }, uSpecAmt: { value: o.spec ?? 0.6 }, uRim: { value: o.rim ?? 0.55 },
       uWear: { value: o.wear ?? 0.07 }, uFlash: { value: 0 },
-      uKey: LIGHT.uKey, uFill: LIGHT.uFill, uFillCol: LIGHT.uFillCol,
+      uKey: LIGHT.uKey, uFill: LIGHT.uFill, uFillCol: LIGHT.uFillCol, uRimCol: LIGHT.uRimCol,
     },
   }) as ToonMat;
   m.userData.outline = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.9), Math.max(0.05, hsl.l * 0.22));
@@ -329,27 +333,35 @@ export class Vfx {
 
 /** Flat arena floor with a stepped toon contact shadow under each monster. */
 export function makeGround(shadowAt: THREE.Vector2[]): THREE.Mesh {
+  // Shadows: (x, z, size, strength). The arena moves them with the creatures each frame.
+  const shadow = (p: THREE.Vector2) => new THREE.Vector4(p.x, p.y, 1, 1);
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
       uCol: { value: new THREE.Color('#3a3157') }, uLine: { value: new THREE.Color('#4a3f6e') }, uShadow: { value: new THREE.Color('#1e1830') },
-      uA: { value: shadowAt[0] }, uB: { value: shadowAt[1] },
+      uPool: { value: new THREE.Color('#6a58a6') },
+      uA: { value: shadow(shadowAt[0]) }, uB: { value: shadow(shadowAt[1]) },
     },
     vertexShader: `varying vec2 vXZ; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      varying vec2 vXZ; uniform vec3 uCol, uLine, uShadow; uniform vec2 uA, uB;
+      varying vec2 vXZ; uniform vec3 uCol, uLine, uShadow, uPool; uniform vec4 uA, uB;
       float ring(float d, float r, float w){ return 1.0 - smoothstep(0.0, w, abs(d - r)); }
-      float shadow(vec2 c){ float s = length((vXZ - c) * vec2(0.85, 1.1)); return (1.0 - smoothstep(0.78, 0.82, s)) * 0.5 + (1.0 - smoothstep(0.5, 0.54, s)) * 0.25; }
+      float shadow(vec4 c){
+        float s = length((vXZ - c.xy) * vec2(0.85, 1.1)) / max(0.2, c.z);
+        return ((1.0 - smoothstep(0.62, 0.82, s)) * 0.45 + (1.0 - smoothstep(0.3, 0.54, s)) * 0.3) * c.w;
+      }
       void main(){
         float d = length(vXZ);
-        float fade = 1.0 - smoothstep(4.2, 6.5, d);
+        float fade = 1.0 - smoothstep(5.0, 9.0, d);
         vec3 col = mix(uCol, uLine, max(ring(d, 3.9, 0.06), ring(d, 2.2, 0.03) * 0.6));
+        // Soft light pool in the middle of the stage.
+        col = mix(col, uPool, (1.0 - smoothstep(0.4, 4.2, length(vXZ - vec2(0.0, -0.3)))) * 0.38);
         col = mix(col, uShadow, max(shadow(uA), shadow(uB)));
         gl_FragColor = linearToOutputTexel(vec4(col, fade));
       }`,
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), mat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), mat);
   ground.rotation.x = -Math.PI / 2;
   ground.renderOrder = -1;
   return ground;

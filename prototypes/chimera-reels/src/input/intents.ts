@@ -9,6 +9,8 @@
 //   fullscreen = toggle fullscreen (title screen)
 //   log       = open or close the post-battle combat log
 //   auto      = turn auto-attack on or off
+//   hold      = take this roll over from Auto (tap on the reels)
+//   motion    = switch reduced motion on or off (title screen)
 //   pause     = reserved, not used yet
 export type Intent =
   | { type: 'primary' }
@@ -20,6 +22,8 @@ export type Intent =
   | { type: 'fullscreen' }
   | { type: 'log' }
   | { type: 'auto' }
+  | { type: 'hold' }
+  | { type: 'motion' }
   | { type: 'pause' };
 
 const queue: Intent[] = [];

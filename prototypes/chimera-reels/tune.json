@@ -143,6 +143,9 @@
     "breakLaunch": 6,
     "breakLifeSec": 2.2,
     "superPunch": 0.22,
-    "superPunchSec": 0.5
+    "superPunchSec": 0.5,
+    "finisherSec": 2.2,
+    "showcaseSec": 1.8,
+    "celebrateSec": 1.1
   }
 }

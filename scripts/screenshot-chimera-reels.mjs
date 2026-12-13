@@ -64,15 +64,15 @@ async function waitFor(page, pred, what, tries = 150) {
   await shot(page, 'chimera-select-random.png');
   await page.mouse.click(150, 620); // Skyreave card
   await page.waitForTimeout(200);
-  await page.mouse.click(337, 493); // open parts viewer
+  await page.mouse.click(335, 436); // open parts viewer
   await page.waitForTimeout(200);
-  await page.mouse.click(90, 535 + 34 * 2); // inspect limbs
+  await page.mouse.click(90, 470 + 38 * 2 + 17); // inspect limbs
   await page.waitForTimeout(900);
   await shot(page, 'chimera-viewer.png');
-  await page.mouse.click(90, 716); // inspect the Soul row
+  await page.mouse.click(90, 470 + 38 * 6 + 17); // inspect the Soul row
   await page.waitForTimeout(300);
   await shot(page, 'chimera-viewer-soul.png');
-  await page.mouse.click(337, 493); // close viewer
+  await page.mouse.click(335, 436); // close viewer
   await page.waitForTimeout(200);
   await shot(page, 'chimera-select.png');
   await page.mouse.click(195, 786); // choose
@@ -93,7 +93,7 @@ async function waitFor(page, pred, what, tries = 150) {
   await page.waitForTimeout(200);
   await shot(page, 'chimera-execute.png');
   await waitFor(page, (s) => s.landed || s.winner, 'third landing');
-  await page.mouse.click(34, 734); // burn first pocket group
+  await page.mouse.click(34, 704); // burn first pocket group
   await page.waitForTimeout(150);
   // FORCE_WIN=1 weakens the enemy so the loot and level-up screens get checked.
   if (process.env.FORCE_WIN) await page.evaluate(() => { const e = window.__chimera().combat.fighters.enemy; e.hp = Math.min(e.hp, 5); });
@@ -117,7 +117,7 @@ async function waitFor(page, pred, what, tries = 150) {
   const s = await waitFor(page, (x) => x.screen !== 'fight', 'fight end', 400);
   await page.waitForTimeout(500);
   await shot(page, 'chimera-result.png');
-  await page.mouse.click(337, 493); // open battle log
+  await page.mouse.click(335, 436); // open battle log
   await page.waitForTimeout(300);
   await shot(page, 'chimera-log.png');
   await page.mouse.click(324, 790); // next page
@@ -129,7 +129,10 @@ async function waitFor(page, pred, what, tries = 150) {
   await page.waitForTimeout(500);
   await shot(page, 'chimera-after-result.png');
   if ((await state(page)).screen === 'loot') {
-    await page.mouse.click(105, 600); // take the dropped part
+    await page.waitForTimeout(700);
+    await shot(page, 'chimera-loot.png');
+    await page.mouse.click(105, 600); // preview the dropped part (already the default)
+    await page.mouse.click(195, 786); // confirm: take it
     await waitFor(page, (x) => x.screen === 'levelup', 'level-up after loot');
     await page.waitForTimeout(300);
     await shot(page, 'chimera-levelup.png');

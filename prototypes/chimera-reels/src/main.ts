@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { Arena } from './render/arena';
 import { Hud } from './render/hud';
 import { TitleScene } from './render/titleScene';
-import { clearRun, hasSavedRun, loadRun, saveAuto, saveRun, savedAuto, savedBest } from './save';
+import { clearRun, hasSavedRun, loadRun, saveAuto, saveHintDone, saveReducedMotion, saveRun, savedAuto, savedBest, savedHintDone, savedReducedMotion } from './save';
 import { autoFullscreen, toggleFullscreen } from './fullscreen';
 import { arenaToDesign, fitView, screenToDesign, wholeToDesign } from './render/view';
 import { bindKeyboard, bindPointer, drainIntents, type Intent } from './input/intents';
-import { burn, execute, pocket, pocketGroups, tick } from './sim/combat';
+import { burn, execute, holdAuto, pocket, pocketGroups, setAuto, tick } from './sim/combat';
 import { PARTS, SLOTS, STARTERS, type MonsterSpec } from './sim/content';
 import { makeRng } from './sim/rng';
 import {
@@ -66,6 +66,15 @@ let endDelay = 0;
 /** Hit-stop: sim and 3D freeze briefly on big impacts. */
 let hitStop = 0;
 hud.auto = savedAuto();
+hud.hintDone = savedHintDone();
+hud.reduced = arena.reduced = savedReducedMotion();
+
+/** The first manual action (or the end of the first fight) retires the Auto hint for good. */
+function retireHint() {
+  if (hud.hintDone) return;
+  hud.hintDone = true;
+  saveHintDone();
+}
 
 let view = fitView();
 function resize() {
@@ -97,6 +106,7 @@ function startFight() {
   arena.resetFight();
   hud.resetFight();
   endDelay = 0;
+  if (run.combat) setAuto(run.combat, hud.auto);
 }
 
 const viewerScreens = ['select', 'prefight', 'loot', 'levelup'];
@@ -107,7 +117,12 @@ function applyIntent(intent: Intent) {
     return;
   }
   if (title) {
-    if (intent.type === 'choose' && intent.index === 0) {
+    if (intent.type === 'motion') {
+      hud.reduced = arena.reduced = !hud.reduced;
+      saveReducedMotion(hud.reduced);
+      hud.pressed('motion');
+      sfx.ui();
+    } else if (intent.type === 'choose' && intent.index === 0) {
       if (hud.armNewRun()) startFromTitle(true);
     } else if (intent.type === 'primary') startFromTitle(!hud.title?.hasSave);
     return;
@@ -161,19 +176,36 @@ function applyIntent(intent: Intent) {
       }
       break;
     case 'fight':
-      if (!c || c.winner) break;
+      if (!c) break;
+      if (c.winner) {
+        // Finisher: a tap skips straight to the result.
+        if (intent.type === 'primary' || intent.type === 'secondary') endDelay = Math.max(endDelay, tune.feel.finisherSec);
+        break;
+      }
       if (intent.type === 'auto') {
         hud.auto = !hud.auto;
         saveAuto(hud.auto);
+        // Turning Auto off cancels its pending press; on, it starts a fresh countdown.
+        setAuto(c, hud.auto);
         hud.pressed('auto');
         sfx.ui();
       } else if (intent.type === 'primary') {
-        if (execute(c, 'player')) hud.pressed('execute');
+        // A manual press acts once and replaces Auto's press for this roll (the roll is spent).
+        if (execute(c, 'player')) {
+          hud.pressed('execute');
+          retireHint();
+        }
       } else if (intent.type === 'secondary') {
-        if (pocket(c, 'player')) hud.pressed('pocket');
+        if (pocket(c, 'player')) {
+          hud.pressed('pocket');
+          retireHint();
+        }
       } else if (intent.type === 'burn') {
         const group = pocketGroups(c.fighters.player)[intent.group];
-        if (group) burn(c, 'player', group.id);
+        if (group && burn(c, 'player', group.id)) retireHint();
+      } else if (intent.type === 'hold') {
+        // Tapping the reels takes this roll over from Auto; Auto resumes on the next roll.
+        holdAuto(c);
       } else if (intent.type === 'yield') {
         if (hud.armYield()) playerYield(run);
       }
@@ -186,9 +218,20 @@ function applyIntent(intent: Intent) {
       }
       break;
     case 'loot':
+      // Tapping a card previews it; the wide button confirms.
       if (intent.type === 'choose' && intent.index < 2) {
-        sfx.ui();
-        chooseLoot(run, intent.index === 0);
+        if (hud.lootPick !== intent.index) {
+          hud.lootPick = intent.index;
+          if (run.drop && intent.index === 0) arena.showcase(PARTS[run.drop].slot);
+          sfx.ui();
+        }
+      } else if (intent.type === 'primary') {
+        const take = hud.lootPick === 0;
+        hud.pressed('wide');
+        sfx.match(2);
+        const slot = run.drop ? PARTS[run.drop].slot : null;
+        chooseLoot(run, take);
+        if (take && slot) arena.celebrate(slot);
       }
       break;
     case 'levelup':
@@ -215,14 +258,17 @@ function syncArena() {
   if (run.screen === 'select') arena.setMonsters(starterOptions(run)[hud.selectIndex], null);
   else if (run.screen === 'gameover') arena.setMonsters(null, run.enemy);
   else if (run.screen === 'loot') arena.setMonsters(lootPreview(), run.enemy);
-  else arena.setMonsters(run.monster, run.enemy);
+  else if (run.screen === 'result' && !run.combat && run.last) {
+    // Reopened on the result: show who is still standing.
+    arena.setMonsters(run.last.won || run.last.yielded ? run.monster : null, run.last.won ? null : run.enemy);
+  } else arena.setMonsters(run.monster, run.enemy);
 }
 
 /** Loot screen: show the monster already wearing the dropped part. */
 let preview: { key: string; spec: MonsterSpec } | null = null;
 function lootPreview(): MonsterSpec | null {
   const m = run.monster;
-  if (!m || !run.drop) return m;
+  if (!m || !run.drop || hud.lootPick !== 0) return m;
   const key = `${m.name}:${JSON.stringify(m.build)}:${run.drop}`;
   if (preview?.key !== key) preview = { key, spec: { ...m, build: { ...m.build, [PARTS[run.drop].slot]: run.drop } } };
   return preview.spec;
@@ -245,6 +291,11 @@ function frame(now: number) {
   }
   // Save on every change of screen (safe points only; see save.ts).
   if (run.screen !== lastScreen) {
+    if (run.screen === 'loot') {
+      // A new drop starts on the "take" preview, turned to show the new part.
+      hud.lootPick = 0;
+      if (run.drop) arena.showcase(PARTS[run.drop].slot);
+    }
     lastScreen = run.screen;
     saveRun(run);
   }
@@ -257,20 +308,22 @@ function frame(now: number) {
     simDt = 0;
   }
   if (run.screen === 'fight' && c) {
-    c.autoPlayer = hud.auto;
     tick(c, simDt);
     for (const e of c.events.splice(0)) {
       arena.onEvent(e, c);
       hud.onEvent(e, c);
       const f = tune.feel;
+      // Hit pauses only for major events: Supers, big or weak-spot hits, breaks.
       if (e.type === 'action' && e.isSuper) hitStop = Math.max(hitStop, f.superHitStopSec);
-      if (e.type === 'hit') hitStop = Math.max(hitStop, e.amount >= f.bigHit ? f.bigHitStopSec : f.hitStopSec);
+      if (e.type === 'hit' && (e.amount >= f.bigHit || e.weak)) hitStop = Math.max(hitStop, f.bigHitStopSec);
       if (e.type === 'break') hitStop = Math.max(hitStop, f.bigHitStopSec);
     }
     if (c.winner) {
+      // The finisher plays out before the result (a tap skips it).
       endDelay += rawDt;
-      if (endDelay > 1.3) {
+      if (endDelay >= tune.feel.finisherSec) {
         finishFight(run);
+        retireHint();
         if (run.last?.won) hud.payout(run.last.payout);
       }
     }

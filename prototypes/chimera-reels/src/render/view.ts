@@ -8,11 +8,14 @@
 //   Short or wide screens (16:9, foldable inner screens, landscape): the HUD
 //   column is centred and the arena shows around it.
 // The pixel buffer is CSS size x a capped devicePixelRatio, so text stays sharp.
+// Portrait budget (design rows): enemy status 0-96 (about 11%), arena
+// 96-408 (37%), then the player panel: status 408-512, reels 512-668,
+// pocket 668-732 and the Execute / Pocket controls 732-844.
 export const WIDTH = 390;
 export const HEIGHT = 844;
 /** Design-space y where the middle band starts and the bottom panel starts. */
-export const TOP_END = 186;
-export const BOTTOM_START = 474;
+export const TOP_END = 96;
+export const BOTTOM_START = 408;
 const MAX_PIXEL_RATIO = 2;
 
 export interface ViewSize {
@@ -55,7 +58,9 @@ export function fitView(): ViewSize {
   const MIN_GAP = 0.24;
   const MAX_BOOST = 1.3;
   const byHeight = (cssH * (1 - MIN_GAP) - topH) / (HEIGHT - BOTTOM_START);
-  const bottomScale = Math.max(scale, Math.min(cssW / WIDTH, byHeight, scale * MAX_BOOST));
+  // Only portrait screens (phones) enlarge the player panel; on wide screens the arena keeps the height.
+  const boost = cssW < cssH ? MAX_BOOST : 1;
+  const bottomScale = Math.max(scale, Math.min(cssW / WIDTH, byHeight, scale * boost));
   const bottomH = (HEIGHT - BOTTOM_START) * bottomScale;
   const midH = (BOTTOM_START - TOP_END) * scale;
   const gap = cssH - topH - bottomH;
