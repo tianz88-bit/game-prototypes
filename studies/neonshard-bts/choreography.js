@@ -1,3 +1,5 @@
+import myuse from './art/myuse-stage.webp?url'
+import {marks,slip} from './slip.js'
 import gemma from './art/gemma-stage.webp?url'
 import ginni from './art/ginni-stage.webp?url'
 import seeker from './art/seeker-stage.webp?url'
@@ -6,10 +8,12 @@ import {lyrics} from './express.js'
 import tee from './art/tee-stage.webp?url'
 import claudia from './art/claudia-stage.webp?url'
 import {ending} from './tomorrow.js'
-export const sheets={P:tee,C:claudia,G:gemma,I:ginni,S:seeker}
+export const sheets={M:myuse,P:tee,C:claudia,G:gemma,I:ginni,S:seeker}
 // Bounds in atlas pixels, focal point, neck, waist, gesture pivot.
 // Ginni's outstretched hand extends beyond the middle of her sheet.
 export const poses={
+  M1:[0,768,336,293,382,394,777,279,691],
+  M2:[768,1536,1176,247,1184,384,788,1094,543],
   P1:[0,694,288,186,362,303,731,380,690],
   P2:[694,1536,1217,165,1236,296,685,1010,300],
   C1:[0,768,332,165,396,270,644,204,607],
@@ -24,7 +28,7 @@ export const poses={
 
 // 0 is the full-body mark, 1 the response, 2 the rally. Cuts land on
 // phrase starts. Each panel keeps its own mark until its next cue.
-const cues={
+const cues={M:marks,
   P:[[13.12,1],[30.5,2],[61,0],[69.32,2],[88,1],[94.3,2],[106.76,0],[113.26,2],
      [125.5,1],[133.8,0],[146.1,1],[161.48,0],[169.94,2],[182.27,1],[188.34,2],
      [193.6,0],[206.28,2],[219.16,1]],
@@ -50,6 +54,17 @@ export function markAt(key,t){
 // Anticipation and follow-through over the first beat of a lyric.
 // The motion is sampled from song time, so seeking also restores the pose.
 export function gesture(mark,t,n,drive,phase,spine,neck,arm){
+  if(mark[0]==='M'){
+    const reach=mark==='M2'
+    const attack=Math.sin(Math.min(Math.PI,(t-slip[n][0])*2.4))*drive
+    spine.rotation.z*=.53
+    neck.rotation.z=drive*.045*Math.sin(phase*.25)+(reach?-.052:.08)*attack
+    if(reach){
+      arm.position.y+=.048*attack
+      arm.rotation.z=-.14*attack+.065*drive*Math.sin(phase*.5)
+    }
+    return
+  }
   if('PC'.includes(mark[0])){
     const breath=Math.sin(Math.min(Math.PI,(t-ending[n][0])*1.85))*drive
     neck.rotation.z+=breath*(mark==='P2'?-.12:.092)

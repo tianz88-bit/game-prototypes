@@ -1,3 +1,7 @@
+import soloTrack from './slip.mp3?url'
+import soloEnvelope from './slip.bin?url'
+import {slip,stops as soloStops,period,chorus} from './slip.js'
+import {nullField} from './nullField.js'
 import {duet} from './duet.js'
 import * as T from 'three'
 import {cast,headings,hero} from './cast.js'
@@ -10,7 +14,7 @@ import envelope from './express.bin?url'
 import './live.css'
 
 const $=s=>document.querySelector(s)
-const leads={P:1,C:2,G:0,I:8,S:3}, colors={P:"#b5ceff",C:"#ffb775",G:'#ffabe9',I:'#ffc770',S:'#6de6ff'}
+const leads={M:4,P:1,C:2,G:0,I:8,S:3}, colors={M:'#d1acff',P:"#b5ceff",C:"#ffb775",G:'#ffabe9',I:'#ffc770',S:'#6de6ff'}
 const names=k=>cast[leads[k]][0]
 const expressStops=[0,19.62,37.08,44.08,71.12,85.88,103.65,117.65,147.12,161.36]
 const preference=matchMedia('(prefers-reduced-motion: reduce)')
@@ -74,7 +78,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     })
     rigs[key]={group,wash,beams,bars}
   }
-  let active=false,levels,idx=-1,keys='',start=0,lastT=-1,panels=[],ready=false
+  const field=nullField(rigs.M.group)
+  let solo=false,active=false,levels,idx=-1,keys='',start=0,lastT=-1,panels=[],ready=false
   let lyrics=express,stops=expressStops,ed=false,beat=.4379
   const cache=new Map()
   function message(s){status.textContent=s}
@@ -84,34 +89,38 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
   }
   $('#setlist').onclick=()=>startTrack(false)
   $('#ending').onclick=()=>startTrack(true)
+  $('#slip').onclick=()=>startTrack('M')
   function startTrack(second){
     if(active)return
     enter()
     active=rig.visible=true
-    ed=second
-    lyrics=ed?ending:express
-    stops=ed?endingStops:expressStops
-    beat=ed?.8:.4379
+    solo=second==='M'
+    ed=second===true
+    lyrics=solo?slip:ed?ending:express
+    stops=solo?soloStops:ed?endingStops:expressStops
+    $('#liveUI').classList.toggle('solo',solo)
+    beat=solo?period:ed?.8:.4379
     $('#liveUI').classList.toggle('ed',ed)
-    $('#ticket strong').textContent=ed?'ED 01':'8:17'
-    $('#trackTitle').textContent=ed?'　明日を忘れても':'　EXPRESS TO SUMMER'
+    $('#ticket strong').textContent=solo?'03':ed?'ED 01':'8:17'
+    $('#trackTitle').textContent=solo?'　すり抜ける · Slip Through':ed?'　明日を忘れても':'　EXPRESS TO SUMMER'
     ready=false
-    song.src=ed?masterB:track
+    song.src=solo?soloTrack:ed?masterB:track
     play.textContent='Pause'
     // 50 Hz pairs of bass and vocal-band energy measured from the master.
-    const url=ed?envelopeB:envelope
+    const selected=lyrics
+    const url=solo?soloEnvelope:ed?envelopeB:envelope
     levels=cache.get(url)
     vocal=makeScore(levels,lyrics)
     if(!levels)fetch(url).then(r=>r.ok?r.arrayBuffer():null).then(data=>{
       if(!data)return
       cache.set(url,new Uint8Array(data))
-      if(active&&second===ed){
+      if(active&&lyrics===selected){
         levels=cache.get(url)
         vocal=makeScore(levels,lyrics)
       }
     }).catch(()=>{})
     song.currentTime=0
-    $('#stamp').textContent=ed?'0:00 / 4:09':'0:00 / 2:50'
+    $('#stamp').textContent=solo?'0:00 / 2:52':ed?'0:00 / 4:09':'0:00 / 2:50'
     seek.value=0
     idx=lastT=-1
     keys=''
@@ -173,11 +182,11 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     if(shot==='T')ambience.depart(time-(t-start)-.57)
     lastT=t
     seek.value=t
-    $('#stamp').textContent=stamp(t)+' / '+stamp(Math.round(song.duration||(ed?249:169.6)))
+    $('#stamp').textContent=stamp(t)+' / '+stamp(Math.round(song.duration||(solo?172:ed?249:169.6)))
     const j=Math.floor(t*50)*2
     const pulse=gentle?0:levels?Math.max(levels[j]||0,(levels[j-6]||0)*.7)/255:Math.exp(-6*((t+.03)%beat)/beat)
-    const sway=gentle?0:Math.sin((t-(ed?88:2.16))*Math.PI/beat)
-    const intensity=ed?(t>165&&t<178?.04:shot.length===2?.66:.32):1
+    const sway=gentle?0:Math.sin((t-(solo?40.06:ed?88:2.16))*Math.PI/beat)
+    const intensity=solo?(chorus(t)?1:.5):ed?(t>165&&t<178?.04:shot.length===2?.66:.32):1
     for(const [light,v] of lights)light.intensity=v*(.84+.85*pulse*intensity)
     for(const k of Object.keys(leads)){
       const {group,wash,beams,bars}=rigs[k]
@@ -189,7 +198,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       }
       bars.forEach((bar,i)=>{
         const v=gentle ? .55:Math.max(0,1-Math.abs(i%7-6*pulse)*.31)
-        bar.material.opacity=ed?0:.18+.81*v
+        bar.material.opacity=ed||solo?0:.18+.81*v
         bar.scale.x=.38+v
       })
       wash.material.opacity=.31+.42*pulse*intensity
@@ -198,7 +207,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         b.material.opacity=(.44+.52*pulse)*intensity
       })
       const [open,round]=vocal(n,t,k)
-      doubles[k].pose(on,group.rotation.y,t,n,open,round,shot.length===(ed?2:3),gentle)
+      doubles[k].pose(on,group.rotation.y,t,n,open,round,solo?chorus(t):shot.length===(ed?2:3),gentle)
+      if(solo)field(t,gentle?(levels?.[j]??0)/255:pulse,gentle,doubles.M.close)
     }
   }
   function render(){
@@ -234,14 +244,14 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         const reach={G2:.14,I2:-.15,S2:.058}[mark]??0
         const span=mark==='I2'?.87:mark==='G2'?.82:.68
         const prop=mark==='P1'||mark==='C1'
-        const frame=prop?1.31-.025*phase:close?Math.min(1.54,Math.max((stacked?.81:.99)*(1-.05*phase),span/cam.aspect))
+        const frame=solo?(close?Math.min(1.28,Math.max((mark==='M1'?.78:.91)-.05*phase,(mark==='M2'?.65:.57)/cam.aspect)):Math.max(1.86-.14*phase,1.01/cam.aspect)):prop?1.31-.025*phase:close?Math.min(1.54,Math.max((stacked?.81:.99)*(1-.05*phase),span/cam.aspect))
           :Math.max(stacked?.66:count>1?1.11:1.15,.56/cam.aspect)*(1-.13*phase)
         const drift=phase*Math.min(.12,frame*cam.aspect*.1)
-        const offset=center+(mark==='P1'?.065:mark==='C2'?.105:0)+drift*(close?.15:.72)+reach*T.MathUtils.smoothstep(1/cam.aspect,1,1.63)
-        const dist=(ed?1.03:1.42)+.15*phase
+        const offset=center+(solo?(mark==='M2'?-.105:0):0)+(mark==='P1'?.065:mark==='C2'?.105:0)+drift*(close?.15:.72)+reach*T.MathUtils.smoothstep(1/cam.aspect,1,1.63)
+        const dist=(solo?1.64:ed?1.03:1.42)+.15*phase
         cam.fov=360/Math.PI*Math.atan(frame/(2*dist))
         cam.position.set(p.x+dx*dist,y+.05*phase,p.z+dz*dist)
-        cam.lookAt(p.x+dz*offset,y-frame*(prop?.20:ed&&close?.14:close?(frame>1.25?-.01:.04):stacked ? .105:.14),p.z-dx*offset)
+        cam.lookAt(p.x+dz*offset,y-frame*(solo?(close?(frame>1.16?.063:.119):.16):prop?.20:ed&&close?.14:close?(frame>1.25?-.01:.04):stacked ? .105:.14),p.z-dx*offset)
       }
       cam.updateProjectionMatrix()
       renderer.setViewport(x,H-top-h,w,h)
