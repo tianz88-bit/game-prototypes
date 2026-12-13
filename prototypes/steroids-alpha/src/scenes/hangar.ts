@@ -1,11 +1,12 @@
 import { evolutionCard } from '../render/evolutionCard';
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
-import { drawUnlockEmblem } from '../render/flightIndicators';
+import { shopArt } from '../render/shopArt';
+import { wallet, cr, creditMark, shopAction } from '../render/credits';
 import { shipPreview } from '../render/shipPreview';
 import {shipStatBars} from '../render/hangarStats';
-// Hangar: buy permanent ship/evolution/cosmetic unlocks with banked credits and equip the next mission. Buying takes two taps (tap, then tap again to confirm); the
+// Hangar: buy permanent ship/evolution/cosmetic unlocks with banked credits and equip the next mission. A separate confirmation shows the balance after purchase; the
 // server sets the price and checks the balance. Equipping is saved locally and sent on drop-in,
-// where the server shows only what the account owns. Placeholder look: Phaser canvas only.
+// where the server shows only what the account owns.
 import Phaser from 'phaser';
 import { logicalSize } from '../base';
 import { intents } from '../input/intents';
@@ -56,7 +57,12 @@ export class HangarScene extends Phaser.Scene {
   backButton = { x: 0, y: 0, w: 0, h: 0 };
   tabs: { index: number; label: string; x: number; y: number; w: number; h: number }[] = [];
   subTabs: { index: number; label: string; x: number; y: number; w: number; h: number }[] = [];
-  /** The item waiting for its confirming second tap. */
+  private accountRevision=0;
+  private confirmAt=0;
+  private dialog:{x:number;y:number;w:number;h:number;canBuy:boolean}|null=null;
+  private receipt:{from:number;to:number;at:number}|null=null;
+  private counter!:ReturnType<typeof wallet>;
+  private debit!:Phaser.GameObjects.Text;
   private armed: string | null = null;
   private note = '';
   private busy = false;
@@ -68,6 +74,9 @@ export class HangarScene extends Phaser.Scene {
 
   create(data: { credits?: number | null; unlocks?: string[]; tab?: 'evolution' }): void {
     revealMenuScreen(this);
+    const revision=++this.accountRevision;
+    this.receipt=null;
+    this.busy=false;
     this.credits = data?.credits ?? null;
     this.unlocks = data?.unlocks ?? [];
     if (data?.tab === 'evolution') { openTab = 0; openSub[0] = 1; }
@@ -79,14 +88,14 @@ export class HangarScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off('dpr', this.layout, this));
     intents.drainTaps();
     void ensureAccount().then((a) => {
-      if (!a || !this.scene.isActive()) return;
+      if (!a || !this.scene.isActive() || revision!==this.accountRevision) return;
       this.credits = a.balance;
       this.unlocks = a.unlocks;
       this.layout();
     });
   }
 
-  /** Owned: bought, free (Scrappy, the default palette) or converted from a hull tint. */
+  /** Owned: bought, free (Sparrow, the default palette) or converted from a hull tint. */
   private owned(id: string): boolean {
     return effectiveOwned(this.unlocks).has(id);
   }
@@ -97,12 +106,49 @@ export class HangarScene extends Phaser.Scene {
     return unlockPrice(u, TUNE, this.unlocks);
   }
 
-  /** A price line: what it costs, and how far off it is when the account cannot afford it yet. */
-  private priceLine(u: Unlock, price: number | null): string {
-    if (price === null) return '';
-    const first = u.slot === 'ship' && price === TUNE.unlockPrices.firstShip && price < TUNE.unlockPrices.ship ? ' · first ship' : '';
-    if (this.credits !== null && this.credits < price) return `${price} CR · need ${price - this.credits}${first}`;
-    return `${price} credits${first}`;
+  private countBalance():void {
+    const s=this.receipt;
+    if(!s)return;
+    const elapsed=this.time.now-s.at,t=Math.min(1,Math.max(0,elapsed/900));
+    this.counter.update(Math.round(s.to+(s.from-s.to)*(1-t)**2));
+    this.debit.setText('−'+cr(s.from-s.to)).setVisible(true).setAlpha(Math.min(1,Math.max(0,(1650-elapsed)/420)));
+    if(elapsed>=1650){this.receipt=null;this.debit.setVisible(false);}
+  }
+
+  private action(u:Unlock,equipped:boolean,x:number,y:number,w:number,height:number):void{
+    const owned=this.owned(u.id),price=owned?null:this.priceOf(u);
+    const short=price!==null&&this.credits!==null&&price>this.credits;
+    const label=owned?(equipped?(u.slot==='ship'?'FLYING':'EQUIPPED'):u.slot==='qol'?'VIEW RUNS':u.slot==='ship'?'FLY':'EQUIP'):price===0?'CLAIM FREE':'BUY';
+    shopAction(this,x,y,w,height,label,price,equipped,short);
+  }
+
+  private purchasePanel(w:number,h:number):void{
+    this.dialog=null;
+    const u=UNLOCKS.find(item=>item.id===this.armed);
+    if(!u)return;
+    const price=this.priceOf(u);
+    if(price===null)return;
+    const x=w/2,y=h/2,pw=Math.min(416,w-32),ph=Math.min(300,h-22);
+    const top=y-ph/2,bottom=y+ph/2,g=this.add.graphics();
+    g.fillStyle(0x03080e,.86).fillRect(0,0,w,h);
+    metalPanel(g,x-pw/2,top,pw,ph,'standard');
+    const after=this.credits===null?null:this.credits-price;
+    const canBuy=after!==null&&after>=0;
+    const heading=canBuy?(price?'CONFIRM PURCHASE':'CLAIM PALETTE'):after===null?'BANK UNAVAILABLE':'MORE CREDITS NEEDED';
+    text(this,x,top+18,heading,12,canBuy?'#7cf2dc':'#ffaa79').setOrigin(.5).setLetterSpacing(1);
+    titleType(text(this,x,top+43,u.name.toUpperCase(),19)).setOrigin(.5);
+    const look=loadSave().look??{},artH=Math.max(38,ph-187);
+    shopArt(this,u,x,top+61+artH/2,pw-42,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'');
+    const detail=after===null?'Reconnect to check your balance':after<0?'Earn '+cr(-after)+' more credits by banking minerals':price===0?'Exchange your legacy tint':u.slot==='qol'?'Keep your last 10 runs':u.slot==='ship'&&price===TUNE.unlockPrices.firstShip?'First ship price · Equipped after purchase':'Permanent unlock · Equipped after purchase';
+    text(this,x,bottom-108,detail,12,'#b7c8d1').setOrigin(.5);
+    const line=after===null?'—':after<0?cr(this.credits!)+' available   /   '+cr(price)+' required':cr(this.credits!)+'   −   '+cr(price)+'   =   '+cr(after)+' left';
+    const amount=text(this,x+12,bottom-79,line,18).setOrigin(.5);
+    amount.setScale(Math.min(1,(pw-65)/amount.width));
+    creditMark(g,x-6-amount.displayWidth/2,bottom-79,21);
+    const by=bottom-33,bw=pw/2-22;
+    this.dialog={x,y:by,w:bw,h:44,canBuy};
+    shopAction(this,x-pw/4,by,bw,41,'CANCEL',null,false);
+    shopAction(this,x+pw/4,by,bw,41,this.busy?'BUYING…':!canBuy?'GOT IT':price?'BUY':'CLAIM',canBuy&&!this.busy?price:null,false);
   }
 
   private layout(): void {
@@ -113,9 +159,9 @@ export class HangarScene extends Phaser.Scene {
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
     titleType(text(this, w / 2, 26, 'HANGAR', w<900?18:25, '#ffac67')).setOrigin(0.5);
-    // Credits on the right, always in view, with where they come from.
-    text(this, w - 24, 20, `${this.credits ?? '…'} CR`, w<900?14:16, '#dfe4e9').setOrigin(1, 0.5);
-    text(this, w - 24, 37, 'Bank minerals on warp out', 9, metal.muted).setOrigin(1, 0.5);
+    this.counter=wallet(this,w-18,4,this.credits);
+    this.debit=text(this,w-166,24,'',18,'#ff9a72').setOrigin(1,.5).setVisible(false);
+    this.countBalance();
     this.backButton = { x: 20 + 50, y: 26, w: 100, h: 32 };
     metalPanel(rail, 20, 10, 100, 32);
     text(this, 70, 26, 'BACK', 13).setOrigin(0.5);
@@ -154,18 +200,12 @@ export class HangarScene extends Phaser.Scene {
     // The open sub-tab's items, large cards.
     this.builds=[];this.cards=[];
     const contentTop = subs.length > 1 ? 128 : 104;
-    if(openTab===0&&openSub[0]===1){this.drawEvolution(w,h,contentTop);if (this.note) text(this, w / 2, h - 16, this.note, 12, '#dfe4e9').setOrigin(0.5);versionStamp(this);return;}
+    if(openTab===0&&openSub[0]===1){this.drawEvolution(w,h,contentTop);if (this.note) text(this, w / 2, h - 16, this.note, 12, '#dfe4e9').setOrigin(0.5);this.purchasePanel(w,h);versionStamp(this);return;}
     const items = subs[openSub[openTab]].items;
     const shipTab = openTab === 0;
-    const visualTab = shipTab || (openTab === 1 && openSub[1] === 0);
-    const cols = Math.min(4, Math.max(1, items.length));
-    const cw = Math.min(shipTab ? 270 : 250, (w - 40 - gap * (cols - 1)) / cols);
-    // Emblem cards (flames, shields, kill FX, badges, names, extras) grow into tall cards with a big emblem
-    // when the screen has room for every row; short screens keep the compact strip.
-    const rows = Math.ceil(items.length / cols);
-    const tallRoom = (h - contentTop - 54) / rows - gap * (rows - 1);
-    const tall = !visualTab && tallRoom >= 150 && cw >= 150;
-    const ch = shipTab ? Math.min(430, h - contentTop - 44) : visualTab ? Math.min(270, h - contentTop - 54) : tall ? Math.min(230, tallRoom) : Math.min(84, (h - contentTop - 50) / 2 - gap);
+    const cols=items.length;
+    const cw=Math.min(shipTab?270:250,(w-40-gap*(cols-1))/cols);
+    const ch=Math.min(shipTab?430:270,h-contentTop-40);
     const top = contentTop;
     const left = (w - (cw * cols + gap * (cols - 1))) / 2;
     this.cards = [];
@@ -184,32 +224,27 @@ export class HangarScene extends Phaser.Scene {
         const g = this.add.graphics();
         metalPanel(g, x - cw / 2, y - ch / 2, cw, ch, armed?'primary':equipped?'selected':owned?'standard':'recess');
         if(shipTab){
-          const price=this.priceOf(u),status=equipped?'FLYING':armed?'Tap again to buy':owned?'Tap to fly':this.priceLine(u,price);
-          this.drawShipStats(u.index??0,u.name,status,x,y,cw,ch,Number((look.palette??'palette.0').split('.')[1]),equipped?metal.light:metal.steel);
-          this.cards.push({u,x,y,w:cw,h:ch});return;
+          const foot=ch<185?24:34;
+          this.drawShipStats(u.index??0,u.name,x,y-(foot-12)/2,cw,ch-foot+12,Number((look.palette??'palette.0').split('.')[1]));
+          this.action(u,equipped,x,top+ch-foot/2-6,cw-18,foot);
+        }else{
+          const foot=ch<175?26:35;
+          const artH=ch-foot-49;
+          shopArt(this,u,x,top+10+artH/2,cw-18,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'');
+          const title=text(this,x,top+ch-foot-23,u.name,cw<175?13:16,'#e8f0ff').setOrigin(.5);
+          title.setScale(Math.min(1,(cw-16)/title.width));
+          this.action(u,equipped,x,top+ch-foot/2-8,cw-18,foot);
         }
-        // Swatch on the left: colour, flame colours or the badge glyph.
-        if (visualTab) {
-          const chassis = shipTab ? (u.index ?? 0) : (selectedFighter(look,this.unlocks).index!);
-          const palette = shipTab ? Number((look.palette ?? 'palette.0').split('.')[1]) : (u.index ?? 0);
-          shipPreview(this, chassis, palette, x, y-ch/2+(ch-60)/2+6, cw-36, ch-76, { spin: true, relative: shipTab });
-          if (u.palette) u.palette.forEach((p,i)=>{g.fillStyle(p,1);g.fillRoundedRect(x-26+i*18,y+ch/2-63,14,5,1);});
-        }
-        else if (tall) drawUnlockEmblem(g,u,x,y-ch/2+(ch-60)/2+6,Math.min(cw-70,ch-100,112));
-        else drawUnlockEmblem(g,u,x-cw/2+(cw<175?25:32),y,Math.min(cw<175?36:48,ch-18));
-        const price = this.priceOf(u);
-        const status = equipped ? (u.slot === 'ship' ? 'FLYING' : 'EQUIPPED') : armed ? 'Tap again to buy' : owned ? (u.slot === 'qol' ? 'OWNED · tap to view' : u.slot === 'ship' ? 'OWNED · tap to fly' : 'OWNED · tap to wear') : price === 0 ? 'FREE (old tint)' : this.priceLine(u, price);
-        const below = visualTab || tall;
-        const small = cw < (below ? 160 : 210);
-        text(this, below ? x-cw/2+14 : x-cw/2+(cw<175?50:64), below ? y+ch/2-38 : y-10, u.name, small ? 11 : 15, '#e8f0ff').setOrigin(0, 0.5);
-        text(this, below ? x-cw/2+14 : x-cw/2+(cw<175?50:64), below ? y+ch/2-17 : y+11, status, cw<175 ? 9 : small ? 10 : 12, equipped || armed ? '#eff5f8' : metal.muted).setOrigin(0, 0.5);
         this.cards.push({ u, x, y, w: cw, h: ch });
       }
     });
-    const hint = shipTab ? 'Select your fighter for the next run.' : openTab === 1 ? 'Looks only: no effect on how your ship flies or fights.' : '';
+    const firstShip=shipTab&&TUNE.unlockPrices.firstShip<TUNE.unlockPrices.ship&&
+      this.cards.some(c=>!this.owned(c.u.id)&&this.priceOf(c.u)===TUNE.unlockPrices.firstShip);
+    const hint = firstShip ? 'First fighter '+cr(TUNE.unlockPrices.firstShip)+' credits · Next fighter '+cr(TUNE.unlockPrices.ship) : shipTab ? 'Bank minerals on warp out to earn credits.' : openTab === 1 ? 'Cosmetic only · Select an item to buy or equip' : 'Review your last 10 runs.';
     if (this.note) text(this, w / 2, h - 16, this.note, 12, '#dfe4e9').setOrigin(0.5);
     else if (hint) text(this, w / 2, h - 16, hint, w<650?10:11, '#acbdce').setOrigin(0.5);
     if (this.showRuns) this.drawRuns(w, h);
+    this.purchasePanel(w,h);
     versionStamp(this);
   }
 
@@ -220,16 +255,17 @@ export class HangarScene extends Phaser.Scene {
       const u=UNLOCKS.find(u=>u.slot==='evolution'&&u.index===build)!,owned=this.owned(u.id),armed=this.armed===u.id;
       const x=w/2+(build===0?-1:1)*(cw+gap)/2;
       const active=equipped.includes(build);
-      const status=this.busy?'WORKING…':owned?(active?'EQUIPPED  ·  TAP TO REMOVE':'+   EQUIP'):armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
-      evolutionCard(this,build,u.name,status,active,x,y,cw,ch,Number((loadSave().look?.palette??'palette.0').split('.')[1]));
+      const price=owned?null:this.priceOf(u);
+      const status=owned?(active?'EQUIPPED  ·  TAP TO REMOVE':'+   EQUIP'):'BUY';
+      evolutionCard(this,build,u.name,status,active,x,y,cw,ch,Number((loadSave().look?.palette??'palette.0').split('.')[1]),price,price!==null&&this.credits!==null&&price>this.credits);
       this.builds.push({u,x,y,w:cw,h:ch});
     }
     if(!this.note&&h>=300)text(this,w/2,y+ch/2+28,'Equip either or both. Meet the requirements to draw a gold card.\nEvolution keeps slot levels and replaces fighter weapons with a fixed kit.',w<650?9:11,metal.muted).setOrigin(.5).setAlign('center');
   }
 
-  private drawShipStats(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
+  private drawShipStats(chassis:number,name:string,x:number,y:number,w:number,h:number,palette:number):void{
     // Short, wide cards (phones in landscape): art on the left, stats on the right, so the ship stays big.
-    if(h<300&&w>=230){this.drawShipStatsSide(chassis,name,status,x,y,w,h,palette,colour);return;}
+    if(h<300&&w>=175){this.drawShipStatsSide(chassis,name,x,y,w,h,palette);return;}
     const left=x-w/2+10,top=y-h/2,compact=h<160,row=compact?11:h<240?13:20,statsTop=top+h-(compact?26:30)-row*5,g=this.add.graphics(),small=w<160;
     titleType(text(this,x,top+(compact?11:15),name.toUpperCase(),compact?12:small?11:16,css(metal.light))).setOrigin(.5);
     const artH=Math.max(20,statsTop-top-(compact?30:40));
@@ -246,15 +282,14 @@ export class HangarScene extends Phaser.Scene {
       g.fillStyle(metal.seam,.9).fillRect(left+labelW,sy-barH/2,barW,barH);
       g.fillStyle(metal.steel,.85).fillRect(left+labelW,sy-barH/2,barW*stat.fill,barH);
     });
-    text(this,x,top+h-14,status,small?9:12,css(colour)).setOrigin(.5);
   }
 
-  private drawShipStatsSide(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
-    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+23,artH=h-42;
+  private drawShipStatsSide(chassis:number,name:string,x:number,y:number,w:number,h:number,palette:number):void{
+    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*(w<230?.37:.42)),artTop=top+23,artH=h-42;
     titleType(text(this,x,top+13,name.toUpperCase(),13,css(metal.light))).setOrigin(.5);
     turntable(g,left,artTop,artW,artH);
     shipPreview(this,chassis,palette,left+artW/2,artTop+artH/2,artW-6,artH-6,{spin:true,relative:true,relativeFloor:.83});
-    const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=44,valueW=34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
+    const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=w<230?36:44,valueW=w<230?28:34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
     rows.forEach((stat,i)=>{
       const sy=y0+i*row+row/2;
       text(this,sx,sy,stat.label,10,'#9fb7c8').setOrigin(0,.5);
@@ -262,7 +297,6 @@ export class HangarScene extends Phaser.Scene {
       g.fillStyle(metal.seam,.9).fillRect(sx+labelW,sy-1.5,barW,3);
       g.fillStyle(metal.steel,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
     });
-    text(this,x,top+h-9,status,10,css(colour)).setOrigin(.5);
   }
 
   /** Run history (the Run history unlock): the last ten runs, newest first. */
@@ -312,42 +346,62 @@ export class HangarScene extends Phaser.Scene {
     }
     const price = this.priceOf(u);
     if (price === null) return;
-    if (this.credits !== null && this.credits < price) {
-      this.armed = null;
-      this.note = `${u.name} needs ${price - this.credits} more credits: warp out with minerals to earn them`;
+    if(this.armed!==u.id){
+      this.armed=u.id;
+      this.confirmAt=this.time.now+240;
+      this.note='';
       this.layout();
       return;
     }
-    if (this.armed !== u.id) {
-      this.armed = u.id;
-      this.note = `Tap again to buy ${u.name} for ${price} credits`;
-      this.layout();
-      return;
-    }
-    this.armed = null;
-    this.busy = true;
-    this.note = 'Buying…';
+    if(this.busy||this.credits===null||this.credits<price)return;
+    const revision=++this.accountRevision;
+    this.busy=true;
     this.layout();
-    const r = await buyUnlock(u.id);
-    this.busy = false;
-    if ('error' in r) this.note = r.error;
+    const r = await buyUnlock(u.id,price);
+    if(revision!==this.accountRevision||!this.scene.isActive())return;
+    this.armed=null;
+    if ('error' in r) {
+      this.note = r.error;
+      const current=await ensureAccount();
+      if(revision!==this.accountRevision||!this.scene.isActive())return;
+      if(current){this.credits=current.balance;this.unlocks=current.unlocks;}
+    }
     else {
+      if(price>0)this.receipt={from:r.balance+price,to:r.balance,at:this.time.now};
       this.credits = r.balance;
       this.unlocks = r.unlocks;
       // Wear it straight away (except quality-of-life items, which just work).
       if (u.slot !== 'qol'&&u.slot!=='evolution') writeSave({ look: { ...(loadSave().look ?? {}), [u.slot]: u.id } });
       this.note = u.slot==='evolution'?`${u.name} unlocked · equipped`:`${u.name} bought`;
     }
+    this.busy=false;
     if (this.scene.isActive()) this.layout();
   }
 
   update(): void {
     if(menuScreenLeaving(this)){intents.drainTaps();return;}
+    this.countBalance();
+    if(this.busy){intents.drainTaps();intents.consume('pause');return;}
     if (intents.consume('pause')) {
+      if(this.armed){this.armed=null;this.layout();return;}
       leaveMenuScreen(this,()=>this.scene.start('menu'));
       return;
     }
     for (const t of intents.drainTaps()) {
+      if(this.dialog){
+        const d=this.dialog;
+        if(this.time.now<this.confirmAt)return;
+        if(Math.abs(t.y-d.y)<=22){
+          const dx=d.w/2+11;
+          if(Math.abs(t.x-d.x-dx)<=d.w/2&&d.canBuy){
+            const item=UNLOCKS.find(u=>u.id===this.armed);
+            if(item)void this.tapCard(item);
+          }else if(Math.abs(t.x-d.x+dx)<=d.w/2||(!d.canBuy&&Math.abs(t.x-d.x-dx)<=d.w/2)){
+            this.armed=null;this.layout();
+          }
+        }
+        return;
+      }
       if (this.showRuns) {
         this.showRuns = false;
         this.layout();
@@ -379,7 +433,7 @@ export class HangarScene extends Phaser.Scene {
       const build=this.builds.find(b=>Math.abs(t.x-b.x)<=b.w/2&&Math.abs(t.y-b.y)<=b.h/2);if(build){void this.tapCard(build.u);return;}
       if (this.busy) continue;
       const c = this.cards.find((c) => Math.abs(t.x - c.x) <= c.w / 2 && Math.abs(t.y - c.y) <= c.h / 2);
-      if (c) void this.tapCard(c.u);
+      if (c) {void this.tapCard(c.u);return;}
     }
   }
 }

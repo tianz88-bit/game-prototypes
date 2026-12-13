@@ -25,6 +25,7 @@ import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
 import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
+import { wallet } from '../render/credits';
 import { rocks3dAvailable } from '../render/rocks3d';
 import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
 import { isMuted, play, setMuted } from '../audio/sfx';
@@ -222,10 +223,7 @@ export class MenuScene extends Phaser.Scene {
     }else{
       text(this,l.logo.x-l.logo.w/2,l.logo.y,'STEROIDS–α',Math.min(30,w/13),css(metal.light)).setOrigin(0,.5);
     }
-    const creditW=l.desktop?162:120, creditH=l.desktop?52:39;
-    metalPanel(g,l.creditX-creditW,l.creditY-3,creditW,creditH,'recess');
-    text(this,l.creditX-10,l.creditY+3,'CREDITS',l.desktop?13:10,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
-    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?25:18,css(metal.light)).setOrigin(1,0);
+    wallet(this,l.creditX,l.creditY-3,this.credits,l.desktop);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);

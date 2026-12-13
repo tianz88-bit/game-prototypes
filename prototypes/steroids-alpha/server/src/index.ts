@@ -81,7 +81,7 @@ async function accountRoute(request: Request, env: Env, path: string): Promise<R
     }
     if (path === '/account/buy' && request.method === 'POST') {
       const secret = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
-      const body = (await readBounded(request, 1024)) as { unlock?: unknown };
+      const body = (await readBounded(request, 1024)) as { unlock?: unknown; expectedPrice?: unknown };
       const u = unlockById(body?.unlock);
       // Price from the server's catalogue. Palettes converted from tints count as owned; a gold or ice
       // tint may be exchanged for any one palette free.
@@ -92,7 +92,7 @@ async function accountRoute(request: Request, env: Env, path: string): Promise<R
         if (legacy) return { price: 0, grant: claimMarker(legacy) };
         const price = unlockPrice(u, TUNE, owned);
         return price === null ? null : { price };
-      });
+      }, body.expectedPrice);
       return json(r, r.ok ? 200 : r.error === 'unknown account' ? 401 : 409);
     }
     if (path === '/account/recover' && request.method === 'POST') {

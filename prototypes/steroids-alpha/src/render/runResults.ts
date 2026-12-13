@@ -1,3 +1,4 @@
+import { creditMark } from './credits';
 // End-of-run results (owner, 13 December 2026; approved mockup): a post-match screen in the spirit of
 // Battlefield and Overwatch. A banner (EXTRACTED or DESTROYED), five stat cards that count up one after
 // another with BEST badges for records, the banked credits rolling up, a bar toward the next unlock,
@@ -107,7 +108,8 @@ export class RunResults {
     const rowW = L.width - L.unlockW - 10, ry = L.rowY;
     g.fillStyle(0x101823, .95).fillRoundedRect(L.x, ry, rowW, L.rowH, 5);
     g.lineStyle(1, EDGE, 1).strokeRoundedRect(L.x, ry, rowW, L.rowH, 5);
-    this.t(i++, L.compact ? 8 : 11, MUTED).setText('BANKED CREDITS').setPosition(L.x + 12, ry + (L.compact ? 8 : 16));
+    creditMark(g,L.x+(L.compact?17:22),ry+(L.compact?14:23),L.compact?16:23);
+    this.t(i++, L.compact ? 8 : 11, '#92e9db').setText(L.compact?'BANKED':'BANKED CREDITS').setPosition(L.x + (L.compact?28:38), ry + (L.compact ? 8 : 16));
     if (s.credits && age >= cardsDone && this.creditsAt < 0) this.creditsAt = now;
     const roll = this.creditsAt < 0 ? 0 : Math.min(1, (now - this.creditsAt) / r.resultsCreditsMs), rollE = 1 - Math.pow(1 - roll, 3);
     const shown = s.credits ? Math.round(s.credits.from + (s.credits.to - s.credits.from) * rollE) : null;

@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex hangar shop and credits (local review)
+DID: Credit chip and balance in main menu and hangar, matching prices and results. Catalogue previews, explicit purchase confirmation and server-confirmed spending animation. No prices changed.
+FILES: src/render/{credits,shopArt,evolutionCard,runResults}.ts, src/scenes/{menu,hangar}.ts, src/net/account.ts, server/src/{bank,index}.ts, scripts/test-steroids-alpha-bank.mjs.
+SEAM: New clients send optional expectedPrice on /account/buy. Worker rejects stale prices before debit, retaining its own catalogue. Deploy Worker before itch. No schema or realtime protocol change.
+CROSS: Typecheck, build, layout, rig, bank including stale quote. Isolated Brave desktop and two phone widths with simulated account, cancellation, confirmation, debit, rejected and insufficient purchases. No live credits used.
+FOR claude: This follows the local graphics pass. Both pending owner release. Cosmetic previews are illustrative and use selected ship and pilot name. Run history preview uses example data.
+
 ## 2026-12-13 codex/steroids-spatial-render (local review)
 DID: Left crane, static prop and rich rock batching, Settings renderer reason and retry, Canvas terrain, projected stone and building tilt. Wrapped cell broad phase for asteroid rendering, bullet visuals and crowded snapshot fan-out. Empty ordnance lists only on initial sync and transitions.
 FILES: index.html, src/render, src/scenes, src/net/client.ts, sim/mapCells.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/shipView.ts, src/scenes/flight.ts, client.tune.json, sim/liveC
 SEAM: ShipView.setOutline(colour|null); DrawnShip.setOutline?.
 CROSS: ship presentation is Codex's lane; owner request.
 FOR codex: outline colours and thickness are code values; tune or replace with art rim light if preferred.
-
-## 2026-12-12 claude HUD clarity from the Codex playtest: hold full, board level, warp reset
-DID: Codex playtest 12 Dec (owner: "work on things you can confidently fix"). (1) "HOLD FULL · WARP TO BANK" showed while warp was still locked and cards were waiting, although a card adds hold room. The line now says what helps: "PICK A CARD: +65 ROOM" when a card is waiting (room from shop.holdPerUpgrade), else "WARP OPENS IN m:ss" during lockdown, else "WARP TO BANK"; home planets keep "HOLD FULL" plus the card hint. (2) The leaderboard showed upgrades taken while the HUD showed the level earned from XP, so unpicked cards made them disagree (playtest: 6 vs 4). The board's level is now the level earned, from the room's live config. (3) Any hit while warping resets warp progress (sim/world.ts), which happened silently; "WARP RESET · HIT" now shows for 1.6 s in the warning slot next to the ship.
-FILES: src/render/combatHud.ts, src/scenes/flight.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: roster level is now levels earned (rank order follows it).
-CROSS: HUD text only.
-FOR codex: nothing to draw.

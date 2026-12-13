@@ -177,7 +177,8 @@ function d1() {
   const a = await B.createAccount(db);
   await B.creditExtraction(db, a.secret, 2500, 'r1');
   const pal = tune.unlockPrices.palette;
-  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1')), { ok: true, balance: 2500 - pal, unlocks: ['palette.1'] }, 'palette bought at the server price');
+  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal-1), {ok:false,error:'price changed'}, 'stale displayed price cannot debit credits');
+  assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1'),pal), { ok: true, balance: 2500 - pal, unlocks: ['palette.1'] }, 'palette bought at the server price');
   assert.deepEqual(await B.buyUnlock(db, a.secret, 'palette.1', quoteFor('palette.1')), { ok: false, error: 'owned', balance: 2500 - pal }, 'cannot buy twice');
   assert.equal((await B.buyUnlock(db, a.secret, 'ship.interceptor', quoteFor('ship.interceptor'))).balance, 2500 - pal - tune.unlockPrices.ship, 'interceptor bought');
   assert.equal((await B.buyUnlock(db, a.secret, 'tint.gold', quoteFor('tint.gold'))).error, 'not for sale', 'tints no longer sold');
