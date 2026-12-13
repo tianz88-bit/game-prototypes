@@ -90,3 +90,13 @@ body[data-mode=arcade] header,body[data-mode=arcade] #shade,#clash [hidden],#cla
  #clash .foe b{color:var(--b)}
  #clash .player{left:5vw}
 }
+/* The full-size inspection card exposes the entire foil border. */
+@media(prefers-reduced-motion:no-preference){
+ .large .mirrorBreak:after{
+   content:'';position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+   clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,5% 5%,5% 89%,22% 83%,78% 83%,95% 89%,95% 14%,81% 5%,5% 5%);
+   background:linear-gradient(112deg,transparent 43%,#7a57ff44 47%,#40ffd88c 50%,transparent 54%) 100% 0/340% 100%;
+   animation:mirrorGlint 4.6s ease-in-out infinite
+ }
+ @keyframes mirrorGlint{0%,22%{background-position:100% 0}78%,100%{background-position:0 0}}
+}

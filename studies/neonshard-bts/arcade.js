@@ -16,7 +16,7 @@ const rules=`<h2>How to play</h2>
 <p>A win banks 100 per tile held plus 25 per capture, multiplied by difficulty (×1 to ×4). A draw, defeat or forfeit ends your streak.</p>`
 function card(c){
  const [name,power,desc]=castCards[c.id]
- return `<span class="ccard" style="background-image:url('${images[c.id]}')" title="${name} · ${power} — ${desc}">${c.s.map((v,i)=>'<i class="edge e'+i+'">'+v+'</i>').join('')}<em>${name}</em></span>`
+ return `<span class="ccard${c.id===1?' mirrorBreak':''}" style="background-image:url('${images[c.id]}')" title="${name} · ${power} — ${desc}">${c.s.map((v,i)=>'<i class="edge e'+i+'">'+v+'</i>').join('')}<em>${name}</em></span>`
 }
 function label(c){
  return castCards[c.id][0]+', top right bottom left '+c.s.join(' ')

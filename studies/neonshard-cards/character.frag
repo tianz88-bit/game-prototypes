@@ -104,6 +104,19 @@ void main(){
  float phase=p.x*.81-p.y*.61-travel*.68+.08*sin(t*.49);
  vec3 spectral=mix(tint,.58+.42*cos(6.283*(phase+vec3(.04,.73,.48))),.58);
  float foil=band(phase-.11,.19)+.65*band(phase-.105,.032);
+ // Ginni's anodised edges shift from mint to violet at grazing angles.
+ if(kind>6.5){
+   float grazing=smoothstep(.18,.84,abs(travel)+.21*sin(phase*11.+t*.61));
+   vec3 metal=mix(vec3(.04,1.,.76),vec3(.56,.28,1.),grazing);
+   float edge=1.-smoothstep(0.,2.,clearance);
+   float sheen=band(phase-.11,.15)+.48*band(phase-.1,.018);
+   float polish=smoothstep(.055,.56,max(base.g,base.b));
+   vec3 rimFoil=metal*edge*polish*en*sheen*.78;
+   vec3 glint=metal*feature*en*band(phase,.18)*.34;
+   vec3 shine=m.r*light+rimFoil+glint;
+   gl_FragColor=vec4(1.-(1.-clamp(c,0.,1.))*exp(-max(shine,vec3(0.))),1.);
+   return;
+ }
  float stamp=(1.-m.r)*smoothstep(.14,.68,dot(base,vec3(.21,.72,.07)));
  vec3 glow=m.r*light+spectral*en*(foil*stamp*.76+feature*band(phase,.18)*.34);
  // Bounded screen blend preserves local contrast on pale printed surfaces.
