@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 claude/steroids-phone-webgl (branch)
+DID: Phones now start on WebGL2, so they get the 3D rocks and ship outlines again. The itch iframe starts at 0x0. WebGL could not build its render targets at that size ("Framebuffer status: Incomplete Attachment", 3 live mobile reports on 159), and the startup guard then reloaded every such phone in Canvas mode. main.ts now builds the game on the first real frame size. index.html falls back to Canvas only for graphics errors, and a script that fails to load offers Reload.
+FILES: src/main.ts, index.html.
+SEAM: Client only. `game` is created by start(), and debug hooks return null before that. No sim, protocol or tune change.
+CROSS: Zero-size iframe resized to 844x390 and 390x844: WebGL2, rocks3d, outline pipeline on every ship, no reports or page errors. Direct desktop 1280x720 is the same. Before the fix, the zero-size start reloaded with renderer=canvas on 156 and 161. Typecheck and build pass.
+FOR codex: In Canvas mode, ProjectedRocks (#809) replaced the painted rock art. They read as flat grey facets with no ink. Phones should rarely land there now, but please review that fallback with the owner. scripts/screenshot-steroids-alpha.mjs still waits for planet menuButtons, which are empty until the stellar map opens, so it times out on main.
+
 ## 2026-12-13 codex hangar shop and credits (local review)
 DID: Credit chip and balance in main menu and hangar, matching prices and results. Catalogue previews, explicit purchase confirmation and server-confirmed spending animation. No prices changed.
 FILES: src/render/{credits,shopArt,evolutionCard,runResults}.ts, src/scenes/{menu,hangar}.ts, src/net/account.ts, server/src/{bank,index}.ts, scripts/test-steroids-alpha-bank.mjs.
@@ -97,10 +104,3 @@ FILES: src/scenes/menu.ts, src/scenes/flight.ts, src/render/shipPreview.ts, src/
 SEAM: flight init data launch (screen radians); shipPreview data 'angle' overrides the idle spin; menuLight names its shadow 'hero-shadow'.
 CROSS: title presentation and the orbital arrival are Codex's lane; owner request.
 FOR codex: the flame is a code-drawn placeholder; the ramp direction is a tune value if the hangar art changes.
-
-## 2026-12-13 claude pixel edge highlight on every ship, coloured by side
-DID: Owner 13 Dec (combat readability from the Codex playtest; chose an outline over painted rim light). Every rigged ship gets a crisp 1-3 px edge glow around the whole rig (Phaser postFX Glow on the ship container, WebGL only): white-cyan for you (render.outlineOwn), green for Warzone/Arena allies (outlineAlly, matches the existing ally ring), red for everyone else (outlineEnemy; orange is already used in the game). Strength and distance are render.outlineStrength 3 and outlineDistance 3; strength 0 turns it off live. Wrecks lose the outline when they crash. Live config now treats the three outline colours as RGB values (they failed the generic 0-10000 range check, which made the local server refuse the game before this was fixed). Checked with an enemy and an ally staged next to the ship at 1280x720 and 848x344. Headless software rendering showed about 4-7% more frame time with three ships; not measured on a real phone.
-FILES: src/render/shipView.ts, src/scenes/flight.ts, client.tune.json, sim/liveConfig.ts.
-SEAM: ShipView.setOutline(colour|null); DrawnShip.setOutline?.
-CROSS: ship presentation is Codex's lane; owner request.
-FOR codex: outline colours and thickness are code values; tune or replace with art rim light if preferred.

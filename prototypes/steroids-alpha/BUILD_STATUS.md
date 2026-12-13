@@ -1,5 +1,7 @@
 ## Current milestone
 
+Phone WebGL fix (owner, 13 December 2026, on branch): phones no longer fall back to compatibility graphics at startup, which had removed the 3D rocks and ship outlines on mobile. See HANDOFF 2026-12-13.
+
 Approved release (13 December 2026) — Fighter-only weapon swaps with dedicated effects and matching card/control icons. Both unlocked cruisers are equipped by default with local opt-outs in Hangar. Evolutions retain slot levels and switch to fixed weapons. The Missile Cruiser starts with eight missiles. Updated menu type, buttons, combat HUD, results, map and projected zone lighting. See HANDOFF for the optional auth field.
 
 Slot upgrades (owner, 13 December 2026, preview on branch): cards are grouped into four coloured slots, and every third level offers a new weapon for a slot: spread shot, chain lightning, repair drones or a gravity well. See HANDOFF 2026-12-13.
@@ -173,6 +175,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- scripts/screenshot-steroids-alpha.mjs times out on main: it waits for planet menu buttons, which now exist only after the stellar map opens.
+- The Canvas fallback draws rocks with the projected renderer, not the painted art (flat grey facets). Phones should now rarely use it.
 
 - Hangar title checked in headless Chromium with software WebGL at 1440x810 and 848x344: typecheck, build, WebGL1 and Canvas fallbacks, resize, reduced motion, Hangar button tap, and title to lesson flight and back. Not checked on a real phone; frame rate with the 3D set is not measured, and there is no live switch to turn the set off without a deploy.
 - Where the crane arm swings under the gantry beam near the mast, the arm can draw over the beam for a moment (different layers).

@@ -23,39 +23,53 @@ const app = document.getElementById('app') as HTMLElement;
 placeContainer(app);
 // WebGL2 when the browser has it (owner, 29 November 2026): the 3D rocks (render/rocks3d.ts) share
 // Phaser's context, and Three.js needs WebGL2. Phaser takes the context as given; the attributes match
-// the ones Phaser asks for itself. Without WebGL2 Phaser picks as before and rocks stay painted.
-const canvas = document.createElement('canvas');
+// the ones Phaser asks for itself. Without WebGL2 Phaser picks as before.
+const MIN_LAYOUT = 16;
 const rendererOptions = new URLSearchParams(location.search);
 const forceCanvas = rendererOptions.get('renderer') === 'canvas';
-const gl2 = forceCanvas || rendererOptions.get('rocks3d') === '0' ? null : canvas.getContext('webgl2', { alpha: false, depth: true, antialias: true, premultipliedAlpha: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'default' });
-const game = new Phaser.Game({
-  ...(gl2 ? { type: Phaser.WEBGL, canvas, context: gl2 as unknown as CanvasRenderingContext2D } : { type: forceCanvas ? Phaser.CANVAS : Phaser.AUTO }),
-  parent: 'app',
-  width: Math.round(logicalSize().w * DPR),
-  height: Math.round(logicalSize().h * DPR),
-  backgroundColor: '#05070d',
-  scale: { mode: Phaser.Scale.NONE, zoom: 1 / DPR },
-  // Phaser input is off: all input goes through the intent layer.
-  input: { mouse: false, touch: false, keyboard: false, gamepad: false },
-  render: { antialias: true, roundPixels: false },
-  scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene],
-});
+let game!: Phaser.Game;
 
-installAudioUnlock();
-installErrorReporting(() => game.scene.getScenes(true).map((s) => s.scene.key).join('+') || 'boot');
-game.events.once(Phaser.Core.Events.READY, () => {
-  intents.attach(game.canvas);
-});
+/**
+ * Builds the game once the frame has a real size. The itch.io iframe on phones starts at 0x0, and
+ * WebGL cannot create its render targets at that size: the boot threw "Framebuffer status: Incomplete
+ * Attachment", the startup guard reloaded in Canvas mode, and phones lost the 3D rocks and ship
+ * outlines (owner report, 13 December 2026). Until then nothing runs; the next resize starts it.
+ */
+function start(): void {
+  const { w, h } = logicalSize();
+  if (game || w < MIN_LAYOUT || h < MIN_LAYOUT) return;
+  placeContainer(app);
+  const canvas = document.createElement('canvas');
+  const gl2 = forceCanvas || rendererOptions.get('rocks3d') === '0' ? null : canvas.getContext('webgl2', { alpha: false, depth: true, antialias: true, premultipliedAlpha: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'default' });
+  game = new Phaser.Game({
+    ...(gl2 ? { type: Phaser.WEBGL, canvas, context: gl2 as unknown as CanvasRenderingContext2D } : { type: forceCanvas ? Phaser.CANVAS : Phaser.AUTO }),
+    parent: 'app',
+    width: Math.round(w * DPR),
+    height: Math.round(h * DPR),
+    backgroundColor: '#05070d',
+    scale: { mode: Phaser.Scale.NONE, zoom: 1 / DPR },
+    // Phaser input is off: all input goes through the intent layer.
+    input: { mouse: false, touch: false, keyboard: false, gamepad: false },
+    render: { antialias: true, roundPixels: false },
+    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene],
+  });
+  lastLayout = { w, h, sideways: sideways() };
+  game.events.once(Phaser.Core.Events.READY, () => {
+    intents.attach(game.canvas);
+  });
+  game.events.on(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
+}
 function reportFirstGameFrame(): void {
   if (!game.scene.isActive('menu') && !game.scene.isActive('flight') && !game.scene.isActive('rig-review')) return;
   game.events.off(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
   window.dispatchEvent(new Event('steroids:ready'));
 }
-game.events.on(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
 
-const MIN_LAYOUT = 16;
+installAudioUnlock();
+installErrorReporting(() => game?.scene.getScenes(true).map((s) => s.scene.key).join('+') || 'boot');
 let lastLayout = { ...logicalSize(), sideways: sideways() };
 function fit(): void {
+  if (!game) { refreshDpr(); refreshSideways(); start(); return; }
   const dprChanged = refreshDpr();
   if (dprChanged) game.scale.setZoom(1 / DPR);
   refreshSideways();
@@ -85,8 +99,10 @@ function watchDpr(): void {
   );
 }
 watchDpr();
+start();
 
 function flight(): FlightScene | null {
+  if (!game) return null; // the frame has no size yet (start)
   const s = game.scene.getScene('flight') as FlightScene | null;
   return s && game.scene.isActive('flight') ? s : null;
 }
@@ -115,7 +131,7 @@ if (DEBUG) {
   Object.assign(window, {
     __steroids: {
       stats,
-      scene: () => (flight() ? 'flight' : game.scene.isActive('boot') ? 'boot' : 'menu'),
+      scene: () => (flight() ? 'flight' : !game || game.scene.isActive('boot') ? 'boot' : 'menu'),
       shipArt: () => shipArtStatus,
       /** Debug-only visual compatibility switch; server gameplay remains authoritative. */
       renderTune: () => clientTune.render,
