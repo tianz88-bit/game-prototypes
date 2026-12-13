@@ -49,8 +49,11 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
       if(id==='repair')poly(light,-3,-11,3,-11,3,-4,8,-4,8,2,3,2,3,9,-3,9,-3,2,-8,2,-8,-4,-3,-4);
       else {poly(light,-7,-6,-3,-10,3,-10,7,-6,7,4,0,11,-7,4);dot(ink,0,-1,4);dot(c,0,-1,2)}break;
     case 'boost':
-      poly(light,0,-15,12,2,6,2,0,-4,-6,2,-12,2);
-      poly(c,0,0,10,10,6,10,0,6,-6,10,-10,10);poly(light,-2,10,2,10,0,16);break;
+      // White rocket, swept fins and twin-temperature exhaust.
+      poly(c,-5,-3,-11,4,-11,10,-4,6,4,6,11,10,11,4,5,-3);
+      poly(light,0,-16,4,-10,5,-5,4,4,-4,4,-5,-5,-4,-10);
+      g.fillStyle(ink).fillCircle(x,y-5*k,k*2.6);
+      poly(c,-4,6,4,6,0,17);poly(light,-2,6,2,6,0,12);break;
     case 'dash':
       poly(light,-3,-12,6,-12,16,0,6,12,-3,12,6,0);
       poly(c,-14,-10,-7,-10,1,0,-7,10,-14,10,-6,0);break;

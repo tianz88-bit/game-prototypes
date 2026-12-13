@@ -21,7 +21,6 @@ import { OrbitalTransition, remoteArrivalPose } from '../render/orbitalTransitio
 import type { OrbitalPose } from '../render/orbitalTransition';
 import { drawOrbitalEffects, drawArrivalTrail, drawLandingSpark, LANDING_SPARK_MS } from '../render/orbitalEffects';
 import {flightHeader,flightControls,objectiveBox,combatNotice,hintBox,levelStrip} from '../render/hudLayout';
-import { shipPreview } from '../render/shipPreview';
 import type { FFDControl } from '../render/shipTilt';
 import {configVersion} from '../liveConfig';
 // On a planet. The view is centred on your ship. Gameplay is a flat wrapping map; everything is
@@ -159,8 +158,6 @@ export class FlightScene extends Phaser.Scene {
   private mobilePanel: 'shop' | 'board' | null = null;
   private mobileButtons: { action: 'shop' | 'board'; x: number; y: number; w: number }[] = [];
   private mobileNavLabels: Phaser.GameObjects.Text[] = [];
-  private evolvePreview!: Phaser.GameObjects.Container;
-  private evolvePreviewBuild=-1;
   /** Charge counts on the missile and mine buttons. */
   private lastCast = [-Infinity, -Infinity];
   private weaponTexts: Phaser.GameObjects.Text[] = [];
@@ -168,8 +165,6 @@ export class FlightScene extends Phaser.Scene {
   private bountyText!: Phaser.GameObjects.Text;
   /** Label on the warp button: lockdown countdown, WARP, or warp progress and CANCEL. */
   private warpText!: Phaser.GameObjects.Text;
-  /** "MAX" under the held max-speed button (touch only). */
-  private maxLabel!: Phaser.GameObjects.Text;
   /** Hot zone label: on the zone when in view, else on its edge tracker. */
   private hotZoneText!: Phaser.GameObjects.Text;
   /** Edge markers for clan base landmarks (treasury, gate). */
@@ -285,7 +280,7 @@ export class FlightScene extends Phaser.Scene {
       intents.schemeButton = null;
       intents.fireButton = null;
       intents.missileButton = null;
-      intents.mineButton = null;intents.clearThrottle();this.maxLabel?.setVisible(false);
+      intents.mineButton = null;intents.clearThrottle();
       intents.fireLatched = false;intents.autoFireReady = false;
       intents.warpButton = null;
       intents.shopZones = [];
@@ -304,7 +299,7 @@ export class FlightScene extends Phaser.Scene {
     if(this.rocks instanceof Rocks3D)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
     this.siegeTexts=[];
-    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;this.fireModeText=null;
+    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;
     this.orbitalUi.clear();
     this.ships.clear();
     this.tags.clear();
@@ -350,7 +345,6 @@ export class FlightScene extends Phaser.Scene {
     this.keyHints = text(this, 0, 0, '', 10, '#8fa2c8').setOrigin(0, 1).setDepth(950).setAlpha(0.75).setVisible(false);
     this.baseMarkerTexts = [0, 1].map(() => text(this, 0, 0, '', 10, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false));
     this.warpText = text(this, 0, 0, '', 12, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false);
-    this.maxLabel = text(this, 0, 0, 'MAX', 9, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(953).setVisible(false);
     this.bountyText = text(this, 0, 0, '', 11, '#ffd23a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.lockText = text(this, 0, 0, 'INCOMING MISSILE', 12, '#ff5a3a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
@@ -362,8 +356,6 @@ export class FlightScene extends Phaser.Scene {
     this.crystalChips=new CrystalChips(this);
     this.buildingRigs=new BuildingRigs(this);
     this.mobileNavLabels = [0,1].map(() => text(this,0,0,'',11).setOrigin(.5).setDepth(954).setVisible(false));
-    this.evolvePreview = shipPreview(this,this.net.equippedEvolution===1?4:2,0,0,0,18,16).setDepth(952).setVisible(false);
-    this.evolvePreviewBuild=this.net.equippedEvolution??-1;
     this.levelCardGraphics = this.add.graphics().setDepth(953.5);
     this.levelCardArt = new LevelCardArt(this);
     this.shopKeys = Array.from({ length: 3 }, () => text(this, 0, 0, '', 13, '#f6dfa8').setOrigin(.5).setDepth(954));
@@ -740,7 +732,6 @@ export class FlightScene extends Phaser.Scene {
   private hitFrom: { angle: number; at: number; shield: boolean }[] = [];
   private killConfirm: { name: string; at: number } | null = null;
   private killText: Phaser.GameObjects.Text | null = null;
-  private fireModeText: Phaser.GameObjects.Text | null = null;
   private look = { x: 0, y: 0, at: 0 };
 
   /** This frame's effects: where our shots landed, our kills, and which side hits on us came from. */
@@ -1468,7 +1459,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   /**
-   * Hot zone (placeholder look): a dashed green ring on the planet while in view, labelled with the
+   * Hot zone: a projected light curtain on the planet while in view, labelled with the
    * bonus and the time until it moves; otherwise a green arrow on the inner screen ellipse.
    */
   private drawHotZone(p: ShipState | null, w: number, h: number): void {
@@ -1502,10 +1493,10 @@ export class FlightScene extends Phaser.Scene {
       panel(g,x-bw/2,y-11,bw,22,inside?0x9edbaa:0x567e78,inside);
       this.hotZoneText.setPosition(x,y);
     };
-    // Ground-only boundary retains the exact server radius and projection.
+    // Ground emitter retains the exact server radius and projection.
     drawSalvageZoneRing(this.world,z,(x,y)=>this.toScreen(x,y),inside,now);
     if (intents.touch) {
-      if(inside){this.hotZoneText.setVisible(true).setText('ZONE ×'+TUNE.hotZone.mineralMultiplier).setPosition(w<600?280:304,90);return;}
+      if(inside){this.hotZoneText.setVisible(true).setText(war?'MINERAL ZONE':'ZONE ×'+TUNE.hotZone.mineralMultiplier).setPosition(w<600?280:304,90);return;}
       if(centre.visible && centre.x>40 && centre.x<w-40 && centre.y>94 && centre.y<h-60)return;
       const a=Math.atan2(dy,dx),c=Math.cos(a),s=Math.sin(a);
       const x=w/2+c*w*.3,y=Math.max(100,Math.min(h-110,h/2+s*h*.25));
@@ -1533,7 +1524,7 @@ export class FlightScene extends Phaser.Scene {
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
-    const lines=intents.scheme==='marker'?['MOUSE steer · W faster · S brake','LEFT CLICK fire · RIGHT CLICK / Q missile','SHIFT dash · E mine · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q missile · E mine · R warp','1–3 pick level card · TAB pilots'];
+    const lines=intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
     this.keyHints.setText(full?lines.join('\n'):'1–3 level cards · TAB pilots · H controls').setPosition(12,h-12);
   }
 
@@ -1775,7 +1766,7 @@ export class FlightScene extends Phaser.Scene {
     const g = this.levelCardGraphics.clear();
     const cards = this.net.shownCards;
     const show = !!p && p.hp > 0 && !this.net.death && !this.net.extracted && cards.length > 0 && (this.planet!==TUTORIAL||guide.policy.shop);
-    this.evolvePreview.setVisible(false);this.shopHeader.setVisible(show);
+    this.shopHeader.setVisible(show);
     for (const t of this.shopTexts) {
       t.title.setVisible(false);
       t.sub.setVisible(false);
@@ -1824,11 +1815,10 @@ export class FlightScene extends Phaser.Scene {
         };
         const short:Record<string,string>={'CHAIN LIGHTNING':'LIGHTNING','REPAIR DRONES':'REPAIR','GRAVITY WELL':'GRAVITY','SPREAD SHOT':'SPREAD','MISSILE CRUISER':'MISSILE CR.','BATTLECRUISER':'BATTLE CR.'};
         fit(t.title,(space<93?short[title]:null)??title,narrow?10:mobile?11:12,y+cardHeight*.31,c.evolve?'#ffe2a1':'#ffffff',space-(mobile?0:20));
-        const alt=weaponIn(p,1)?'arc charges':'missiles';
-        const evo=card===11?TUNE.missileCruiser.capacity+' '+alt:'Deck guns';
-        const effect=c.evolve ? evo+(weaponIn(p,2)?' · No repair':'') :
+        const evo=card===11?TUNE.missileCruiser.capacity+' missiles':'4 cannons';
+        const effect=c.evolve ? evo+(mobile?'\nFixed kit':' · Fixed kit') :
           c.weapon ? c.sub.replace('twin guns','guns') : c.sub.replace(' auto drone',' drone');
-        fit(t.sub,c.evolve&&mobile?effect.replace(' · No repair','\nNo repair drones'):effect,narrow?9:mobile?10:11,y+cardHeight*(c.evolve?.65:.6),c.evolve?'#ffe2a1':'#d1deea',space);
+        fit(t.sub,effect,narrow?9:mobile?10:11,y+cardHeight*(c.evolve?.65:.6),c.evolve?'#ffe2a1':'#d1deea',space);
         if (!mobile) {
           // Large key badge: keyboard players learn they never need to click.
           const keyX = face.x + face.w - 14, keyY = y + 14;
@@ -1926,11 +1916,10 @@ export class FlightScene extends Phaser.Scene {
     }
     // No flight controls without a keyboard, or once the run's results are up.
     if (!intents.touch || this.summary) {
-      intents.clearThrottle();this.maxLabel.setVisible(false);
+      intents.clearThrottle();
       intents.dashButton = null;
       intents.schemeButton = null;
       intents.fireButton = null;
-      this.fireModeText?.setVisible(false);
       return;
     }
     // Dash button in the bottom-right corner; the fire button, held to shoot, sits to its left.
@@ -1939,18 +1928,14 @@ export class FlightScene extends Phaser.Scene {
     intents.dashButton={x:b.x,y:b.y,hw:b.hw,hh:b.hh};
     intents.fireButton={x:fb.x,y:fb.y,hw:fb.hw,hh:fb.hh};
     const pilot=this.net.predicted,fm=intents.fireMode;
-    pad(g,pilot&&weaponIn(pilot,0)?'spread':'primary',fb.x,fb.y,fr,slotColour(0),intents.fire,!pilot?.overheated,1,true);
-    if(!this.fireModeText)this.fireModeText=text(this,0,0,'',9,'#ffffff').setFontStyle('bold').setOrigin(.5).setDepth(953);
-    const firing=fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady;
-    this.fireModeText.setVisible(true).setPosition(fb.x,fb.y+13+(intents.fire?2:0))
-      .setText(pilot?.overheated?'HOT':firing?'ON':fm==='toggle'?'TAP':fm.toUpperCase())
-      .setColor(pilot?.overheated?'#ff8877':'#ffffff');
+    const firing=intents.fire||fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady;
+    pad(g,pilot&&weaponIn(pilot,0)?'spread':'primary',fb.x,fb.y,fr,slotColour(0),firing,!pilot?.overheated);
+    if(pilot?.overheated)g.lineStyle(3,0xff6545,.9).strokeCircle(fb.x,fb.y,fr-4);
     const cd=pilot?.dashCd??0;
     pad(g,'dash',b.x,b.y,r,0x6ee9ff,(pilot?.dashTime??0)>0,cd<=0,1-cd/TUNE.ship.dashCooldown);
     const mx=controls.boost,held=intents.heldThrottle>0;
     intents.throttleButtons=[{thrust:1,x:mx.x,y:mx.y,hw:mx.hw,hh:mx.hh}];
-    pad(g,'boost',mx.x,mx.y,mx.r,0x94baff,held,true,1,true);
-    this.maxLabel.setVisible(true).setPosition(mx.x,mx.y+12+(held?2:0));
+    pad(g,'boost',mx.x,mx.y,mx.r,0x94baff,held,true);
     const st = intents.stick;
     if (st) {
       g.lineStyle(2, 0xffffff, 0.35);

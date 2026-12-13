@@ -69,6 +69,7 @@ export function evolve(s: ShipState, tune: Tune, build=0): boolean {
   const shieldShare = s.shield / Math.max(1, maxShield(s, tune));
   s.hullMax -= (build===1?tune.missileCruiser:tune.battlecruiser).cost;
   s.hp = Math.min(s.hp, hullCapacity(s,tune));
+  s.loadout = 0;
   s.chassis = build===1?MISSILE_CRUISER:BATTLECRUISER;
   if(build===1)s.missileCharges=tune.missileCruiser.capacity;
   s.shield = shieldShare * maxShield(s, tune);

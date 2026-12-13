@@ -296,7 +296,7 @@ export class MenuScene extends Phaser.Scene {
         // Phone FIRE button (owner, 6 December 2026): hold, toggle on/off, or auto-fire on a target.
         label(b.x,top+100,'Drag to steer. FIRE button:',11,'#9fb5c7');const fw=(b.w-40)/3;
         this.fireModeButtons=(['hold','toggle','auto'] as const).map((mode,i)=>({mode,...button(left+20+fw*(i+.5),top+138,fw-6,mode.toUpperCase(),intents.fireMode===mode)}));
-        label(b.x,top+176,intents.fireMode==='hold'?'Hold to shoot.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
+        label(b.x,top+176,intents.fireMode==='hold'?'Hold Fire to shoot. Hold the rocket for Boosters.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
       }
       else{
         label(b.x,top+100,'Steering',10,'#9fb5c7');

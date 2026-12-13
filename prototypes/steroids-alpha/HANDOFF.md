@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex fixed cruisers and independent equip switches (local review)
+DID: Supersedes previous entry. Cruisers reset all fighter variants while retaining tiers. No swap cards for capitals. All owned builds enabled by default. Hangar switches opt out per browser. Icon-only controls, projected mineral field and home landing lights.
+FILES: sim/{levels,shop,unlocks,weapons}, server/src/room, src/{save,net/client,scenes/{flight,hangar,menu},render/{slotArt,flightIndicators,clanBaseArt}}, scripts/test-steroids-alpha-sim.mjs.
+SEAM: Optional disabledEvolutions string IDs on auth. Room filters confirmed unlocks. Binary protocol unchanged. Release server and client together.
+CROSS: Owner requested gameplay and UI. Simulation, rig, tsc, Vite and local staged Brave 640/848/1366 tests pass.
+FOR claude: Keep both ready builds in the level-up draw, fighter swaps only. Local review, no deployment yet.
+
 ## 2026-12-13 codex slot art and controls (local review)
 DID: Shared weapon icons, press and refill feedback, compact upgrade cards, four weapon effects, results styling and slot-based evolution copy. Built and tested sim, rig, typecheck and staged headless Brave layouts at 1366x768, 848x344 and 640x320.
 FILES: src/render/{slotArt,slotEffects,levelCardArt,hudLayout,hangarStats,runResults,ui}.ts, src/scenes/{flight,hangar}.ts, src/net/client.ts, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: sim/world.ts, sim/liveConfig.ts, tune.json, src/scenes/flight.ts, client.
 SEAM: new tune key asteroid.healthDropChanceFullHull (old live records gain it on upgrade; validated 0 to 1); client.tune.json render.hullFullTagRange.
 CROSS: none beyond the pickup presentation already logged.
 FOR codex: the "HULL FULL" tag is plain outlined text; restyle if you like.
-
-## 2026-12-10 claude pickups read as pickups: glow, wobble, glint, magnet streak, "+N" pop
-DID: Owner 10 Dec ("the pickups from the asteroids don't look like pickups, do I shoot them?"; approved fixes 1 to 4, "build both and go live"). Drops were orange chunks (the colour of explosions and warnings) with a 2px bob, so they read as debris to shoot. Now every collectible drop has an additive glow in its own colour (mineral gold, salvage purple, fuel cyan, repair green) with a pale rim, a wobble, a gentle size breathe and a bigger bob, and a white star glint about every 1.4 s. A drop being pulled by the magnet draws a short streak behind it. Collecting your own drop pops a "+N" (or +REPAIR / +FUEL) at the pickup, and minerals and salvage send a sparkle to the MIN counter. No rule change: pickupMagnetReach and pickup radius untouched. Values in client.tune.json render.pickup*.
-FILES: src/scenes/flight.ts, src/render/combatSprites.ts, src/net/client.ts, client.tune.json.
-SEAM: NetFx collected carries pickup kind, value and position for own pickups; CombatSprites.pickup takes wobble and bob.
-CROSS: pickup art presentation is Codex's lane; owner request.
-FOR codex: halo, glint and streak are code-drawn placeholders; replace with painted versions if you like, keeping drops warm, moving and clearly apart from danger orange.

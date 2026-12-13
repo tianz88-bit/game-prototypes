@@ -94,22 +94,31 @@ export function drawNoseMarker(g:Phaser.GameObjects.Graphics,x:number,y:number,d
   g.lineStyle(.9*k,0x79bdc9,.75);g.lineBetween(b.x,b.y,d.x,d.y);
 }
 
-/** Ground-only marked boundary. The bright line stays exactly on the server's zone radius. */
-export function drawSalvageZoneRing(g:Phaser.GameObjects.Graphics,zone:{x:number;y:number;r:number},project:(x:number,y:number)=>Point,inside:boolean,now:number):void {
-  const colour=inside?0xf5d888:0x9ed7bd,n=64;
+// Sample the actual world perimeter, including wrap and curvature. Light rises
+// vertically from each projected segment. Leave the interior clear for combat.
+export function drawSalvageZoneRing(g:Phaser.GameObjects.Graphics,zone:{x:number;y:number;r:number},project:(x:number,y:number)=>Point,inside:boolean,now:number,colour=inside?0x49ff9c:0x24ebbc,pad=false):void {
+  const n=pad?32:96, tick=now*.001, glow=inside?1:.78;
   let prev:Point|null=null;
   for(let i=0;i<=n;i++){
     const a=i/n*Math.PI*2,q=project(zone.x+Math.cos(a)*zone.r,zone.y+Math.sin(a)*zone.r);
-    if(prev&&prev.visible&&q.visible&&i%4!==0){
-      g.lineStyle(4,0x112b2c,.6);g.lineBetween(prev.x,prev.y,q.x,q.y);
-      g.lineStyle(1.7,colour,.62);g.lineBetween(prev.x,prev.y,q.x,q.y);
-    }
-    if(q.visible&&i<n&&i%8===0){
-      const pulse=.65+.2*Math.sin(now/800+i),r=4;
-      g.fillStyle(0x10252b,.95);g.fillPoints([{x:q.x,y:q.y-r-2},{x:q.x+r+2,y:q.y},{x:q.x,y:q.y+r+2},{x:q.x-r-2,y:q.y}],true);
-      g.fillStyle(colour,pulse);g.fillRect(q.x-2,q.y-2,4,4);
-      const inner=project(zone.x+Math.cos(a)*(zone.r-15),zone.y+Math.sin(a)*(zone.r-15));
-      if(inner.visible){g.lineStyle(1,colour,.4);g.lineBetween(q.x,q.y,inner.x,inner.y);}
+    if(prev?.visible && q.visible){
+      const p=prev,phase=.5+.5*Math.cos(a*5-tick*2.8);
+      const height=(pad?9:inside?32:26)*(1+.15*Math.sin(tick*3));
+      const band=(bottom:number,top:number,alpha:number)=>{
+        g.fillStyle(colour,alpha*glow).fillPoints([{x:p.x,y:p.y-bottom},{x:q.x,y:q.y-bottom},
+          {x:q.x,y:q.y-top},{x:p.x,y:p.y-top}],true);
+      };
+      const line=(w:number,c:number,alpha:number,dy=0)=>g.lineStyle(w,c,alpha).lineBetween(p.x,p.y-dy,q.x,q.y-dy);
+      // Soft ground spill, then stepped translucent curtain and travelling bright panels.
+      line(pad?8:20,colour,.065);line(pad?5:10,colour,.16);
+      band(0,height*.22,.38);band(height*.22,height*.52,.19);band(height*.52,height,.06+.1*phase);
+      line(4,colour,.85);line(1.6,0xe4fff9,.94);
+      if(i%4!==0)line(1,colour,.18+.4*phase,height);
+      if(i%4===0)g.lineStyle(1.3,colour,.35+.5*phase).lineBetween(q.x,q.y,q.x,q.y-height);
+      if(!pad){
+        const rise=(tick*.62+i*.618)%1;
+        g.fillStyle(0xc1fff1,(1-rise)*.93).fillRect(q.x-1,q.y-height*rise*1.45,2,2+phase*4);
+      }
     }
     prev=q;
   }

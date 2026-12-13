@@ -13,7 +13,7 @@ import { fitCamera, text, versionStamp } from './common';
 import { loadSave, writeSave } from '../save';
 import { css, metal, metalPanel } from '../render/ui';
 import { TUNE } from '../../sim/tune';
-import { UNLOCKS, selectedFighter, evolutionBuild, effectiveOwned, unclaimedLegacy, unlockPrice } from '../../sim/unlocks';
+import { UNLOCKS, selectedFighter, equippedBuilds, effectiveOwned, unclaimedLegacy, unlockPrice } from '../../sim/unlocks';
 import type { Unlock } from '../../sim/unlocks';
 import { buyUnlock, ensureAccount } from '../net/account';
 
@@ -211,19 +211,22 @@ export class HangarScene extends Phaser.Scene {
 
   private drawEvolution(w:number,h:number,top=104):void{
     const gap=12,cw=Math.min(400,(w-40-gap)/2),ch=h-top-50,y=top+ch/2;
+    const equipped=equippedBuilds(this.unlocks,loadSave().disabledEvolutions);
     for(const build of[0,1] as const){
       const u=UNLOCKS.find(u=>u.slot==='evolution'&&u.index===build)!,owned=this.owned(u.id),armed=this.armed===u.id;
       const x=w/2+(build===0?-1:1)*(cw+gap)/2,g=this.add.graphics();
-      metalPanel(g,x-cw/2,y-ch/2,cw,ch,'evolution');
-      const status=this.busy?'WORKING…':owned?'OWNED · OFFERED IN RUNS':armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
-      this.drawShipStats(build?4:2,u.name,status,x,y-18,cw,ch-36,Number((loadSave().look?.palette??'palette.0').split('.')[1]),metal.gold);
+      const active=equipped.includes(build);
+      metalPanel(g,x-cw/2,y-ch/2,cw,ch,active?'evolution':'standard');
+      if(active)g.fillStyle(metal.gold).fillRoundedRect(x-cw/2+8,y-ch/2, cw-16,3,1);
+      const status=this.busy?'WORKING…':owned?(active?'EQUIPPED   /   TAP TO REMOVE':'OFF   /   TAP TO EQUIP'):armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
+      this.drawShipStats(build?4:2,u.name,status,x,y-24,cw,ch-48,Number((loadSave().look?.palette??'palette.0').split('.')[1]),active?metal.gold:metal.light);
+      const kit=build?'1 cannon  +  '+TUNE.missileCruiser.capacity+' missiles':'4 cannons  +  2 deck turrets';
+      text(this,x,y+ch/2-39,kit,cw<260?9:11,'#e1edfa').setOrigin(.5);
       const req=build?[['ALT',TUNE.missileCruiser.minMissiles],['DEPLOY',TUNE.missileCruiser.minMines]]:[['DEFENSE',TUNE.battlecruiser.minTurrets],['PRIMARY',TUNE.battlecruiser.minGuns]];
-      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-35;text(this,sx,sy,String(label)+' LV '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(SLOTS[build?[1,3][i]:[2,0][i]].colour,.95).fillRect(sx+n*11,sy+13,7,4);});
+      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-28;text(this,sx,sy,String(label)+' LV '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(SLOTS[build?[1,3][i]:[2,0][i]].colour,.95).fillRect(sx+n*11,sy+13,7,4);});
       this.builds.push({u,x,y,w:cw,h:ch});
     }
-    // Run levels (owner, 19-20 November 2026): every owned evolution is offered as a gold level-up
-    // card once its requirements are met; there is nothing to equip.
-    if(!this.note)text(this,w/2,h-17,'Level either weapon in each slot. Cruisers replace repair drones with deck guns.',w<650?9:11,'#d5c197').setOrigin(.5);
+    if(!this.note)text(this,w/2,h-18,'Equip any or all. Meet the slot levels to draw a gold card.\nCruisers replace fighter weapons with fixed guns, missiles, deck turrets and mines.',w<650?9:11,'#d5c197').setOrigin(.5).setAlign('center');
   }
 
   private drawShipStats(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
@@ -291,7 +294,10 @@ export class HangarScene extends Phaser.Scene {
     if (this.owned(u.id)) {
       this.armed = null;
       if (u.slot === 'evolution') {
-        this.note = `${u.name} is yours: it appears as a level-up card in runs`;
+        const disabled=new Set(loadSave().disabledEvolutions ?? []);
+        if(!disabled.delete(u.id))disabled.add(u.id);
+        writeSave({disabledEvolutions:[...disabled]});
+        this.note = '';
       } else if (u.slot === 'qol') {
         this.showRuns = true;
       } else {
@@ -332,7 +338,7 @@ export class HangarScene extends Phaser.Scene {
       this.unlocks = r.unlocks;
       // Wear it straight away (except quality-of-life items, which just work).
       if (u.slot !== 'qol'&&u.slot!=='evolution') writeSave({ look: { ...(loadSave().look ?? {}), [u.slot]: u.id } });
-      this.note = u.slot==='evolution'?`${u.name} unlocked · offered in runs`:`${u.name} bought`;
+      this.note = u.slot==='evolution'?`${u.name} unlocked · equipped`:`${u.name} bought`;
     }
     if (this.scene.isActive()) this.layout();
   }
