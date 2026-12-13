@@ -23,7 +23,7 @@ const fail = (message: string): never => { throw new Error(message); };
 
 function sameShape(value: unknown, base: unknown, path = 'config'): void {
   if (typeof base === 'number') {
-    const colour = /^config\.clientTune\.render\.ui(Panel|Border|Accent|Gold|Danger|Text)$/.test(path);
+    const colour = /^config\.clientTune\.render\.(ui(Panel|Border|Accent|Gold|Danger|Text)|outline(Own|Ally|Enemy))$/.test(path);
     if (typeof value !== 'number' || !Number.isFinite(value) ||
       (colour ? !Number.isInteger(value) || value < 0 || value > 0xffffff : Math.abs(value) > 100000)) fail(`${path}: enter a finite value within range`);
     return;
@@ -210,7 +210,7 @@ export function validateConfig(input: unknown): ConfigData {
   if (Math.abs(p.rotationDegPerSec)>12 || Math.abs(p.sunElevationDeg)>90 || Math.abs(p.sunAzimuthDeg)>360) fail('Planet lighting values out of range');
   if (r.shipScale<.05 || r.shipScale>1 || r.planetRadius<450 || r.planetRadius>3000 || r.referenceHeight<300 || r.referenceHeight>1600 || r.haloWidth<0 || r.haloWidth>200 || r.shadowReach<0 || r.shadowReach>120 || r.nightObjectDim<0 || r.nightObjectDim>1 || r.nightShipDim<0 || r.nightShipDim>1 || r.thrusterTopSpeedStretch<0 || r.thrusterTopSpeedStretch>8 || r.thrusterDashStretch<0 || r.thrusterDashStretch>12 || r.bulletScale<.5 || r.bulletScale>4 || r.hitSparkScale<.5 || r.hitSparkScale>4 || !(r.healDropScale>=.2 && r.healDropScale<=2) || r.exhaustSpeedScale<.25 || r.exhaustSpeedScale>6 || r.exhaustLifeScale<.1 || r.exhaustLifeScale>2 || !Number.isInteger(r.heavyShotGunTier) || r.heavyShotGunTier<0 || r.heavyShotGunTier>5) fail('Visual settings out of range');
   for (const [key,n] of Object.entries(r)) {
-    if (/^ui(Panel|Border|Accent|Gold|Danger|Text)$/.test(key)) continue; // RGB is bounded in sameShape.
+    if (/^(ui(Panel|Border|Accent|Gold|Danger|Text)|outline(Own|Ally|Enemy))$/.test(key)) continue; // RGB is bounded in sameShape.
     if(n<0 || n>10000) fail('Visual setting out of range');
   }
   if (r.uiRadius > 16) fail('UI corners must stay within 0–16 pixels');

@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 claude pixel edge highlight on every ship, coloured by side
+DID: Owner 13 Dec (combat readability from the Codex playtest; chose an outline over painted rim light). Every rigged ship gets a crisp 1-3 px edge glow around the whole rig (Phaser postFX Glow on the ship container, WebGL only): white-cyan for you (render.outlineOwn), green for Warzone/Arena allies (outlineAlly, matches the existing ally ring), red-orange for everyone else (outlineEnemy). Strength and distance are render.outlineStrength 3 and outlineDistance 3; strength 0 turns it off live. Wrecks lose the outline when they crash. Live config now treats the three outline colours as RGB values (they failed the generic 0-10000 range check, which made the local server refuse the game before this was fixed). Checked with an enemy and an ally staged next to the ship at 1280x720 and 848x344. Headless software rendering showed about 4-7% more frame time with three ships; not measured on a real phone.
+FILES: src/render/shipView.ts, src/scenes/flight.ts, client.tune.json, sim/liveConfig.ts.
+SEAM: ShipView.setOutline(colour|null); DrawnShip.setOutline?.
+CROSS: ship presentation is Codex's lane; owner request.
+FOR codex: outline colours and thickness are code values; tune or replace with art rim light if preferred.
+
 ## 2026-12-12 claude HUD clarity from the Codex playtest: hold full, board level, warp reset
 DID: Codex playtest 12 Dec (owner: "work on things you can confidently fix"). (1) "HOLD FULL · WARP TO BANK" showed while warp was still locked and cards were waiting, although a card adds hold room. The line now says what helps: "PICK A CARD: +65 ROOM" when a card is waiting (room from shop.holdPerUpgrade), else "WARP OPENS IN m:ss" during lockdown, else "WARP TO BANK"; home planets keep "HOLD FULL" plus the card hint. (2) The leaderboard showed upgrades taken while the HUD showed the level earned from XP, so unpicked cards made them disagree (playtest: 6 vs 4). The board's level is now the level earned, from the room's live config. (3) Any hit while warping resets warp progress (sim/world.ts), which happened silently; "WARP RESET · HIT" now shows for 1.6 s in the warning slot next to the ship.
 FILES: src/render/combatHud.ts, src/scenes/flight.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/hangarCrane3d.ts.
 SEAM: none. Render-only.
 CROSS: Menu presentation is Codex's lane; owner request.
 FOR codex: the lift is a code blockout; review its look against your hangar-prop reference if you like.
-
-## 2026-12-08 claude docking clamps and ore transfer bin on the title (preview)
-DID: Owner 8 Dec ("Yes" to Codex handoff 3896c8af: model the docking clamp and removable ore tray from the hangar-prop reference). The two pad cradles are now docking clamps: a socket plate flush to the deck with a centre pad, a separate chamfered collar, and two ochre jaws on hinge drums that swing open as the crane comes in and shut on a seated payload's ends (clear of the crane's claws, which close on its long sides). The bay lift is now an ore transfer bin: low fixed rim, rust corner plates, hazard stripes, cyan indicators and a front ramp. The steel fuel cassette is replaced by a removable ribbed ore tray with small gold crystals. Jobs pick a random fitting move (the cassette never goes in the bin) and avoid undoing the last move. Seat height follows each socket and payload; the claws reach shorter for the shallow tray. The bay's corner posts and old mineral bin were removed; crates moved either side of the ramp.
-FILES: src/render/hangarCrane3d.ts.
-SEAM: none. Render-only.
-CROSS: Menu presentation is Codex's lane; built at the owner's request from Codex's reference (thread 4131cbcf).
-FOR codex: review the clamp and bin against your reference; the maintenance lift column was not modelled (context only, per your brief).

@@ -1170,6 +1170,7 @@ export class FlightScene extends Phaser.Scene {
     const palette=unlockById(this.net.roster.get(f.id)?.look?.palette)?.index??0;
     const ship=this.ships.get(f.id)??(shipArtStatus==='ready'?new RigShip(this,f.id===this.net.myId,state.chassis,palette):new PlaceholderShip(this,f.id===this.net.myId,state.chassis,palette));
     this.ships.delete(f.id);
+    (ship as DrawnShip).setOutline?.(null); // a wreck is dark, with no side highlight
     this.tags.get(f.id)?.destroy();this.tags.delete(f.id);
     this.turretAim.delete(f.id);this.remoteArrivals.delete(f.id);
     this.dyingShips.get(f.id)?.ship.destroy();
@@ -1291,6 +1292,9 @@ export class FlightScene extends Phaser.Scene {
     sh.x+=CALIBRATION.shadow.x-SHADOW_ANCHOR.x;sh.y+=CALIBRATION.shadow.y-SHADOW_ANCHOR.y;
     const shadow = this.toScreen(s.x + sh.x, s.y + sh.y);
     this.placeTag(id, at, mine, chassisStats(s.chassis, TUNE).radius / TUNE.ship.radius);
+    // Pixel edge highlight by side (owner, 13 December 2026): you, allies and everyone else at a glance.
+    const side = this.warSide(id), rt = clientTune.render;
+    ship.setOutline?.(mine ? rt.outlineOwn : side === 'ally' ? rt.outlineAlly : rt.outlineEnemy);
     // Warzone allies wear a green outline ring, so friend and foe read at a glance.
     if (at.visible && this.warSide(id) === 'ally') {
       const ring = clientTune.render.shipRingRadius * clientTune.render.shipScale * (chassisStats(s.chassis, TUNE).radius / TUNE.ship.radius) * at.scale + 6;
@@ -2480,6 +2484,8 @@ interface DrawnShip {
   fire(side: number): void;
   shieldHit(angle: number): void;
   setTurrets?(count: number, angles: readonly number[], firedAt: readonly number[]): boolean;
+  /** Side-coloured edge highlight (absent on the placeholder triangle). */
+  setOutline?(colour: number | null): void;
   /** Rig parts a crash can still blow off; absent on the placeholder triangle. */
   crashCandidates?(): { id: string; x: number; y: number }[];
   /** Every part still on the rig, for the final burst. */
@@ -2519,6 +2525,10 @@ class RigShip implements DrawnShip {
 
   crashCandidates(): { id: string; x: number; y: number }[] {
     return this.view.crashCandidates();
+  }
+
+  setOutline(colour: number | null): void {
+    this.view.setOutline(colour);
   }
 
   remainingParts(): { id: string; x: number; y: number }[] {

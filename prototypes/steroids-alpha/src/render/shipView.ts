@@ -101,6 +101,23 @@ export class ShipView {
     return this.profile.modules.some(m => m.asset === 'turret-head');
   }
   private normalDepth = SHIP_DEPTH;
+  /** Pixel edge highlight around the whole rig (owner, 13 December 2026), coloured by side; WebGL only. */
+  private outline: Phaser.FX.Glow | null = null;
+
+  /** Outline colour for this ship (you, ally, enemy), or null for none. Cheap to call every frame. */
+  setOutline(colour: number | null): void {
+    const t = clientTune.render;
+    if (colour === null || t.outlineStrength <= 0 || this.scene.game.renderer.type !== Phaser.WEBGL) { if (this.outline) this.outline.active = false; return; }
+    if (!this.outline) {
+      const fx = this.container.postFX;
+      if (!fx) return;
+      fx.setPadding(Math.ceil(t.outlineDistance) + 2);
+      this.outline = fx.addGlow(colour, t.outlineStrength, 0, false, .1, Math.max(1, Math.round(t.outlineDistance)));
+    }
+    this.outline.active = true;
+    this.outline.color = colour;
+    this.outline.outerStrength = t.outlineStrength;
+  }
   private shadow: Phaser.GameObjects.Image;
   private hoverLight: Phaser.GameObjects.Image;
   private ring: Phaser.GameObjects.Graphics;
