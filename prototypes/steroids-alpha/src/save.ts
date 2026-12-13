@@ -44,6 +44,9 @@ export interface RunRecord {
   salvage: number;
   kills: number;
   seconds: number;
+  /** Level reached and best leaderboard place (added 13 December 2026; older runs lack them). */
+  level?: number;
+  rank?: number;
 }
 
 /** Add a finished run to the history (kept to the newest 10). */

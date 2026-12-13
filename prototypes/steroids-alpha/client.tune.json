@@ -129,6 +129,8 @@
     "launchRunMs": 1150,
     "launchFadeMs": 450,
     "launchBlendShare": 0.6,
+    "resultsCardMs": 220,
+    "resultsCreditsMs": 700,
     "thrusterTurnDegPerSec": 30,
     "thrusterAccel": 30,
     "thrusterHoldMs": 140,

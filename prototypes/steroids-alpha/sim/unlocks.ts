@@ -128,3 +128,16 @@ export function selectedFighter(look: unknown, owned: readonly string[]): Unlock
 export function evolutionBuild(look:unknown):0|1|null{const u=unlockById((look as Look|undefined)?.evolution);return u?.slot==='evolution'&&(u.index===0||u.index===1)?u.index:null;}
 /** Menu selection is useful only when the account owns and equips it. */
 export function selectedEvolution(look:unknown,owned:readonly string[]):Unlock|undefined{return unlockById(cleanLook(look,owned).evolution);}
+
+/** The cheapest thing this account does not own yet, for the results screen's progress bar. */
+export function nextUnlock(owned: readonly string[], tune: Tune): { u: Unlock; price: number } | null {
+  const have = effectiveOwned(owned);
+  let best: { u: Unlock; price: number } | null = null;
+  for (const u of UNLOCKS) {
+    if (have.has(u.id) || u.legacy) continue;
+    const price = unlockPrice(u, tune, owned);
+    if (price === null || price <= 0) continue;
+    if (!best || price < best.price) best = { u, price };
+  }
+  return best;
+}

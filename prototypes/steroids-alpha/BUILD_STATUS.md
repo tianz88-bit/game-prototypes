@@ -1,5 +1,7 @@
 ## Current milestone
 
+Results screen (owner, 13 December 2026, preview on branch): runs end on a rewarding results screen with counting stat cards, records, a credits roll and progress to the next unlock. See HANDOFF 2026-12-13.
+
 Launch sequence (owner, 13 December 2026, preview on branch): warping from the title flies the ship off the hangar pad into hyperspace in one continuous direction; skippable, and relaunches start in hyperspace. See HANDOFF 2026-12-13.
 
 Ship outline (owner, 13 December 2026, preview on branch): every ship has a crisp edge highlight, white for you, green for allies, red for enemies. See HANDOFF 2026-12-13.
@@ -127,6 +129,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Results screen: PLAY AGAIN after extracting replaces the 16 November 2026 rule that warping out returns to the menu only; BRIEF.md should record the new end-of-run flow.
 
 - Multi-tab: a second account in another browser profile, or a modified client on another planet, can still fly a second run at once; blocking that would need an account-wide lease on the bank. Worth doing only if multiboxing shows up in practice. BRIEF.md does not cover sessions per account and may need updating.
 

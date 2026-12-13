@@ -35,13 +35,17 @@ import { isMuted, play, setMuted, spatial } from '../audio/sfx';
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
 import { localTransport } from '../tutorial/localServer';
-import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick } from '../../sim/ship';
+import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick, mineralBalance } from '../../sim/ship';
 import { TURRET_MOUNTS, turretCount } from '../../sim/turrets';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, TURRET_MOUNTS_BY_CHASSIS, chassisStats, upgradeTotal,GUNS } from '../../sim/chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier } from '../../sim/shop';
 import { LevelCardArt } from '../render/levelCardArt';
 import type { CardFace } from '../render/levelCardArt';
-import { cardText, pendingPicks } from '../../sim/levels';
+import { cardText, pendingPicks, levelsEarned } from '../../sim/levels';
+import { RunResults, runBests } from '../render/runResults';
+import type { RunSummary, ResultsButton } from '../render/runResults';
+import { ensureAccount } from '../net/account';
+import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
 import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
 import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
@@ -187,6 +191,13 @@ export class FlightScene extends Phaser.Scene {
   private turretAim = new Map<number, { angle: number[]; firedAt: number[] }>();
   /** Buttons on the death screen, in logical pixels. */
   private deathButtons: { id: 'respawn' | 'menu'; x: number; y: number; w: number; h: number; label: Phaser.GameObjects.Text }[] = [];
+  /** End-of-run results (owner, 13 December 2026): best place, highest level and pilots seen this run. */
+  private peakRank = Infinity;
+  private peakPilots = 0;
+  private peakLevel = 0;
+  private results: RunResults | null = null;
+  private summary: RunSummary | null = null;
+  private resultButtons: ResultsButton[] = [];
   private deathShownAt = 0;
 
   constructor() {
@@ -288,6 +299,7 @@ export class FlightScene extends Phaser.Scene {
     this.tags.clear();
     this.board.clear();
     this.deathButtons = [];
+    this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
     fitCamera(this);
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
@@ -408,7 +420,13 @@ export class FlightScene extends Phaser.Scene {
     const own = this.net.ownRender();
     if(own&&!dead&&!this.net.warDown&&!this.dyingShips.has(this.net.myId))this.deathSeen.delete(this.net.myId);
     const extracted=!!this.net.extracted || this.net.status==='extracted';
-    if(own && !extracted && !dead)this.lastOwn={...own};
+    if(own && !extracted && !dead){
+      this.lastOwn={...own};
+      // Results screen: track the best place and level reached this run.
+      const ranked=rankPilots(this.net.roster.values()),place=ranked.findIndex((r)=>r.id===this.net.myId);
+      if(place>=0){this.peakRank=Math.min(this.peakRank,place+1);this.peakPilots=Math.max(this.peakPilots,ranked.length);}
+      this.peakLevel=Math.max(this.peakLevel,levelsEarned(own.xp??0,TUNE));
+    }
     const previousOrbit=this.orbit.phase;
     this.orbit=this.orbital.update(this.time.now,!!own,extracted,dead,own?.arrival);
     if(previousOrbit==='entry'&&this.orbit.phase==='flight'&&own&&!dead&&!extracted)this.landingSpark(own);
@@ -1117,6 +1135,7 @@ export class FlightScene extends Phaser.Scene {
 
   /** Death-screen buttons once shown (test hook). */
   deathButtonZones(): { id: string; x: number; y: number }[] {
+    if (this.summary) return this.resultButtons.map((b) => ({ id: b.id, x: b.x, y: b.y }));
     return this.time.now - this.deathShownAt > 700 ? this.deathButtons.map((b) => ({ id: b.id, x: b.x, y: b.y })) : [];
   }
 
@@ -1869,7 +1888,8 @@ export class FlightScene extends Phaser.Scene {
       g.strokeCircle(m.x, m.y, 10);
       if (intents.fire) { g.fillStyle(UI.uiDanger, 0.6); g.fillCircle(m.x, m.y, 4); }
     }
-    if (!intents.touch) {
+    // No flight controls without a keyboard, or once the run's results are up.
+    if (!intents.touch || this.summary) {
       intents.clearThrottle();this.maxLabel.setVisible(false);
       intents.dashButton = null;
       intents.schemeButton = null;
@@ -2089,6 +2109,8 @@ export class FlightScene extends Phaser.Scene {
    */
   private deathScreen(w: number, h: number, extracted = false): boolean {
     if(!extracted){const began=this.deathSeen.get(this.net.myId);if(began!==undefined&&this.time.now-began<SHIP_DESTRUCTION_MS+200)return false;}
+    // Results screen for real runs; the tutorial and the Arena keep their own endings.
+    if (this.planet !== TUTORIAL && !isArenaPlanet(this.planet)) return this.resultsScreen(w, h, extracted);
     if (!this.deathShownAt) {
       this.deathShownAt = this.time.now;
       // Run history (always recorded; shown in the hangar with the Run history unlock).
@@ -2099,6 +2121,8 @@ export class FlightScene extends Phaser.Scene {
         salvage: extracted ? this.net.extracted?.salvage ?? 0 : 0,
         kills: extracted ? this.net.extracted?.kills ?? 0 : this.net.roster.get(this.net.myId)?.kills ?? 0,
         seconds: Math.round((Date.now() - this.runStartedAt) / 1000),
+        level: this.peakLevel,
+        rank: Number.isFinite(this.peakRank) ? this.peakRank : undefined,
       });
       const by = this.net.death?.killer ? `Destroyed by ${this.net.death.killerName || 'another pilot'}` : 'Your ship was destroyed';
       const x = this.net.extracted;
@@ -2152,6 +2176,79 @@ export class FlightScene extends Phaser.Scene {
       this.scene.start(this.planet === TUTORIAL ? 'lessons' : 'menu');
       return true;
     }
+    return false;
+  }
+
+  /**
+   * End-of-run results (owner, 13 December 2026; approved mockup): stat cards with records, the
+   * credits rolling up and progress toward the next unlock, then go again (straight into hyperspace,
+   * no hangar launch) or back to the hangar. Space or R goes again; Esc goes to the hangar.
+   */
+  private resultsScreen(w: number, h: number, extracted: boolean): boolean {
+    const now = this.time.now;
+    if (!this.summary) {
+      this.deathShownAt = now;
+      this.message.setText('');
+      const seconds = Math.round((Date.now() - this.runStartedAt) / 1000), x = this.net.extracted;
+      const kills = extracted ? x?.kills ?? 0 : this.net.roster.get(this.net.myId)?.kills ?? 0;
+      const prev = runBests(loadSave().runs ?? []);
+      const rank = Number.isFinite(this.peakRank) ? this.peakRank : 0;
+      recordRun({ at: Date.now(), planet: this.planet, outcome: extracted ? 'extracted' : 'destroyed', salvage: extracted ? x?.salvage ?? 0 : 0, kills, seconds, level: this.peakLevel, rank: rank || undefined });
+      const carried = this.lastOwn ? Math.floor(mineralBalance(this.lastOwn, TUNE)) : 0;
+      const dropped = Math.floor(carried * TUNE.ship.deathSpillFraction), burned = carried - dropped;
+      const clock = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`, round = (n: number) => String(Math.round(n));
+      const record = (v: number, best: number) => prev.any && v > best;
+      const planet = PLANETS.find((p) => p.id === this.planet)?.label ?? this.planet;
+      const killer = !extracted && this.net.death?.killer ? this.net.death.killerName || 'another pilot' : '';
+      this.summary = {
+        extracted,
+        kicker: `${extracted ? 'Run complete' : 'Run over'} · ${clock(seconds)}`,
+        place: killer ? `${planet} · by ${killer}` : planet,
+        stats: [
+          extracted
+            ? { label: 'Minerals banked', value: x?.salvage ?? 0, format: round, sub: 'Warped out', best: record(x?.salvage ?? 0, prev.minerals) }
+            : { label: 'Minerals lost', value: carried, format: (n) => (carried ? '–' : '') + Math.round(n), sub: `${dropped} dropped · ${burned} burned`, lost: carried > 0 },
+          { label: 'Pilots eliminated', value: kills, format: round, sub: 'Bots and pilots', best: record(kills, prev.kills) },
+          { label: 'Level reached', value: this.peakLevel, format: round, sub: prev.any ? `Best: ${Math.max(prev.level, this.peakLevel)}` : 'First run', best: record(this.peakLevel, prev.level) },
+          { label: 'Peak rank', value: rank, format: () => (rank ? `#${rank}` : '–'), sub: this.peakPilots ? `of ${this.peakPilots} pilots` : '', best: prev.any && rank > 0 && rank < prev.rank },
+          { label: 'Time survived', value: seconds, format: clock, sub: prev.any ? `Best: ${clock(Math.max(prev.seconds, seconds))}` : '', best: record(seconds, prev.seconds) },
+        ],
+        credits: null,
+        creditsNote: extracted ? 'Banking…' : 'Checking bank…',
+        next: undefined,
+        primary: extracted ? 'PLAY AGAIN' : 'DROP IN AGAIN',
+        primaryKey: `${planet} · Space`,
+      };
+      this.results = new RunResults(this);
+      const summary = this.summary;
+      void ensureAccount().then((a) => {
+        if (this.summary !== summary) return;
+        if (!a) { if (!summary.credits) summary.creditsNote = 'Bank unavailable'; return; }
+        const n = nextUnlock(a.unlocks, TUNE);
+        summary.next = n ? { name: n.u.name, price: n.price } : null;
+        if (!extracted) summary.credits = { from: a.balance, to: a.balance };
+      });
+    }
+    const s = this.summary!;
+    if (extracted && !s.credits) {
+      const b = this.net.banked;
+      if (b && !b.error && b.balance !== null) s.credits = { from: b.balance - b.amount, to: b.balance };
+      else if (b && !b.error) s.creditsNote = `+${b.amount} banked`;
+      else if (b?.error) s.creditsNote = `Not banked (${b.error})`;
+    }
+    this.resultButtons = this.results!.draw(this.overlay, s, w, h, intents.touch, now);
+    const ready = this.resultButtons.length > 0;
+    let choice: 'respawn' | 'menu' | null = null;
+    for (const t of intents.drainTaps()) {
+      const b = ready && this.resultButtons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
+      if (b) choice = b.id;
+    }
+    // Presses before the buttons show are dropped, so a key hit in the fight that ended does not skip it.
+    if (!ready) for (const p of ['primary', 'warp', 'pause'] as const) intents.consume(p);
+    if (ready && (intents.consume('primary') || intents.consume('warp'))) choice = 'respawn';
+    if (ready && intents.consume('pause')) choice = 'menu';
+    if (choice === 'respawn') { this.scene.restart({ planet: this.planet }); return true; }
+    if (choice === 'menu') { this.scene.start('menu'); return true; }
     return false;
   }
 

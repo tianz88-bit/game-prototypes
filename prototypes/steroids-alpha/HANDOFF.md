@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 claude end-of-run results screen
+DID: Owner 13 Dec (approved mockup; "go with your suggestions"). Every real run (not the tutorial or Arena) ends on a results screen drawn in the canvas (src/render/runResults.ts): EXTRACTED (gold) or DESTROYED (red, with the killer), the run time, five stat cards that count up one after another (minerals banked or lost with how many dropped and burned, pilots eliminated, level reached, peak rank of N pilots, time survived) with BEST badges against the saved run history, the banked credits rolling up with "+N", a bar toward the cheapest unlock not owned yet that flips to UNLOCK AVAILABLE once reached, then PLAY AGAIN / DROP IN AGAIN (Space or R; restarts in hyperspace) and HANGAR (Esc). Presses before the buttons show are ignored; touch controls hide. Run records now keep level and best rank. Note: PLAY AGAIN after extracting reverses the 16 November rule "after warping out, the menu only" (owner approved the mockup with it). Timing in client.tune.json render.resultsCardMs and resultsCreditsMs.
+FILES: src/render/runResults.ts (new), src/scenes/flight.ts, src/save.ts, sim/unlocks.ts (nextUnlock), client.tune.json.
+SEAM: deathButtonZones() returns the results buttons (ids respawn/menu unchanged for scripts).
+CROSS: end screen presentation is Codex's lane; owner request.
+FOR codex: card and banner styling are code-drawn placeholders matching the mockup.
+
 ## 2026-12-13 claude hangar launch sequence into hyperspace
 DID: Owner 13 Dec ("when warping to a planet, go back to the hangar view, rotate the ship towards the runway and launch it onto a fade to black, then the hyperspace transition, maintaining movement direction"; "launch sequence can skip; relaunch doesn't play it, start at hyperspace"). Warping from the title (planet map Warp, Warzone join, Warzone auto-join) now closes the map onto the hangar; the ship stops spinning and turns to the launch ramp (render.launchAngleDeg 318, up-right where the chevrons point) over launchTurnMs 650, lifts and accelerates out with an engine flame over launchRunMs 1150 above the gantry and crane, its ground shadow following and fading, and the screen fades to black over launchFadeMs 450. The flight scene receives that heading: hyperspace streaks flow the same way, the arriving ship faces it, and over the first launchBlendShare 0.6 of the arrival the view swings smoothly to the ship's real heading. Any tap or key skips straight to a short fade. Relaunches (play again, drop in again, respawn), the tutorial, Arena and ?planet= links never play it and start in hyperspace. Reduced motion skips the animation. Frame-stepped at 1280x720 and 848x344 with a local worker; skip checked.
 FILES: src/scenes/menu.ts, src/scenes/flight.ts, src/render/shipPreview.ts, src/render/menuLight.ts, client.tune.json.
@@ -95,12 +102,5 @@ FOR codex: small blast sprites are unchanged and still small on fighters; torn-o
 DID: Owner 9 Dec ("turrets seem too weak especially on evolution ships"; "maybe the accuracy of the turrets is a problem"; "the gang should scale from 2 to 3 to 4 based on highest player level, even if he chooses not to evolve"; picked levels 8/12/16). Drones and evolution-ship CIWS now aim where the target will be (its current velocity and the shot's flight time) instead of where it is. Headless hit rate against ships only (no rocks): drones 17% to 56%, CIWS 43% to 86%. No damage numbers changed. Lawless gang: 2 bots hunt the top pilot from level 8, 3 from level 12, 4 (every bot) from level 16, evolved or not; tune.json botThreat.gangSize and gangThreat are replaced by gangLevels [8, 12, 16] (old live records gain it on upgrade). Flank slots spread by the current gang size.
 FILES: sim/world.ts, sim/bots.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-bot-threat.mjs, scripts/test-steroids-counterplay.mjs.
 SEAM: none; no protocol change.
-CROSS: none.
-FOR codex: nothing to draw.
-
-## 2026-12-09 claude one gun hit downs a missile; Threats lesson made beatable
-DID: Owner 9 Dec ("mines don't detonate missiles and it's impossible to clear the tutorial with gun as the missile hits from behind"; "stick to 1 hit flat, but turrets will need 3 hits"). Rule: any main-gun bullet destroys any enemy missile (heavy too) in one hit, everywhere; drones (12 a hit, 3 hits) and CIWS keep chipping at missile hp; mines unchanged. Lesson 4: the missile now launches 900 away from the launcher's real side (was always 560 straight behind the nose, so turning round never helped and it arrived about 1.0 s after appearing, before a fresh mine could arm). Headless: a mine dropped up to 0.6 s after launch stops it, facing and firing within 0.6 s shoots it down, doing nothing still gets hit. Warning text: "Turn to face it and shoot, E drops a mine, or SHIFT to dash aside."; success text says one gun hit.
-FILES: sim/world.ts, src/tutorial/guide.ts, scripts/test-steroids-counterplay.mjs.
-SEAM: none; no protocol or tune.json change.
 CROSS: none.
 FOR codex: nothing to draw.
