@@ -79,9 +79,10 @@ function moves(state){
  return state.hands[state.turn].flatMap((_,index)=>state.board.flatMap((c,tile)=>c?[]:[{index,tile,next:resolve(state,index,tile)}]))
 }
 function value(state,depth,alpha=-Infinity,beta=Infinity){
- const total=-margin(state.board)
+ // Negamax always evaluates from the side about to move.
+ const total=state.turn*margin(state.board)
  if(!state.board.includes(null))return Math.sign(total)*100+total
- if(!depth)return total+state.board.reduce((v,c,i)=>v-(c?.owner||0)*(i===4?.24:i%2?.12:.04),0)
+ if(!depth)return total+state.board.reduce((v,c,i)=>v+state.turn*(c?.owner||0)*(i===4?.24:i%2?.12:.04),0)
  let best=-Infinity
  for(const m of moves(state)){
    const score=-value(m.next,depth-1,-beta,-alpha)
@@ -98,7 +99,7 @@ export function choose(state,level){
  const depth=level===3?(left<=5?left-1:3):level-1
  let best=-Infinity,pick
  for(const m of choices){
-   const score=value(m.next,depth)
+   const score=-value(m.next,depth)
    if(score>best){pick=m;best=score}
  }
  return pick
