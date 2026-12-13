@@ -70,7 +70,7 @@ body.photo #camera{background:#6affdf;color:#080d23}
 <nav><button id="camera">Photo</button><button id="sound">Sound on</button><button id="news">Menu ♫</button></nav>
 <dialog><label>Stage 09　 /　After hours</label><h1>MIDNIGHT SHIFT</h1>
 <button id="playClash">▦　SIGNAL CLASH　 /　 Play the arcade beside Cid</button>
-<button id="music">♫　JUKEBOX　 /　 Browse live CDs beside Gemma</button>
+<button id="music">♫　JUKEBOX　 /　 Browse live CDs under the lanterns</button>
 <p><strong>Meet the nine.</strong> Tap a name to chat. Come back for another line. Walking past stays quiet.</p>
 <p><strong>Borrow Ginni’s camera.</strong> Find all nine in Photo mode. Freeze the scene, walk around, zoom in or call the new train. The shutter saves a clean PNG.</p>
 <p><strong>Watch the opening.</strong> Nine moving portraits, retro dialogue bleeps and an original synth loop.</p>
@@ -89,6 +89,7 @@ body.photo #camera{background:#6affdf;color:#080d23}
 </section>
 <div id="panels"></div>
 <section id="liveUI" aria-label="Concert controls">
+  <button id="stageToggle" aria-label="Pause performance" tabindex="-1"><span aria-hidden="true">Paused</span></button>
   <div id="ticket"><strong>8:17</strong><span id="trackTitle">　EXPRESS TO SUMMER</span> <span id="liveStatus" role="status"></span></div>
   <div id="liveButtons"><button id="motion" title="Toggle concert motion">Motion</button><button id="livePlay">Pause</button><button id="skip" aria-label="Next section">Next ›</button><button id="liveExit">Exit</button></div>
   <div id="timeline"><input id="seek" type="range" min="0" max="169.6" step=".05" value="0" aria-label="Song position"><span id="stamp"></span></div>

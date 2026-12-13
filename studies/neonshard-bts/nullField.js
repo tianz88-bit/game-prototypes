@@ -27,12 +27,15 @@ export function nullField(group){
         float arc=1.-smoothstep(.0,.09,opening-abs(p.x)*1.4);
         float ripple=fract(t*.5-r*1.6);
         float wave=glow(ripple-.5,.016)*(1.-smoothstep(.39,.63,r));
-        float rim=glow(d,.004)+.35*glow(d,.038);
+        float sweep=pow(.5+.5*cos(3.*a-t*.81),12.);
+        float rim=glow(d,max(.004,fwidth(d)*.65))+.35*glow(d,.038);
+        float corona=glow(d,.077)*(.09+.21*sweep+.08*hit);
+        rim*=.68+.28*sweep+.15*sin(5.*a+t*.34);
         float filaments=glow(d-.022*sin(6.*a+t*1.57),.003)
           +glow(d+.041+.012*cos(a*4.-t*1.57),.002);
         float sparks=pow(max(0.,cos(a*48.)),40.)*glow(d+.072,.006);
         vec3 hue=mix(vec3(.21,.59,1.),vec3(.79,.27,1.),.5+.5*sin(3.*a-t*.45));
-        float power=(rim+.45*filaments+.84*sparks)*arc*(.62+hit*.42)
+        float power=(rim+corona+.45*filaments+.84*sparks)*arc*(.62+hit*.42)
           +wave*(.38+hit*.77)*(1.-opening);
         gl_FragColor=vec4(hue*power+vec3(.41,.32,.46)*pow(rim,3.)*arc, cue.w);
       }`

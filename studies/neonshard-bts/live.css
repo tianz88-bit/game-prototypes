@@ -37,3 +37,28 @@ body[data-mode=live] #caption{left:50%;transform:translateX(-50%);bottom:calc(46
 #liveButtons #motion{color:#82ffe1;font-size:12px}
 @media(max-width:680px){#ticket{font-size:0}#ticket strong{font-size:12px}}
 @media(max-width:370px){#liveButtons button{padding:4px 5px;font-size:12px}#ticket strong{display:none}}
+
+/* Keep transport and seek controls above the dimmer. */
+#stageToggle{
+ position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:0;
+ background:transparent;pointer-events:auto;transition:background .15s
+}
+#stageToggle span{
+ display:none;position:absolute;top:46%;left:50%;transform:translate(-50%,-50%);
+ color:white;font:bold 12px monospace;letter-spacing:.18em;text-transform:uppercase;text-shadow:0 2px 6px black
+}
+#liveUI.paused #stageToggle{background:rgba(3,4,16,.62)}
+#liveUI.paused #stageToggle span{display:block}
+#stageToggle span:before{
+ content:'';display:block;margin:0 auto 11px;width:clamp(52px,10vh,78px);aspect-ratio:1;
+ border-radius:50%;border:2px solid #89ffeb;box-shadow:0 0 22px #52ffe32b;
+ background:#080f21cf url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2389ffeb' d='M10 5L27 16L10 27Z'/%3E%3C/svg%3E") center/50% no-repeat
+}
+#livePlay:before{content:'';display:inline-block;width:3px;height:10px;border-inline:3px solid currentColor;margin-right:6px;vertical-align:-1px}
+.paused #livePlay:before{width:0;height:0;border:5px solid transparent;border-left:8px solid currentColor;margin-right:1px}
+#liveUI.paused #livePlay{background:#84ffe6;color:#08112a}
+#liveStatus{width:fit-content;background:#090e20dc;padding:4px 8px;border-radius:4px;letter-spacing:.06em}
+#liveStatus:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#75ffde;margin-right:6px;vertical-align:1px}
+.paused #liveStatus:before{background:#ffcb88}
+@media(max-width:370px){#liveStatus{margin-top:34px}}
+@media(max-height:420px){#stageToggle span{top:40%}}

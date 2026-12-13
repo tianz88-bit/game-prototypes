@@ -8,9 +8,10 @@ import {shows} from './solos.js'
 // Centre of painted seam, half span, slope, orientation and smile depth.
 export const seams={
  G:[366,205,16.7,-.36,-1,.12],G1:[550,315,9.6,-.44,-1,-.04],G2:[1151,264,21,-.30,-1,.045],
- I:[953,223,15,-.30,-1,.10],I1:[375,284,11.8,-.55,-1,-.04],I2:[1203,285,16.8,-.05,1,-.12],
+ // Ginni's two right-facing poses use the unmirrored vowel profile.
+ I:[953,223,15,-.30,1,.10],I1:[375,284,11.8,-.55,1,-.04],I2:[1203,285,16.8,-.05,1,-.12],
  S:[310,270,9.4,-.26,1,.025],S1:[374,262,16,-.39,1,-.045],S2:[1172,323,17.8,-.11,1,.065],
- P:[249,261,8,-.055,1,-.054],P1:[297,247,14,-.19,1,-.068],P2:[1238,218,17,-.32,1,-.13],
+ P:[249,261,8,-.055,1,-.054],P1:[297,247,14,-.19,1,-.068],P2:[1238,219,17,-.30,1,-.13],
  C:[356,286,10.9,-.35,1,.07],C1:[338,217,13,-.15,1,-.054],C2:[1102,195,15.4,.13,1,-.08],
  R:[362,269,13,-.22,-1,.10],R1:[397,265,13,-.55,-1,.02],R2:[1219,279,23,-.32,-1,.15],
  K:[423,254,6,-.32,-1,0],K1:[535,332,14,-.43,-1,.02],K2:[1190,379,16,-.05,1,-.05],
@@ -22,6 +23,7 @@ export function stageLip(map,mark){
  if(!a){const i=Number(mark[1]||0);return makeHybrid(map,i,mouths[i])}
  return makeHybrid(map,a[4]<0?2:1,a,{
    facing:a[4],bend:a[5],crop:bounds?.slice(0,2),
+   lipStyle:{R:0,R1:1,R2:2,K2:3,P2:4}[mark],
    cidPose:mark[0]==='D'?Number(mark[1]||0):undefined,
    blink:{P:1,C:2,S:3,R:5,K:6,D:7}[mark],
    // Two full-body poses have a painted open smile.
@@ -71,11 +73,9 @@ export function duet(scene,people){
         else if(single)uv.setY(i,(h-y)/(h+88))
         else uv.setX(i,(key==='I'?1:0)*.5+x/1254)
         const upper=1-ramp(y,hip-80,hip+270)
-        const arm=alt?(
+        const arm=key==='D'?0:alt?(
           mark==='R1'?ramp(x,522,568)*ramp(y,210,290)*(1-ramp(y,515,684)):
           mark==='K1'?ramp(x,530,592)*ramp(y,268,370)*(1-ramp(y,545,645)):
-          mark==='D1'?(1-ramp(x,152,236))*ramp(y,377,473)*(1-ramp(y,663,818)):
-          mark==='D2'?(1-ramp(x,214,322))*ramp(y,308,378)*(1-ramp(y,545,620)):
           mark==='M2'?(1-ramp(x,272,367))*ramp(y,456,552)*(1-ramp(y,692,761)):
           mark==='C2'?ramp(x+left,1250,1380)*ramp(y,300,480):
           mark==='G2'?ramp(x+left,1210,1325)*(1-ramp(y,275,467)):
@@ -83,7 +83,9 @@ export function duet(scene,people){
           mark==='S2'?ramp(x+left,1290,1370)*(1-ramp(y,400,610)):0
         ):solo?0:gem?ramp(x,431,495)*(1-ramp(y,341,450)):
           (1-ramp(Math.hypot(x-(ax-left),y-ay),56,145))*ramp(y,ny,ny+90)
-        const head=(1-arm)*(1-ramp(y,ny-6,ny+80))
+        // Cid's painted arm overlaps her cheek. Keep the whole shoulder line
+        // on the spine so the neck and wrist masks cannot shear it apart.
+        const head=key==='D'?0:(1-arm)*(1-ramp(y,ny-6,ny+80))
         const hem=(1-upper)*ramp(Math.abs(x-w/2),122,235)*(1-ramp(y,hip+235,hip+390))
         indices.push(0,1,2,3)
         weights.push(1-upper-hem,upper*(1-arm-head),upper*head,upper*arm)
@@ -120,7 +122,7 @@ export function duet(scene,people){
           actor.rotation.y=angle
           const b=show?(t-show.stops[3])/show.beat:solo?(t-40.06)/period:ballad?(t-88)/.8:(t-2.16)/beat
           const phase=b*Math.PI+(ballad?(key==='P'?0:2.65):gem?0:seek?.46:2.88)
-          const drive=(reduced?.24:1)*(show?(key==='D'?(chorus?.97:.57):key==='K'?.23:.36):solo?soloDrive(t):ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
+          const drive=(reduced?.24:1)*(show?(key==='D'?(chorus?.49:.32):key==='K'?.23:.36):solo?soloDrive(t):ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
           // Answer phrases lean into the other panel. The three beeps cue a hand flick.
           const reply=!show&&!solo&&!ballad&&(n===12||n===13||n===22)?Math.sin(Math.PI*open*.5):0
           const dip=.5+.5*Math.cos(2*Math.PI*b-.56)
@@ -156,8 +158,15 @@ export function duet(scene,people){
             neck.rotation.z=.085*lean+.034*attack
             neck.rotation.x=.024*lean-.024*open
             neck.position.y=(hip-ny)*scale+.008*lean
-            arm.rotation.z=mark==='D1'?.118*accent:mark==='K1'?-.058*lean:mark==='R1'?.039*lean:0
-            arm.position.y=(hip-ay)*scale+(mark==='D2'?.038*attack:.014*lean)
+            arm.rotation.z=mark==='K1'?-.058*lean:mark==='R1'?.039*lean:0
+            arm.position.y=(hip-ay)*scale+.014*lean
+            if(key==='D'){
+              // A short beat accent through the body, without stretching the pointing arm.
+              spine.position.x=rest.x+.018*lean
+              spine.rotation.z=.026*lean
+              spine.rotation.y=0
+              cape.rotation.z=0
+            }
           }
           const blink=(t+id*.76)%(gem?2.85:seek?3.24:3.56)
           const closed=(blink>.15&&blink<.266)||(!reduced&&belt&&Math.sin(phase*.5)>.68)

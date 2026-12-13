@@ -1,0 +1,59 @@
+// Local coordinates follow the painted mouth. Keep the face samples still
+// while the colour on each lip follows its own moving boundary.
+export const tintedLip=`
+ if(activity>.0001 && abs(d.x)<1.45 && d.y>-.64 && d.y<1.51){
+   bool tee=lipStyle==4;
+   bool myuse=lipStyle==5;
+   bool front=lipStyle==3||tee||myuse;
+   bool profileView=lipStyle==1;
+   vec2 origin=vec2(lip.x,sizePx.y-lip.y)/sizePx;
+   vec2 unit=vec2(1.,-1.)*lip.w/sizePx;
+   float x=clamp(d.x,-1.,1.);
+   // Avoid the bright silhouette on the right and the prop below Roxxy's chin.
+   float top=front?-.47:-.40;
+   float bottom=front?.78:profileView?1.23:.74;
+   float sx=front?x:clamp(x,-.87,.51);
+   vec3 above=textureLod(map,origin+axis*vec2(sx,top)*unit,.65).rgb;
+   vec3 below=textureLod(map,origin+axis*vec2(front?x*.82:profileView?-.36:-.16,bottom)*unit,.65).rgb;
+   vec3 skin=mix(above,below,smoothstep(top,bottom,d.y));
+   float cover=(1.-smoothstep(1.03,1.25,abs(d.x)))*
+     smoothstep(top,top+.17,d.y)*(1.-smoothstep(bottom-.22,bottom,d.y+(profileView?.45:.22)*x*x));
+   vec3 base=mix(cel.rgb,skin,cover);
+   float width=mix(1.,voice.x*(front?.93:1.04),activity);
+   float u=(d.x-(front?0.:.058*voice.w))/width;
+   float q=clamp(u,-1.,1.);
+   float arch=max(0.,1.-q*q);
+   vec2 vowel=trace(-u);
+   if(front)vowel=.5*(vowel+trace(u));
+   float depth=max(0.,vowel.y-vowel.x)*activity*(front?.91:.95);
+   // Tee's lifted chin leaves a shallow arch between the two painted corners.
+   float rest=tee?-.18*arch:front?.015+.018*q*q-.018*arch*sin(4.*q)*sin(4.*q):
+      profileView?.095-.061*q:.225*arch-.026*q;
+   float lipY=rest*(1.-.65*voice.w);
+   float upperY=lipY-activity*((front?.145:.24)*depth+.044*arch);
+   if(front)upperY=mix(upperY,lipY-.105*activity*arch,.53);
+   float lowerY=upperY+depth;
+   float dy=d.y-upperY;
+   float edge=max(max(-dy,d.y-lowerY),(abs(u)-1.)*width);
+   float feather=clamp(length(fwidth(d))*.57,.043,.136);
+   float inkWidth=(front?.042:.043)*mix(.58,1.,sqrt(arch));
+   float v=clamp(dy/max(.001,depth),0.,1.);
+   vec3 ink=skin*(tee?vec3(.33,.13,.15):front?vec3(.55,.104,.18):vec3(.34,.10,.15));
+   vec3 cavity=skin*mix(vec3(.14,.025,.054),vec3(.47,.11,.17),v);
+   float tongueX=myuse?u:u+.13;
+   float tongue=smoothstep(.48,.71,v-.29*tongueX*tongueX);
+   cavity=mix(cavity,skin*vec3(.86,.36,.45),tongue);
+   float band=min(.114,depth*.32)*voice.z*max(0.,1.-1.38*(u-(front?0.:.14))*(u-(front?0.:.14)));
+   float teeth=(1.-smoothstep(band-feather,band+feather,dy))*smoothstep(.01,.072,band);
+   cavity=mix(cavity,mix(skin,vec3(1.,.92,.86),.75),teeth);
+   float tint=(myuse?.32:tee?.28:front?.65:profileView?.49:.24)*arch;
+   float upper=(dy+.079)*8.,lower=(d.y-lowerY-.122)*6.;
+   base=mix(base,skin*vec3(1.02,.41,.52),tint*(.78*exp(-upper*upper)+exp(-lower*lower)));
+   vec2 shine=vec2((q-(myuse?0.:front?-.09:.31))*6.5,(d.y-lowerY-.155)*20.);
+   base+=(myuse?.28:tee?.40:1.)*vec3(.32,.22,.18)*exp(-dot(shine,shine));
+   float line=1.-smoothstep(inkWidth-feather,inkWidth+feather,edge);
+   float inside=(1.-smoothstep(-feather,feather,edge+inkWidth*.67))*smoothstep(.015,.115,depth);
+   vec3 result=mix(base,mix(ink,cavity,inside),line);
+   cel.rgb=mix(cel.rgb,result,smoothstep(0.,.26,activity));
+ }
+`

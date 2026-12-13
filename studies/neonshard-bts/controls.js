@@ -67,7 +67,11 @@ export function navigate(camera, walls, people) {
   function pass(x,z){
     return Math.abs(x)<3.73 && Math.abs(z)<13.45 &&
       !walls.some(([a,b,w,d])=>Math.abs(a-x)<w/2+.29 && Math.abs(b-z)<d/2+.29) &&
-      !people.some(p=>Math.hypot(p.position.x-x,p.position.z-z)<.88)
+      !people.some(({position:q})=>{
+        const distance=Math.hypot(q.x-x,q.z-z)
+        // Inside a moving character's radius, only allow steps outwards.
+        return distance<.88 && distance<=Math.hypot(q.x-camera.position.x,q.z-camera.position.z)
+      })
   }
   const held=(k,a)=>Number(keys.has('Key'+k)||keys.has(a))
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches

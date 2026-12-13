@@ -1,4 +1,5 @@
 import {shows} from './solos.js'
+import {sceneCut} from './sceneCut.js'
 import {soloCamera,soloStage} from './soloStage.js'
 import soloTrack from './slip.mp3?url'
 import soloEnvelope from './slip.bin?url'
@@ -82,15 +83,30 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     rigs[key]={group,wash,beams,bars}
   }
   const animateSolo=soloStage(rigs,soft,people)
-  let special=null,hit=0
+  let special=null
   const field=nullField(rigs.M.group)
   let solo=false,active=false,levels,idx=-1,keys='',start=0,lastT=-1,panels=[],ready=false
   let lyrics=express,stops=expressStops,ed=false,beat=.4379
   const cache=new Map()
-  function message(s){status.textContent=s}
+  const stageToggle=$('#stageToggle')
+  function playback(label,paused=false){
+    $('#liveUI').classList.toggle('paused',paused)
+    play.textContent=paused?'Play':'Pause'
+    stageToggle.setAttribute('aria-label',play.textContent+' performance')
+    stageToggle.firstElementChild.textContent=song.error?'Retry':label
+    status.textContent=label
+  }
   function resume(){
-    message('Tuning in…')
-    song.play().catch(err=>{if(active&&err.name!=='AbortError'){play.textContent='Play';message('Playback unavailable · tap Play to retry')}})
+    playback('Tuning in…')
+    song.play().catch(err=>{if(active&&err.name!=='AbortError'){playback('Tap Play to retry',true)}})
+  }
+  function prepareTrack(id){
+    const src=shows[id]?.audio??(id==='M'?soloTrack:id===true?masterB:track)
+    if(song.getAttribute('src')!==src||song.error){
+      song.preload='auto'
+      song.src=src
+    }
+    ready=song.readyState>=1
   }
   function startTrack(second){
     if(active)return
@@ -106,9 +122,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     $('#liveUI').classList.toggle('ed',ed)
     $('#ticket strong').textContent=special?special.number:solo?'03':ed?'ED 01':'8:17'
     $('#trackTitle').textContent=special?special.title:solo?'　すり抜ける · Slip Through':ed?'　明日を忘れても':'　EXPRESS TO SUMMER'
-    ready=false
-    song.src=special?special.audio:solo?soloTrack:ed?masterB:track
-    play.textContent='Pause'
+    prepareTrack(second)
     // 50 Hz pairs of bass and vocal-band energy measured from the master.
     const selected=lyrics
     const url=special?special.env:solo?soloEnvelope:ed?envelopeB:envelope
@@ -130,7 +144,9 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     resume()
   }
   function stop(){
-    if(!active)return
+    if(active)sceneCut(endShow)
+  }
+  function endShow(){
     active=rig.visible=false
     song.pause()
     for(const {group} of Object.values(rigs))group.visible=false
@@ -140,13 +156,14 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     exit()
   }
   song.onended=stop
-  song.onplaying=()=>{message('');play.textContent='Pause'}
-  song.onpause=()=>{play.textContent='Play';message('Paused')}
-  song.onwaiting=()=>message('Buffering…')
-  song.onerror=()=>{message('Audio unavailable · tap Play to retry');play.textContent='Play'}
+  song.onplaying=()=>{if(active&&!song.paused)playback('Playing')}
+  song.onpause=()=>{if(active&&song.paused&&!song.ended&&!song.error)playback('Paused',true)}
+  song.onwaiting=()=>{if(active&&!song.paused)playback('Buffering…')}
+  song.onerror=()=>{if(active)playback('Audio unavailable · tap Play to retry',true)}
   song.onloadedmetadata=()=>{seek.max=song.duration;ready=true}
   $('#liveExit').onclick=stop
-  play.onclick=()=>{if(song.paused){if(song.error)song.load();resume()}else song.pause()}
+  stageToggle.onclick=()=>play.click()
+  play.onclick=()=>{if(song.paused||song.error){if(song.error)song.load();resume()}else song.pause()}
   seek.oninput=()=>{if(ready)song.currentTime=+seek.value}
   $('#skip').onclick=()=>{if(ready)song.currentTime=stops.find(t=>t>song.currentTime+.4)??0}
   document.addEventListener('visibilitychange',()=>{if(active&&document.hidden)song.pause()})
@@ -191,7 +208,6 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     const j=Math.floor(t*50)*2
     const pulse=gentle?0:levels?Math.max(levels[j]||0,(levels[j-6]||0)*.7)/255:Math.exp(-6*((t+.03)%beat)/beat)
     const sway=gentle?0:Math.sin((t-(solo?40.06:ed?88:2.16))*Math.PI/beat)
-    hit=pulse
     const intensity=special?(special.hot(t)?1:.45):solo?(chorus(t)?1:.5):ed?(t>165&&t<178?.04:shot.length===2?.66:.32):1
     for(const [light,v] of lights)light.intensity=v*(.84+.85*pulse*intensity)
     for(const k of Object.keys(leads)){
@@ -242,7 +258,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         cam.position.set(phase*1.7,3.58,2.4)
         cam.lookAt(0,6.36,-4)
       }else if(special){
-        soloCamera(cam,key,people[leads[key]].position,doubles[key],t,gentle,hit)
+        soloCamera(cam,key,people[leads[key]].position,doubles[key],t,gentle)
       }else{
         const id=leads[key],p=people[id].position
         const angle=headings[id]+hero[id]*Math.PI/4+.21*phase
@@ -271,5 +287,5 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     renderer.setViewport(0,0,W,H)
     return true
   }
-  return {startTrack,update,render,active:()=>active,paused:()=>active&&song.paused}
+  return {prepareTrack,startTrack,update,render,active:()=>active,paused:()=>active&&song.paused}
 }

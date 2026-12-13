@@ -1,3 +1,4 @@
+import {lightOrbit,lacquer} from './stageFX.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 const {sin,cos,PI}=Math
@@ -42,12 +43,12 @@ function cetacean(){
   return fish
 }
 
-export function district({scene,people,camera,windows,soft}){
+export function district({scene,people,player,windows,soft}){
   // Separate car walls, ends and running gear. The viaduct continues into
   // lined portals in the 4 m break in the buildings centred on z = -4.
   const train=new T.Group()
   const steel=new T.MeshLambertMaterial({color:0x3a3c52})
-  const enamel=new T.MeshBasicMaterial({color:0x141529})
+  const enamel=lacquer(0x202036,.3,.5)
   const stripe=new T.MeshBasicMaterial({color:0x75dfe8})
   const side=new T.MeshBasicMaterial({map:windows})
   const unit=new T.BoxGeometry()
@@ -105,7 +106,7 @@ export function district({scene,people,camera,windows,soft}){
   scene.add(points);points.frustumCulled=false
   const orbit=new T.Group()
   for(const r of [.67,.78]){
-    const ring=new T.Mesh(new T.TorusGeometry(r,.005,5,64),new T.MeshBasicMaterial({color:0xdc92ff,transparent:true,opacity:.75,depthWrite:false}))
+    const ring=lightOrbit(r,r*19,0xe576ff,0x428bff)
     ring.rotation.x=r*2;orbit.add(ring)
   }
   scene.add(orbit)
@@ -123,7 +124,8 @@ export function district({scene,people,camera,windows,soft}){
     whale.rotation.z=-.16*cos(t*1.14);whale.userData.clock.value=t
     orbit.position.copy(people[4].position);orbit.position.y+=.23
     orbit.rotation.set(.24*sin(t),t*.5,.14)
-    const cid=people[7],player=camera.position
+    for(const ring of orbit.children)ring.material.uniforms.cue.value.set(t,0)
+    const cid=people[7]
     const next=skate+dt*.69,z=6.32+.94*sin(next)
     if(!reduced&&Math.hypot(player.x-cid.position.x,player.z-z)>.98){
       skate=next;cid.position.z=z;cid.userData.shadow.position.z=z

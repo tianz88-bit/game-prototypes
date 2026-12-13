@@ -1,3 +1,4 @@
+import {sceneCut} from './sceneCut.js'
 import {arcade} from './arcade.js'
 import {machine,facing} from './cabinet.js'
 import {browse,deck} from './jukebox.js'
@@ -149,7 +150,7 @@ export function midnight(camera,people,ambience,stage){
     sound.pause(false)
     if(fromMenu)show()
     else mode('')
-  })
+  },live.prepareTrack)
   function music(){
     if(!live.active()&&body.dataset.mode!=='live')fromMenu=menu.open
     menu.close();mode('music');sound.pause(true);picker()
@@ -183,11 +184,15 @@ export function midnight(camera,people,ambience,stage){
     }
   }
   function leave(){
+    sceneCut(endOpening)
+  }
+  function endOpening(){
     sound.pause(false);sound.score(false)
     camera.position.copy(saved);mode('')
   }
   function next(){
-    if(++index===order.length)return leave()
+    if(index===order.length-1)return leave()
+    index++
     elapsed=0;shown=-1;caption.hidden=true;sound.stop()
   }
   $('#pause').onclick=()=>{
@@ -197,7 +202,7 @@ export function midnight(camera,people,ambience,stage){
   $('#sound').onclick=()=>{sound.enable(!sound.on);if(sound.on&&!caption.hidden)sound.speak(shown,$('#ja').textContent)}
   $('#news').onclick=show
   $('#exit').onclick=leave;$('#next').onclick=next
-  $('#walk').onclick=()=>enter(false);$('#intro').onclick=()=>enter(true)
+  $('#walk').onclick=()=>enter(false);$('#intro').onclick=()=>sceneCut(()=>enter(true))
   menu.oncancel=e=>{e.preventDefault();first=false;enter(false)}
   addEventListener('keydown',e=>{
     if(!body.dataset.mode&&!e.repeat){
@@ -228,7 +233,7 @@ export function midnight(camera,people,ambience,stage){
         const u=1-(1-approach)**3
         camera.position.lerpVectors(before,approachEnd,u)
         camera.lookAt(machine);camera.quaternion.slerp(rotation,1-u)
-        if(approach===1)openClash()
+        if(approach===1)sceneCut(openClash)
       }
       return true
     }

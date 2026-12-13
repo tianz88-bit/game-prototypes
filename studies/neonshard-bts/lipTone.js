@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {cast,eyes,faceMaterial} from './cast.js'
+import {tintedLip} from './tintedLip.js'
 import {cidLip} from './cidLip.js'
 import {contours} from './contours.js'
 
@@ -62,8 +63,9 @@ export function makeHybrid(tex,pose,anchor,custom=null){
    }
    voice.set(half,Math.min(1,active),teeth,round*active)
  }
- const cid=custom?.cidPose
- material.customProgramCacheKey=()=>cid!==undefined?'cid-hybrid-'+cid:inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
+ // Only Myuse's seated pose is straight-on. Keep her inset blink path intact.
+ const cid=custom?.cidPose,style=!custom&&pose===0?5:custom?.lipStyle
+ material.customProgramCacheKey=()=>style!==undefined?'tinted-'+style:cid!==undefined?'cid-hybrid-'+cid:inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
  material.onBeforeCompile=s=>{
    if(inset)applyEyes(s)
    for(let [k,value] of Object.entries({lip,profile,voice,seam,facing,crop,mic}))s.uniforms[k]={value}
@@ -101,7 +103,7 @@ export function makeHybrid(tex,pose,anchor,custom=null){
     vec2 d=(p-lip.xy)*axis/lip.w;
     float aa=clamp(1.08*length(fwidth(d)),.064,.18);
     float activity=voice.y;
-    ${cid!==undefined?'const int cidPose='+cid+';'+cidLip:`
+    ${style!==undefined?'const int lipStyle='+style+';'+tintedLip:cid!==undefined?'const int cidPose='+cid+';'+cidLip:`
     bool smile=mic.x!=0.;
     if((activity>.0005||smile) && abs(d.x)<1.45 && d.y>-.68 && d.y<1.85){
       // Open the painted seam. Sample the original lip pigments, corners

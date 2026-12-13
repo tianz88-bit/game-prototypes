@@ -244,9 +244,20 @@ for(let i=0;i<drops.length;i+=6){
 rainGeometry.setAttribute('position',new T.BufferAttribute(drops,3))
 const rain=new T.LineSegments(rainGeometry,new T.LineBasicMaterial({color:0xabccff,transparent:true,opacity:.24,depthWrite:false}))
 scene.add(rain)
-const ambience=district({scene,people,camera,windows:textures[20],soft})
-const attract=cabinet(scene,walls)
-const spin=buildJukebox(scene,walls,paint)
+// Mirroring falling streaks makes them appear to rise from the pavement.
+const renderReflection=floor.onBeforeRender
+floor.onBeforeRender=function(...args){
+  const visible=rain.visible
+  rain.visible=false
+  try{return renderReflection.apply(this,args)}
+  finally{rain.visible=visible}
+}
+// The arcade and opening borrow the camera. Keep the walker's return
+// position occupied until control actually returns to the player.
+const player=camera.position.clone()
+const ambience=district({scene,people,player,windows:textures[20],soft})
+const attract=cabinet(scene,walls,soft)
+const spin=buildJukebox(scene,walls,paint,soft)
 shadow(deck.x,deck.z,1.72,1.32)
 shadow(2.69,6.08,1.55,1.65)
 const mode=midnight(camera,people,ambience,{scene,people,renderer,soft,ambience})
@@ -262,7 +273,10 @@ size();addEventListener('resize',size)
 let last=performance.now(),time=0
 renderer.setAnimationLoop(now=>{
   const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now
-  if(!mode(dt,time))mode.walk(step(dt),dt)
+  if(!mode(dt,time)){
+    mode.walk(step(dt),dt)
+    player.copy(camera.position)
+  }
   if(mode.playing())return
   const delta=mode.frozen()?0:dt;time+=delta
   for(const p of people)p.userData.tick(time,camera)

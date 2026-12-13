@@ -1,4 +1,5 @@
 import {warm,foil,stopFoil} from './arcadeFoil.js'
+import {sceneCut} from './sceneCut.js'
 import {cue,unlock,toggleSound,soundLabel} from './clashAudio.js'
 import '@fontsource/tomorrow/latin-800-italic.css'
 import '@fontsource/tomorrow/latin-800.css'
@@ -275,7 +276,7 @@ export function arcade(leave){
  }
  function exit(){
    if(state)return overlay('<h2>Leave match?</h2><p>Forfeiting ends your current streak.</p><button data-do="resume">Keep playing</button> <button data-do="quit">Forfeit</button>')
-   token++;stopFoil();ui.hidden=true;ui.replaceChildren();leave()
+   sceneCut(()=>{token++;stopFoil();ui.hidden=true;ui.replaceChildren();leave()})
  }
  ui.onclick=e=>{
    const b=e.target.closest('button')
