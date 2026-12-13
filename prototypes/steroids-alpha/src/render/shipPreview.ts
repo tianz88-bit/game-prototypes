@@ -20,6 +20,11 @@ export interface PreviewOptions {
 }
 
 /** Real rig parts, fitted to a menu slot; no ground effects or gameplay objects. */
+/** The idle spin's rig angle at this time, so a launch can turn on from where the ship is. */
+export function previewSpinAngle(time: number): number {
+  return (time / 1000 * SPIN_DEG_PER_SEC) % 360;
+}
+
 export function shipPreview(scene: Phaser.Scene, chassis: number, palette: number, x: number, y: number, w: number, h: number, opts: PreviewOptions = {}): Phaser.GameObjects.Container {
   const p = profileFor(chassis), cal = p.calibration;
   const box = scene.add.container(x,y);
@@ -55,7 +60,9 @@ export function shipPreview(scene: Phaser.Scene, chassis: number, palette: numbe
   if(opts.spin){
     const turn=(time:number)=>{
       if(!box.active)return;
-      const angle=(time/1000*SPIN_DEG_PER_SEC)%360;
+      // A launch (menu) takes the heading over: data 'angle' in rig degrees, else the idle spin.
+      const forced=box.getData('angle') as number|undefined;
+      const angle=forced??(time/1000*SPIN_DEG_PER_SEC)%360;
       for(const {m,img} of parts){const at=pose(m,angle,cal,time,1,0,0,p.modules);img.setPosition(at.x-cx,at.y-cy).setRotation(at.rotation);}
     };
     turn(scene.time.now);

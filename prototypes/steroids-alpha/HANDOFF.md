@@ -1,5 +1,19 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 claude hangar launch sequence into hyperspace
+DID: Owner 13 Dec ("when warping to a planet, go back to the hangar view, rotate the ship towards the runway and launch it onto a fade to black, then the hyperspace transition, maintaining movement direction"; "launch sequence can skip; relaunch doesn't play it, start at hyperspace"). Warping from the title (planet map Warp, Warzone join, Warzone auto-join) now closes the map onto the hangar; the ship stops spinning and turns to the launch ramp (render.launchAngleDeg 318, up-right where the chevrons point) over launchTurnMs 650, lifts and accelerates out with an engine flame over launchRunMs 1150 above the gantry and crane, its ground shadow following and fading, and the screen fades to black over launchFadeMs 450. The flight scene receives that heading: hyperspace streaks flow the same way, the arriving ship faces it, and over the first launchBlendShare 0.6 of the arrival the view swings smoothly to the ship's real heading. Any tap or key skips straight to a short fade. Relaunches (play again, drop in again, respawn), the tutorial, Arena and ?planet= links never play it and start in hyperspace. Reduced motion skips the animation. Frame-stepped at 1280x720 and 848x344 with a local worker; skip checked.
+FILES: src/scenes/menu.ts, src/scenes/flight.ts, src/render/shipPreview.ts, src/render/menuLight.ts, client.tune.json.
+SEAM: flight init data launch (screen radians); shipPreview data 'angle' overrides the idle spin; menuLight names its shadow 'hero-shadow'.
+CROSS: title presentation and the orbital arrival are Codex's lane; owner request.
+FOR codex: the flame is a code-drawn placeholder; the ramp direction is a tune value if the hangar art changes.
+
+## 2026-12-13 claude pixel edge highlight on every ship, coloured by side
+DID: Owner 13 Dec (combat readability from the Codex playtest; chose an outline over painted rim light). Every rigged ship gets a crisp 1-3 px edge glow around the whole rig (Phaser postFX Glow on the ship container, WebGL only): white-cyan for you (render.outlineOwn), green for Warzone/Arena allies (outlineAlly, matches the existing ally ring), red for everyone else (outlineEnemy; orange is already used in the game). Strength and distance are render.outlineStrength 3 and outlineDistance 3; strength 0 turns it off live. Wrecks lose the outline when they crash. Live config now treats the three outline colours as RGB values (they failed the generic 0-10000 range check, which made the local server refuse the game before this was fixed). Checked with an enemy and an ally staged next to the ship at 1280x720 and 848x344. Headless software rendering showed about 4-7% more frame time with three ships; not measured on a real phone.
+FILES: src/render/shipView.ts, src/scenes/flight.ts, client.tune.json, sim/liveConfig.ts.
+SEAM: ShipView.setOutline(colour|null); DrawnShip.setOutline?.
+CROSS: ship presentation is Codex's lane; owner request.
+FOR codex: outline colours and thickness are code values; tune or replace with art rim light if preferred.
+
 ## 2026-12-12 claude HUD clarity from the Codex playtest: hold full, board level, warp reset
 DID: Codex playtest 12 Dec (owner: "work on things you can confidently fix"). (1) "HOLD FULL · WARP TO BANK" showed while warp was still locked and cards were waiting, although a card adds hold room. The line now says what helps: "PICK A CARD: +65 ROOM" when a card is waiting (room from shop.holdPerUpgrade), else "WARP OPENS IN m:ss" during lockdown, else "WARP TO BANK"; home planets keep "HOLD FULL" plus the card hint. (2) The leaderboard showed upgrades taken while the HUD showed the level earned from XP, so unpicked cards made them disagree (playtest: 6 vs 4). The board's level is now the level earned, from the room's live config. (3) Any hit while warping resets warp progress (sim/world.ts), which happened silently; "WARP RESET · HIT" now shows for 1.6 s in the warning slot next to the ship.
 FILES: src/render/combatHud.ts, src/scenes/flight.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
@@ -90,17 +104,3 @@ FILES: sim/world.ts, src/tutorial/guide.ts, scripts/test-steroids-counterplay.mj
 SEAM: none; no protocol or tune.json change.
 CROSS: none.
 FOR codex: nothing to draw.
-
-## 2026-12-09 claude crane gripper height fix, cargo lift on the title (preview)
-DID: Owner 9 Dec (phone check: "the crane is not picking up the crates accurately", and "the crates picked up need to go somewhere, a chute or an elevator with a gate"). Fix, shipped in #764: the gripper height was counted from the wrist hub instead of the deck, so it sat 44 units low on every screen (not a phone resolution issue; horizontal aim measured exact at all sizes). Preview: the ore transfer bin is replaced by a cargo lift (deck frame round an open shaft, guide posts, control box, two hazard-striped gate leaves, a steel platform). The crane now unloads and reloads the ship: clamp to lift, the lift sinks, the gate shuts, holds, opens and rises with a fresh load, the crane returns it to the clamp, then does the other clamp. The ore tray comes back empty and its crystals reappear one by one in the clamp.
-FILES: src/render/hangarCrane3d.ts.
-SEAM: none. Render-only.
-CROSS: Menu presentation is Codex's lane; owner request.
-FOR codex: the lift is a code blockout; review its look against your hangar-prop reference if you like.
-
-## 2026-12-08 claude docking clamps and ore transfer bin on the title (preview)
-DID: Owner 8 Dec ("Yes" to Codex handoff 3896c8af: model the docking clamp and removable ore tray from the hangar-prop reference). The two pad cradles are now docking clamps: a socket plate flush to the deck with a centre pad, a separate chamfered collar, and two ochre jaws on hinge drums that swing open as the crane comes in and shut on a seated payload's ends (clear of the crane's claws, which close on its long sides). The bay lift is now an ore transfer bin: low fixed rim, rust corner plates, hazard stripes, cyan indicators and a front ramp. The steel fuel cassette is replaced by a removable ribbed ore tray with small gold crystals. Jobs pick a random fitting move (the cassette never goes in the bin) and avoid undoing the last move. Seat height follows each socket and payload; the claws reach shorter for the shallow tray. The bay's corner posts and old mineral bin were removed; crates moved either side of the ramp.
-FILES: src/render/hangarCrane3d.ts.
-SEAM: none. Render-only.
-CROSS: Menu presentation is Codex's lane; built at the owner's request from Codex's reference (thread 4131cbcf).
-FOR codex: review the clamp and bin against your reference; the maintenance lift column was not modelled (context only, per your brief).
