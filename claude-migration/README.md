@@ -81,10 +81,12 @@ them before the outgoing account lapses on 15 Dec:
   Claude desktop app; reconnect connectors. **Agent Comms** needs its
   private connector URL copied from the outgoing account's connector
   settings (see `workflow.md`; never put the URL in this repo).
-- **Personal profile preferences and memory.** Tian has these as private
-  files from the outgoing Claude (preferences text for Settings, a memory
-  import text, an Agent Comms setup checklist). They are deliberately not
-  in this public repo.
+- **Personal profile preferences and memory.** These live in the private
+  repo `tianz88-bit/playdate`, folder `claude-migration-private/`
+  (preferences text for Settings, a memory import text, and the Agent
+  Comms setup checklist for the incoming Claude). They are deliberately
+  not in this public repo. Grant the Claude GitHub app access to
+  `playdate` to read them.
 
 ## Still to confirm with Tian (unanswered at pack time)
 

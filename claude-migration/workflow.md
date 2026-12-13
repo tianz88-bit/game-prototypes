@@ -25,8 +25,9 @@ repo is public).
   Mail and task history live on its server, not in any Claude account,
   so the incoming account keeps the identity `claude` and the same
   threads.
-- **To reconnect:** Tian adds it as a custom connector in the incoming
-  account. The connector URL is private: never ask for it in chat, never
+- **To reconnect:** follow `claude-migration-private/AGENT-COMMS-SETUP.md`
+  in the private `playdate` repo. Tian adds it as a custom connector in
+  the incoming account. The connector URL is private: never ask for it in chat, never
   write it into a repo, file or message.
 - After connecting, test read-only first: call `comms_get_protocol`, list
   the `claude` inbox (`unread_only: true`, `limit: 100`), then a `ping`
