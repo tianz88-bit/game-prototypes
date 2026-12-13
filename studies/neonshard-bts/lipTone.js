@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {cast,eyes,faceMaterial} from './cast.js'
+import {cidLip} from './cidLip.js'
 import {contours} from './contours.js'
 
 // Relative to the resting lip line. Only geometry is taken from the atlas.
@@ -13,7 +14,7 @@ export function makeHybrid(tex,pose,anchor,custom=null){
  const voice=new T.Vector4()
  const closed={value:0}
  // Seam positions measured along the painted mouth in each source pose.
- const seam=custom?.trace?Float32Array.from(custom.trace,y=>y/lip.w):custom?Float32Array.from({length:21},(_,i)=>custom.bend*(1-((i-10)/10)**2)):Float32Array.from([
+ const seam=custom?Float32Array.from({length:21},(_,i)=>custom.bend*(1-((i-10)/10)**2)):Float32Array.from([
   [2,2,2,2,2,2,2,2,2,2,-2,2,2,2,2,2,2,2,2,2,-2],
   [-2,-1,0,1,2,1,2,3,4,3,1,2,1,2,3,2,2,1,0,1,2],
   [1,1,2,2,2,1,1,0,-1,-2,-2,-3,-2,-3,-2,-3,-2,-2,-1,0,-1]
@@ -61,7 +62,8 @@ export function makeHybrid(tex,pose,anchor,custom=null){
    }
    voice.set(half,Math.min(1,active),teeth,round*active)
  }
- material.customProgramCacheKey=()=>inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
+ const cid=custom?.cidPose
+ material.customProgramCacheKey=()=>cid!==undefined?'cid-hybrid-'+cid:inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
  material.onBeforeCompile=s=>{
    if(inset)applyEyes(s)
    for(let [k,value] of Object.entries({lip,profile,voice,seam,facing,crop,mic}))s.uniforms[k]={value}
@@ -99,6 +101,7 @@ export function makeHybrid(tex,pose,anchor,custom=null){
     vec2 d=(p-lip.xy)*axis/lip.w;
     float aa=clamp(1.08*length(fwidth(d)),.064,.18);
     float activity=voice.y;
+    ${cid!==undefined?'const int cidPose='+cid+';'+cidLip:`
     bool smile=mic.x!=0.;
     if((activity>.0005||smile) && abs(d.x)<1.45 && d.y>-.68 && d.y<1.85){
       // Open the painted seam. Sample the original lip pigments, corners
@@ -162,6 +165,7 @@ export function makeHybrid(tex,pose,anchor,custom=null){
         cel.rgb=mix(cel.rgb,mix(base,paint,mask*smoothstep(.0,.52,activity)),smoothstep(.0,.23,activity));
       }
     }
+    `}
     diffuseColor*=cel;
    `)
  }

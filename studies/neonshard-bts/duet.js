@@ -22,11 +22,10 @@ export function stageLip(map,mark){
  if(!a){const i=Number(mark[1]||0);return makeHybrid(map,i,mouths[i])}
  return makeHybrid(map,a[4]<0?2:1,a,{
    facing:a[4],bend:a[5],crop:bounds?.slice(0,2),
-   // Cid's tilted grin curls up more at the far corner.
-   trace:mark==='D1'?[1,3,6,6,7,7,7,7,7,6,7,6,6,6,5,6,4,4,2,0,-2]:null,
+   cidPose:mark[0]==='D'?Number(mark[1]||0):undefined,
    blink:{P:1,C:2,S:3,R:5,K:6,D:7}[mark],
-   // Three full-body poses have a painted open smile.
-   smile:{G:[350,229],I:[939,242],D:[-99,-99]}[mark]
+   // Two full-body poses have a painted open smile.
+   smile:{G:[350,229],I:[939,242]}[mark]
  })
 }
 
