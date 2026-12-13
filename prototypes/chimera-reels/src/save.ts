@@ -30,6 +30,10 @@ interface SaveBlob {
   run: SavedRun | null;
   /** Auto-attack setting (on unless the player turned it off). */
   auto?: boolean;
+  /** The first-fight Auto hint has been dismissed. */
+  hintDone?: boolean;
+  /** Reduced motion (no shake, flashing or camera punch). Unset: follow the OS setting. */
+  reducedMotion?: boolean;
 }
 
 function read(): SaveBlob {
@@ -38,7 +42,9 @@ function read(): SaveBlob {
     if (!raw) return { best: 0, run: null };
     const b = JSON.parse(raw) as SaveBlob;
     const auto = typeof b.auto === 'boolean' ? b.auto : undefined;
-    return { best: Number(b.best) || 0, run: b.run && b.run.monster && SAFE.includes(b.run.screen) ? b.run : null, auto };
+    const hintDone = b.hintDone === true ? true : undefined;
+    const reducedMotion = typeof b.reducedMotion === 'boolean' ? b.reducedMotion : undefined;
+    return { best: Number(b.best) || 0, run: b.run && b.run.monster && SAFE.includes(b.run.screen) ? b.run : null, auto, hintDone, reducedMotion };
   } catch {
     return { best: 0, run: null };
   }
@@ -46,6 +52,9 @@ function read(): SaveBlob {
 
 function write(b: SaveBlob) {
   if (b.auto === undefined) b.auto = autoSetting;
+  const prev = settings();
+  if (b.hintDone === undefined) b.hintDone = prev.hintDone;
+  if (b.reducedMotion === undefined) b.reducedMotion = prev.reducedMotion;
   try {
     localStorage.setItem(KEY, JSON.stringify(b));
   } catch {
@@ -54,6 +63,40 @@ function write(b: SaveBlob) {
 }
 
 let autoSetting = read().auto;
+let cachedSettings: { hintDone?: boolean; reducedMotion?: boolean } | null = null;
+function settings() {
+  if (!cachedSettings) {
+    const b = read();
+    cachedSettings = { hintDone: b.hintDone, reducedMotion: b.reducedMotion };
+  }
+  return cachedSettings;
+}
+
+/** Whether the first-fight Auto hint was already dismissed. */
+export function savedHintDone(): boolean {
+  return settings().hintDone === true;
+}
+
+export function saveHintDone() {
+  settings().hintDone = true;
+  write(read());
+}
+
+/** Reduced motion: the saved choice, else the OS preference. */
+export function savedReducedMotion(): boolean {
+  const s = settings().reducedMotion;
+  if (typeof s === 'boolean') return s;
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+export function saveReducedMotion(on: boolean) {
+  settings().reducedMotion = on;
+  write(read());
+}
 
 /** Auto-attack setting (on by default). */
 export function savedAuto(): boolean {

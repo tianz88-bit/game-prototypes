@@ -248,9 +248,13 @@ export class MonsterView {
       g.position.copy(world);
       g.quaternion.copy(q);
       parent.add(g);
+      // Pops off at the joint and arcs away from the body, then bounces and fades.
+      const out = world.clone().sub(this.root.position).setY(0);
+      if (out.lengthSq() < 1e-4) out.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+      out.normalize().multiplyScalar(launch * 0.45);
       this.falling.push({
         group: g,
-        vel: new THREE.Vector3((Math.random() - 0.5) * launch * 0.6, launch, (Math.random() - 0.5) * launch * 0.6),
+        vel: new THREE.Vector3(out.x + (Math.random() - 0.5) * launch * 0.2, launch, out.z + (Math.random() - 0.5) * launch * 0.2),
         spin: new THREE.Vector3(Math.random() * 14, Math.random() * 14, Math.random() * 14),
         age: 0,
       });

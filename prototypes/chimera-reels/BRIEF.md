@@ -43,6 +43,71 @@ original notes. Confirm or change them before build starts.
   instead), a nudge in Live (would be a third verb), new part
   silhouettes and proportions (owner's design and art call).
 
+## Next build (2026-12-13): reliable promises, readable combat
+
+Goal: combat is fun to watch hands-free and rewarding to interrupt with
+one thumb. Prep is the reference for readable consequences; Prep itself
+is unchanged.
+
+- **One calculation for every promise.** `actionPlan` in the sim feeds
+  the Execute and Pocket buttons, the pocket segments, Auto's choice and
+  the deterministic checks (`scripts/check-chimera-reels.mjs`), so the
+  HUD always says what a press does right now. A Super is exactly three
+  stored copies of the line move plus that move on the line; nothing else
+  is ever called a Super. A fired Super gets one caption on its hit
+  number and one log entry.
+- **Super states in plain words** (over the pocket): "Need 1 Claw",
+  "Pocket to charge Claw" (incoming segment in gold), "Claw armed · roll
+  Claw" (solid gold segments and a charge bolt on the stack), "Super Claw
+  on the line!" (Execute turns gold: "SUPER CLAW · 72 DMG", the stack is
+  linked to the button), "Claw lost · 2 needed" (the stack flashes red).
+- **Auto shows what it will do:** a white "AUTO IN 0.8s" tab on the
+  button it will press, bound to the real timer. Charging (the bar under
+  HP fills), spinning (reels move, buttons say "Spinning...") and
+  deciding (the tab drains) look different. A manual Execute or Pocket
+  acts once and is that roll's action; tapping the reels or burning
+  takes the roll over ("YOUR CALL"); Auto resumes on the next roll.
+  Turning Auto off cancels its pending press. A first-fight hint ("Auto
+  plays each roll for you. Tap Execute or Pocket to take over.") shows
+  until the first manual action or the end of the first fight, saved.
+- **Damage at a glance:** Execute shows the action ("Claw+ > Head") and
+  one outcome line, HP first: "43 HP · 8 blocked · Breaks Head" (Breaks
+  only when certain at that moment), "LETHAL" when it ends the fight.
+  When the forecast changes while deciding, a cyan note names why ("Foe
+  shielded", "Tile lost", "Part broken"). Arithmetic stays in the log.
+- **Interrupted sessions:** rewards (gold, streak, level, tile offers,
+  part drop) are settled when the fight ends, before Victory shows, and
+  the result screen is a save point. Reopening on Victory, loot or
+  level-up shows the same choices; nothing pays twice.
+- **Layout (portrait, design rows of 844):** enemy status 0-96 (name,
+  HP, compact pocket strip, one threat line), arena 96-408, player
+  status 408-512 (HP, charge bar, Bank pips, Auto and Yield toggles away
+  from the thumb path), reels 512-668 (middle row framed), pocket
+  668-732 (stacks with segments), controls 732-844. Tap targets are at
+  least 44 px tall. Wide screens do not enlarge the player panel, so the
+  arena keeps the height; the stage glow extends into the side space.
+- **Feedback:** popups sit above the creature inside the arena, number
+  first with one caption ("53 · HEAD BROKEN", "72 · SUPER CLAW");
+  minor tags fade sooner; tile losses show on the pocket, not the arena.
+  Hit pauses only on Supers, big or weak-spot hits and breaks. Weak-spot
+  hits flash gold and snap back further; broken parts arc away from the
+  body and bounce; a Super flies its saved tiles into the attacker and
+  frames it before the impact. The finisher plays for
+  `feel.finisherSec` (tap to skip) and the result panel sits in the
+  player panel, off the arena.
+- **Stage:** soft light pool, contact shadows that follow each creature
+  and shrink when it is airborne, a coloured back rim light.
+- **Reduced motion** (title screen toggle, defaults to the OS setting,
+  saved): no screen shake, full-screen or light flashes, or camera
+  punch-in.
+- **Monster as reward:** the loot screen previews a choice first (tap a
+  card; the creature turns to show the changed part with a one-time gold
+  highlight), then confirms with the wide button. Each card states the
+  change in plain words ("Lose flight · Slower · More HP") and the reel
+  tiles gained and lost. Accepting plays a short hop and spin.
+- Later experiments, tested separately and not built yet: long fights,
+  distinct builds, exceptional threats.
+
 ## Core loop (first prototype)
 
 1. Pick a starter chimera.
@@ -173,8 +238,9 @@ Every monster should support 2 to 3 viable strategies (owner direction):
 - **Auto-attack** (2026-12-13, replaces the proposed "full bank plays
   itself"): a landed roll the player leaves alone plays itself after
   `auto.decideSec` (1.6 s): Execute if the line attacks, otherwise
-  Pocket. A thin bar on the button it will press counts down. Burning
-  restarts the countdown. An AUTO toggle beside Yield turns it off
+  Pocket. A countdown tab on the button it will press counts down.
+  Burning, or tapping the reels, hands that roll to the player (Auto
+  resumes next roll). An AUTO toggle beside Yield turns it off
   (keyboard O); the choice is saved, on by default. Passive play is
   roughly the Rush strategy; choosing Pocket and Burn at the right
   moment is the active edge.
@@ -268,6 +334,11 @@ answers one question.
   target and mutator tiles. The Pocket button shows "store N / lose N".
 
 ### Execute vs Pocket: decision info (2026-11-29)
+
+Superseded in part by "Next build (2026-12-13)": the middle-row badges
+and the "SUPER READY" Pocket pitch are gone (the Pocket wording promised
+a Super that only Executing a matching roll later could deliver); one
+damage summary now lives on Execute, and Super progress on the pocket.
 
 Goal: the call is makeable in under a second, looking at one place:
 the middle row with its damage badge and pocket badge. All of this
@@ -425,9 +496,11 @@ yield the player retries the same floor if gold covers the bet.
   is refused, play continues in the browser window.
 - The run is saved in localStorage (`chimera-reels:save:v1`, one JSON
   blob) whenever the screen changes, at safe points only: prefight,
-  loot and level-up. Quitting mid-fight resumes at that floor's prefight
-  with the gold from before the entry bet. Game over clears the run and
-  keeps the best streak.
+  result, loot and level-up. Rewards are settled before the result
+  shows, so reopening there cannot pay twice or reroll them. Quitting
+  mid-fight resumes at that floor's prefight with the gold from before
+  the entry bet. Game over clears the run and keeps the best streak.
+  The same blob keeps the Auto, reduced-motion and hint settings.
 
 ## Presentation
 
@@ -508,6 +581,10 @@ yield the player retries the same floor if gold covers the bet.
 12. Review pass (2026-12-13): Auto-attack toggle, outcome-first Pocket,
     larger bank, one incoming threat with interruption, spectacle tiers,
     loot transformation preview.
+13. Next build (2026-12-13): one action plan for every promise, Super
+    states, Auto countdown tab and take-over, damage outcome line,
+    reward-safe saves, portrait re-layout, stage lighting, reduced
+    motion, loot preview and confirm.
 
 Feel (spin timing, hit stops, recoil, break effects) is tuned before any
 later step is added.
