@@ -140,16 +140,19 @@ export function finishFight(run: Run) {
   if (won) {
     run.streak++;
     run.bestStreak = Math.max(run.bestStreak, run.streak);
+    // Rewards are settled now, before Victory shows, so the result screen
+    // can be saved and reopened without paying twice or rerolling them.
+    run.level++;
+    run.offers = rollOffers(run);
+    run.drop = rollDrop(run);
   } else run.streak = 0;
   run.screen = 'result';
 }
 
+/** Collect: move on from the result screen. Rewards were settled in `finishFight`. */
 export function continueAfterResult(run: Run) {
   if (run.screen !== 'result' || !run.last) return;
   if (run.last.won) {
-    run.level++;
-    run.offers = rollOffers(run);
-    run.drop = rollDrop(run);
     run.screen = run.drop ? 'loot' : 'levelup';
   } else if (!run.last.yielded) {
     run.screen = 'gameover';

@@ -1,13 +1,15 @@
 // Run persistence (repo rule: one versioned localStorage key holding one
 // JSON blob, saved on every state change). Saved at safe points only: the
-// prefight, loot and level-up screens. Leaving mid-fight resumes at that
+// prefight, result, loot and level-up screens. Rewards are settled before the
+// result screen shows, so reopening there (or on loot or level-up) shows the
+// same choices and cannot pay twice. Leaving mid-fight resumes at that
 // floor's prefight with the gold from before the entry bet.
 import type { MonsterSpec, PartId, TileId } from './sim/content';
 import { newRun, type Run, type Screen } from './sim/run';
 import type { Rng } from './sim/rng';
 
 const KEY = 'chimera-reels:save:v1';
-const SAFE: Screen[] = ['prefight', 'loot', 'levelup'];
+const SAFE: Screen[] = ['prefight', 'result', 'loot', 'levelup'];
 
 interface SavedRun {
   screen: Screen;
@@ -19,6 +21,8 @@ interface SavedRun {
   enemy: MonsterSpec | null;
   offers: TileId[];
   drop: PartId | null;
+  /** Outcome shown on the result screen (saved since the result screen became a safe point). */
+  last?: Run['last'];
 }
 
 interface SaveBlob {
@@ -79,7 +83,7 @@ export function saveRun(run: Run) {
     best,
     run: {
       screen: run.screen, monster: run.monster, gold: run.gold, floor: run.floor, level: run.level,
-      streak: run.streak, enemy: run.enemy, offers: run.offers, drop: run.drop,
+      streak: run.streak, enemy: run.enemy, offers: run.offers, drop: run.drop, last: run.last,
     },
   });
 }
@@ -96,7 +100,9 @@ export function loadRun(rng: Rng): Run {
   if (!b.run) return run;
   Object.assign(run, {
     screen: b.run.screen, monster: b.run.monster, gold: b.run.gold, floor: b.run.floor, level: b.run.level,
-    streak: b.run.streak, enemy: b.run.enemy, offers: b.run.offers ?? [], drop: b.run.drop ?? null,
+    streak: b.run.streak, enemy: b.run.enemy, offers: b.run.offers ?? [], drop: b.run.drop ?? null, last: b.run.last ?? null,
   });
+  // A result save without its outcome (should not happen) falls back to the prefight.
+  if (run.screen === 'result' && !run.last) run.screen = 'prefight';
   return run;
 }
