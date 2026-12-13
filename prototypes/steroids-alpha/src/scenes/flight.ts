@@ -31,7 +31,7 @@ import { PLANETS } from '../../sim/planets';
 import type { PlanetId } from '../../sim/planets';
 import { TUTORIAL } from '../../sim/planets';
 import { CLOSE } from '../../sim/protocol';
-import { isMuted, play, setMuted, spatial } from '../audio/sfx';
+import { engineSound, flightMusic, isMuted, play, setMuted, spatial } from '../audio/sfx';
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
 import { localTransport } from '../tutorial/localServer';
@@ -229,6 +229,8 @@ export class FlightScene extends Phaser.Scene {
   private runStartedAt = 0;
 
   create(): void {
+    flightMusic(true);
+    this.soundPrev = { dash: 0, missiles: -1, mines: -1, cards: 0, arenaPhase: '', arenaLeft: -1 };
     this.enteredAt = performance.now();
     this.stuck = false;
     this.stuckLabels = [];
@@ -265,6 +267,7 @@ export class FlightScene extends Phaser.Scene {
     if(this.launchHeading!==null)this.cameras.main.fadeIn(380,0,0,0);
     this.game.events.on('dpr', this.build, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      flightMusic(false);
       this.game.events.off('dpr', this.build, this);
       this.net.close();
       this.combatSprites?.destroy();
@@ -494,6 +497,10 @@ export class FlightScene extends Phaser.Scene {
       }
     }
 
+    if (previousOrbit !== this.orbit.phase && (this.orbit.phase === 'entry' || this.orbit.phase === 'exit')) play('warp');
+    const flying = own && own.hp > 0 && !dead && !extracted && !this.net.warDown && this.net.status === 'open' && this.orbit.phase === 'flight';
+    const delta = move.aim - heading;
+    engineSound(flying ? move.thrust : null, Number.isFinite(delta) ? Math.atan2(Math.sin(delta), Math.cos(delta)) * 3 : move.turn);
     this.playSounds(fx);
     this.noteCombat(fx);
     for (const f of fx) {
@@ -880,7 +887,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   /**
-   * Placeholder sound (owner, 4 December 2026, src/audio/sfx.ts): one call per frame with this
+   * Flight audio: one call per frame with this
    * frame's effects, plus edges in our own ship's state (dash, launches), level-ups and Arena moments.
    * Other ships' sounds are quieter and panned by where they are on screen. M toggles mute.
    */
@@ -893,13 +900,13 @@ export class FlightScene extends Phaser.Scene {
       if (f.kind === 'shot') { if (f.id === me) play('shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
       else if (f.kind === 'landed') play(f.hull ? 'hitHull' : 'hitShield');
       else if (f.kind === 'hull') { if (f.id === me) play('hurt'); }
-      else if (f.kind === 'shield') { if (f.id === me) play('hurt', { volume: 0.45 }); }
+      else if (f.kind === 'shield') { if (f.id === me) play('shieldDamage', { volume: 0.72 }); }
       else if (f.kind === 'shieldBreak') play('shieldBreak', f.id === me ? {} : at(f.x, f.y));
-      else if (f.kind === 'explosion') { play('explosion', f.id === me ? {} : at(f.x, f.y)); if (f.killer === me && f.id !== me) play('kill'); }
+      else if (f.kind === 'explosion') { if (f.killer === me && f.id !== me) play('kill'); }
       else if (f.kind === 'burst') play('rock', at(f.x, f.y));
       else if (f.kind === 'blast') { if (!f.shot) play('blast', at(f.x, f.y)); }
       else if (f.kind === 'ram') play('ram', at(f.x, f.y));
-      else if (f.kind === 'collected') play('pickup');
+      else if (f.kind === 'collected') play(f.pickup === 'salvage' || f.pickup === 'fuel' ? f.pickup : 'pickup');
     }
     const s = this.net.predicted, prev = this.soundPrev;
     if (s && s.hp > 0) {
@@ -1234,7 +1241,10 @@ export class FlightScene extends Phaser.Scene {
     this.deathSeen.set(f.id,now);
     if(this.deathSeen.size>128)this.deathSeen.delete(this.deathSeen.keys().next().value!);
     const state=f.ship??(f.id===this.net.myId?this.lastOwn:null);
-    if(!state){this.explosions.push(new Explosion(f.x,f.y));return;}
+    if(!state){
+      const at = this.toScreen(f.x, f.y), {w,h} = logicalSize();
+      play('explosion', f.id === this.net.myId ? {} : spatial(at.x, at.y, w, h, at.visible));
+      this.explosions.push(new Explosion(f.x,f.y));return;}
     const palette=unlockById(this.net.roster.get(f.id)?.look?.palette)?.index??0;
     const ship=this.ships.get(f.id)??(shipArtStatus==='ready'?new RigShip(this,f.id===this.net.myId,state.chassis,palette):new PlaceholderShip(this,f.id===this.net.myId,state.chassis,palette));
     this.ships.delete(f.id);
@@ -1272,7 +1282,10 @@ export class FlightScene extends Phaser.Scene {
         for(let i=0;i<2;i++)this.effects.push({x:s.x+(Math.random()-.5)*r*.6,y:s.y+(Math.random()-.5)*r*.6,at:now,r:24,ms:200,colour:0xffdfa3,sparkAngle:Math.atan2(out.y,out.x)+(Math.random()-.5)*1.2});
       };
       // The moment it dies, two or three parts are already coming off: death reads at once.
+      const {w,h} = logicalSize();
+      const sound = id === this.net.myId ? { volume: 1 } : spatial(at.x, at.y, w, h, at.visible);
       if(!c.opened){
+        play('rock', sound);
         c.opened=true;
         const parts=d.ship.crashCandidates?.()??[];
         for(const pick of c.openPicks){if(!parts.length)break;
@@ -1290,6 +1303,7 @@ export class FlightScene extends Phaser.Scene {
         const x=s.x+Math.cos(s.heading)*along-Math.sin(s.heading)*sideways+Math.cos(angle)*spread;
         const y=s.y+Math.sin(s.heading)*along+Math.cos(s.heading)*sideways+Math.sin(angle)*spread;
         if(age-c.blastAt[n]<200){
+          if (n < 3) play('blast', { ...sound, volume: (sound.volume ?? 1) * .28 });
           // Bigger blasts with a white-hot core, so they read on small fighters too.
           const br=Math.max(10,r*(capital?.38:.22))*rt.deathBlastScale;
           this.effects.push({x,y,at:now,r:br,ms:capital?380:300,colour:0xffad65,combat:'missile'});
@@ -1298,6 +1312,7 @@ export class FlightScene extends Phaser.Scene {
         this.shipDeathSmall++;
       }
       if(pose.finished){
+        play('explosion', sound);
         this.explosions.push(new Explosion(s.x,s.y,Math.random,Math.min(3,Math.max(1,Math.sqrt(chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius)*powerGrowth(s.hullMax,TUNE))),capital));
         if(this.net.roster.get(d.killer)?.look?.killfx==='nova')this.effects.push({x:s.x,y:s.y,at:now,r:180,ms:800,colour:0xc68aff});
         // White flash, a shockwave ring with metal shards, and the rest of the rig bursting apart.
@@ -1309,7 +1324,6 @@ export class FlightScene extends Phaser.Scene {
         const own=this.net.predicted,near=!!own&&Math.hypot(wrapDelta(s.x,own.x,W),wrapDelta(s.y,own.y,H))<rt.deathShakeRange;
         if(id!==this.net.myId&&(d.killer===this.net.myId||near)){
           for(const cam of this.cameras.cameras)cam.shake(rt.deathShakeMs,rt.deathShakeIntensity*(d.killer===this.net.myId?1:.5));
-          if(d.killer===this.net.myId)play('blast');
         }
       }
     }
@@ -1799,6 +1813,7 @@ export class FlightScene extends Phaser.Scene {
     const now = this.time.now;
     const picks = p?.picks ?? -1;
     if (this.pendingCardFace && picks > this.pendingCardFace.pick) {
+      if (this.pendingCardFace.evolution) play('evolve');
       this.levelCardArt.confirm(this.pendingCardFace.face, now, this.pendingCardFace.evolution);
       this.pendingCardFace = null;
     }

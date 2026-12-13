@@ -81,8 +81,10 @@ export interface Fighter {
   queued: number[];
   /** Paid re-spins used this round (prices rise with each). */
   paidSpins: number;
-  /** Nudges this round that cost no gold (speed past the slot cap). */
+  /** Nudges this round that cost no gold (one per round, more for speed past the slot cap). */
   freeNudges: number;
+  /** Paid nudges used this round (prices rise with each). */
+  paidNudges: number;
   /** Head start this round, in action gaps (speed past the slot cap, Quick burns). */
   initiative: number;
   /** Power+ burn bonus for this round's first action (0 = none). */
@@ -169,6 +171,12 @@ export interface Combat {
   clashT: number;
   /** Seconds since the last action fired (actions are spaced for readability). */
   sinceFire: number;
+  /** The last action fizzled, so the next one may follow quickly. */
+  quickNext: boolean;
+  /** Actions fired this clash (index into `projection`). */
+  fired: number;
+  /** The clash as projected when Fight was pressed (it plays out exactly so). */
+  projection: ProjectedAction[];
 }
 
 export const other = (s: Side): Side => (s === 'player' ? 'enemy' : 'player');
@@ -232,7 +240,7 @@ export function makeFighter(side: Side, spec: MonsterSpec, scale: FighterScale =
     shield: Math.round(hp * (soul.startShieldPct ?? 0)), shieldMult: Math.max(0.2, shieldMult),
     stats, armour, parts, strips: [[], [], []], reelPos: [0, 0, 0],
     cooldown: tune.timing.baseCooldownSec * (side === 'player' ? 0.35 : 0.55),
-    queued: [], paidSpins: 0, freeNudges: 0, initiative: 0, boost: 0, plan: [], quickShift: 0,
+    queued: [], paidSpins: 0, freeNudges: 0, paidNudges: 0, initiative: 0, boost: 0, plan: [], quickShift: 0,
     quickBank: 0, spinLeft: 0, spinTotal: 0, tease: false, landed: false, pocket, pocketSize, aiWait: 0,
   };
 }
@@ -278,7 +286,7 @@ function buildStrips(c: Combat, f: Fighter) {
 export function createCombat(player: Fighter, enemy: Fighter, rng: Rng): Combat {
   const c: Combat = {
     fighters: { player, enemy }, winner: null, events: [], rng, time: 0, log: [], enemyAi: true,
-    phase: 'prep', round: 0, clashT: 0, sinceFire: 0,
+    phase: 'prep', round: 0, clashT: 0, sinceFire: 0, quickNext: false, fired: 0, projection: [],
   };
   buildStrips(c, player);
   buildStrips(c, enemy);
@@ -628,7 +636,7 @@ export function overflowSlots(f: Fighter): number {
 
 /** Gold price of the next nudge (0 while free nudges remain). */
 export function nudgeCost(f: Fighter): number {
-  return f.freeNudges > 0 ? 0 : tune.prep.nudgeCost;
+  return f.freeNudges > 0 ? 0 : tune.prep.nudgeCost + f.paidNudges * tune.prep.nudgeStep;
 }
 
 /** Gold price of the next re-spin this round. */
@@ -669,6 +677,7 @@ export function nudge(c: Combat, side: Side, reel: ReelIndex, dir: 1 | -1): bool
   const f = c.fighters[side];
   if (c.phase !== 'prep' || f.spinLeft > 0 || c.winner) return false;
   if (f.freeNudges > 0) f.freeNudges--;
+  else f.paidNudges++;
   const n = f.strips[reel].length;
   f.reelPos[reel] = (((f.reelPos[reel] - dir) % n) + n) % n;
   f.queued = f.queued.filter((row) => rowValid(f, row));
@@ -828,12 +837,14 @@ function lockPlan(c: Combat, f: Fighter) {
 export function fight(c: Combat): boolean {
   const p = c.fighters.player;
   if (c.phase !== 'prep' || p.spinLeft > 0 || c.winner) return false;
-  if (c.enemyAi) enemyPrep(c);
+  c.projection = projectClash(c);
   lockPlan(c, p);
   lockPlan(c, c.fighters.enemy);
   c.phase = 'clash';
   c.clashT = 0;
   c.sinceFire = 99;
+  c.quickNext = false;
+  c.fired = 0;
   c.events.push({ type: 'clash', round: c.round });
   return true;
 }
@@ -844,8 +855,9 @@ function startRound(c: Combat) {
   for (const side of ['player', 'enemy'] as const) {
     const f = c.fighters[side];
     f.paidSpins = 0;
+    f.paidNudges = 0;
     const over = overflowSlots(f);
-    f.freeNudges = over * tune.clash.overflowNudges;
+    f.freeNudges = tune.prep.freeNudges + over * tune.clash.overflowNudges;
     f.initiative = over * tune.clash.overflowInitiative;
     f.boost = 0;
     f.plan = [];
@@ -881,10 +893,13 @@ export function previewRow(c: Combat, side: Side, row: number): Preview | null {
 /** Fire one planned action. */
 function fireAction(c: Combat, a: PlannedAction) {
   a.done = true;
+  c.fired++;
+  c.quickNext = false;
   const f = c.fighters[a.side];
   const log = newEntry(c, a.side, 'execute', a.move);
   if (a.part !== undefined && f.parts[a.part]?.broken) {
     log.miss = 'fizzled';
+    c.quickNext = true;
     c.events.push({ type: 'fizzle', side: a.side, move: a.move, part: PARTS[f.parts[a.part].id].name });
     return;
   }
@@ -929,17 +944,119 @@ export function tick(c: Combat, dt: number) {
   c.time += dt;
   c.clashT += dt;
   c.sinceFire += dt;
-  const pending = [c.fighters.player, c.fighters.enemy]
-    .flatMap((f) => f.plan.filter((a) => !a.done).map((a) => ({ a, t: a.at - f.quickShift })))
-    .sort((x, y) => x.t - y.t);
-  const next = pending[0];
-  if (next && next.t <= c.clashT && c.sinceFire >= tune.clash.minSpacing) {
+  const next = nextPending(c);
+  const spacing = tune.clash.minSpacing * (c.quickNext ? tune.clash.fizzleSpacing : 1);
+  if (next && next.t <= c.clashT && c.sinceFire >= spacing) {
     c.sinceFire = 0;
     fireAction(c, next.a);
     checkEnd(c);
   } else if (!next && c.sinceFire >= tune.clash.endPause) {
     startRound(c);
   }
+}
+
+/** The next action to fire: earliest on the timeline (Quick pulls a side's actions forward). */
+function nextPending(c: Combat): { a: PlannedAction; t: number } | undefined {
+  return [c.fighters.player, c.fighters.enemy]
+    .flatMap((f) => f.plan.filter((a) => !a.done).map((a) => ({ a, t: a.at - f.quickShift })))
+    .sort((x, y) => x.t - y.t)[0];
+}
+
+/** Tap to advance: the next action fires now instead of waiting for its slot. */
+export function hurry(c: Combat) {
+  if (c.phase !== 'clash' || c.winner) return;
+  const next = nextPending(c);
+  if (next) c.clashT = Math.max(c.clashT, next.t);
+  c.sinceFire = Math.max(c.sinceFire, tune.clash.minSpacing, next ? 0 : tune.clash.endPause);
+}
+
+// ---------------------------------------------------------------- projection
+// The clash has no luck once both plans are locked, so the game can show
+// exactly what will happen: it plays the clash out on a copy of the fight.
+
+export interface ProjectedAction {
+  side: Side;
+  row: number;
+  move: MoveId;
+  target: TileId;
+  mut: TileId;
+  tier: number;
+  /** Total damage (shield and HP) and the share the shield took. */
+  damage: number;
+  shielded: number;
+  weak: boolean;
+  fizzled: boolean;
+  /** Name of the part this action breaks, if any. */
+  broke: string | null;
+  /** Actions of the other side that fizzle because of this break. */
+  cancels: number;
+  /** This action knocks the other monster out. */
+  ko: boolean;
+  /** Part index that supplied the move (its break makes this fizzle). */
+  part: number | undefined;
+}
+
+function dryCopy(c: Combat): Combat {
+  return {
+    ...c, fighters: { player: structuredClone(c.fighters.player), enemy: structuredClone(c.fighters.enemy) },
+    events: [], log: [], rng: () => 0.5, enemyAi: false, projection: [],
+  };
+}
+
+/** Play out the clash on a copy. In prep the current queues are locked first (`extraRow` adds a player row). */
+export function projectClash(c: Combat, extraRow?: number): ProjectedAction[] {
+  const d = dryCopy(c);
+  if (d.phase === 'prep') {
+    if (extraRow !== undefined) {
+      const q = d.fighters.player.queued;
+      if (q.length >= actionSlots(d.fighters.player)) q.pop();
+      q.push(extraRow);
+    }
+    lockPlan(d, d.fighters.player);
+    lockPlan(d, d.fighters.enemy);
+    d.phase = 'clash';
+  }
+  const out: ProjectedAction[] = [];
+  const brokeParts: number[][] = [];
+  for (let guard = 0; guard < 12 && !d.winner; guard++) {
+    const next = nextPending(d);
+    if (!next) break;
+    const a = next.a;
+    const evFrom = d.events.length;
+    fireAction(d, a);
+    checkEnd(d);
+    const log = d.log[d.log.length - 1];
+    brokeParts.push(d.events.slice(evFrom).flatMap((e) => (e.type === 'break' && e.side !== a.side ? [e.part] : [])));
+    out.push({
+      side: a.side, row: a.row, move: a.move, target: a.target, mut: a.mut, tier: log.tier, damage: log.damage, shielded: log.shielded,
+      weak: log.weak, fizzled: log.miss === 'fizzled', broke: log.broke, cancels: 0, ko: d.winner === a.side, part: a.part,
+    });
+  }
+  // Count the opposing actions each break cancels.
+  out.forEach((p, i) => {
+    const parts = brokeParts[i];
+    if (!parts.length) return;
+    p.cancels = out.slice(i + 1).filter((q) => q.side !== p.side && q.fizzled && q.part !== undefined && parts.includes(q.part)).length;
+  });
+  return out;
+}
+
+let cacheKey = '';
+const cache = new Map<string, ProjectedAction[]>();
+
+/** Memoised projection for the HUD (recomputed when the fight state changes). */
+export function projection(c: Combat, extraRow?: number): ProjectedAction[] {
+  const key = JSON.stringify([c.phase, c.round, c.fired, ...(['player', 'enemy'] as const).map((s) => {
+    const f = c.fighters[s];
+    return [f.queued, f.reelPos, f.paidSpins, f.spinLeft > 0, f.pocket.map((t) => t.id), f.hp, f.shield, f.initiative, f.boost, f.parts.map((p) => p.hp)];
+  })]);
+  if (key !== cacheKey) {
+    cacheKey = key;
+    cache.clear();
+  }
+  const k = String(extraRow ?? 'q');
+  if (!cache.has(k)) cache.set(k, c.phase === 'clash' ? c.projection : projectClash(c, extraRow));
+  return cache.get(k)!;
 }
 
 /** Give up the fight. Counts as a loss, but the monster survives. */
@@ -977,10 +1094,6 @@ function enemyPlanPreview(c: Combat) {
     .map((r) => ({ r, d: previewRow(c, 'enemy', r)?.hit.damage ?? 0, mut: rowTiles(f, r).mut }))
     .sort((a, b) => b.d - a.d);
   f.queued = scored.slice(0, actionSlots(f)).map((s) => s.r);
-}
-
-/** Last-moment enemy burns when the player commits. */
-function enemyPrep(c: Combat) {
-  const f = c.fighters.enemy;
+  // Burns happen while planning, in view, so the projection is honest.
   if (f.shield === 0 && f.hp < f.maxHp * 0.5 && pocketGroups(f).some((g) => g.id === 'shield')) burn(c, 'enemy', 'shield');
 }

@@ -3,7 +3,7 @@
 // baseUrl e.g. http://localhost:5200/game-prototypes/prototypes/chimera-reels-prep/
 // On a 390x844 phone viewport: title, starter select, prefight, then a prep
 // phase with real taps (queue rows, nudge a reel, re-spin), Fight, a clash,
-// then auto-plays rounds (keyboard intents) to the result and battle log.
+// inspects and burns a stash stack, then auto-plays rounds (keyboard intents) to the result and battle log.
 // Fails on any console error.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,6 +51,7 @@ await page.waitForTimeout(1200);
 await shot('prep-title.png');
 await page.mouse.click(195, 640); // tap to start
 await page.waitForTimeout(400);
+await shot('prep-select.png');
 await page.mouse.click(195, 786); // choose starter (Tuskrel)
 await until((s) => s.screen === 'prefight', 'prefight');
 await page.mouse.click(195, 786); // enter fight
@@ -82,6 +83,24 @@ await page.waitForTimeout(150);
 await page.mouse.click(287, 799); // Fight
 await page.waitForTimeout(1800);
 await shot('prep-clash.png');
+await page.mouse.click(318, 799); // clash speed 1x -> 2x
+await page.waitForTimeout(150);
+await shot('prep-clash-speed.png');
+// Round 2: inspect a stash stack (first tap), then burn it (second tap).
+const r2 = await until((s) => (s.phase === 'prep' && !s.spinning) || s.screen !== 'fight' || !!s.winner, 'round 2', 400);
+if (r2.screen === 'fight' && !r2.winner && r2.stash > 0) {
+  await page.waitForTimeout(300);
+  await shot('prep-round2.png');
+  await page.mouse.click(40, 734);
+  await page.waitForTimeout(200);
+  await shot('prep-inspect.png');
+  const pre = await st();
+  await page.mouse.click(40, 734);
+  await page.waitForTimeout(400);
+  const post = await st();
+  console.log('inspect then burn: stash', pre.stash, '->', post.stash);
+  await shot('prep-burned.png');
+}
 // Auto-play: queue every row, fight, repeat.
 for (let i = 0; i < 400; i++) {
   const s = await st();

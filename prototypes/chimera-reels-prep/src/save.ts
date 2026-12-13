@@ -24,6 +24,8 @@ interface SavedRun {
 interface SaveBlob {
   best: number;
   run: SavedRun | null;
+  /** Clash playback speed (1, 2 or 4). */
+  speed?: number;
 }
 
 function read(): SaveBlob {
@@ -31,18 +33,32 @@ function read(): SaveBlob {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { best: 0, run: null };
     const b = JSON.parse(raw) as SaveBlob;
-    return { best: Number(b.best) || 0, run: b.run && b.run.monster && SAFE.includes(b.run.screen) ? b.run : null };
+    const speed = [1, 2, 4].includes(Number(b.speed)) ? Number(b.speed) : undefined;
+    return { best: Number(b.best) || 0, run: b.run && b.run.monster && SAFE.includes(b.run.screen) ? b.run : null, speed };
   } catch {
     return { best: 0, run: null };
   }
 }
 
 function write(b: SaveBlob) {
+  if (b.speed === undefined) b.speed = speedSetting;
   try {
     localStorage.setItem(KEY, JSON.stringify(b));
   } catch {
     // Storage blocked (private mode): play continues without saving.
   }
+}
+
+let speedSetting = read().speed;
+
+/** Saved clash speed (1 by default). */
+export function savedSpeed(): number {
+  return speedSetting ?? 1;
+}
+
+export function saveSpeed(speed: number) {
+  speedSetting = speed;
+  write({ ...read(), speed });
 }
 
 export function hasSavedRun(): boolean {

@@ -245,7 +245,7 @@ rainGeometry.setAttribute('position',new T.BufferAttribute(drops,3))
 const rain=new T.LineSegments(rainGeometry,new T.LineBasicMaterial({color:0xabccff,transparent:true,opacity:.24,depthWrite:false}))
 scene.add(rain)
 const ambience=district({scene,people,camera,windows:textures[20],soft})
-const mode=midnight(camera,people,ambience)
+const mode=midnight(camera,people,ambience,{scene,people,renderer,soft,ambience})
 const step=navigate(camera,walls,people)
 function size(){
   const ratio=innerWidth/innerHeight
@@ -270,7 +270,7 @@ renderer.setAnimationLoop(now=>{
   glows.forEach((g,i)=>g.material.opacity=g.userData.base*(1.18+.13*Math.sin(time*2.1+i*4)))
   floor.material.uniforms.clock.value=time
   rain.visible=mode.raining()
-  renderer.render(scene,camera)
+  if(!mode.renderLive())renderer.render(scene,camera)
   mode.afterRender(canvas)
   document.body.classList.add('ready')
 })

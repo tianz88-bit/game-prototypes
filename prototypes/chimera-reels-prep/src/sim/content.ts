@@ -175,6 +175,14 @@ export const STARTERS: MonsterSpec[] = [
   },
 ];
 
+/** Playstyle card per starter (same order as STARTERS, then the random roll). */
+export const STARTER_STYLES: { tag: string; pitch: [string, string]; color: string }[] = [
+  { tag: 'HOARDER', pitch: ['Hoards stacks', 'for big supers'], color: '#ffd66b' },
+  { tag: 'SPEEDSTER', pitch: ['Acts first,', '2 free nudges'], color: '#9fe3ff' },
+  { tag: 'TANK', pitch: ['Starts shielded,', 'outlasts foes'], color: '#c9b8ff' },
+  { tag: 'WILDCARD', pitch: ['Random parts', 'and soul'], color: '#ffb36b' },
+];
+
 export const PALETTES = [
   { body: '#b8483c', part: '#ffb36b' },
   { body: '#8a4fc2', part: '#9cf2c8' },
