@@ -17,12 +17,14 @@ import { clientTune } from '../clientTune';
 import { TUNE } from '../../sim/tune';
 import { PALETTES } from './palette';
 import { hoverLightTexture } from './hoverLight';
+import { PRISMATIC } from '../../sim/unlocks';
 import { ThrusterVFX,exhaustSpeedBand } from './thrusters';
 import type { NozzleOrigin, ThrusterInput } from './thrusters';
 import { energyFxFor } from './energyFx';
 import { celFxFor } from './celFx';
 import type { BlownPartFlight as BlownPart } from './shipDestruction';
 
+const spectrum = [0xffffff,0x73ffff,0x35ffc0,0xe8ff73,0xffb637,0xff6969,0xff46de,0xb772ff,0x6772ff];
 const SHIP_DEPTH = 20;
 
 /** Where and how to draw a ship this frame, from the planet projection and lighting. */
@@ -462,9 +464,14 @@ export class ShipView {
       for(const side of [-1,1])for(let i=0;i<3;i++){const start=20+i*14,end=start+24-i*4,off=side*(16+i*7);
         g.lineBetween(at.x+(dx*start+sx*off)*s,at.y+(dy*start+sy*off)*s,at.x+(dx*end+sx*off)*s,at.y+(dy*end+sy*off)*s);}
     }
+    const prism = this.exhaust.palette === PRISMATIC;
     for (const p of this.exhaust.particles) {
       const a = 1 - p.age / p.life;
-      g.fillStyle(p.colour, a * a);
+      if (prism && p.colour!==0xffffff && PRISMATIC.includes(p.colour)) {
+        // Travelling colour bands follow the actual particles through turns.
+        const band=Math.floor((1-a)*13+timeMs*.004+p.w*.15)%spectrum.length;
+        g.fillStyle(spectrum[band],a);
+      } else g.fillStyle(p.colour, a * a);
       rect(p.x, p.y, p.w, p.h, p.angle);
     }
     for (const f of this.exhaust.flashes) {

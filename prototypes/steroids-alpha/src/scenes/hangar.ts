@@ -29,7 +29,7 @@ const TABS: { label: string; subs: { label: string; items: string[] }[] }[] = [
   ] },
   { label: 'STYLE', subs: [
     { label: 'PALETTES', items: ['palette.0', 'palette.1', 'palette.2', 'palette.3'] },
-    { label: 'FLAMES', items: ['flame.green', 'flame.violet', 'flame.white', 'flame.red'] },
+    { label: 'FLAMES', items: ['flame.green', 'flame.violet', 'flame.white', 'flame.red', 'flame.prismatic'] },
     { label: 'SHIELDS', items: ['shield.green', 'shield.gold', 'shield.pink'] },
     { label: 'KILL FX', items: ['killfx.nova'] },
     { label: 'BADGES', items: ['badge.crown', 'badge.spark', 'badge.skull'] },
@@ -139,7 +139,8 @@ export class HangarScene extends Phaser.Scene {
     const canBuy=after!==null&&after>=0;
     const heading=canBuy?(price?'CONFIRM PURCHASE':'CLAIM PALETTE'):after===null?'BANK UNAVAILABLE':'MORE CREDITS NEEDED';
     text(this,x,top+18,heading,12,canBuy?'#7cf2dc':'#ffaa79').setOrigin(.5).setLetterSpacing(1);
-    titleType(text(this,x,top+43,u.name.toUpperCase(),19)).setOrigin(.5);
+    const epic=u.id==='flame.prismatic';
+    titleType(text(this,x,top+43,(epic?'EPIC · ':'')+u.name.toUpperCase(),19,epic?'#e3aaff':'#ffffff')).setOrigin(.5);
     const look=loadSave().look??{},artH=Math.max(38,ph-187);
     shopArt(this,u,x,top+61+artH/2,pw-42,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.effects);
     const detail=after===null?'Reconnect to check your balance':after<0?'Earn '+cr(-after)+' more credits by banking minerals':price===0?'Exchange your legacy tint':u.slot==='qol'?'Keep your last 10 runs':u.slot==='ship'&&price===TUNE.unlockPrices.firstShip?'First ship price · Equipped after purchase':'Permanent unlock · Equipped after purchase';
@@ -235,7 +236,13 @@ export class HangarScene extends Phaser.Scene {
           const foot=ch<175?26:35;
           const artH=ch-foot-49;
           if(!this.armed||(u.slot!=='flame'&&u.slot!=='shield'))shopArt(this,u,x,top+10+artH/2,cw-18,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.effects);
-          const title=text(this,x,top+ch-foot-23,u.name,cw<175?13:16,'#e8f0ff').setOrigin(.5);
+          const epic=u.id==='flame.prismatic';
+          if(epic){
+            const spectrum=[0x9e72ff,0x50ccff,0x65ffbb,0xffe376,0xff8857,0xff66ca];
+            const step=(cw-28)/spectrum.length;
+            spectrum.forEach((colour,i)=>g.fillStyle(colour).fillRect(x-cw/2+14+i*step,top+5,step+.2,3));
+          }
+          const title=text(this,x,top+ch-foot-23,epic?'EPIC · Prismatic':u.name,cw<175?13:16,epic?'#e3aaff':'#e8f0ff').setOrigin(.5);
           title.setScale(Math.min(1,(cw-16)/title.width));
           this.action(u,equipped,x,top+ch-foot/2-8,cw-18,foot);
         }
