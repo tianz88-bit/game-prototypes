@@ -44,6 +44,7 @@ export interface ShipPlacement {
    * its shadow's size and sits on it, and its hover glow fades out.
    */
   landed?: number;
+  enginesOff?: boolean;
   /** Orbital arrival/departure: visual height in screen pixels; ground anchors stay fixed. */
   orbitalLift?: number;
   orbitalGroundAlpha?: number;
@@ -302,7 +303,7 @@ export class ShipView {
       d.img.setPosition(d.x + d.b.vx * k, d.y + d.b.vy * k).setRotation(d.rot + d.b.spin * k).setAlpha(life).setVisible(life > 0);
     }
     this.container.setPosition(x, y).setScale(scale);
-    this.updateExhaust(dt / 1000, at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
+    this.updateExhaust(dt / 1000, at.enginesOff||at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
     // Torn-off parts burn as they fly: a fire-to-smoke trail behind each one (owner, 10 December 2026).
     for (const d of this.detached.values()) {
       const life = Math.max(0, 1 - Math.max(0, timeMs - d.b.at) / d.b.lifeMs);
@@ -437,7 +438,7 @@ export class ShipView {
         const px=at.x+n.x*s, py=at.y+n.y*s, width=n.width*s;
         const tail=a+Math.PI/2, reach=width*(hot?3.9:slow?1.02:1.83)*sputter;
         cel.draw(hot ? 'thrust' : slow ? 'slow' : 'cruise', px, py, reach, width*(hot?1.45:slow?.66:.93),
-          tail, frame, at.opacity??1);
+          tail, frame, at.opacity??1, this.exhaust.palette);
         if (hot && Math.abs(lag) > .07 && frame < .82) {
           const drift=tail+lag, distance=reach*(.70+frame*.45);
           cel.draw('cruise', px+Math.cos(drift)*distance, py+Math.sin(drift)*distance,
@@ -446,13 +447,13 @@ export class ShipView {
       }
       if (energy) {
         const flavour = hot ? 0x64caff : slow ? 0xa98eff : 0x51dec0;
-        const colour = hot ? this.exhaust.palette?.[0] ?? flavour : flavour;
+        const colour = hot ? this.exhaust.palette?.[2] ?? flavour : flavour;
         energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(hot?2.7:slow?.85:1.45),
           n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour,
           (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1));
       }
       if (!cel) {
-        g.fillStyle(0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
+        g.fillStyle((hot && this.exhaust.palette)?this.exhaust.palette[2]:0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
         g.fillStyle(0xe8fdff,.85);rect(n.x,n.y,n.width*.24,n.width*.38,a,n.width*.12);
       }
     }

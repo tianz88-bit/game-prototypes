@@ -1,3 +1,4 @@
+import { UNLOCKS } from '../../sim/unlocks';
 import type Phaser from 'phaser';
 
 // Original effect drawings on one shared atlas. Normal blending keeps the silhouettes solid.
@@ -19,8 +20,8 @@ function shape(c: CanvasRenderingContext2D, colour: string, points: number[]): v
   c.fill();
 }
 
-function drawFlame(c: CanvasRenderingContext2D, effect: 'slow' | 'cruise' | 'thrust', frame: number): void {
-  const colours = {
+function drawFlame(c: CanvasRenderingContext2D, effect: 'slow' | 'cruise' | 'thrust', frame: number, palette?:number[]): void {
+  const colours = palette ? palette.slice(1).map(value=>'#'+value.toString(16).padStart(6,'0')) : {
     slow: ['#5442a3', '#af99ef', '#f5eaff'],
     cruise: ['#166d80', '#61dac8', '#eaffdf'],
     thrust: ['#2250aa', '#5fdaff', '#fff4ce'],
@@ -91,7 +92,8 @@ function drawCloud(c: CanvasRenderingContext2D, effect: 'blast' | 'smoke', frame
 function prepare(scene: Phaser.Scene): boolean {
   if (scene.textures.exists(KEY)) return true;
   const columns = 8;
-  const count = Object.values(FRAMES).reduce((a, b) => a + b, 0);
+  const flames=UNLOCKS.filter(u=>u.slot==='flame' && u.palette);
+  const count = Object.values(FRAMES).reduce((a, b) => a + b, 0) + flames.length*FRAMES.thrust;
   const texture = scene.textures.createCanvas(KEY, SIZE * columns, SIZE * Math.ceil(count / columns));
   if (!texture) return false;
   const c = texture.context;
@@ -106,6 +108,17 @@ function prepare(scene: Phaser.Scene): boolean {
       else if (effect === 'shield') drawShield(c, f);
       else if (effect === 'blast' || effect === 'smoke') drawCloud(c, effect, f);
       else drawFlash(c, effect, f);
+      c.restore();
+    }
+  }
+  // Bake colour variants once so Canvas and WebGL share the same bright core.
+  for(const {palette} of flames){
+    for(let f=0;f<FRAMES.thrust;f++,cell++){
+      const x=cell%columns*SIZE,y=Math.floor(cell/columns)*SIZE;
+      texture.add('thrust'+palette![1]+'-'+f,0,x,y,SIZE,SIZE);
+      c.save();
+      c.translate(x,y);
+      drawFlame(c,'thrust',f,palette);
       c.restore();
     }
   }
@@ -135,9 +148,10 @@ export class CelFx {
   }
   end(): void { for (let i = this.used; i < this.sprites.length; i++) this.sprites[i].setVisible(false); }
 
-  draw(effect: Effect, x: number, y: number, w: number, h: number, rotation: number, progress: number, alpha = 1): void {
+  draw(effect: Effect, x: number, y: number, w: number, h: number, rotation: number, progress: number, alpha = 1, palette?:number[]|null): void {
     if (!this.enabled || this.used >= 96 || progress < 0 || progress >= 1 || alpha <= 0) return;
-    const frame = effect + Math.floor(progress * FRAMES[effect]);
+    const prefix=effect==='thrust' && palette ? effect+palette[1]+'-' : effect;
+    const frame = prefix + Math.floor(progress * FRAMES[effect]);
     const image = this.sprites[this.used] ?? this.scene.add.image(0, 0, KEY, frame);
     if (!this.sprites[this.used]) this.target?.add(image);
     this.sprites[this.used++] = image;

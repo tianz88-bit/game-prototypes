@@ -11,8 +11,8 @@ import { ShipView } from './shipView';
 import { TUNE } from '../../sim/tune';
 
 /** Use Flight's ShipView, nozzles, particle simulation, cel atlas and energy pass.
- * All preview ships hold top speed to show the purchased throttle palette. */
-export class HangarFlames {
+ * Flame cards run at top speed. Shield cards take hits with engines off. */
+export class HangarEffects {
   private cel?:CelFx;
   private energy?:EnergyFx;
   private layer?:Phaser.GameObjects.Layer;
@@ -33,7 +33,7 @@ export class HangarFlames {
     this.layer=undefined;
   }
 
-  add(x:number,y:number,w:number,h:number,chassis:number,palette:number,colours:number[]){
+  add(x:number,y:number,w:number,h:number,chassis:number,palette:number,item:Unlock){
     if(!this.layer){
       this.cel??=new CelFx(this.scene);
       this.energy??=new EnergyFx(this.scene);
@@ -43,14 +43,24 @@ export class HangarFlames {
     this.clip!.fillStyle(0xffffff).fillRect(x-w/2,y-h/2,w,h);
     const ship=new ShipView(this.scene,false,chassis,palette);
     const top=shipMotion(chassis,TUNE).maxSpeed;
-    ship.setLook(null,colours,null);
-    const at={x:0,y:0,scale:1,visible:true,brightness:1,shadowAlpha:0,shadowX:0,shadowY:0,orbitalGroundAlpha:0};
-    const draw=(ms:number)=>ship.update(at,-Math.PI/2,ms,top,false,undefined,top);
+    const shield=item.slot==='shield';
+    ship.setLook(null,item.palette??null,shield?item.colour!:null);
+    const at={enginesOff:shield,x:0,y:0,scale:1,visible:true,brightness:1,shadowAlpha:0,shadowX:0,shadowY:0,orbitalGroundAlpha:0};
+    let lastHit=-1;
+    const draw=(ms:number)=>{
+      // Cycle through incoming hit directions. Let Flight handle impact and decay.
+      const hit=Math.floor((ms+190)/390);
+      if(shield && hit!==lastHit){
+        ship.shieldHit(-Math.PI/4+hit*Math.PI/2);
+        lastHit=hit;
+      }
+      ship.update(at,-Math.PI/2,ms,shield?0:top,false,undefined,top);
+    };
     this.cel!.begin(this.layer);
     this.energy!.begin(this.layer);
     draw(0);
-    const size=Math.min(w*.78,h*.52,95);
-    Object.assign(at,ship.fitHangar(this.layer,x,y-h*.19,size));
+    const size=shield?Math.min(w,h,190)*.49:Math.min(w*.78,h*.52,95);
+    Object.assign(at,ship.fitHangar(this.layer,x,shield?y:y-h*.19,size));
     this.draws.push(draw);
   }
 
@@ -70,7 +80,7 @@ export class HangarFlames {
 }
 
 /** Show the cosmetic on a fighter or a sample pilot plate, at shop-card scale. */
-export function shopArt(scene:Phaser.Scene,u:Unlock,x:number,y:number,w:number,h:number,chassis:number,palette:number,name:string,flames:HangarFlames){
+export function shopArt(scene:Phaser.Scene,u:Unlock,x:number,y:number,w:number,h:number,chassis:number,palette:number,name:string,effects:HangarEffects){
   const g=scene.add.graphics(), d=Math.min(w,h,176);
   turntable(g,x-w/2,y-h/2,w,h);
   const colour=u.colour??u.palette?.[2]??0x90e6ff;
@@ -82,21 +92,8 @@ export function shopArt(scene:Phaser.Scene,u:Unlock,x:number,y:number,w:number,h
     scene.events.on('update',tick);
     fx.once('destroy',()=>scene.events.off('update',tick));
   };
-  if(u.slot==='flame'){
-    // The Hangar owns a single frame pass for every visible flame card.
-    flames.add(x,y,w,h,chassis,palette,u.palette!);
-  }else if(u.slot==='shield'){
-    shipPreview(scene,chassis,palette,x,y,d*.55,d*.54);
-    animate(t=>{
-      const r=.386*d;
-      fx.fillStyle(colour,.14).fillCircle(x,y,r);
-      for(let i=0;i<12;i++){
-        const a=i*Math.PI/6;
-        fx.lineStyle(d*.04,colour,.7+.28*Math.sin(t*3+a)).beginPath().arc(x,y,r,a,a+.48).strokePath();
-      }
-      const a=t*1.3;
-      fx.lineStyle(2,0xffffff,.9).beginPath().arc(x,y,r-3,a,a+.65).strokePath();
-    });
+  if(u.slot==='flame'||u.slot==='shield'){
+    effects.add(x,y,w,h,chassis,palette,u);
   }else if(u.slot==='killfx'){
     animate(t=>{
       const q=(t*.66)%1,r=d*(.11+q*.36);
