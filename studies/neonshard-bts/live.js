@@ -212,8 +212,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         b.rotation.z=(i?1:-1)*(.29+.14*sway)
         b.material.opacity=(.44+.52*pulse)*intensity
       })
-      const [open,round]=vocal(n,t,k)
-      doubles[k].pose(on,group.rotation.y,t,n,open,round,special?special.hot(t):solo?chorus(t):shot.length===(ed?2:3),gentle)
+      const [open,round,weights]=vocal(n,t,k)
+      doubles[k].pose(on,group.rotation.y,t,n,open,round,special?special.hot(t):solo?chorus(t):shot.length===(ed?2:3),gentle,weights)
       if(special)animateSolo(k,t,pulse,gentle,doubles[k].mark)
       if(solo)field(t,gentle?(levels?.[j]??0)/255:pulse,gentle,doubles.M.close)
     }

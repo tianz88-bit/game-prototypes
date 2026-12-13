@@ -73,7 +73,7 @@ export function navigate(camera, walls, people) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   let gamepads=()=>navigator.getGamepads?.()??[]
   return dt=>{
-    const p=camera.position
+    const p=camera.position,x0=p.x,z0=p.z
     let pad
     try {
       pad=Array.from(gamepads()).find(g=>g?.mapping==='standard' && g.axes.length>=4)
@@ -94,8 +94,10 @@ export function navigate(camera, walls, people) {
     const dz=(-Math.cos(yaw)*speed-Math.sin(yaw)*lateral)*scale
     if(pass(p.x+dx,p.z))p.x+=dx
     if(pass(p.x,p.z+dz))p.z+=dz
-    stride+=Math.abs(speed)*dt
+    const travel=Math.hypot(p.x-x0,p.z-z0)
+    stride+=travel
     p.y=1.49+(reduced?0:Math.sin(stride*5)*.007*speed)
     camera.rotation.set(pitch,yaw,0,'YXZ')
+    return travel
   }
 }

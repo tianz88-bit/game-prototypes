@@ -5,22 +5,11 @@ import {concert} from './live.js'
 import {Vector3} from 'three'
 import {cast,headings,hero} from './cast.js'
 
-// Locally rendered Japanese speech using Kokoro-82M (Hexgrad, Apache-2.0).
-const clips=import.meta.glob('./voice/*.wav',{eager:true,query:'?url',import:'default'})
-const lines=[
-  ['ねえ、一口食べる？','Hey, want a bite?','#ffacf7'],
-  ['静かに。誰か来る。','Quiet. Someone’s coming.','#ecefff'],
-  ['みんな、揃ったわね。','Everyone’s here.','#ffca75'],
-  ['聞こえる？ クジラの声。','Can you hear the whale?','#73dfff'],
-  ['時が止まった。','Time stopped.','#cd9aff'],
-  ['あら、見つかっちゃった。','Oh, you found me.','#ff89ac'],
-  ['月が綺麗ね。','The moon is beautiful tonight.','#ff8879'],
-  ['さあ、行くよ！','Come on, let’s go!','#47ffe9'],
-  ['こっち見て。笑って！','Look this way. Smile!','#ffbf67']
-]
+import {streetSound} from './streetSound.js'
+import {dialogue} from './dialogue.js'
 const $=s=>document.querySelector(s)
 function soundtrack(){
-  let ctx, enabled=false, current, timer, beat=0, when=0
+  let ctx, enabled=true, street, blocked=false, wet=true, timer, beat=0, when=0
   function note(freq,volume,at,length,type='sine'){
     const osc=ctx.createOscillator(),env=ctx.createGain()
     osc.type=type;osc.frequency.value=freq
@@ -43,26 +32,38 @@ function soundtrack(){
       when+=.31;beat++
     }
   }
-  const stop=()=>{current?.pause();current=null}
-  function enable(on){
-    if(on){
-      if(!window.AudioContext)return
-      ctx??=new AudioContext()
-      ctx.resume()
-    }else{stop();ctx?.suspend()}
-    enabled=on
-    $('#sound').textContent=on?'Sound on':'Sound off'
+  const stop=()=>street?.stop()
+  function sync(){
+    if(!ctx)return
+    if(!enabled||blocked||document.hidden)ctx.suspend()
+    else if(ctx.state!=='running')ctx.resume()
   }
-  return {
-    enable,stop,get on(){return enabled},
-    score(play){clearInterval(timer);if(play&&ctx){when=ctx.currentTime;timer=setInterval(loop,75)}},
-    pause(paused){if(enabled){if(paused){ctx.suspend();current?.pause()}else{ctx.resume();current?.play().catch(()=>{})}}},
-    speak(i){
-      stop()
-      if(!enabled)return
-      current=new Audio(clips['./voice/'+i+'.wav'])
-      current.play().catch(()=>{})
+  function unlock(){
+    if(!enabled||blocked||!window.AudioContext)return
+    if(!ctx){
+      ctx=new AudioContext()
+      street=streetSound(ctx)
+      street.weather(wet)
     }
+    sync()
+  }
+  for(const name of ['pointerdown','keydown','touchend','click']){
+    addEventListener(name,()=>{if(ctx?.state!=='running')unlock()},{capture:true,passive:true})
+  }
+  document.addEventListener('visibilitychange',sync)
+  return {
+    stop,get on(){return enabled},
+    enable(on){
+      enabled=on
+      if(on)unlock()
+      else{stop();sync()}
+      $('#sound').textContent=on?'Sound on':'Sound off'
+    },
+    score(play){clearInterval(timer);if(play&&ctx){when=ctx.currentTime;timer=setInterval(loop,75)}},
+    pause(paused){blocked=paused;if(!paused&&!ctx)unlock();else sync()},
+    weather(on){wet=on;street?.weather(on)},
+    walk(delta,dt){if(enabled&&ctx?.state==='running')street.walk(delta,dt)},
+    speak(i,text){if(enabled&&i>=0)street?.speak(i,text)}
   }
 }
 export function midnight(camera,people,ambience,stage){
@@ -87,7 +88,7 @@ export function midnight(camera,people,ambience,stage){
     window.dispatchEvent(new Event('suspend-walk'))
   }
   $('#camera').onclick=toggle
-  $('#weather').onclick=()=>{rain=!rain;$('#weather').textContent=rain?'Rain on':'Rain off'}
+  $('#weather').onclick=()=>{rain=!rain;sound.weather(rain);$('#weather').textContent=rain?'Rain on':'Rain off'}
   $('#freeze').onclick=()=>{frozen=!frozen;$('#freeze').textContent=frozen?'Resume':'Freeze'}
   $('#lens').onclick=()=>{
     camera.zoom=camera.zoom===1?1.5:camera.zoom===1.5?2:1
@@ -154,16 +155,23 @@ export function midnight(camera,people,ambience,stage){
     menu.close();mode('music');sound.pause(true);picker()
   }
   $('#music').onclick=music
+  const turns=dialogue.map(([, ...options],i)=>{
+    try{return Math.abs(parseInt(localStorage.getItem('ns-line-'+i),10))%options.length||0}catch{return 0}
+  })
   function display(i){
-    const [jp,en,color]=lines[i]
+    const [color,...options]=dialogue[i]
+    const opening=body.dataset.mode==='film'
+    const [jp,en]=options[opening?0:turns[i]]
+    turns[i]=((opening?0:turns[i])+1)%options.length
+    try{localStorage.setItem('ns-line-'+i,turns[i])}catch{}
     $('#caption b').textContent=cast[i][0]
     $('#ja').textContent=jp;$('#en').textContent=en
     caption.style.setProperty('--tone',color);caption.hidden=false
-    sound.speak(i);shown=i;hold=3.6
+    sound.speak(i,jp);shown=i;hold=Math.max(3.2,en.length*.084)
   }
   function show(){mode('menu');menu.showModal()}
   function enter(film){
-    if(first||film)sound.enable(true)
+    sound.enable(sound.on)
     first=false
     try{localStorage.setItem('neonshard-express','seen')}catch{}
     menu.close()
@@ -186,7 +194,7 @@ export function midnight(camera,people,ambience,stage){
     paused=!paused;sound.pause(paused)
     $('#pause').textContent=paused?'Play':'Pause'
   }
-  $('#sound').onclick=()=>{sound.enable(!sound.on);if(sound.on&&!caption.hidden)sound.speak(shown)}
+  $('#sound').onclick=()=>{sound.enable(!sound.on);if(sound.on&&!caption.hidden)sound.speak(shown,$('#ja').textContent)}
   $('#news').onclick=show
   $('#exit').onclick=leave;$('#next').onclick=next
   $('#walk').onclick=()=>enter(false);$('#intro').onclick=()=>enter(true)
@@ -275,6 +283,7 @@ export function midnight(camera,people,ambience,stage){
     }
     return false
   }
+  tick.walk=sound.walk
   tick.playing=()=>body.dataset.mode==='arcade'&&approach===1
   tick.afterRender=save
   tick.renderLive=live.render

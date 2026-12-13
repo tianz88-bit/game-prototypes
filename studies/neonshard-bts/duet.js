@@ -6,13 +6,29 @@ import {slip,period,soloDrive} from './slip.js'
 import {cast} from './cast.js'
 import {shows} from './solos.js'
 // Centre of painted seam, half span, slope, orientation and smile depth.
-const seams={
+export const seams={
+ G:[366,205,16.7,-.36,-1,.12],G1:[550,315,9.6,-.44,-1,-.04],G2:[1151,264,21,-.30,-1,.045],
+ I:[953,223,15,-.30,-1,.10],I1:[375,284,11.8,-.55,-1,-.04],I2:[1203,285,16.8,-.05,1,-.12],
+ S:[310,270,9.4,-.26,1,.025],S1:[374,262,16,-.39,1,-.045],S2:[1172,323,17.8,-.11,1,.065],
+ P:[249,261,8,-.055,1,-.054],P1:[297,247,14,-.19,1,-.068],P2:[1238,218,17,-.32,1,-.13],
+ C:[356,286,10.9,-.35,1,.07],C1:[338,217,13,-.15,1,-.054],C2:[1102,195,15.4,.13,1,-.08],
  R:[362,269,13,-.22,-1,.10],R1:[397,265,13,-.55,-1,.02],R2:[1219,279,23,-.32,-1,.15],
  K:[423,254,6,-.32,-1,0],K1:[535,332,14,-.43,-1,.02],K2:[1190,379,16,-.05,1,-.05],
  D:[363,286,18,-.34,1,.11],D1:[355,399,35,-.46,1,.205],D2:[1170,404,16,-.1,1,-.01]
 }
 const mouths=[[390,391,9,0],[355,350,14,-.32],[1210,293,20,-.27]]
-import {stageFace} from './stageFace.js'
+export function stageLip(map,mark){
+ const a=seams[mark], bounds=poses[mark]
+ if(!a){const i=Number(mark[1]||0);return makeHybrid(map,i,mouths[i])}
+ return makeHybrid(map,a[4]<0?2:1,a,{
+   facing:a[4],bend:a[5],crop:bounds?.slice(0,2),
+   // Cid's tilted grin curls up more at the far corner.
+   trace:mark==='D1'?[1,3,6,6,7,7,7,7,7,6,7,6,6,6,5,6,4,4,2,0,-2]:null,
+   blink:{P:1,C:2,S:3,R:5,K:6,D:7}[mark],
+   // Three full-body poses have a painted open smile.
+   smile:{G:[350,229],I:[939,242],D:[-99,-99]}[mark]
+ })
+}
 
 const ramp=(x,a,b)=>T.MathUtils.smoothstep(x,a,b)
 const beat=.4379
@@ -76,8 +92,7 @@ export function duet(scene,people){
       }
       geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
       geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
-      const index=Number(mark[1]||0)
-      const {material,song,closed:lid}=show?makeHybrid(map,seams[mark][4]<0?2:1,seams[mark],{facing:seams[mark][4],bend:seams[mark][5],crop:alt?[left,right]:[0,0]}):solo?makeHybrid(map,index,mouths[index]):stageFace(map,mark)
+      const {material,song,closed:lid}=stageLip(map,mark)
       const actor=new T.SkinnedMesh(geo,material)
       const bones=[]
       function joint(parent,x,y){
@@ -99,7 +114,7 @@ export function duet(scene,people){
       scene.add(actor)
       variants[mark]={actor,mark,
         center:((focusX-left-w/2)*(alt?.57:1))*scale,y:ground+(h-focusY)*scale,
-        pose(active,angle,t=0,n=0,open=0,round=0,chorus=false,reduced=false){
+        pose(active,angle,t=0,n=0,open=0,round=0,chorus=false,reduced=false,weights){
           actor.visible=active
           anchor.visible=!active
           if(!active)return
@@ -148,7 +163,7 @@ export function duet(scene,people){
           const blink=(t+id*.76)%(gem?2.85:seek?3.24:3.56)
           const closed=(blink>.15&&blink<.266)||(!reduced&&belt&&Math.sin(phase*.5)>.68)
           lid.value=closed?1:0
-          song.set(open,round,show?show.lyrics[n]:solo?slip[n]:null,t)
+          song.set(open,round,show?show.lyrics[n]:solo?slip[n]:null,t,weights)
         }
       }
     }

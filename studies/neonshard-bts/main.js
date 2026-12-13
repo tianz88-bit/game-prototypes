@@ -262,7 +262,7 @@ size();addEventListener('resize',size)
 let last=performance.now(),time=0
 renderer.setAnimationLoop(now=>{
   const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now
-  if(!mode(dt,time))step(dt)
+  if(!mode(dt,time))mode.walk(step(dt),dt)
   if(mode.playing())return
   const delta=mode.frozen()?0:dt;time+=delta
   for(const p of people)p.userData.tick(time,camera)

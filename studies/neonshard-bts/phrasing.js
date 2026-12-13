@@ -70,6 +70,10 @@ export function makeScore(levels,lyrics=express){
     const start=smooth((t-at+.018)/.09)
     const finish=smooth((line.at(-1).t-t)/.115)
     const whisper=!original&&((at>=166&&at<178)||at>=219)
-    return [open*gain*start*finish*(whisper?.52:1),round]
+    const weights=[0,0,0,0,0]
+    const add=(v,w)=>{const index='aiueo'.indexOf(v);if(index>=0)weights[index]+=w*start*finish}
+    add(a.v,1-weight)
+    add(b.v,weight)
+    return [open*gain*start*finish*(whisper?.52:1),round,weights]
   }
 }

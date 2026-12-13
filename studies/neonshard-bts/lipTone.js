@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {cast,eyes,faceMaterial} from './cast.js'
 import {contours} from './contours.js'
 
 // Relative to the resting lip line. Only geometry is taken from the atlas.
@@ -12,12 +13,17 @@ export function makeHybrid(tex,pose,anchor,custom=null){
  const voice=new T.Vector4()
  const closed={value:0}
  // Seam positions measured along the painted mouth in each source pose.
- const seam=custom?Float32Array.from({length:21},(_,i)=>custom.bend*(1-((i-10)/10)**2)):Float32Array.from([
+ const seam=custom?.trace?Float32Array.from(custom.trace,y=>y/lip.w):custom?Float32Array.from({length:21},(_,i)=>custom.bend*(1-((i-10)/10)**2)):Float32Array.from([
   [2,2,2,2,2,2,2,2,2,2,-2,2,2,2,2,2,2,2,2,2,-2],
   [-2,-1,0,1,2,1,2,3,4,3,1,2,1,2,3,2,2,1,0,1,2],
   [1,1,2,2,2,1,1,0,-1,-2,-2,-3,-2,-3,-2,-3,-2,-2,-1,0,-1]
  ][pose],x=>x/32)
- const material=new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,alphaTest:.08})
+ const id=custom?.blink
+ const inset=id!==undefined
+ const mic=new T.Vector2(...(custom?.smile??[0,0]))
+ const material=inset?faceMaterial(tex,cast[id][4],cast[id][5],closed,eyes[id]):new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,alphaTest:.08})
+ material.color.set(0xffffff)
+ const applyEyes=material.onBeforeCompile
  function set(weights,energy){
    const active=weights.reduce((a,b)=>a+b,0)
    profile.fill(0)
@@ -36,6 +42,13 @@ export function makeHybrid(tex,pose,anchor,custom=null){
        profile[2*k+1]+=w*(center+depth*.5)
      }
    }
+   // The atlas has its own head tilt. Level the endpoints before applying
+   // the painted angle, retaining the asymmetric vowel and smile.
+   const slope=(profile[48]-profile[0])*.5
+   for(let k=0;k<25;k++){
+     profile[2*k]-=slope*(k/12-1)
+     profile[2*k+1]-=slope*(k/12-1)
+   }
    // Smooth tiny tracing errors in the individual teeth and corners.
    for(let pass=0;pass<2;pass++){
      let a=profile[0],b=profile[1]
@@ -48,13 +61,15 @@ export function makeHybrid(tex,pose,anchor,custom=null){
    }
    voice.set(half,Math.min(1,active),teeth,round*active)
  }
- material.customProgramCacheKey=()=>custom?'custom-hybrid':'myuse-hybrid'
+ material.customProgramCacheKey=()=>inset?'hybrid-blink':custom?'custom-hybrid':'myuse-hybrid'
  material.onBeforeCompile=s=>{
-   for(let [k,value] of Object.entries({lip,profile,voice,seam,closed,facing,crop}))s.uniforms[k]={value}
+   if(inset)applyEyes(s)
+   for(let [k,value] of Object.entries({lip,profile,voice,seam,facing,crop,mic}))s.uniforms[k]={value}
    s.fragmentShader=`
    uniform vec4 lip,voice;
-   uniform float closed, facing;
-   uniform vec2 crop;
+   ${inset?'':'uniform float closed;'}
+   uniform float facing;
+   uniform vec2 crop,mic;
    uniform vec2 profile[25];
    uniform float seam[21];
    float restingY(float u){
@@ -68,8 +83,8 @@ export function makeHybrid(tex,pose,anchor,custom=null){
      vec2 a=profile[max(0,k-1)], b=profile[k], c=profile[k+1], d=profile[min(24,k+2)];
      return mix(b,c,f)+.5*f*(1.-f)*mix(2.*b-a-c,2.*c-b-d,f);
    }
-   `+s.fragmentShader.replace('#include <map_fragment>',`
-    vec4 cel=texture2D(map,vMapUv);
+   `+s.fragmentShader.replace(inset?'diffuseColor*=cel;':'#include <map_fragment>',`
+    ${inset?'':'vec4 cel=texture2D(map,vMapUv);'}
     vec2 sizePx=vec2(textureSize(map,0));
     vec2 p=vec2(vMapUv.x,1.-vMapUv.y)*sizePx;
     if(crop.y>0.)cel.a*=smoothstep(0.,53.,min(p.x-crop.x,crop.y-p.x))*smoothstep(0.,72.,sizePx.y-p.y);
@@ -84,7 +99,8 @@ export function makeHybrid(tex,pose,anchor,custom=null){
     vec2 d=(p-lip.xy)*axis/lip.w;
     float aa=clamp(1.08*length(fwidth(d)),.064,.18);
     float activity=voice.y;
-    if(activity>.0005 && abs(d.x)<1.45 && d.y>-.68 && d.y<1.47){
+    bool smile=mic.x!=0.;
+    if((activity>.0005||smile) && abs(d.x)<1.45 && d.y>-.68 && d.y<1.85){
       // Open the painted seam. Sample the original lip pigments, corners
       // and lower-lip catchlight in their own local coordinates.
       vec2 origin=vec2(lip.x,sizePx.y-lip.y)/sizePx;
@@ -104,7 +120,7 @@ export function makeHybrid(tex,pose,anchor,custom=null){
       float sx=sign(u)*(min(1.,abs(u))+min(.36,outside*width));
       float sy=rest+min(0.,dy)+max(0.,under);
       sy=mix(sy,d.y,smoothstep(.0,.13,outside*width));
-      float lock=(1.-smoothstep(.93,1.32,abs(d.x)))*
+      float lock=(1.-smoothstep(.89,1.16,abs(d.x)))*
         (1.-smoothstep(.18,.54,outside*width))*
         (1.-smoothstep(.31,.62,abs(sy-rest)));
       vec2 sampleUV=origin+axis*vec2(sx,sy)*unit;
@@ -116,8 +132,18 @@ export function makeHybrid(tex,pose,anchor,custom=null){
       vec3 skin=mix(high,low,smoothstep(-.55,.93,d.y));
       float clear=(1.-smoothstep(1.03,1.32,abs(d.x)))*smoothstep(-.52,-.25,d.y)
         *(1.-smoothstep(.53,.85,d.y))*smoothstep(.0,.42,activity);
-      vec3 base=mix(mix(cel.rgb,skin,clear),pigment,lock);
+      vec3 base=mix(mix(cel.rgb,skin,clear),pigment,lock*(1.-.72*smoothstep(.01,.16,outside*width)));
       vec3 edgeColor=textureLod(map,origin+axis*vec2(clamp(u,-.89,.89),rest)*unit,.4).rgb;
+      if(smile){
+        // Sample beside the mouth, leaving the headset and jaw outside the blend.
+        vec3 topSkin=textureLod(map,origin+axis*vec2(.59*x,-.38)*unit,1.).rgb;
+        vec3 chin=textureLod(map,origin+axis*vec2(.12,1.49)*unit,1.).rgb;
+        skin=mix(topSkin,chin,smoothstep(-.51,1.57,d.y));
+        float cover=(1.-smoothstep(1.01,1.23,abs(d.x)))*smoothstep(-.48,-.24,d.y)
+          *(1.-smoothstep(1.23,1.53,d.y+.55*x*x))*smoothstep(.92,1.18,length((p-mic)/vec2(8.4,5.7)));
+        base=mix(cel.rgb,skin,cover);
+        edgeColor=skin*vec3(.37,.094,.13);
+      }
       vec3 dark=skin*vec3(.18,.055,.065);
       vec3 cavity=mix(dark,skin*vec3(.48,.18,.24),v*v);
       float tongue=smoothstep(.47,.66,v-.26*(vocalX-.2)*(vocalX-.2)+.08*vocalX);
@@ -129,13 +155,18 @@ export function makeHybrid(tex,pose,anchor,custom=null){
       vec3 paint=mix(ink,cavity,1.-smoothstep(-aa,aa,edge+.027));
       // Preserve the exact source pixels at silence and ease the ink
       // into the opening so there is no swap of two different lip colours.
-      cel.rgb=mix(cel.rgb,mix(base,paint,mask*smoothstep(.0,.52,activity)),smoothstep(.0,.23,activity));
+      if(smile){
+        float line=1.-smoothstep(-aa,aa,edge-.032);
+        cel.rgb=mix(base,mix(ink,paint,smoothstep(.0,.52,activity)),line);
+      }else{
+        cel.rgb=mix(cel.rgb,mix(base,paint,mask*smoothstep(.0,.52,activity)),smoothstep(.0,.23,activity));
+      }
     }
     diffuseColor*=cel;
    `)
  }
- return {material, closed, song:{set(open,round,line,t){
-   const weights=sampleCues(line,t)
+ return {material, closed, song:{set(open,round,line,t,scored){
+   const weights=line?sampleCues(line,t):scored??[0,0,0,0,0]
    const strength=weights.reduce((s,w,i)=>s+w*[1,.36,.53,.72,.83][i],0)
    set(weights,Math.min(1,open/Math.max(.001,strength)))
  }}}
