@@ -9,7 +9,7 @@
 // Look: painted cel forms (toon bands, navy ink) in a muted background palette. Projection: top-down with
 // an oblique lean so each part shows its lower edge. Also builds the hangar set around it: gantry, launch
 // track and hatch, loading bay, ore intake and supplies, lit by menuLight's key light. Default title since
-// 8 December 2026 (owner); needs WebGL2, otherwise the title shows without it.
+// 8 December 2026 (owner); non-WebGL2 renderers project this same set into Phaser graphics.
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { threeFor } from './rocks3d';
@@ -33,7 +33,7 @@ const DECK_DEPTH = -2.4;
 /** Part size relative to the pad: broad blocks that still read on a folded phone. */
 const CHUNK = 2.3;
 
-/** True when the crane and hangar set can run: a WebGL2 renderer. */
+/** True when the hangar can use the native Three.js renderer. */
 export function hangarCraneAvailable(scene: Phaser.Scene): boolean {
   const r = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
   return scene.game.renderer.type === Phaser.WEBGL && typeof WebGL2RenderingContext !== 'undefined' && r.gl instanceof WebGL2RenderingContext;
@@ -90,7 +90,9 @@ export class HangarCrane3D {
   private readonly cam = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000);
   private readonly lean = new THREE.Matrix4();
   private readonly flatten = new THREE.Matrix4();
-  private readonly three: THREE.WebGLRenderer;
+  private readonly three?: THREE.WebGLRenderer;
+  private readonly fallback: [THREE.Scene, Phaser.GameObjects.Graphics][] = [];
+  private nextDraw = -Infinity;
   private readonly externs: Phaser.GameObjects.Extern[] = [];
   private readonly owned: { dispose(): void }[] = [];
   private readonly mats = new Map<string, THREE.Material>();
@@ -147,7 +149,7 @@ export class HangarCrane3D {
 
   constructor(private scene: Phaser.Scene, hero: MenuRect, padW: number, padH: number, gutter: number) {
     const renderer = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
-    this.three = threeFor(renderer.gl as WebGL2RenderingContext, scene.game.canvas);
+    if (hangarCraneAvailable(scene)) this.three = threeFor(renderer.gl as WebGL2RenderingContext, scene.game.canvas);
     this.cam.position.z = 2000;
     this.ink = this.own(new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide }));
     this.shade = this.own(new THREE.MeshBasicMaterial({
@@ -182,6 +184,11 @@ export class HangarCrane3D {
     const layers: [THREE.Scene, number][] = [[this.deck, DECK_DEPTH], [this.scene3, DEPTH]];
     this.buildProps(hero, padW, padH, gutter, innerW, innerH);
     layers.push([this.high, -1]);
+    if (!this.three) {
+      for (const [layer, depth] of layers) this.fallback.push([layer, scene.add.graphics().setDepth(depth)]);
+      this.updateFallback(scene.time.now);
+      return;
+    }
     for (const [layer, depth] of layers) {
       const ext = scene.add.extern().setDepth(depth) as Phaser.GameObjects.Extern & { render: (r: Phaser.Renderer.WebGL.WebGLRenderer, c: Phaser.Cameras.Scene2D.Camera) => void };
       ext.render = (r, c) => this.render(r, c, layer);
@@ -190,6 +197,8 @@ export class HangarCrane3D {
   }
 
   destroy(): void {
+    for (const [, g] of this.fallback) if (g.active) g.destroy();
+    this.fallback.length = 0;
     for (const e of this.externs) if (e.active) e.destroy();
     for (const o of this.owned) o.dispose();
     this.owned.length = 0;
@@ -747,22 +756,74 @@ export class HangarCrane3D {
     c.position.set(at.x, -at.y, SOCKET_Z[slot] * this.s);
   }
 
-  private render(renderer: Phaser.Renderer.WebGL.WebGLRenderer, camera: Phaser.Cameras.Scene2D.Camera, layer: THREE.Scene): void {
-    // The deck draws first each frame: pose once there, then both layers share it.
-    if (layer === this.deck) {
-      this.pose((performance.now() - this.start) / 1000);
-      this.scene3.updateMatrixWorld(true);
-      this.high.updateMatrixWorld(true);
-      this.deck.updateMatrixWorld(true);
-      for (let i = 0; i < this.casters.length; i++) this.shadows[i].matrix.multiplyMatrices(this.flatten, this.casters[i].matrixWorld);
-      for (const sh of this.shadows) sh.matrixWorld.copy(sh.matrix);
+  private advance(): void {
+    this.pose((performance.now() - this.start) / 1000);
+    this.scene3.updateMatrixWorld(true);
+    this.high.updateMatrixWorld(true);
+    this.deck.updateMatrixWorld(true);
+    for (let i = 0; i < this.casters.length; i++) this.shadows[i].matrix.multiplyMatrices(this.flatten, this.casters[i].matrixWorld);
+    for (const sh of this.shadows) sh.matrixWorld.copy(sh.matrix);
+  }
+
+  // Replay the same job list, joints, lights and moving cargo on Canvas / WebGL1.
+  // Project the major solids in paint order, with flat shading instead of a GPU depth pass.
+  updateFallback(time: number): void {
+    if (!this.fallback.length || time < this.nextDraw) return;
+    this.nextDraw = this.reduced ? Infinity : time + 50;
+    this.advance();
+    for (const [layer, g] of this.fallback) {
+      g.clear();
+      const parts: THREE.Mesh[] = [];
+      layer.traverseVisible(obj => {
+        if (obj instanceof THREE.Mesh && obj.material !== this.ink) parts.push(obj);
+      });
+      parts.sort((a,b) => a.matrixWorld.elements[14] - b.matrixWorld.elements[14]);
+      for (const part of parts) this.paintPart(g, part);
     }
+  }
+
+  private paintPart(g: Phaser.GameObjects.Graphics, part: THREE.Mesh): void {
+    const geom = part.geometry, mat = part.material as THREE.MeshBasicMaterial;
+    if (!geom.boundingBox) geom.computeBoundingBox();
+    const {min, max} = geom.boundingBox!;
+    const m = part.matrixWorld.elements;
+    const project = (x: number, y: number, z: number) => ({
+      x: m[0]*x + m[4]*y + m[8]*z + m[12],
+      y: -(m[1]*x + m[5]*y + m[9]*z + m[13]) - this.tilt*(m[2]*x + m[6]*y + m[10]*z + m[14]),
+    });
+    const shadow = mat === this.shade;
+    const colour = mat.color?.getHex() ?? 0x8195ab;
+    const dark = (colour & 0xfefefe) >>> 1;
+    const face = (points: {x:number;y:number}[], tint: number) => {
+      g.fillStyle(tint, shadow ? .16 : mat.opacity).fillPoints(points,true);
+      if (!shadow && !mat.transparent) g.lineStyle(1,0x0b1530,.82).strokePoints(points,true);
+    };
+    const ring = (z: number) => [project(min.x,min.y,z), project(max.x,min.y,z),
+      project(max.x,max.y,z),project(min.x,max.y,z)];
+    const top = ring(max.z);
+    if (!shadow) {
+      const bottom = ring(min.z);
+      for (let i=0; i<4; i++) {
+        const j=(i+1)%4;
+        if ((top[j].x-top[i].x)*(bottom[i].y-top[i].y) > (top[j].y-top[i].y)*(bottom[i].x-top[i].x))
+          face([top[i],top[j],bottom[j],bottom[i]],dark);
+      }
+    }
+    if (geom instanceof THREE.CylinderGeometry && geom.parameters.radialSegments === 18) {
+      const p=project(0,0,max.z), r=Math.hypot(m[0],m[1])*max.x;
+      g.fillStyle(colour,shadow ? .16 : 1).fillCircle(p.x,p.y,r);
+      if (!shadow) g.lineStyle(1.3,0x0b1530).strokeCircle(p.x,p.y,r);
+    } else face(top,colour);
+  }
+
+  private render(renderer: Phaser.Renderer.WebGL.WebGLRenderer, camera: Phaser.Cameras.Scene2D.Camera, layer: THREE.Scene): void {
+    if (layer === this.deck) this.advance();
     const wv = camera.worldView;
     this.cam.left = wv.x; this.cam.right = wv.right; this.cam.top = -wv.y; this.cam.bottom = -wv.bottom;
     this.cam.updateProjectionMatrix();
     this.cam.projectionMatrix.multiply(this.lean);
     renderer.pipelines.clear();
-    const t = this.three;
+    const t = this.three!;
     t.resetState();
     t.setViewport(camera.x, renderer.height - camera.y - camera.height, camera.width, camera.height);
     t.clear(false, true, true);

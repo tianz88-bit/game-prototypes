@@ -31,8 +31,20 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   const fall = sc.createRadialGradient(pool.x, pool.y, pool.r * .35, pool.x, pool.y, far);
   fall.addColorStop(0, '#ffffff'); fall.addColorStop(.28, '#c9cde0'); fall.addColorStop(.62, '#5d6690'); fall.addColorStop(1, NAVY);
   sc.fillStyle = fall; sc.fillRect(0, 0, w, h);
+  // Canvas may map MULTIPLY to source-over. Use transparent navy at the pad
+  // so an opaque white light mask can never hide the deck on recovery devices.
+  const canvas = scene.game.renderer.type === Phaser.CANVAS;
+  if (canvas) {
+    sc.clearRect(0,0,w,h);
+    const vignette = sc.createRadialGradient(pool.x,pool.y,pool.r*.35,pool.x,pool.y,far);
+    vignette.addColorStop(0,'rgba(8,16,42,0)');
+    vignette.addColorStop(.55,'rgba(8,16,42,.34)');
+    vignette.addColorStop(1,'rgba(8,16,42,.8)');
+    sc.fillStyle = vignette;
+    sc.fillRect(0,0,w,h);
+  }
   shade.refresh();
-  scene.add.image(0, 0, SHADE_KEY).setOrigin(0).setDepth(crane3d ? -2.38 : -2.44).setBlendMode(Phaser.BlendModes.MULTIPLY);
+  scene.add.image(0, 0, SHADE_KEY).setOrigin(0).setDepth(crane3d ? -2.38 : -2.44).setBlendMode(canvas ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.MULTIPLY);
 
   // 2. Additive pass: a soft amber shaft from the lamp to the pad, and a warm pool on the pad.
   const beam = canvasTexture(scene, BEAM_KEY, w, h), bc = beam.getContext();
@@ -54,10 +66,13 @@ export function menuLight(scene: Phaser.Scene, w: number, h: number, hero: MenuR
   scene.add.image(0, 0, BEAM_KEY).setOrigin(0).setDepth(crane3d ? -2.37 : -2.43).setBlendMode(Phaser.BlendModes.ADD);
 
   // 3. Long ship shadow, thrown away from the lamp (down and to the right), under the ship's own contact shadow.
-  const away = { x: Math.cos(dir), y: Math.sin(dir) }, throwLen = hero.h * .2;
-  const shadow = shipPreview(scene, chassis, palette, hero.x + away.x * throwLen, hero.y + away.y * throwLen, fighterSize, fighterSize, { spin: true });
-  shadow.setDepth(-2.5).setAlpha(.62).setName('hero-shadow');
-  shadow.each((child: Phaser.GameObjects.GameObject) => (child as Phaser.GameObjects.Image).setTintFill(0x050a1a));
+  // Canvas cannot tint a ship silhouette. Avoid drawing a second full-colour ship.
+  if (scene.game.renderer.type === Phaser.WEBGL) {
+    const away = { x: Math.cos(dir), y: Math.sin(dir) }, throwLen = hero.h * .2;
+    const shadow = shipPreview(scene, chassis, palette, hero.x + away.x * throwLen, hero.y + away.y * throwLen, fighterSize, fighterSize, { spin: true });
+    shadow.setDepth(-2.5).setAlpha(.62).setName('hero-shadow');
+    shadow.each((child: Phaser.GameObjects.GameObject) => (child as Phaser.GameObjects.Image).setTintFill(0x050a1a));
+  }
 
   // 4. Dust motes drifting slowly through the shaft (additive, static under reduced motion).
   const dust = scene.add.graphics().setDepth(-.9).setBlendMode(Phaser.BlendModes.ADD);
