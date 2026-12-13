@@ -21,16 +21,16 @@ export function creditMark(g:Phaser.GameObjects.Graphics,x:number,y:number,size:
 }
 
 /** Balance and transient receipt share the same corner across menu and store. */
-export function wallet(scene:Phaser.Scene,right:number,top:number,balance:number|null,large=false,premium=false) {
-  const w=premium?106:large?184:140,h=large?58:40,x=right-w;
+export function wallet(scene:Phaser.Scene,right:number,top:number,balance:number|null,large=false,premium=false,scale=1) {
+  const w=premium?106:large?184*scale:140,h=large?58*scale:40,x=right-w;
   const g=scene.add.graphics();
   metalPanel(g,x,top,w,h,'recess');
   g.fillStyle(premium?0xc16bff:0x44ffdf,.10).fillRect(x+5,top+5,w-10,h-10);
   g.fillStyle(premium?0xe3aaff:0x67eed6).fillRect(x+9,top+h-3,w-18,2);
   if(premium)crystalMark(scene,x+h*.50,top+h*.5,30);
   else creditMark(g,x+h*.54,top+h*.5,h*.74);
-  const label=text(scene,right-12,top+(large?6:3),premium?'CRYSTALS':'CREDITS',large?12:9,premium?'#efbcff':'#92e9db').setOrigin(1,0).setLetterSpacing(1);
-  const amount=text(scene,right-12,top+(large?19:13),'',large?30:21,'#effffb').setOrigin(1,0);
+  const label=text(scene,right-12,top+(large?6:3),premium?'CRYSTALS':'CREDITS',large?Math.round(12*scale):9,premium?'#efbcff':'#92e9db').setOrigin(1,0).setLetterSpacing(1);
+  const amount=text(scene,right-12,top+(large?19*scale:13),'',large?Math.round(30*scale):21,'#effffb').setOrigin(1,0);
   const update=(value:number|null)=>{
     amount.setText(value===null?'—':cr(value));
     amount.setScale(Math.min(1,(w-h-16)/Math.max(1,amount.width)),1);

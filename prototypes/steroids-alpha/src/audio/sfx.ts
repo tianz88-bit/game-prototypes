@@ -11,6 +11,7 @@ type Recipe =
   | 'beep' | 'beepHigh' | 'fight' | 'victory' | 'defeat' | 'draw' | 'tap';
 
 const fallback = {
+  drone: 'shot', ciws: 'shot', spread: 'shot', chain: 'missile', gravity: 'mine', equip: 'tap', purchase: 'tap',
   shieldDamage: 'hurt', fuel: 'pickup', salvage: 'pickup', turn: 'dash', boost: 'dash', warp: 'dash', evolve: 'levelUp',
 } as const;
 export type SoundName = Recipe | keyof typeof fallback;
@@ -24,9 +25,30 @@ interface PlayOptions {
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
-let muted = loadSave().muted === true;
-const voices = new Map<SoundName, number>();
-const lastAt = new Map<SoundName, number>();
+const saved = loadSave();
+let muted = saved.muted === true;
+export type Channel = 'music' | 'sfx';
+const buses: Partial<Record<Channel, GainNode>> = {};
+const clampLevel = (n: number) => Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 100;
+const mix = {
+  music: { level: clampLevel(saved.musicVolume ?? 100), muted: saved.musicMuted === true },
+  sfx: { level: clampLevel(saved.sfxVolume ?? 100), muted: saved.sfxMuted === true },
+};
+export function channelState(id: Channel) { return { ...mix[id] }; }
+function level(id: Channel) { return mix[id].muted ? 0 : mix[id].level / 100; }
+export function changeChannel(id: Channel, action: -1 | 0 | 1) {
+  const channel = mix[id];
+  if (action === 0) channel.muted = !channel.muted;
+  else {
+    channel.level = clampLevel(channel.level + action * 10);
+    channel.muted = false;
+  }
+  writeSave({ musicVolume: mix.music.level, musicMuted: mix.music.muted,
+    sfxVolume: mix.sfx.level, sfxMuted: mix.sfx.muted });
+  if (ctx) buses[id]?.gain.setTargetAtTime(level(id), ctx.currentTime, .015);
+}
+const voices = new Map<string, number>();
+const lastAt = new Map<string, number>();
 
 function context(): AudioContext | null {
   if (ctx) return ctx;
@@ -36,6 +58,11 @@ function context(): AudioContext | null {
     ctx = new Ctor();
     master = ctx.createGain();
     master.gain.value = muted ? 0 : clientTune.audio.master;
+    for (const id of ['music', 'sfx'] as const) {
+      const bus = buses[id] = ctx.createGain();
+      bus.gain.value = level(id);
+      bus.connect(master);
+    }
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -7;
     limiter.knee.value = 5;
@@ -56,7 +83,7 @@ function context(): AudioContext | null {
 export function installAudioUnlock(): void {
   const unlock = () => {
     const c = context();
-    if (c && master && !muted) prepare(c, master);
+    if (c && master && !muted) prepare(c, buses.music!);
     if (c && !document.hidden && c.state !== 'running') void c.resume().catch(() => {});
   };
   document.addEventListener('visibilitychange', () => {
@@ -74,14 +101,14 @@ export function isMuted(): boolean {
 export function setMuted(on: boolean): void {
   muted = on;
   writeSave({ muted: on });
-  if (!on && ctx && master) prepare(ctx, master);
+  if (!on && ctx && master) prepare(ctx, buses.music!);
   if (master && ctx) master.gain.setTargetAtTime(on ? 0 : clientTune.audio.master, ctx.currentTime, 0.02);
 }
 
 export function flightMusic(flying: boolean) {
   stopEngine();
   selectMusic(flying ? 'combat' : 'hangar');
-  if (!muted && ctx && master) prepare(ctx, master);
+  if (!muted && ctx && master) prepare(ctx, buses.music!);
   previousBoost = false;
   previousTurn = 0;
 }
@@ -94,7 +121,7 @@ export function engineSound(thrust: number | null, turn: number) {
     previousTurn = 0;
     return;
   }
-  drive(ctx, master, Math.max(-1, Math.min(1, thrust)));
+  drive(ctx, buses.sfx!, Math.max(-1, Math.min(1, thrust)));
   const boost = thrust > .35, side = Math.abs(turn) > .35 ? Math.sign(turn) : 0;
   if (boost && !previousBoost) play('boost');
   else if (side && side !== previousTurn && ctx.currentTime - lastJet > .28) {
@@ -184,20 +211,26 @@ export function play(name: SoundName, opts: PlayOptions = {}): void {
   const volume = (opts.volume ?? 1) * ((a.sounds as Record<string, number>)[recipe] ?? 1);
   if (volume < 0.03) return;
   const now = ctx.currentTime;
-  if ((voices.get(name) ?? 0) >= a.maxVoices || now - (lastAt.get(name) ?? -1) < a.minGapSeconds) return;
-  lastAt.set(name, now);
+  // Share a pulse across simultaneous mounts, without letting distant ships mask ours.
+  const turret = name === 'ciws' || name === 'drone';
+  const key = turret && (opts.volume ?? 1) < 1 ? name + '-remote' : name;
+  const minGap = Math.max(a.minGapSeconds, name === 'boost' ? .3 : turret ? .045 : 0);
+  if ((voices.get(key) ?? 0) >= a.maxVoices || now - (lastAt.get(key) ?? -1) < minGap) return;
+  lastAt.set(key, now);
   const gain = ctx.createGain();
   gain.gain.value = volume;
   if (opts.pan && ctx.createStereoPanner) {
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, opts.pan));
     gain.connect(p);
-    p.connect(master);
-  } else gain.connect(master);
+    p.connect(buses.sfx!);
+  } else gain.connect(buses.sfx!);
   const jitter = 1 + (Math.random() * 2 - 1) * a.pitchJitter;
-  const length = sample(ctx, gain, name, jitter) || RECIPES[recipe](ctx, gain, now + 0.005, jitter);
-  voices.set(name, (voices.get(name) ?? 0) + 1);
-  setTimeout(() => { voices.set(name, Math.max(0, (voices.get(name) ?? 1) - 1)); try { gain.disconnect(); } catch { /* done */ } }, (length + 0.1) * 1000);
+  const length = sample(ctx, gain, name, jitter) || (name === 'ciws' || name === 'drone'
+    ? hiss(ctx, gain, now + .005, 'bandpass', 1850 * jitter, 610, .09, name === 'ciws' ? .073 : .044)
+    : RECIPES[recipe](ctx, gain, now + 0.005, jitter));
+  voices.set(key, (voices.get(key) ?? 0) + 1);
+  setTimeout(() => { voices.set(key, Math.max(0, (voices.get(key) ?? 1) - 1)); try { gain.disconnect(); } catch { /* done */ } }, (length + 0.1) * 1000);
 }
 
 /** Volume and pan for a sound at a screen position: quieter with distance from the centre, silent off screen. */

@@ -12,4 +12,10 @@ assert.equal(S.unlockPrice(u('ship.interceptor'), t, ['ship.scrappy']), p.ship, 
 assert.equal(S.unlockPrice(u('ship.scrappy'), t), p.ship, 'without the account the normal price applies');
 assert.equal(S.unlockPrice(u('palette.1'), t, []), p.palette, 'other items are unchanged');
 assert.equal(S.unlockPrice(u('ship.sparrow'), t, []), null, 'the free Sparrow is not sold');
-console.log('PASS shop pricing: first ship', p.firstShip, 'then', p.ship, '; other prices unchanged');
+console.log('PASS shop pricing: first ship', p.firstShip, 'then', p.ship, '; permanent catalogue only');
+
+// At the owner's 1,500 CR Lawless example, buying one reward per saving goal.
+const runs=price=>Math.ceil(price/1500);
+assert.deepEqual([p.badge,p.tag,p.palette,p.firstShip,p.flame,p.shield,p.killfx,p.evolution,p.ship].map(runs),
+                 [1,1,2,2,2,2,3,3,4]);
+assert.equal(u('flame.prismatic').crystalPrice,100);

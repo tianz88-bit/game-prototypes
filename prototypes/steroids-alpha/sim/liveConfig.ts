@@ -108,8 +108,8 @@ export function upgradeConfig(input: unknown): unknown {
   // Loot epoch (owner, 10 December 2026): a destroyed ship's cargo is half burned and looted minerals give
   // half XP. Applied once to records from before lootXpFactor existed; later owner edits survive.
   if(value.tune?.ship&&typeof value.tune.ship==='object'&&value.tune.ship.lootXpFactor===undefined){const d=defaultConfig().tune.ship;value.tune.ship.deathSpillFraction=d.deathSpillFraction;value.tune.ship.lootXpFactor=d.lootXpFactor;}
-  // Evolution shop quotes are deployment-owned (Room/client do not apply published unlockPrices).
-  if(value.tune?.unlockPrices)value.tune.unlockPrices.evolution=defaultConfig().tune.unlockPrices.evolution;
+  // Permanent shop quotes are deployment-owned (Room/client do not apply published unlockPrices).
+  if(value.tune?.unlockPrices)value.tune.unlockPrices=defaultConfig().tune.unlockPrices;
   // Upgrade the bot policy epoch once, preserving later owner edits and all shop prices.
   if(value.tune?.bots&&value.tune.bots.behaviourVersion===undefined){const b=defaultConfig().tune.bots;Object.assign(value.tune.bots,{behaviourVersion:b.behaviourVersion,aimErrorDeg:b.aimErrorDeg,perceptionSeconds:b.perceptionSeconds,reactionSeconds:b.reactionSeconds});}
   // Physical cargo doubles the default pool once; keep later owner settings and reward amounts.

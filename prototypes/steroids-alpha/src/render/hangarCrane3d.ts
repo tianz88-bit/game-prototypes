@@ -1,3 +1,4 @@
+import {clientTune} from '../clientTune';
 // Hangar crane and set on the title screen (owner, 8 December 2026). An articulated overhead
 // crane beside the title Sparrow unloads and reloads the docked ship: it lifts a payload (a cargo cassette or
 // the removable ore tray) out of one of the two docking clamps and sets it on the cargo lift beside the pad.
@@ -55,8 +56,7 @@ const LIT = {
 };
 /** Overhead girder height (part units) and the screen line it follows, as fractions of the view. */
 const GIRDER = { chord: '#20252f', brace: '#171b23' };
-/** Hangar set (lit study): gantry height in part units; gate position relative to the pad (pad heights). */
-const HANGAR = { gantryZ: 60, gateAhead: .9, gateTop: .2, hatch: { length: 68, width: 54 }, smallPad: 160 };
+const HANGAR = { gantryZ: 60, hatch: { length: 68, width: 54 }, smallPad: 160 };
 const RED = '#ff5a4a';
 const AMBER = '#ffb347';
 /** Lore colours, kept to small accents: mineral gold, stone, fuel cyan and a muted salvage purple. */
@@ -145,6 +145,8 @@ export class HangarCrane3D {
   private readonly mark = LIT.mark;
   /** ?tilt= overrides the oblique lean so different tilts can be compared. */
   private readonly tilt = LEAN;
+  /** Capture once so a settings refresh cannot turn the ship off the built track. */
+  readonly launchHeading = clientTune.render.launchAngleDeg*Math.PI/180;
   /** Lit study only: overhead parts that pass over the deck but under the menu UI. */
   private readonly high = new THREE.Scene();
 
@@ -584,7 +586,13 @@ export class HangarCrane3D {
     // Launch: twin rails from the top of the lift to a launch hatch in the deck, with chase lights
     // running towards it. The hatch is two sliding plates with chevrons pointing the launch way and a
     // lit seam, so it reads as doors from above; it runs off the top of the screen.
-    const start = new THREE.Vector2(hero.x, hero.y - padH / 2), gate = new THREE.Vector2(hero.x + padH * HANGAR.gateAhead, padH * HANGAR.gateTop);
+    // Both the rail and the ship start on the same axis through the pad centre.
+    const a=this.launchHeading,dir=new THREE.Vector2(Math.cos(a),Math.sin(a));
+    const centre=new THREE.Vector2(hero.x,hero.y);
+    const edgeDistance=Math.min(padW/Math.max(.001,Math.abs(dir.x)),padH/Math.max(.001,Math.abs(dir.y)))/2;
+    const start=centre.clone().addScaledVector(dir,edgeDistance-.06*padH);
+    const distance=Math.max(edgeDistance+padH*.55,(hero.y-padH*.20)/Math.max(.35,-dir.y));
+    const gate=centre.clone().addScaledVector(dir,distance);
     const L = HANGAR.hatch.length, W = HANGAR.hatch.width;
     const run = u(start.distanceTo(gate)) - L / 2 - 5, heading = Math.atan2(-(gate.y - start.y), gate.x - start.x);
     const track = this.at(this.deck, start.x, start.y, 0, heading);

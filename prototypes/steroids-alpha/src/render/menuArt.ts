@@ -78,10 +78,10 @@ export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: Menu
   };
 }
 
-export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {
+export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, formTop: number, footer: number, w: number, h: number, scale=1): void {
   // A single machined console holds the launch controls. The deck remains visible under the ship.
   const inset=w>990?16:9,x=warp.x-warp.w/2-inset, width=warp.w+2*inset;
-  const bottom=Math.min(footer-3,warp.y+warp.h/2+69);
+  const bottom=Math.min(footer-3,warp.y+warp.h/2+69*scale);
   metalPanel(g,x,formTop-4,width,bottom-formTop+4,'recess');
   if(formTop>85&&h>=500){
     for(const side of [-1,1]){
@@ -92,9 +92,9 @@ export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, fo
     }
   }
   // Small utility dock instead of a full-width opaque footer.
-  const dw=Math.min(w-12,w>=1000?432:380);
-  metalPanel(g,(w-dw)/2,footer,dw,54,'recess');
-  for(const side of [-1,1])g.lineStyle(1,0x838b91,.34).lineBetween(w/2+side*dw/6,footer+15,w/2+side*dw/6,footer+39);
+  const dw=Math.min(w-12,w>=1000?432*scale:380);
+  metalPanel(g,(w-dw)/2,footer,dw,44*scale+10,'recess');
+  for(const side of [-1,1])g.lineStyle(1,0x838b91,.34).lineBetween(w/2+side*dw/6,footer+15,w/2+side*dw/6,footer+44*scale-5);
 }
 
 export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{

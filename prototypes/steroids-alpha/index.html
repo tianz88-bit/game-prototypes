@@ -39,6 +39,39 @@
         background: #101419;
         text-align: center;
       }
+      #startup { isolation:isolate; overflow:hidden; background:#070f1b; }
+      #startup::before, #startup::after { content:""; position:absolute; pointer-events:none; z-index:-1; }
+      #startup::before {
+        inset:calc(-15vw - 180px) -15vh;
+        background:url('./src/render/fighterTiles.svg') repeat;
+        transform:rotate(-14deg);
+        animation:formation 14s linear infinite;
+      }
+      @keyframes formation {
+        to { transform:rotate(-14deg) translate(0,-168px); }
+      }
+      #startup::after {
+        inset:0;
+        background:radial-gradient(ellipse at center,#06111ef5 0%,#09172aa8 53%,#030915ed 100%),
+          linear-gradient(110deg,#063d6338,#0007 45%,#04668422);
+      }
+      #startup-logo { position:absolute; bottom:max(12px,env(safe-area-inset-bottom)); right:max(16px,env(safe-area-inset-right)); width:min(32vw,52vh,310px); }
+      #load-panel {
+        width:min(72vw,510px); padding:18px 22px 21px; position:relative;
+        --cut:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);
+        clip-path:var(--cut); background:linear-gradient(120deg,#b8d2e0,#345064 46%,#1c3444 75%,#839fb1);
+      }
+      #load-panel::before { content:"";position:absolute; inset:2px; clip-path:var(--cut); background:linear-gradient(#213445,#0d1723 55%); }
+      #load-panel header { position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;
+        font:700 clamp(12px,2.2vw,16px) DeckText,system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase; }
+      #startup-message::before { content:"";display:inline-block;width:18px;height:.83em;margin-right:10px;transform:skew(-24deg);
+        background:repeating-linear-gradient(90deg,#ff9c56 0 4px,transparent 4px 7px); }
+      #load-value {font:clamp(18px,3.6vw,30px) DeckTitle,monospace;color:#baf6ff;}
+      #load-track { position:relative;margin:12px 4px 0;transform:skew(-16deg);padding:3px;background:#040d18;border:1px solid #506878; }
+      #load-track::after {content:"";position:absolute;inset:3px;background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#071423 calc(5% - 2px) 5%);}
+      #load-fill { height:14px;transform:scaleX(0);transform-origin:left;transition:transform .12s linear;
+        background:linear-gradient(#dbffff,#67efff 22%,#16c5ee 56%,#148dbd);box-shadow:0 0 12px #36dfff80; }
+      @media (prefers-reduced-motion:reduce) { #startup::before {animation:none} #load-fill {transition:none} }
       #startup[hidden] { display: none; }
       #startup-retry {
         min-height: 44px;
@@ -54,7 +87,11 @@
   <body>
     <div id="app"></div>
     <div id="startup">
-      <span id="startup-message" role="status">Loading Steroids-Alpha…</span>
+      <div id="load-panel">
+        <header><span id="startup-message" role="status">Starting systems</span><span id="load-value"></span></header>
+        <div id="load-track" role="progressbar" aria-label="Loading ships"><div id="load-fill"></div></div>
+      </div>
+      <img id="startup-logo" alt="Steroids Alpha" />
       <button id="startup-retry" type="button" hidden>Reload game</button>
     </div>
     <script>
@@ -63,6 +100,11 @@
         const startup = document.getElementById('startup');
         const message = document.getElementById('startup-message');
         const retry = document.getElementById('startup-retry');
+        const logo = document.getElementById('startup-logo');
+        logo.src = 'assets/loose/combat-title-portals.png';
+        const track = document.getElementById('load-track');
+        const fill = document.getElementById('load-fill');
+        const value = document.getElementById('load-value');
         const url = new URL(location.href);
         const canvasMode = url.searchParams.get('renderer') === 'canvas';
         let timer;
@@ -78,6 +120,7 @@
             location.replace(url.href);
           } else {
             message.textContent = 'Couldn’t start Steroids-Alpha.';
+            track.hidden = value.hidden = true;
             retry.hidden = false;
           }
         }
@@ -99,6 +142,7 @@
           finished = true;
           clearTimeout(timer);
           message.textContent = 'Couldn’t start Steroids-Alpha.';
+          track.hidden = value.hidden = true;
           retry.hidden = false;
         }
         window.addEventListener('error', event => {
@@ -108,7 +152,11 @@
         }, true);
         window.addEventListener('steroids:loading', event => {
           if (finished) return;
-          message.textContent = `Loading ships… ${event.detail}%`;
+          const pct = Math.max(0, Math.min(100, event.detail));
+          message.textContent = pct === 100 ? 'Preparing flight' : 'Loading ships';
+          value.textContent = pct + '%';
+          track.setAttribute('aria-valuenow', String(pct));
+          fill.style.transform = 'scaleX(' + pct / 100 + ')';
           waitForFrame();
         });
         window.addEventListener('steroids:ready', () => {

@@ -21,6 +21,27 @@ async function decode(c: AudioContext, url: URL, signal?: AbortSignal) {
   return c.decodeAudioData(await response.arrayBuffer());
 }
 
+// Game bank: 32 kHz mono, low and high bytes of delta-coded PCM in separate planes.
+// Construct at the source rate to keep every loop boundary on its original sample.
+async function loadBank(c: AudioContext) {
+  const response = await fetch(new URL('./machine.sfx', import.meta.url));
+  if (!response.ok) throw new Error('Sound bank unavailable');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const n = (bytes.length - 4) / 2;
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SA01' || !Number.isInteger(n) ||
+      Object.values(cues).some(([at, duration]) => Math.round((at + duration) * 32000) > n)) {
+    throw new Error('Invalid sound bank');
+  }
+  const audio = c.createBuffer(1, n, 32000);
+  const data = audio.getChannelData(0);
+  let sample = 0;
+  for (let i = 0; i < n; i++) {
+    sample = (sample + bytes[4+i] + (bytes[4+n+i] << 8)) & 65535;
+    data[i] = (sample << 16 >> 16) / 32768;
+  }
+  return audio;
+}
+
 function fadeOut(v: Voice, seconds: number) {
   const now = v.source.context.currentTime;
   v.gain.gain.setTargetAtTime(0, now, seconds / 5);
@@ -54,7 +75,7 @@ export function selectMusic(track: Track) {
 export function prepare(c: AudioContext, out: GainNode) {
   if (!bank && !loadingBank && performance.now() >= retryBankAt) {
     loadingBank = true;
-    decode(c, new URL('./machine.wav', import.meta.url)).then(b => { bank = b; })
+    loadBank(c).then(b => { bank = b; })
       .catch(() => { retryBankAt = performance.now() + 30000; })
       .finally(() => { loadingBank = false; });
   }
@@ -98,10 +119,10 @@ export function drive(c: AudioContext, out: GainNode, power: number) {
   }
   if (Math.abs(power - lastPower) < .025) return;
   lastPower = power;
+  // Crossfade the two ion streams at fixed pitch so throttle never revs.
   const boost = Math.max(0, power);
   engine[0].gain.gain.setTargetAtTime((1 - boost) * (power < 0 ? .24 : .47), c.currentTime, .13);
   engine[1].gain.gain.setTargetAtTime(boost * .55, c.currentTime, .12);
-  for (const v of engine) v.source.playbackRate.setTargetAtTime(1 + power * .12, c.currentTime, .16);
 }
 
 export function stopEngine() {
