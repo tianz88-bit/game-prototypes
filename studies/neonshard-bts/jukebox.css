@@ -9,6 +9,7 @@
 #changer .rack *,.rack{touch-action:none}
 #changer .compact{position:absolute;font-size:initial;display:flex;left:50%;top:50%;margin:0;padding:0;width:var(--size);height:var(--size);border:3px solid #ced2eb;border-radius:50%;overflow:hidden;transition:transform .36s cubic-bezier(.2,.75,.2,1),filter .35s;transform:translate(-50%,-50%) translateX(calc(var(--offset)*86%)) rotateY(calc(var(--offset)*-36deg)) scale(.8);filter:brightness(.62);box-shadow:0 0 0 2px #635d73,0 10px 20px #000;background:#161420}
 #changer .compact.current{z-index:1;transform:translate(-50%,-50%);filter:none;box-shadow:0 0 0 2px #383346,0 0 16px color-mix(in srgb,var(--ink) 36%,transparent)}
+#changer .compact[hidden]{display:none}
 .compact i{flex:1;background-size:auto calc(var(--size)*2.05);background-repeat:no-repeat}
 .compact>*{pointer-events:none}
 .compact:before,.compact:after{content:'';position:absolute;inset:0;border-radius:50%}

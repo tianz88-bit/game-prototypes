@@ -3,6 +3,14 @@ import * as T from 'three'
 import art from './duet.webp?url'
 import {makeHybrid} from './lipTone.js'
 import {slip,period,soloDrive} from './slip.js'
+import {cast} from './cast.js'
+import {shows} from './solos.js'
+// Centre of painted seam, half span, slope, orientation and smile depth.
+const seams={
+ R:[362,269,13,-.22,-1,.10],R1:[397,265,13,-.55,-1,.02],R2:[1219,279,23,-.32,-1,.15],
+ K:[423,254,6,-.32,-1,0],K1:[535,332,14,-.43,-1,.02],K2:[1190,379,16,-.05,1,-.05],
+ D:[363,286,18,-.34,1,.11],D1:[355,399,35,-.46,1,.205],D2:[1170,404,16,-.1,1,-.01]
+}
 const mouths=[[390,391,9,0],[355,350,14,-.32],[1210,293,20,-.27]]
 import {stageFace} from './stageFace.js'
 
@@ -19,6 +27,9 @@ export function duet(scene,people){
     extra[k].colorSpace=T.SRGBColorSpace
   }
   for(const [key,id,eyeX,eyeY,neckX,neckY,hips,elbowX,elbowY] of [
+    ['R',5,342,145,354,209,544,480,400],
+    ['K',6,409,143,410,196,410,507,332],
+    ['D',7,348,167,368,242,515,140,378],
     ['M',4,388,263,390,335,602,321,580],
     ['P',1,250,133,281,201,550,419,388],
     ['C',2,341,161,353,224,506,325,380],
@@ -26,8 +37,8 @@ export function duet(scene,people){
     ['I',8,315,183,311,260,488,156,381],
     ['S',3,317,141,329,210,442,455,335]
   ]){
-    const gem=key==='G',seek=key==='S'
-    const ballad=key==='P'||key==='C',solo=key==='M',single=seek||ballad||solo
+    const show=shows[key],gem=key==='G',seek=key==='S'
+    const ballad=key==='P'||key==='C',solo=key==='M',single=seek||ballad||solo||!!show
     const anchor=people[id]
     const variants={}
     for(const mark of [key,key+'1',key+'2']){
@@ -35,7 +46,7 @@ export function duet(scene,people){
       const [left,right,focusX,focusY,nx,ny,hip,ax,ay]=alt??[0,627,eyeX,eyeY,neckX,neckY,hips,elbowX,elbowY]
       const map=alt?extra[key]:single?anchor.children[0].material.map:atlas
       const w=alt?right-left:single?map.image.width:627,h=alt?1024:single?map.image.height-88:1254
-      const scale=alt?.00116:(solo?1.11:1.68)/h
+      const scale=alt?.00116:(show?cast[id][3]:solo?1.11:1.68)/h
       const geo=new T.PlaneGeometry(scale*w,scale*h,48,96)
       geo.translate(0,h*scale/2,0)
       const uv=geo.attributes.uv,indices=[],weights=[]
@@ -46,6 +57,10 @@ export function duet(scene,people){
         else uv.setX(i,(key==='I'?1:0)*.5+x/1254)
         const upper=1-ramp(y,hip-80,hip+270)
         const arm=alt?(
+          mark==='R1'?ramp(x,522,568)*ramp(y,210,290)*(1-ramp(y,515,684)):
+          mark==='K1'?ramp(x,530,592)*ramp(y,268,370)*(1-ramp(y,545,645)):
+          mark==='D1'?(1-ramp(x,152,236))*ramp(y,377,473)*(1-ramp(y,663,818)):
+          mark==='D2'?(1-ramp(x,214,322))*ramp(y,308,378)*(1-ramp(y,545,620)):
           mark==='M2'?(1-ramp(x,272,367))*ramp(y,456,552)*(1-ramp(y,692,761)):
           mark==='C2'?ramp(x+left,1250,1380)*ramp(y,300,480):
           mark==='G2'?ramp(x+left,1210,1325)*(1-ramp(y,275,467)):
@@ -62,7 +77,7 @@ export function duet(scene,people){
       geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
       geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
       const index=Number(mark[1]||0)
-      const {material,song,closed:lid}=solo?makeHybrid(map,index,mouths[index]):stageFace(map,mark)
+      const {material,song,closed:lid}=show?makeHybrid(map,seams[mark][4]<0?2:1,seams[mark],{facing:seams[mark][4],bend:seams[mark][5],crop:alt?[left,right]:[0,0]}):solo?makeHybrid(map,index,mouths[index]):stageFace(map,mark)
       const actor=new T.SkinnedMesh(geo,material)
       const bones=[]
       function joint(parent,x,y){
@@ -89,18 +104,18 @@ export function duet(scene,people){
           anchor.visible=!active
           if(!active)return
           actor.rotation.y=angle
-          const b=solo?(t-40.06)/period:ballad?(t-88)/.8:(t-2.16)/beat
+          const b=show?(t-show.stops[3])/show.beat:solo?(t-40.06)/period:ballad?(t-88)/.8:(t-2.16)/beat
           const phase=b*Math.PI+(ballad?(key==='P'?0:2.65):gem?0:seek?.46:2.88)
-          const drive=(reduced?.46:1)*(solo?soloDrive(t):ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
+          const drive=(reduced?.24:1)*(show?(key==='D'?(chorus?.97:.57):key==='K'?.23:.36):solo?soloDrive(t):ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
           // Answer phrases lean into the other panel. The three beeps cue a hand flick.
-          const reply=!solo&&!ballad&&(n===12||n===13||n===22)?Math.sin(Math.PI*open*.5):0
+          const reply=!show&&!solo&&!ballad&&(n===12||n===13||n===22)?Math.sin(Math.PI*open*.5):0
           const dip=.5+.5*Math.cos(2*Math.PI*b-.56)
           const cue=(n===16||n===20||n===39||n===43)?dip:0
           const groove=Math.sin(phase*(solo?.25:.5))*drive
           const accent=Math.sin(phase*(solo?.25:1)-.55)*drive
           const lift=solo?.010*groove:ballad?.023*groove:drive*(.032-.065*dip+.012*Math.cos(phase))
           const belt=!ballad&&(n===19||n===42||n===46||n===37)
-          const leap=!solo&&!ballad&&(n===21||n===44)?Math.max(0,1-((t-(n===21?62.79:136.3))/.30)**2):0
+          const leap=!show&&!solo&&!ballad&&(n===21||n===44)?Math.max(0,1-((t-(n===21?62.79:136.3))/.30)**2):0
           actor.position.y=ground+(solo&&!reduced?.014*Math.sin(phase*.125):0)+(reduced?0:.105*leap*drive)
           spine.position.copy(rest)
           spine.position.x+=.048*groove
@@ -113,14 +128,27 @@ export function duet(scene,people){
           arm.rotation.z=gem?.25*accent+.11*groove+.16*drive*cue:.066*accent
           arm.position.y=(hip-ay)*scale+(gem?.023:.012)*accent
           cape.rotation.z=.105*drive*Math.sin(phase*(solo?.25:.5)-.81)
-          if(alt){
+          if(alt&&!show){
             arm.position.x=(ax-left-w/2)*scale
             gesture(mark,t,n,drive,phase,spine,neck,arm)
+          }
+          if(show){
+            const start=show.lyrics[n][0],attack=Math.exp(-3*(t-start))*open
+            const lean=Math.sin(phase*(key==='D'?.32:.21))*drive
+            spine.position.y=rest.y+(key==='D'?(1-2*dip)*.025*drive:.032*lean)
+            spine.position.x=rest.x+.046*lean
+            spine.rotation.z=.046*lean
+            spine.rotation.y=.08*lean
+            neck.rotation.z=.085*lean+.034*attack
+            neck.rotation.x=.024*lean-.024*open
+            neck.position.y=(hip-ny)*scale+.008*lean
+            arm.rotation.z=mark==='D1'?.118*accent:mark==='K1'?-.058*lean:mark==='R1'?.039*lean:0
+            arm.position.y=(hip-ay)*scale+(mark==='D2'?.038*attack:.014*lean)
           }
           const blink=(t+id*.76)%(gem?2.85:seek?3.24:3.56)
           const closed=(blink>.15&&blink<.266)||(!reduced&&belt&&Math.sin(phase*.5)>.68)
           lid.value=closed?1:0
-          song.set(open,round,solo?slip[n]:null,t)
+          song.set(open,round,show?show.lyrics[n]:solo?slip[n]:null,t)
         }
       }
     }

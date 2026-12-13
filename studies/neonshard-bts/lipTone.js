@@ -3,15 +3,16 @@ import {contours} from './contours.js'
 
 // Relative to the resting lip line. Only geometry is taken from the atlas.
 const widths=[.81,.805,.46,.765,.61]
-export function makeHybrid(tex,pose,anchor){
+export function makeHybrid(tex,pose,anchor,custom=null){
  const lip=new T.Vector4(anchor[0],anchor[1],anchor[3],anchor[2])
  // M2 faces screen right. Mirror the vocal shape in lip space only.
- const facing=pose===2?-1:1
+ const facing=custom?.facing??(pose===2?-1:1)
+ const crop=new T.Vector2(...(custom?.crop??[0,0]))
  const profile=new Float32Array(50)
  const voice=new T.Vector4()
  const closed={value:0}
  // Seam positions measured along the painted mouth in each source pose.
- const seam=Float32Array.from([
+ const seam=custom?Float32Array.from({length:21},(_,i)=>custom.bend*(1-((i-10)/10)**2)):Float32Array.from([
   [2,2,2,2,2,2,2,2,2,2,-2,2,2,2,2,2,2,2,2,2,-2],
   [-2,-1,0,1,2,1,2,3,4,3,1,2,1,2,3,2,2,1,0,1,2],
   [1,1,2,2,2,1,1,0,-1,-2,-2,-3,-2,-3,-2,-3,-2,-2,-1,0,-1]
@@ -47,11 +48,13 @@ export function makeHybrid(tex,pose,anchor){
    }
    voice.set(half,Math.min(1,active),teeth,round*active)
  }
+ material.customProgramCacheKey=()=>custom?'custom-hybrid':'myuse-hybrid'
  material.onBeforeCompile=s=>{
-   for(let [k,value] of Object.entries({lip,profile,voice,seam,closed,facing}))s.uniforms[k]={value}
+   for(let [k,value] of Object.entries({lip,profile,voice,seam,closed,facing,crop}))s.uniforms[k]={value}
    s.fragmentShader=`
    uniform vec4 lip,voice;
    uniform float closed, facing;
+   uniform vec2 crop;
    uniform vec2 profile[25];
    uniform float seam[21];
    float restingY(float u){
@@ -69,8 +72,9 @@ export function makeHybrid(tex,pose,anchor){
     vec4 cel=texture2D(map,vMapUv);
     vec2 sizePx=vec2(textureSize(map,0));
     vec2 p=vec2(vMapUv.x,1.-vMapUv.y)*sizePx;
+    if(crop.y>0.)cel.a*=smoothstep(0.,53.,min(p.x-crop.x,crop.y-p.x))*smoothstep(0.,72.,sizePx.y-p.y);
     // The resting full-body sheet includes a matching closed-eye inset.
-    if(lip.w<10. && closed>.5){
+    if(${custom?"false":"lip.w<10."} && closed>.5){
       vec2 q=p-vec2(388.,351.);
       float lid=1.-smoothstep(.77,1.,length(vec2(abs(q.x)-32.,q.y)/vec2(29.,19.)));
       cel.rgb=mix(cel.rgb,texture2D(map,vec2(84.+q.x,sizePx.y-44.-q.y)/sizePx).rgb,lid);
