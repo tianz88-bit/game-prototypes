@@ -4,6 +4,10 @@ Folder and code name: `chimera-reels-prep`. A variant of `chimera-reels`
 that tests a different core loop. The original stays live so both can be
 compared.
 
+Status: active again (owner, 13 December 2026, after the second playtest).
+Pillars, shared with `chimera-reels`: autoplay, educated agency,
+spectacle resolution.
+
 ## Why this variant exists
 
 Owner playtest: the real-time loop felt random despite the agency, with
@@ -16,16 +20,21 @@ commits, and makes the fight a short automatic clash to watch.
 ## Core loop
 
 Same run as `chimera-reels`: title, starter select (3 starters plus
-Random), entry bet per floor, fight, payout, part drop, level-up tile,
+Random, each shown as a playstyle card: Tuskrel HOARDER, Skyreave
+SPEEDSTER, Bulwark TANK, Random WILDCARD, with the parts listed
+underneath), entry bet per floor, fight, payout, part drop, level-up tile,
 game over when gold cannot cover the bet or the monster is lost.
 
 A fight is a series of **rounds**. Each round:
 
 1. **Prep** (no timer): spin, nudge, choose actions, burn stash tiles,
    see the enemy plan.
-2. **Clash** (automatic, about 6 to 10 seconds): both monsters perform
-   their queued actions in speed order with full 3D effects. No input
-   except Yield.
+2. **Clash** (automatic, about 6 to 10 seconds at 1x): both monsters
+   perform their queued actions in speed order with full 3D effects.
+   Input is limited to watching controls: a speed toggle (1x, 2x, 4x,
+   remembered between sessions) and tap anywhere to fire the next action
+   now. Fizzled actions pass quickly; breaks and finishing blows get a
+   brief slow motion.
 
 The fight ends when a monster's HP reaches 0. Yield is available in prep.
 
@@ -38,10 +47,13 @@ The fight ends when a monster's HP reaches 0. Yield is available in prep.
   gold from the run, rising with each extra spin in the round and
   resetting next round (`tune.json`).
 - **Nudge** (replaces Hold, owner decision after the first playtest).
-  Arrows above each reel shift that reel one row up or down for a small
-  gold price (`prep.nudgeCost`). The player can see the tiles one row
-  away, so a nudge is a planned fix, not a gamble. Queued rows stay
-  queued while still valid.
+  Arrows above each reel shift that reel one row up or down. The player
+  can see the tiles one row away, so a nudge is a planned fix, not a
+  gamble. Queued rows stay queued while still valid.
+  Economy (second playtest): the first nudge each round is free, then
+  paid nudges cost 5, 10, 15... gold (`prep.freeNudges`, `prep.nudgeCost`,
+  `prep.nudgeStep`), resetting every round. Overflow slots add more free
+  nudges, so Skyreave gets 2.
 - **Choose actions.** The player picks which rows go into the queue, up
   to the monster's action slots this round: 2, +1 for fast monsters,
   +Soul, capped at 3 (one per row). Each slot past the cap becomes
@@ -62,17 +74,33 @@ The fight ends when a monster's HP reaches 0. Yield is available in prep.
   | Shield | Burn to shield now |
   | Power+ | Burn to boost this round's first action (+25% / 50% / 80%) |
 
-  Burning happens in prep only (tap a stack). Moves are not burned for
-  effect; burning them only frees space.
-- **Clash order** is shown in prep: every queued action, yours and the
-  enemy's, carries its place in the clash (1, 2, 3...).
-- **Enemy plan.** The enemy spins and queues its actions at the start of
-  prep, and the plan is shown with each action's target, damage on the
-  player, clash order and the part its move comes from (with that part's
-  HP). When the player's stash can break that part, the action is
-  highlighted ("BREAK IT"); once the part breaks it shows FIZZLES. The
-  player commits knowing all of it. (Shown against the AI only; a PvP
-  mode would hide it, see Out of scope.)
+  Burning happens in prep only. The first tap on a stack inspects it: a
+  caption says exactly what a burn does now, and grid rows that would
+  use that stack light up. A second tap burns. Moves are not burned for
+  effect; burning them is shown as "discard to free space". A stack that
+  reaches its cap is celebrated ("SUPER READY!" for moves, "MAX STACK"
+  otherwise).
+- **Exact predictions** (second playtest: the old per-row estimates were
+  wrong because stashing and breaks change the numbers). Once both plans
+  are set the clash has no luck, so the game plays it out on a copy and
+  shows the true result. Every number shown in prep comes from that
+  projection.
+- **Shared clash timeline.** The top panel shows every action of both
+  sides in firing order: who acts, the move, the zone, exact damage, and
+  tags for weak spot, breaks, FIZZLES and KO. Totals ("you deal / take")
+  sit above it. Enemy actions whose source part the player's stash can
+  break glow ("BREAK IT"). The enemy spins and queues at the start of
+  prep, and any shield burn it makes happens in view. The player commits
+  knowing all of it. (Shown against the AI only; a PvP mode would hide
+  it, see Out of scope.)
+- **Grid rows** show their exact damage and clash place. Unqueued rows
+  show what they would deal if queued (or "stash" when slots are full);
+  rows that would fizzle say so.
+- **Caption** under the arena, one hint at a time, most urgent first:
+  stash inspect, danger (the enemy plan KOs you), lethal, the row just
+  queued ("Claw > Limbs: 53, BREAKS Fists, cancels 2"), an enemy attack
+  the stash can break, then first-round hints. A full interactive
+  tutorial is later work.
 
 ## Clash
 
@@ -107,12 +135,14 @@ The fight ends when a monster's HP reaches 0. Yield is available in prep.
 
 ## Screen
 
-- **Prep:** enemy panel on top with the enemy plan (up to 3 action chips)
-  and its stash; 3D arena in the middle; player panel with the 3x3 grid
-  (rows selectable, nudge arrows above each reel), stash, and two
-  buttons: Spin (shows the price and the nudge price) and Fight.
-- **Clash:** the grid is replaced by the player's queued actions; both
-  plans light up as each action fires. Nothing else moves on the HUD.
+- **Prep:** enemy panel on top with the shared clash timeline (up to 6
+  cells) and the enemy stash; 3D arena in the middle with the caption at
+  its bottom edge; player panel with the 3x3 grid (rows selectable,
+  nudge arrows above each reel), stash, and two buttons: Re-spin (shows
+  the price and the free nudges or next nudge price) and Fight.
+- **Clash:** the timeline ticks off each action as it fires; the Fight
+  button becomes the CLASH banner (tap anywhere to skip ahead) and a
+  speed button.
 
 Everything else (3D toon art, attack effects, title screen, saving,
 fullscreen, responsive layout, parts, rarity, Souls, parts viewer, battle

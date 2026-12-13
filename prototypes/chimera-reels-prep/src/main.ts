@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { Arena } from './render/arena';
 import { Hud } from './render/hud';
 import { TitleScene } from './render/titleScene';
-import { clearRun, hasSavedRun, loadRun, saveRun, savedBest } from './save';
+import { clearRun, hasSavedRun, loadRun, saveRun, saveSpeed, savedBest, savedSpeed } from './save';
 import { autoFullscreen, toggleFullscreen } from './fullscreen';
 import { arenaToDesign, fitView, screenToDesign, wholeToDesign } from './render/view';
 import { bindKeyboard, bindPointer, drainIntents, type Intent } from './input/intents';
-import { burn, fight, nudge, nudgeCost, pocketGroups, respin, spinCost, tick, toggleRow } from './sim/combat';
+import { burn, fight, hurry, nudge, nudgeCost, pocketGroups, respin, spinCost, tick, toggleRow } from './sim/combat';
 import { SLOTS, STARTERS } from './sim/content';
 import { makeRng } from './sim/rng';
 import {
@@ -65,6 +65,9 @@ function startFromTitle(fresh: boolean) {
 let endDelay = 0;
 /** Hit-stop: sim and 3D freeze briefly on big impacts. */
 let hitStop = 0;
+/** Real seconds of slow motion left (breaks and finishing blows in the clash). */
+let slowMo = 0;
+hud.speed = savedSpeed();
 
 let view = fitView();
 function resize() {
@@ -160,7 +163,22 @@ function applyIntent(intent: Intent) {
       }
       break;
     case 'fight':
-      if (!c || c.winner || c.phase !== 'prep') break;
+      if (!c || c.winner) break;
+      if (intent.type === 'speed') {
+        // Clash playback speed, kept across sessions.
+        const speeds = tune.feel.clashSpeeds;
+        hud.speed = speeds[(speeds.indexOf(hud.speed) + 1) % speeds.length] ?? 1;
+        saveSpeed(hud.speed);
+        hud.pressed('speed');
+        sfx.ui();
+        break;
+      }
+      if (c.phase !== 'prep') {
+        // Tap to advance: the next action fires now.
+        if (intent.type === 'advance' || intent.type === 'primary') hurry(c);
+        break;
+      }
+      if (intent.type !== 'stash') hud.inspect = null;
       if (intent.type === 'primary') {
         if (c.fighters.player.queued.length && fight(c)) hud.pressed('fight');
       } else if (intent.type === 'secondary') {
@@ -174,6 +192,7 @@ function applyIntent(intent: Intent) {
         }
       } else if (intent.type === 'row') {
         toggleRow(c, 'player', intent.row);
+        hud.noteRow(intent.row);
         sfx.ui();
       } else if (intent.type === 'nudge') {
         // Nudges cost a little gold unless a free one is left this round.
@@ -186,6 +205,17 @@ function applyIntent(intent: Intent) {
       } else if (intent.type === 'burn') {
         const group = pocketGroups(c.fighters.player)[intent.group];
         if (group) burn(c, 'player', group.id);
+      } else if (intent.type === 'stash') {
+        // First tap inspects a stack, a second tap on the same stack burns it.
+        const group = pocketGroups(c.fighters.player)[intent.group];
+        if (!group) hud.inspect = null;
+        else if (hud.inspect === group.id) {
+          burn(c, 'player', group.id);
+          hud.inspect = null;
+        } else {
+          hud.inspect = group.id;
+          sfx.ui();
+        }
       } else if (intent.type === 'yield') {
         if (hud.armYield()) playerYield(run);
       }
@@ -252,9 +282,13 @@ function frame(now: number) {
   syncArena();
 
   const c = run.combat;
-  let simDt = rawDt;
+  // The clash plays at the chosen speed; slow motion overrides it briefly.
+  const clashing = run.screen === 'fight' && !!c && c.phase === 'clash';
+  const pace = !clashing ? 1 : slowMo > 0 ? tune.feel.slowMoScale : hud.speed;
+  slowMo = Math.max(0, slowMo - rawDt);
+  let simDt = rawDt * pace;
   if (hitStop > 0) {
-    hitStop = Math.max(0, hitStop - rawDt);
+    hitStop = Math.max(0, hitStop - rawDt * Math.max(1, pace));
     simDt = 0;
   }
   if (run.screen === 'fight' && c) {
@@ -266,6 +300,7 @@ function frame(now: number) {
       if (e.type === 'action' && e.isSuper) hitStop = Math.max(hitStop, f.superHitStopSec);
       if (e.type === 'hit') hitStop = Math.max(hitStop, e.amount >= f.bigHit ? f.bigHitStopSec : f.hitStopSec);
       if (e.type === 'break') hitStop = Math.max(hitStop, f.bigHitStopSec);
+      if (c.phase === 'clash' && (e.type === 'break' || (e.type === 'end' && c.fighters[e.winner === 'player' ? 'enemy' : 'player'].hp <= 0))) slowMo = f.slowMoSec;
     }
     if (c.winner) {
       endDelay += rawDt;

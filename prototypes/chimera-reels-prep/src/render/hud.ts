@@ -9,10 +9,10 @@ import {
   actionSlots,
   isFlying,
   nudgeCost,
-  projectedOrder,
   pocketGroups,
   previewBurn,
   previewRow,
+  projection,
   reelLandTime,
   reelWindow,
   REELS,
@@ -27,6 +27,7 @@ import {
   type LogEntry,
   type PocketTile,
   type Fighter,
+  type ProjectedAction,
   type Side,
 } from '../sim/combat';
 import {
@@ -38,6 +39,7 @@ import {
   SLOT_ZONE,
   SLOTS,
   SOULS,
+  STARTER_STYLES,
   STARTERS,
   tileLabel,
   tileRarity,
@@ -136,6 +138,18 @@ export class Hud {
   /** Post-battle combat log state. */
   logOpen = false;
   logPage = 0;
+  /** Clash playback speed (1, 2 or 4), set by main. */
+  speed = 1;
+  /** Stash stack being inspected: a second tap on it burns. */
+  inspect: TileId | null = null;
+  /** The row the player last queued or unqueued (for the summary caption). */
+  private lastRow = -1;
+  /** Lowest design row of the arena band that is visible on this screen. */
+  private arenaBottom = BOTTOM_START;
+
+  noteRow(row: number) {
+    this.lastRow = row;
+  }
 
   constructor() {
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -213,6 +227,8 @@ export class Hud {
     this.bandUv(this.bands[0], 0, TOP_END);
     this.place(this.bands[1], v, v.offX, v.midTop, colW, midH);
     this.bandUv(this.bands[1], TOP_END, BOTTOM_START);
+    // On short screens the arena band is cropped behind the player panel.
+    this.arenaBottom = Math.min(BOTTOM_START, TOP_END + (v.cssH - v.bottomH - v.midTop) / v.scale);
     this.place(this.bands[2], v, v.bottomOffX, v.cssH - v.bottomH, WIDTH * v.bottomScale, v.bottomH);
     this.bandUv(this.bands[2], BOTTOM_START, HEIGHT);
     this.place(this.backs[0], v, 0, 0, v.cssW, v.topH + 10 * v.scale);
@@ -298,6 +314,8 @@ export class Hud {
   }
 
   private static readonly NEW_RUN: Rect = { x: 115, y: 770, w: 160, h: 40 };
+  /** Clash speed toggle, beside the CLASH banner. */
+  private static readonly SPEED: Rect = { x: 262, y: 762, w: 112, h: 74 };
   private static readonly FULLSCREEN: Rect = { x: 276, y: 14, w: 100, h: 28 };
 
   /** New run from the title replaces a saved run, so it needs a second tap. */
@@ -347,7 +365,7 @@ export class Hud {
       case 'fight': {
         const c = run.combat;
         if (!c || c.winner) return null;
-        if (c.phase !== 'prep') return null;
+        if (c.phase !== 'prep') return inside(Hud.SPEED, x, y) ? { type: 'speed' } : { type: 'advance' };
         if (inside(L.execute, x, y)) return { type: 'secondary' };
         if (inside(L.pocket, x, y)) return { type: 'primary' };
         if (inside(L.yield, x, y)) return { type: 'yield' };
@@ -359,8 +377,9 @@ export class Hud {
         for (let row = 0; row < 3; row++) if (inside(this.rowRect(row), x, y)) return { type: 'row', row };
         const groups = pocketGroups(f);
         for (let i = 0; i < groups.length; i++) {
-          if (inside(this.slotRect('player', i, f.pocketSize), x, y)) return { type: 'burn', group: i };
+          if (inside(this.slotRect('player', i, f.pocketSize), x, y)) return { type: 'stash', group: i };
         }
+        this.inspect = null;
         return null;
       }
     }
@@ -518,7 +537,20 @@ export class Hud {
           this.flies.push({ id: t.id, x0: r.x + r.w / 2, y0: r.y + r.h / 2, x1: r.x + r.w / 2 + (Math.random() - 0.5) * 60, y1: r.y + 160, age: 0, dur: 0.5, drop: true, w: tw, h: tw, arc: -30 });
         }
         if (e.side === 'player') sfx.pocket();
-        this.pop(e.side, `POCKET +${e.stored.length}`, '#ffe08a', 15, -26);
+        if (e.stored.length) this.pop(e.side, `STASH +${e.stored.length}`, '#ffe08a', 15, -26);
+        // A stack that just reached its cap gets a celebration.
+        if (e.side === 'player') {
+          const cap = tune.pocket.stackCap;
+          for (const id of new Set(e.stored.map((s) => s.id))) {
+            const have = fl.pocket.filter((t) => t.id === id).length;
+            const added = e.stored.filter((s) => s.id === id).length;
+            if (have < cap || have - added >= cap) continue;
+            const slot = center(this.slotRect('player', e.stored.find((s) => s.id === id)!.to, fl.pocketSize));
+            this.sparkBurst(slot.x, slot.y, 24, ['#ffe24a', '#ff8a3a', '#ffffff'], 220, 3.5);
+            this.pop('player', isMove(id) ? `${tileLabel(id).toUpperCase()} SUPER READY!` : `${tileLabel(id).toUpperCase()} MAX STACK`, '#ffe24a', 17, 2, 1.4);
+            sfx.match(3);
+          }
+        }
         break;
       }
       case 'burn': {
@@ -663,6 +695,9 @@ export class Hud {
       this.text(this.newRunArmed > 0 ? 'Tap again: lose save' : 'New run', r.x + r.w / 2, r.y + r.h / 2 + 1, 13, '#fff', 'center', '800');
     }
     if (t.best) this.text(`Best streak ${t.best}`, 195, 830, 11, '#a89fbc', 'center', '700');
+    // Build label, so this version and the real-time one are told apart at a glance.
+    this.rr({ x: 120, y: 664, w: 150, h: 18 }, 9, 'rgba(14,11,22,0.7)', 'rgba(255,224,138,0.5)', 1);
+    this.text('PREP · plan and clash', 195, 673, 10, '#ffe08a', 'center', '800');
     if (fullscreenSupported()) {
       const r = Hud.FULLSCREEN;
       this.button(r, 'fullscreen', 'rgba(255,255,255,0.12)', false);
@@ -830,13 +865,14 @@ export class Hud {
       this.text(['WHAT', 'WHERE', 'HOW'][reel], hr.x + hr.w / 2, hr.y + hr.h / 2 + 1, 9, 'rgba(255,224,138,0.8)', 'center', '800');
     }
     if (f.spinLeft > 0) return;
-    // Rows: valid ones can be queued; queued ones are framed and numbered with
-    // their place in the clash (both sides counted), and show their damage.
-    const seq = projectedOrder(c);
+    // Rows: queued ones are framed and numbered with their place in the clash
+    // (both sides counted). Damage comes from the projected clash, so it is exact.
+    const steps = this.steps(c);
+    const full = f.queued.length >= actionSlots(f);
     for (let row = 0; row < 3; row++) {
       const r = this.rowRect(row);
       const order = prep ? f.queued.indexOf(row) : f.plan.findIndex((a) => a.row === row);
-      const place = seq.findIndex((o) => o.side === 'player' && o.row === row);
+      const place = steps.findIndex((o) => o.side === 'player' && o.row === row);
       const valid = rowValid(f, row);
       if (order >= 0) {
         const done = !prep && f.plan[order]?.done;
@@ -845,17 +881,47 @@ export class Hud {
         this.rr({ x: r.x - 9, y: r.y + r.h / 2 - 9, w: 18, h: 18 }, 9, done ? '#6b6278' : '#e8c15a');
         this.text(done ? '✓' : String(place + 1), r.x, r.y + r.h / 2 + 1, 11, '#1a1424', 'center', '900');
       }
-      if (prep && valid) {
-        const pv = previewRow(c, 'player', row);
-        if (pv) {
-          const bx = r.x + r.w - 40;
-          this.rr({ x: bx, y: r.y + 4, w: 38, h: 15 }, 5, 'rgba(10,8,18,0.85)');
-          this.text(`${pv.hit.damage}${pv.tier >= 3 ? '!' : ''}`, bx + 19, r.y + 12, 10, pv.hit.weak || pv.tier ? '#ffe24a' : '#ffe8d0', 'center', '900');
+      // Stash inspect: light the rows that would use the inspected stack.
+      if (prep && this.inspect && valid) {
+        const t = rowTiles(f, row);
+        if (t.move === this.inspect || t.target === this.inspect || t.mut === this.inspect) {
+          this.rr(r, 9, 'rgba(120,230,255,0.08)', `rgba(120,230,255,${0.6 + 0.4 * Math.sin(this.time * 8)})`, 2);
         }
-      } else if (prep && !valid) {
+      }
+      if (!prep) continue;
+      if (!valid) {
         this.text('no action', r.x + r.w / 2, r.y + r.h - 6, 8, 'rgba(255,255,255,0.45)', 'center', '700');
+        continue;
+      }
+      const queued = order >= 0;
+      const step = queued ? steps[place] : full ? undefined : projection(c, row).find((o) => o.side === 'player' && o.row === row);
+      const bx = r.x + r.w - 46;
+      if (!step) {
+        // No free slot: this row's tiles go to the stash at Fight.
+        this.rr({ x: bx, y: r.y + 4, w: 44, h: 15 }, 5, 'rgba(10,8,18,0.7)');
+        this.text('stash', bx + 22, r.y + 12, 9, 'rgba(255,255,255,0.6)', 'center', '800');
+        continue;
+      }
+      if (step.fizzled) {
+        // Its part breaks before it fires.
+        this.rr(r, 9, 'rgba(10,8,18,0.55)');
+        this.outlined('FIZZLES', r.x + r.w / 2, r.y + r.h / 2 + 1, 15, '#9ff0ff');
+        continue;
+      }
+      const hot = step.weak || step.tier > 0;
+      this.rr({ x: bx, y: r.y + 4, w: 44, h: 15 }, 5, queued ? 'rgba(10,8,18,0.88)' : 'rgba(10,8,18,0.6)', queued ? undefined : 'rgba(255,255,255,0.25)', 1);
+      this.text(`${step.damage}${step.tier >= 3 ? '!' : ''}`, bx + 22, r.y + 12, 10, hot ? '#ffe24a' : queued ? '#ffe8d0' : 'rgba(255,232,208,0.75)', 'center', '900');
+      const tag = step.ko ? 'KO' : step.broke ? 'BRK' : '';
+      if (tag) {
+        this.rr({ x: bx - 28, y: r.y + 4, w: 26, h: 15 }, 5, step.ko ? '#e2574c' : '#ff9a3a');
+        this.text(tag, bx - 15, r.y + 12, 9, '#1a1424', 'center', '900');
       }
     }
+  }
+
+  /** The projected (prep) or locked (clash) sequence of actions for this round. */
+  private steps(c: Combat): ProjectedAction[] {
+    return c.phase === 'prep' ? projection(c) : c.projection;
   }
 
   private drawPocket(c: Combat, f: Fighter, side: Side, aimPart = -1) {
@@ -885,66 +951,162 @@ export class Hud {
       this.tile({ x, y: slot.y, w: slot.w, h: slot.h }, g.id, { glow: full ? 'rgba(255,226,74,0.9)' : undefined, badge });
       this.rr({ x: x + 2, y: slot.y + 2, w: 18, h: 11 }, 4, 'rgba(10,8,18,0.8)');
       this.text(`x${shown}`, x + 11, slot.y + 8, 8.5, shown >= cap ? '#ffe24a' : '#fff', 'center', '900');
+      if (side === 'player' && this.inspect === g.id) this.rr({ x: x - 3, y: slot.y - 3, w: slot.w + 6, h: slot.h + 6 }, 8, 'rgba(0,0,0,0)', `rgba(120,230,255,${0.7 + 0.3 * Math.sin(this.time * 10)})`, 2.5);
       const risk = aimPart >= 0 ? tiles.filter((t) => t.part === aimPart).length : 0;
       if (risk) this.rr({ x: x - 2, y: slot.y - 2, w: slot.w + 4, h: slot.h + 4 }, 6, 'rgba(0,0,0,0)', `rgba(120,230,255,${0.6 + 0.4 * Math.sin(this.time * 12)})`, 2);
     });
   }
 
-  /** Enemy plan as action chips, with damage on the player; lit as they fire. */
-  private drawEnemyPlan(c: Combat, e: Fighter) {
+  /**
+   * Shared clash timeline: every action of both sides in firing order, with
+   * exact damage, breaks, fizzles and KOs from the projected clash. Lit as
+   * the clash plays out.
+   */
+  private drawTimeline(c: Combat) {
     const p = c.fighters.player;
+    const e = c.fighters.enemy;
     const prep = c.phase === 'prep';
-    const rows = prep ? e.queued.map((row) => ({ row, done: false })) : e.plan.map((a) => ({ row: a.row, done: a.done }));
-    const seq = projectedOrder(c);
-    this.text(prep ? 'ENEMY PLAN' : `ROUND ${c.round} CLASH`, 16, 58, 10, '#ff9a8a', 'left', '900');
-    if (e.spinLeft > 0 && prep) {
-      this.text('spinning...', 110, 58, 10, '#a89fbc', 'left', '700');
+    const steps = this.steps(c);
+    const dealt = steps.filter((s) => s.side === 'player').reduce((n, s) => n + s.damage, 0);
+    const taken = steps.filter((s) => s.side === 'enemy').reduce((n, s) => n + s.damage, 0);
+    this.text(prep ? 'CLASH PLAN' : `ROUND ${c.round} CLASH`, 16, 57, 10, '#ffe08a', 'left', '900');
+    if (prep && e.spinLeft > 0) this.text('foe spinning...', 100, 57, 10, '#a89fbc', 'left', '700');
+    if (steps.length) {
+      this.text(`you deal ${dealt}`, 286, 57, 10, '#7be3a4', 'right', '800');
+      this.text(`take ${taken}`, 374, 57, 10, '#ff9a8a', 'right', '800');
+    }
+    const n = steps.length;
+    if (!n) {
+      this.rr({ x: 16, y: 66, w: 358, h: 54 }, 8, 'rgba(255,255,255,0.04)', 'rgba(255,255,255,0.12)', 1);
+      this.text(prep ? 'Queue rows below; both plans show here in clash order' : 'No actions this round', 195, 93, 11, '#a89fbc', 'center', '700');
       return;
     }
-    const w = (358 - 2 * 6) / 3;
-    rows.forEach(({ row, done }, i) => {
-      const r = { x: 16 + i * (w + 6), y: 64, w, h: 56 };
-      // Raw reel tiles, so an action whose part has broken still shows (and fizzles).
-      const win = (reel: 0 | 1 | 2) => reelWindow(e, reel)[row];
-      const tiles = prep ? { move: win(0).id, target: win(1).id, mut: win(2).id, part: win(0).part } : e.plan[i];
-      const src = tiles.part !== undefined ? e.parts[tiles.part] : undefined;
-      const fizzles = !!src?.broken;
-      // Can the player's stash break the part behind this action right now?
-      const zone = src?.zone;
-      const sab = prep && zone && !fizzles ? previewBurn(c, 'player', `t_${zone}` as TileId)?.sabotage : null;
-      const breakable = !!sab?.breaks && pocketGroups(p).some((g) => g.id === `t_${zone}`);
-      const dim = done || fizzles;
-      const edge = breakable ? `rgba(120,230,255,${0.6 + 0.4 * Math.sin(this.time * 8)})` : dim ? 'rgba(255,255,255,0.12)' : 'rgba(255,154,138,0.6)';
-      this.rr(r, 8, dim ? 'rgba(255,255,255,0.04)' : 'rgba(255,154,138,0.12)', edge, breakable ? 2 : 1);
-      if (isMove(tiles.move)) this.tile({ x: r.x + 4, y: r.y + 5, w: 30, h: 30 }, tiles.move, { alpha: dim ? 0.4 : 1 });
-      const zoneLabel = isTarget(tiles.target) ? ZONE_LABEL[zoneOf(tiles.target)] : '-';
-      this.text(`> ${zoneLabel}`, r.x + 38, r.y + 12, 10, dim ? '#6b6278' : '#fff', 'left', '800');
-      const place = seq.findIndex((o) => o.side === 'enemy' && o.row === row);
-      if (fizzles) this.text('FIZZLES', r.x + 38, r.y + 29, 11, '#9ff0ff', 'left', '900');
-      else if (prep) {
-        const pv = previewRow(c, 'enemy', row);
-        if (pv) this.text(`${pv.hit.damage} dmg`, r.x + 38, r.y + 29, 11, pv.hit.weak ? '#ffb36b' : '#ffe8d0', 'left', '900');
-      } else this.text(done ? 'done' : 'next', r.x + 38, r.y + 29, 10, '#a89fbc', 'left', '700');
-      // Clash order badge (both sides counted).
-      if (!done && place >= 0) {
-        this.rr({ x: r.x + r.w - 20, y: r.y + 3, w: 17, h: 15 }, 7, '#ff9a8a');
-        this.text(String(place + 1), r.x + r.w - 11.5, r.y + 11, 10, '#1a1424', 'center', '900');
+    const gap = 4;
+    const w = Math.min(84, (358 - (n - 1) * gap) / n);
+    steps.forEach((s, i) => {
+      const r = { x: 16 + i * (w + gap), y: 66, w, h: 56 };
+      const you = s.side === 'player';
+      const done = !prep && i < c.fired;
+      const next = !prep && i === c.fired;
+      const dim = done || s.fizzled;
+      // Can the player's stash break the part behind this enemy action right now?
+      const breakable = prep && !you && !s.fizzled && this.breakableBy(c, s) !== null;
+      const col = you ? '#e8c15a' : '#ff9a8a';
+      const edge = s.ko && !done ? `rgba(255,90,70,${0.7 + 0.3 * Math.sin(this.time * 8)})`
+        : breakable ? `rgba(120,230,255,${0.6 + 0.4 * Math.sin(this.time * 8)})`
+          : next ? '#ffffff' : dim ? 'rgba(255,255,255,0.12)' : you ? 'rgba(232,193,90,0.6)' : 'rgba(255,154,138,0.6)';
+      this.g.globalAlpha = done ? 0.45 : 1;
+      this.rr(r, 8, you ? 'rgba(232,193,90,0.12)' : 'rgba(255,154,138,0.12)', edge, breakable || s.ko || next ? 2 : 1);
+      this.rr({ x: r.x + 3, y: r.y + 3, w: 15, h: 13 }, 6, col);
+      this.text(done ? '✓' : String(i + 1), r.x + 10.5, r.y + 10, 9, '#1a1424', 'center', '900');
+      this.text(you ? 'YOU' : 'FOE', r.x + r.w - 4, r.y + 10, 7.5, col, 'right', '900');
+      this.tile({ x: r.x + 4, y: r.y + 19, w: 22, h: 22 }, s.move, { alpha: s.fizzled ? 0.35 : 1 });
+      if (s.fizzled) this.text('✕', r.x + 15, r.y + 30, 16, '#9ff0ff', 'center', '900');
+      const zone = isTarget(s.target) ? ZONE_LABEL[zoneOf(s.target)] : '-';
+      this.text(zone, r.x + 29, r.y + 24, 8.5, dim ? '#6b6278' : '#cfc7d9', 'left', '800');
+      if (!s.fizzled) {
+        const hot = s.weak || s.tier >= 3;
+        this.text(`${s.damage}${s.tier >= 3 ? '!' : ''}`, r.x + 29, r.y + 37, 12, hot ? '#ffb36b' : '#ffffff', 'left', '900');
       }
-      if (tiles.mut !== 'blank' && !dim) this.tile({ x: r.x + r.w - 19, y: r.y + 21, w: 15, h: 15 }, tiles.mut, {});
-      // Where the move comes from: break that part and the action fizzles.
-      const from = src ? `${src.zone ? ZONE_LABEL[src.zone] : 'Body'} ${Math.max(0, Math.ceil(src.hp))}/${src.maxHp}` : 'innate';
-      const tag = breakable ? `${from} · BREAK IT` : src?.slot === 'body' ? `${from} (core)` : `from ${from}`;
-      this.text(tag, r.x + 5, r.y + 47, 8.5, breakable ? '#9ff0ff' : '#a89fbc', 'left', '800');
+      const tag = s.fizzled ? 'FIZZLES' : s.ko ? 'KO!' : s.broke ? `BRK ${s.broke}` : breakable ? 'BREAK IT' : s.weak ? 'weak spot' : '';
+      const tagCol = s.fizzled || breakable ? '#9ff0ff' : s.ko ? '#ff6a5a' : s.broke ? '#ffb36b' : '#ffb36b';
+      if (tag) this.text(tag, r.x + 4, r.y + 50, 7.5, tagCol, 'left', '900');
+      this.g.globalAlpha = 1;
     });
-    if (!rows.length) this.text('no actions this round', 16, 84, 11, '#a89fbc', 'left', '700');
     void p;
+  }
+
+  /** The stash stack that would break the part behind an enemy action, if any. */
+  private breakableBy(c: Combat, s: ProjectedAction): { id: TileId; count: number } | null {
+    const e = c.fighters.enemy;
+    const zone = s.part !== undefined ? e.parts[s.part]?.zone : undefined;
+    if (!zone || e.parts[s.part!].broken) return null;
+    const id = `t_${zone}` as TileId;
+    const group = pocketGroups(c.fighters.player).find((g) => g.id === id);
+    if (!group) return null;
+    return previewBurn(c, 'player', id)?.sabotage?.breaks ? { id, count: Math.min(3, group.count) } : null;
+  }
+
+  /** One-line help under the arena, most urgent first. */
+  private caption(c: Combat): string[] | null {
+    const p = c.fighters.player;
+    const e = c.fighters.enemy;
+    if (c.phase !== 'prep' || p.spinLeft > 0) return null;
+    const steps = this.steps(c);
+    const name = (id: TileId) => tileLabel(id);
+    // 1. The inspected stash stack: what a burn does now.
+    const g = this.inspect ? pocketGroups(p).find((x) => x.id === this.inspect) : undefined;
+    if (g) {
+      const n = Math.min(3, g.count);
+      const head = `Burn ${name(g.id)} x${n}: `;
+      let what = '';
+      if (isTarget(g.id)) {
+        const b = previewBurn(c, 'player', g.id);
+        if (b?.sabotage) {
+          const part = PARTS[e.parts[b.sabotage.part].id].name;
+          const lost = steps.filter((s) => s.side === 'enemy' && s.part === b.sabotage!.part && !s.fizzled).length;
+          what = b.sabotage.breaks ? `BREAKS their ${part}${lost ? `, cancels ${lost} attack${lost > 1 ? 's' : ''}` : ''}` : `-${b.sabotage.toPart} to their ${part}`;
+        } else if (b?.chip) what = `${b.chip.damage} damage now`;
+        else what = 'no part there to hit';
+      } else if (g.id === 'shield') what = 'shield up now';
+      else if (g.id === 'quick') what = 'act sooner this round';
+      else if (g.id === 'power') what = `+${Math.round(tune.combat.powerBurnBonus[n] * 100)}% on your first action`;
+      else if (isMove(g.id)) what = `discard to free space (${tune.pocket.stackCap} = SUPER)`;
+      return [head + what, 'Tap again to burn. Lit rows use this stack.'];
+    }
+    // 2. Danger: the foe's plan knocks you out.
+    const ko = steps.findIndex((s) => s.side === 'enemy' && s.ko);
+    if (ko >= 0) {
+      const s = steps[ko];
+      const fix = this.breakableBy(c, s);
+      return [`DANGER: their ${MOVES[s.move].label} KOs you at step ${ko + 1}${fix ? `. Burn ${name(fix.id)} x${fix.count} to stop it` : ''}`];
+    }
+    // 3. Lethal: your plan finishes the foe.
+    const win = steps.findIndex((s) => s.side === 'player' && s.ko);
+    if (win >= 0) return [`LETHAL: your ${MOVES[steps[win].move].label} finishes it at step ${win + 1}`];
+    // 4. Summary of the row just queued.
+    const mine = steps.find((s) => s.side === 'player' && s.row === this.lastRow);
+    if (mine && p.queued.includes(this.lastRow)) {
+      const zone = isTarget(mine.target) ? ZONE_LABEL[zoneOf(mine.target)] : '-';
+      const bits = [mine.fizzled ? 'FIZZLES' : `${mine.damage}${mine.weak ? ' weak spot' : ''}`];
+      if (mine.broke) bits.push(`BREAKS ${mine.broke}`);
+      if (mine.cancels) bits.push(`cancels ${mine.cancels}`);
+      return [`${MOVES[mine.move].label} > ${zone}: ${bits.join(', ')}`];
+    }
+    // 5. An enemy attack the stash can interrupt.
+    const threat = steps.filter((s) => s.side === 'enemy' && !s.fizzled && this.breakableBy(c, s)).sort((a, b) => b.damage - a.damage)[0];
+    if (threat) {
+      const pt = e.parts[threat.part!];
+      const fix = this.breakableBy(c, threat)!;
+      return [`Their ${MOVES[threat.move].label} comes from ${PARTS[pt.id].name} ${Math.max(0, Math.ceil(pt.hp))}/${pt.maxHp}: burn ${name(fix.id)} x${fix.count} to break it`];
+    }
+    // 6. First-fight hints.
+    if (c.round === 1 && !p.queued.length) return [`Tap rows to queue up to ${actionSlots(p)} attacks, then FIGHT!`];
+    if (c.round === 1 && p.pocket.length) return ['Tap a stash stack to see what burning it does'];
+    return null;
+  }
+
+  private drawCaption(c: Combat) {
+    const lines = this.caption(c);
+    if (!lines) return;
+    const h = 8 + lines.length * 15;
+    const y = Math.min(466, this.arenaBottom - 6) - h;
+    const g = this.g;
+    g.font = `800 11px ${FONT}`;
+    const w = Math.min(366, Math.max(...lines.map((l) => g.measureText(l).width)) + 20);
+    const danger = lines[0].startsWith('DANGER');
+    this.rr({ x: 195 - w / 2, y, w, h }, 8, 'rgba(14,11,22,0.88)', danger ? '#ff6a5a' : this.inspect ? 'rgba(120,230,255,0.7)' : 'rgba(255,224,138,0.45)', 1.5);
+    lines.forEach((l, i) => {
+      const size = g.measureText(l).width > 346 ? 9.5 : 11;
+      this.text(l, 195, y + 12 + i * 15, i ? 9.5 : size, i ? '#a89fbc' : danger ? '#ff8a7a' : '#ffffff', 'center', i ? '700' : '800');
+    });
   }
 
   private drawFight(c: Combat, frozen = false) {
     const e = c.fighters.enemy;
     const p = c.fighters.player;
     this.bars(e, L.enemy.hpY);
-    this.drawEnemyPlan(c, e);
+    this.drawTimeline(c);
     this.text(`Foe stash ${pocketGroups(e).length}/${e.pocketSize}`, L.enemy.pocketX, L.enemy.pocketY - 7, 9, '#cfc7d9');
     this.drawPocket(c, e, 'enemy');
     const w = weakspot(e);
@@ -958,9 +1120,10 @@ export class Hud {
     this.text(status, 16, 519, 11, '#ffe08a', 'left', '800');
     this.drawGrid(c, p, e);
     this.text(`Stash ${pocketGroups(p).length}/${p.pocketSize} · stacks of ${tune.pocket.stackCap}`, 16, L.player.pocketY - 9, 10, '#cfc7d9', 'left', '700');
-    if (prep && p.pocket.length) this.text('tap stack = burn', 374, L.player.pocketY - 9, 10, '#e8c15a', 'right', '700');
+    if (prep && p.pocket.length) this.text(this.inspect ? 'tap again = burn' : 'tap stack = inspect', 374, L.player.pocketY - 9, 10, '#e8c15a', 'right', '700');
     this.drawPocket(c, p, 'player');
     if (!frozen) {
+      this.drawCaption(c);
       this.drawButtons(c, p);
       if (prep) {
         const y = L.yield;
@@ -1007,9 +1170,14 @@ export class Hud {
     const sp = L.execute;
     const fi = L.pocket;
     if (c.phase !== 'prep') {
-      this.button({ x: sp.x, y: sp.y, w: fi.x + fi.w - sp.x, h: sp.h }, 'clash', '#3a2f3f', false);
-      this.text('CLASH!', 195, sp.y + 30, 22, '#ffe08a', 'center', '900');
-      this.text('watch the plans play out', 195, sp.y + 54, 11, 'rgba(255,255,255,0.55)', 'center', '700');
+      const sr = Hud.SPEED;
+      const bw = sr.x - 8 - sp.x;
+      this.button({ x: sp.x, y: sp.y, w: bw, h: sp.h }, 'clash', '#3a2f3f', false);
+      this.text('CLASH!', sp.x + bw / 2, sp.y + 30, 22, '#ffe08a', 'center', '900');
+      this.text('tap anywhere to skip ahead', sp.x + bw / 2, sp.y + 54, 11, 'rgba(255,255,255,0.55)', 'center', '700');
+      this.button(sr, 'speed', this.speed > 1 ? '#4b7fd4' : 'rgba(255,255,255,0.12)', this.speed > 1);
+      this.text(`${this.speed}×`, sr.x + sr.w / 2, sr.y + 30, 24, '#fff', 'center', '900');
+      this.text('speed', sr.x + sr.w / 2, sr.y + 54, 11, 'rgba(255,255,255,0.7)', 'center', '700');
       return;
     }
     const busy = f.spinLeft > 0;
@@ -1018,7 +1186,7 @@ export class Hud {
     this.button(sp, 'spin', canSpin ? '#4b7fd4' : '#2e3348', canSpin);
     this.text('RE-SPIN', sp.x + sp.w / 2, sp.y + 22, 16, canSpin ? '#fff' : 'rgba(255,255,255,0.4)', 'center', '900');
     this.text(`${cost} gold  (have ${this.gold})`, sp.x + sp.w / 2, sp.y + 44, 11, canSpin ? '#ffe08a' : 'rgba(255,255,255,0.4)', 'center', '800');
-    const nudgeText = f.freeNudges > 0 ? `${f.freeNudges} free nudge${f.freeNudges > 1 ? 's' : ''} ▲▼` : `nudge ▲▼ ${tune.prep.nudgeCost} gold`;
+    const nudgeText = f.freeNudges > 0 ? `${f.freeNudges} free nudge${f.freeNudges > 1 ? 's' : ''} ▲▼` : `next nudge ▲▼ ${nudgeCost(f)} gold`;
     this.text(nudgeText, sp.x + sp.w / 2, sp.y + 60, 10, f.freeNudges > 0 ? '#9ff0ff' : 'rgba(255,255,255,0.75)', 'center', '700');
     const ready = !busy && f.queued.length > 0;
     this.button(fi, 'fight', ready ? '#d4554b' : '#3a2f3f', ready);
@@ -1080,8 +1248,8 @@ export class Hud {
     this.outlined('WOW! REEL CHIMERAS!', 195, 48, 26, '#ffe08a');
     this.text('Pick a starter chimera', 195, 86, 14, '#cfc7d9', 'center', '700');
     if (run.bestStreak) this.text(`Best streak: ${run.bestStreak}`, 195, 108, 12, '#ffe08a', 'center', '700');
-    this.text('WHAT hits WHERE, HOW. Execute fires the middle row.', 195, 140, 11, '#a89fbc', 'center');
-    this.text('Pocket saves the rest. Duplicates power you up.', 195, 158, 11, '#a89fbc', 'center');
+    this.text('Rows read WHAT hits WHERE, HOW. Queue rows, then FIGHT.', 195, 140, 11, '#a89fbc', 'center');
+    this.text('The rest go to your stash: stacks power up your attacks.', 195, 158, 11, '#a89fbc', 'center');
     const opts = starterOptions(run);
     opts.forEach((s, i) => {
       const r = this.choiceRect(i, opts.length);
@@ -1091,9 +1259,13 @@ export class Hud {
       this.rr({ x: r.x + 6, y: r.y + 8, w: 14, h: 14 }, 7, s.palette.body);
       this.rr({ x: r.x + 15, y: r.y + 8, w: 9, h: 9 }, 5, s.palette.part);
       this.text(random ? 'Random' : s.name, r.x + 28, r.y + 16, 11, '#fff', 'left', '800');
-      partNames(s).forEach((n, k) => this.text(n.replace(' body', '').replace(' head', '').replace(' legs', ''), r.x + 6, r.y + 40 + k * 17, 9.5, this.rarityName(s.build[SLOTS[k]])));
-      this.text(`Soul: ${SOULS[s.soul].name}`, r.x + 6, r.y + 148, 8.5, SOULS[s.soul].color, 'left', '900');
-      if (random) this.text(sel ? 'tap again to re-roll' : 'random parts', r.x + r.w / 2, r.y + r.h - 12, 9, '#ffe08a', 'center', '700');
+      // Playstyle first, anatomy underneath.
+      const style = STARTER_STYLES[Math.min(i, STARTER_STYLES.length - 1)];
+      this.text(style.tag, r.x + 6, r.y + 38, style.tag.length > 8 ? 11 : 12.5, style.color, 'left', '900');
+      style.pitch.forEach((l, k) => this.text(l, r.x + 6, r.y + 54 + k * 12, 8.5, '#e6e0ee', 'left', '700'));
+      partNames(s).forEach((n, k) => this.text(n.replace(' body', '').replace(' head', '').replace(' legs', ''), r.x + 6, r.y + 86 + k * 11, 8, this.rarityName(s.build[SLOTS[k]])));
+      this.text(`Soul: ${SOULS[s.soul].name}`, r.x + 6, r.y + 160, 8.5, SOULS[s.soul].color, 'left', '900');
+      if (random && sel) this.text('tap again to re-roll', r.x + r.w / 2, r.y + r.h - 10, 8.5, '#ffe08a', 'center', '700');
     });
     const chosen = opts[this.selectIndex];
     this.bigButton(`CHOOSE ${(this.selectIndex === STARTERS.length ? 'RANDOM' : chosen.name).toUpperCase()}`, '');
@@ -1231,6 +1403,7 @@ export class Hud {
     if (quicks) bits.push(e.kind === 'burn' ? 'initiative: acts sooner this round' : ['next action sooner', 'next action much sooner', 'next action instant'][Math.min(3, quicks) - 1]);
     if (e.kind === 'burn' && e.tile === 'power') bits.push(`+${Math.round(tune.combat.powerBurnBonus[Math.min(3, e.count)] * 100)}% on the first action`);
     if (e.boost) bits.push(`boosted +${Math.round(e.boost * 100)}%`);
+    if (e.kind === 'burn' && isMove(e.tile)) bits.push('discarded to free space');
     return bits.join(', ') || 'no effect';
   }
 
