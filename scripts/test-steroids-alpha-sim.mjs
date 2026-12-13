@@ -23,6 +23,8 @@ export { Room } from ${JSON.stringify(path.join(root, 'prototypes/steroids-alpha
 export * from ${JSON.stringify(path.join(sim, 'asteroids.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'protocol.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'leaderboard.ts'))};
+export * as weapons from ${JSON.stringify(path.join(sim, 'weapons.ts'))};
+export * as levels from ${JSON.stringify(path.join(sim, 'levels.ts'))};
 export * as thrusters from ${JSON.stringify(path.join(root, 'prototypes/steroids-alpha/src/render/thrusters.ts'))};
 export * as liveConfig from ${JSON.stringify(path.join(sim, 'liveConfig.ts'))};
 export * as orbital from ${JSON.stringify(path.join(root, 'prototypes/steroids-alpha/src/render/orbitalTransition.ts'))};
@@ -1189,6 +1191,97 @@ assert.equal(S.cleanName(null), '');
 }
 
 // --- Warzone room flow (owner, 16 November 2026): countdown when both clans are present, war with
+// --- Slot weapons (owner, 13 December 2026): weapon cards, swaps and the four new weapons. ---
+{
+  const Wp = S.weapons, Lv = S.levels;
+  const base = () => { const t = structuredClone(tune); t.asteroid.targetMass = 0; t.asteroid.healthDropChance = 0; t.asteroid.healthDropChanceFullHull = 0; return t; };
+  // Every weaponCardEvery levels a player is offered one weapon card; bots never are.
+  {
+    const t = base(), s = S.newShip(0, 0, 0);
+    s.picks = t.shop.weaponCardEvery - 1;
+    const cards = Lv.drawCards(s, [], t, rng(3));
+    assert(cards.some(Wp.isWeaponCard), 'a weapon card on its level');
+    assert(!Lv.drawCards(s, [], t, rng(3), false).some(Wp.isWeaponCard), 'bots are never offered weapon cards');
+    s.picks = 0;
+    assert(!Lv.drawCards(s, [], t, rng(3)).some(Wp.isWeaponCard), 'not on other levels');
+  }
+  // A weapon card swaps the slot and still adds a level (and its charge).
+  {
+    const t = base(), s = S.newShip(0, 0, 0);
+    s.missileTier = 1; s.missileCharges = 1;
+    assert(Lv.applyCard(s, Wp.WEAPON_CARD + 1, t));
+    assert.equal(Wp.weaponIn(s, 1), 1, 'Alt slot now chain lightning');
+    assert.equal(s.missileTier, 2, 'and a level up');
+    assert.equal(s.missileCharges, 2);
+    assert.equal(Lv.cardText(3, s, t).title, 'CHAIN LIGHTNING 3/4', 'track cards name the weapon in the slot');
+    assert(Lv.applyCard(s, Wp.WEAPON_CARD + 1, t));
+    assert.equal(Wp.weaponIn(s, 1), 0, 'a second card swaps back');
+  }
+  // Evolving keeps capitals on deck guns.
+  {
+    const t = base(), s = S.newShip(0, 0, 0);
+    Object.assign(s, { hp: 50, turrets: 4, damageTier: 4, missileTier: 2, mineTier: 2 });
+    Wp.swapWeapon(s, 2);
+    assert(Lv.applyCard(s, 10, t), 'battlecruiser');
+    assert.equal(Wp.weaponIn(s, 2), 0, 'repair drones go back to deck guns');
+    assert(!Wp.canSwap(s, 2), 'and capitals are not offered the swap');
+  }
+  // Spread shot fires a fan of weaker bullets.
+  {
+    const w = new S.World(base(), rng(4)); w.drain();
+    const s = placeShip(w, 1, 1000, 1000, 0); s.speed = 0; w.tune.ship.minSpeed = 0;
+    Wp.swapWeapon(s, 0);
+    w.stepShip(1, { ...idle, fire: true }); 
+    const shots = w.drain().shots.filter((x) => x.owner === 1);
+    assert.equal(shots.length, tune.weapons.spreadCount, 'one trigger pull fires the whole fan');
+    const angles = shots.map((x) => Math.atan2(x.vy, x.vx));
+    assert(Math.max(...angles) - Math.min(...angles) > 0.2, 'fanned out');
+    assert(w.bullets.filter((b) => b.owner === 1).every((b) => Math.abs(b.damage - tune.weapon.damage * tune.weapons.spreadDamageFactor * S.primaryDamageScale(s, tune)) < 1e-9), 'each weaker');
+  }
+  // Chain lightning hits the nearest enemy, then jumps to the next.
+  {
+    const w = new S.World(base(), rng(5)); w.drain();
+    const s = placeShip(w, 1, 1000, 1000, 0), a = placeShip(w, 2, 1300, 1000, 0), b = placeShip(w, 3, 1450, 1060, 0);
+    for (const o of [s, a, b]) { o.speed = 0; o.shield = 0; o.arrival = 0; }
+    w.tune.ship.minSpeed = 0;
+    Object.assign(s, { missileTier: 2, missileCharges: 2, missileCd: 0, missileFireCd: 0 });
+    Wp.swapWeapon(s, 1);
+    const hp = [a.hp, b.hp];
+    w.stepShip(1, { ...idle, missile: true }); w.step();
+    const ev = w.drain();
+    assert.equal(ev.zaps.length, 1, 'one arc');
+    assert.equal(ev.zaps[0].points.length, 3, 'caster, first target, one jump');
+    assert(a.hp < hp[0] && b.hp < hp[1], 'both ships hurt');
+    assert(hp[0] - a.hp > hp[1] - b.hp, 'the jump does less');
+    assert.equal([...w.ordnance.values()].filter((o) => o.owner === 1).length, 0, 'no missile launched');
+  }
+  // Gravity well pulls far minerals in; repair drones mend the hull.
+  {
+    const mk = (well) => {
+      const w = new S.World(base(), rng(6)); w.drain();
+      const s = placeShip(w, 1, 1000, 1000, 0); s.speed = 0; w.tune.ship.minSpeed = 0;
+      Object.assign(s, { mineTier: 1, mineCharges: 1, mineCd: 0 });
+      if (well) Wp.swapWeapon(s, 3);
+      w.pickups.set(700, { id: 700, x: 1000 - 250, y: 1000, kind: 'mineral', value: 5, from: 0, lockedUntil: 0, expires: w.tick + 9999 });
+      w.stepShip(1, { ...idle, mine: true }); w.step();
+      const ev = w.drain();
+      for (let i = 0; i < 60; i++) { w.stepShip(1, idle); w.step(); }
+      return { ev, gone: !w.pickups.has(700), mines: [...w.ordnance.values()].filter((o) => o.kind === 'mine').length };
+    };
+    const off = mk(false), on = mk(true);
+
+    assert(!off.gone && off.mines === 1, 'a plain mine does not pull minerals from 250 away');
+    assert(on.gone && on.mines === 0, 'a gravity well pulls them in (and drops no mine)');
+    assert.equal(on.ev.wells.length, 1, 'clients hear the well');
+    const w = new S.World(base(), rng(7)); w.drain();
+    const s = placeShip(w, 1, 1000, 1000, 0); s.speed = 0; w.tune.ship.minSpeed = 0;
+    Object.assign(s, { turrets: 2, hp: 20 });
+    Wp.swapWeapon(s, 2);
+    for (let i = 0; i < tune.net.tickHz; i++) { w.stepShip(1, idle); w.step(); }
+    assert(Math.abs(s.hp - (20 + 2 * tune.weapons.repairPerDronePerSecond)) < 0.05, 'two repair drones mend their rate for a second');
+  }
+}
+
 // --- The leaderboard level is the level earned, as the HUD shows it (Codex playtest, 12 December 2026). ---
 {
   class Sock extends EventTarget { sent = []; send(v) { this.sent.push(v); } close() { this.dispatchEvent(new Event('close')); } }
@@ -1398,7 +1491,7 @@ assert.equal(S.cleanName(null), '');
   // The old dash-aim float is still on the wire (reserved): whatever an old client puts there is ignored.
   { const buf = S.encodeInput(input); new DataView(buf).setFloat32(18, 1.5, true); assert(!('dashAim' in S.decodeClient(buf).input), 'dash aim is no longer read'); }
   assert.deepEqual(S.decodeClient(S.encodeBuy(0, 2)), { type: S.MSG.BUY, item: 0, tier: 2 });
-  const ship = { id: 9, x: 12.5, y: 300.25, heading: 1.5, travelHeading:1.25, speed: 260, dashCharge: 0.25, dashTime: 0, dashCd: 0.5, hp: 40, hullMax: 120, shield: 12.5, kx: -80, ky: 30.5, fireCd: 3, shots: 41, heat: 0.5, overheated: true, turrets: 3, shieldTier: 2, damageTier: 1, missileTier: 2, mineTier: 1, missileCharges: 1, mineCharges: 0, missileCd: 2.5, missileFireCd: 7, mineCd: 7.75, missileShots: 5, mineShots: 3, lockdown: 42.5, warping: true, warpDist: 1234.5, salvage: 87.5, chassis: 2, shieldCd: 1.5, fuel: 33.5, arrival: 1.25 , xp: 37.5, picks: 4 };
+  const ship = { id: 9, x: 12.5, y: 300.25, heading: 1.5, travelHeading:1.25, speed: 260, dashCharge: 0.25, dashTime: 0, dashCd: 0.5, hp: 40, hullMax: 120, shield: 12.5, kx: -80, ky: 30.5, fireCd: 3, shots: 41, heat: 0.5, overheated: true, turrets: 3, shieldTier: 2, damageTier: 1, missileTier: 2, mineTier: 1, missileCharges: 1, mineCharges: 0, missileCd: 2.5, missileFireCd: 7, mineCd: 7.75, missileShots: 5, mineShots: 3, lockdown: 42.5, warping: true, warpDist: 1234.5, salvage: 87.5, chassis: 2, shieldCd: 1.5, fuel: 33.5, arrival: 1.25 , xp: 37.5, picks: 4, loadout: 5 };
   assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship])), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, ships: [ship] });
   // Other ships travel as compact quantized records (owner, 28 November 2026); our own stays exact.
   {

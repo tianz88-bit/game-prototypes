@@ -8,6 +8,7 @@ import type { ShipState } from './ship';
 import { maxShield, hullCapacity, levelsFromXp } from './ship';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, upgradeTotal } from './chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier } from './shop';
+import { SLOTS, WEAPON_CARD, isWeaponCard, isEvolveCard, weaponIn, slotOfTrack, canSwap, swapWeapon } from './weapons';
 
 /** Perk cards: 0-4 the upgrade tracks (SHOP_ITEMS order), EVOLVE_CARD + build an evolution. */
 export const EVOLVE_CARD = 10;
@@ -68,9 +69,15 @@ function wantedTracks(s: ShipState, owned: readonly number[], tune: Tune): Set<n
  * then upgrade tracks not yet maxed, drawn without repeats. Tracks an owned evolution still needs
  * are shop.levelEvolutionWeight times as likely. Fewer cards when fewer are possible.
  */
-export function drawCards(s: ShipState, owned: readonly number[], tune: Tune, rng: () => number): number[] {
+export function drawCards(s: ShipState, owned: readonly number[], tune: Tune, rng: () => number, weapons = true): number[] {
   const cards: number[] = [];
   for (const build of owned) if (cards.length < CARDS_PER_LEVEL && evolutionReady(s, build, tune)) cards.push(EVOLVE_CARD + build);
+  // Every shop.weaponCardEvery levels one card swaps a slot to its other weapon (owner, 13 December 2026).
+  const every = Math.max(1, Math.round(tune.shop.weaponCardEvery ?? 0));
+  if (weapons && tune.shop.weaponCardEvery > 0 && (s.picks + 1) % every === 0 && cards.length < CARDS_PER_LEVEL) {
+    const open = SLOTS.map((_, i) => i).filter((i) => canSwap(s, i));
+    if (open.length) cards.push(WEAPON_CARD + open[Math.floor(rng() * open.length) % open.length]);
+  }
   const want = wantedTracks(s, owned, tune);
   // Shield is passive per level now (owner, 21 November 2026), so it is never a card while that is on.
   const passiveShield = tune.shop.shieldPerLevel > 0;
@@ -86,9 +93,20 @@ export function drawCards(s: ShipState, owned: readonly number[], tune: Tune, rn
 
 /** Apply a picked card. Returns false if it cannot apply (maxed track, evolution not ready). */
 export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
-  if (card >= EVOLVE_CARD) {
+  if (isWeaponCard(card)) {
+    const slot = card - WEAPON_CARD;
+    if (!canSwap(s, slot)) return false;
+    swapWeapon(s, slot);
+    // The swap still adds a slot level (when not maxed), so switching never costs power.
+    const name = SHOP_ITEMS[SLOTS[slot].track];
+    if (name && shopTier(s, name) < SHOP_TIERS) applyCard(s, SLOTS[slot].track, tune);
+    return true;
+  }
+  if (isEvolveCard(card)) {
     const build = card - EVOLVE_CARD;
     if (!evolutionReady(s, build, tune)) return false;
+    // Capitals keep their deck guns: repair drones go back to gun drones.
+    if (weaponIn(s, 2)) swapWeapon(s, 2);
     const shieldShare = s.shield / Math.max(1, maxShield(s, tune));
     s.chassis = build === 1 ? MISSILE_CRUISER : BATTLECRUISER;
     if (build === 1) s.missileCharges = tune.missileCruiser.capacity;
@@ -109,8 +127,14 @@ export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
 }
 
 /** What a card shows: a short title and what it gives (values from tune, so they stay in step). */
-export function cardText(card: number, s: ShipState, tune: Tune): { title: string; sub: string; evolve: boolean } {
-  if (card >= EVOLVE_CARD) return { title: card - EVOLVE_CARD === 1 ? 'MISSILE CRUISER' : 'BATTLECRUISER', sub: 'EVOLVE NOW', evolve: true };
+export function cardText(card: number, s: ShipState, tune: Tune): { title: string; sub: string; evolve: boolean; slot: number; weapon: boolean } {
+  if (isWeaponCard(card)) {
+    const slot = card - WEAPON_CARD, now = weaponIn(s, slot), sl = SLOTS[slot];
+    // Short names so the line fits a phone card; the level pips show the +1.
+    const short: Record<string, string> = { 'TWIN GUNS': 'twin guns', 'SPREAD SHOT': 'spread', 'MISSILES': 'missiles', 'CHAIN LIGHTNING': 'lightning', 'GUN DRONES': 'gun drones', 'REPAIR DRONES': 'repair', 'MINES': 'mines', 'GRAVITY WELL': 'well' };
+    return { title: sl.weapons[now ? 0 : 1], sub: `Replaces ${short[sl.weapons[now]] ?? sl.weapons[now].toLowerCase()}`, evolve: false, slot, weapon: true };
+  }
+  if (isEvolveCard(card)) return { title: card - EVOLVE_CARD === 1 ? 'MISSILE CRUISER' : 'BATTLECRUISER', sub: 'EVOLVE NOW', evolve: true, slot: -1, weapon: false };
   const name = SHOP_ITEMS[card], next = (name ? shopTier(s, name) : 0) + 1;
   const sub: Record<string, string> = {
     turret: '+1 auto drone',
@@ -120,5 +144,9 @@ export function cardText(card: number, s: ShipState, tune: Tune): { title: strin
     mine: '+1 · faster',
   };
   const title: Record<string, string> = { turret: 'DRONE', shield: 'SHIELD', damage: 'GUNS', missile: 'MISSILES', mine: 'MINES' };
-  return { title: `${title[name] ?? '?'} ${next}/${SHOP_TIERS}`, sub: sub[name] ?? '', evolve: false };
+  // Track cards name the weapon now in their slot (e.g. CHAIN LIGHTNING 3/4 once swapped).
+  const slot = slotOfTrack(card), weapon = slot >= 0 ? SLOTS[slot].weapons[weaponIn(s, slot)] : '';
+  const altSub: Record<string, string> = { 'SPREAD SHOT': sub.damage, 'CHAIN LIGHTNING': '+1 · more arcs', 'REPAIR DRONES': '+1 repair drone', 'GRAVITY WELL': '+1 · longer pull' };
+  const named = slot >= 0 && weaponIn(s, slot) === 1;
+  return { title: `${named ? weapon : title[name] ?? '?'} ${next}/${SHOP_TIERS}`, sub: named ? altSub[weapon] ?? sub[name] ?? '' : sub[name] ?? '', evolve: false, slot, weapon: false };
 }

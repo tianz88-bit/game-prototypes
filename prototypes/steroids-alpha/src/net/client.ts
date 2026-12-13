@@ -11,7 +11,8 @@ import type { BaseLayout } from '../../sim/clanBase';
 //    to how late snapshots actually arrive (owner, 6 December 2026: other ships froze and jumped when
 //    one was late), and a ship whose next snapshot is overdue keeps moving for a moment.
 import { TUNE, stepSeconds } from '../../sim/tune';
-import { copyShip, muzzleShot, stepShip, shipVelocity } from '../../sim/ship';
+import { copyShip, stepShip, shipVelocity } from '../../sim/ship';
+import { muzzleVolley } from '../../sim/weapons';
 import { asteroidPos, asteroidRadius } from '../../sim/asteroids';
 import { richCrystalHit } from '../render/crystalChipMotion';
 import type { CrystalChipEvent } from '../render/crystalChipMotion';
@@ -126,6 +127,9 @@ export type NetFx =
   | { kind: 'gold'; x: number; y: number }
   | { kind: 'fuel'; x: number; y: number }
   | { kind: 'blast'; x: number; y: number; r: number; ordnance: 'missile' | 'mine'; shot: boolean }
+  /** Slot weapons: a chain lightning arc through these points, and a gravity well on ship id. */
+  | { kind: 'zap'; owner: number; points: { x: number; y: number }[] }
+  | { kind: 'well'; id: number; seconds: number }
   | { kind: 'mineral'; x: number; y: number }
   | { kind: 'shield'; id: number; x: number; y: number }
   | { kind: 'shieldBreak'; id: number; x: number; y: number }
@@ -393,7 +397,7 @@ export class NetClient {
     return{x:wrap((k.fromX??k.x)+wrapDelta(k.x,k.fromX??k.x,TUNE.world.width)*f,TUNE.world.width),y:wrap((k.fromY??k.y)+wrapDelta(k.y,k.fromY??k.y,TUNE.world.height)*f,TUNE.world.height)};
   }
 
-  private handleText(msg: { type?: string; id?: number; power?: number; kills?: number; ships?: { id: number; x: number; y: number }[]; x?: number; y?: number; blasts?: { x: number; y: number; r: number; kind: 'missile' | 'mine'; shot: boolean }[]; rams?: { id: number; target: number; x: number; y: number }[]; hits?: { id: number; x: number; y: number; shielded: boolean; hull?: boolean; broke?: boolean }[]; players?: RosterEntry[]; deaths?: { id: number; x: number; y: number; killer: number }[]; add?: { id: number; x: number; y: number; kind: PickupKind; value: number;mined?:boolean }[];move?:{id:number;x:number;y:number;value:number}[]; r?: number; seconds?: number; salvage?: number; amount?: number; balance?: number | null; error?: string; remove?: { id: number; by: number }[] }): void {
+  private handleText(msg: { type?: string; id?: number; power?: number; kills?: number; ships?: { id: number; x: number; y: number }[]; x?: number; y?: number; blasts?: { x: number; y: number; r: number; kind: 'missile' | 'mine'; shot: boolean }[]; zaps?: { owner: number; points: { x: number; y: number }[] }[]; wells?: { id: number; seconds: number }[]; rams?: { id: number; target: number; x: number; y: number }[]; hits?: { id: number; x: number; y: number; shielded: boolean; hull?: boolean; broke?: boolean }[]; players?: RosterEntry[]; deaths?: { id: number; x: number; y: number; killer: number }[]; add?: { id: number; x: number; y: number; kind: PickupKind; value: number;mined?:boolean }[];move?:{id:number;x:number;y:number;value:number}[]; r?: number; seconds?: number; salvage?: number; amount?: number; balance?: number | null; error?: string; remove?: { id: number; by: number }[] }): void {
     if (msg.type === 'siege') {
       this.siege = msg as unknown as SiegeView;
       return;
@@ -468,6 +472,10 @@ export class NetClient {
         if (h.broke) this.fx.push({ kind: 'shieldBreak', id: h.id, x: h.x, y: h.y });
         if (h.hull===true || (h.hull===undefined && !h.shielded)) this.fx.push({ kind: 'hull', id: h.id, x: h.x, y: h.y });
       }
+    } else if (msg.type === 'zaps' && Array.isArray(msg.zaps)) {
+      for (const z of msg.zaps) if (Array.isArray(z.points)) this.fx.push({ kind: 'zap', owner: Number(z.owner) || 0, points: z.points.slice(0, 12).map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 })) });
+    } else if (msg.type === 'wells' && Array.isArray(msg.wells)) {
+      for (const w of msg.wells) this.fx.push({ kind: 'well', id: Number(w.id) || 0, seconds: Math.min(30, Number(w.seconds) || 0) });
     } else if (msg.type === 'blasts' && Array.isArray(msg.blasts)) {
       for (const b of msg.blasts) this.fx.push({ kind: 'blast', x: b.x, y: b.y, r: b.r, ordnance: b.kind, shot: b.shot });
     } else if (msg.type === 'rams' && Array.isArray(msg.rams)) {
@@ -685,9 +693,10 @@ export class NetClient {
             ...this.remoteRender().map((r) => ({ x: r.s.x, y: r.s.y, ship: true, ...shipVelocity(r.s) })),
             ...this.asteroidRender().map((r) => ({ x: r.x, y: r.y, ship: false, vx: r.a.vx, vy: r.a.vy })),
           ];
-          const shot = muzzleShot(this.predicted, TUNE, targets);
-          this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: true, look: shotLook(this.predicted.damageTier) });
-          this.fx.push({ kind: 'shot', id: this.myId, side: shot.side });
+          // Spread shot (Primary slot weapon) predicts its whole fan, as the server fires it.
+          const volley = muzzleVolley(this.predicted, TUNE, targets);
+          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: true, look: shotLook(this.predicted.damageTier) });
+          this.fx.push({ kind: 'shot', id: this.myId, side: volley[0].side });
         }
       }
     }

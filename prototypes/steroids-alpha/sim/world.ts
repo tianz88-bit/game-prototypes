@@ -12,6 +12,7 @@ import { wrap, wrapDelta, angleDelta } from './wrap';
 import { TURRET_SIDE, turretCount, turretPosition } from './turrets';
 import { SHOP_ITEMS, buy, EVOLVE_ITEM, evolve } from './shop';
 import { applyCard, drawCards, pendingPicks } from './levels';
+import { weaponIn, muzzleVolley, primaryShotFactor, isEvolveCard } from './weapons';
 import {MISSILE_CRUISER,isCapital,upgradeTotal} from './chassis';
 import { missileLock,missileStructureLock } from './ordnance';
 import { BASE_OWNER, BASE_TURRET_SIDE, baseLayout, insideDome, isDocked, speedFloor, freeHomeWarp } from './clanBase';
@@ -144,6 +145,10 @@ export interface WorldEvents {
   extracted: { id: number; x: number; y: number }[];
   /** Set when the hot zone moved this tick. */
   hotZone: HotZone | null;
+  /** Chain lightning arcs (owner, 13 December 2026): who cast it and the points it jumped through. */
+  zaps: { owner: number; points: { x: number; y: number }[] }[];
+  /** Gravity wells started: whose ship pulls minerals in, and for how long (seconds). */
+  wells: { id: number; seconds: number }[];
   /** Clan home planets: fuel unloaded by docked members into the clan treasury. */
   deposits: { id: number; amount: number }[];
   /** Siege: a round ended this tick. */
@@ -152,7 +157,7 @@ export interface WorldEvents {
   structureHits: { what: number | 'shield' | 'treasury'; x: number; y: number; destroyed: boolean }[];
 }
 
-const noEvents = (): WorldEvents => ({ asteroids: [], gone: [], shots: [], deaths: [], hits: [], pickups: [], pickupsGone: [], pickupsMoved: [], rams: [], blasts: [], extracted: [], hotZone: null, deposits: [], siegeOver: null, structureHits: [] });
+const noEvents = (): WorldEvents => ({ asteroids: [], gone: [], shots: [], deaths: [], hits: [], pickups: [], pickupsGone: [], pickupsMoved: [], rams: [], blasts: [], extracted: [], hotZone: null, deposits: [], siegeOver: null, structureHits: [], zaps: [], wells: [] });
 
 export class World {
   tick = 0;
@@ -510,13 +515,14 @@ export class World {
     for (const [id, s] of this.ships) {
       if (s.hp <= 0 || pendingPicks(s, this.tune) <= 0) continue;
       if (!this.cards.has(id)) {
-        const cards = drawCards(s, this.evolutionsOwned.get(id) ?? [], this.tune, this.rng);
+        // Bots keep the original weapons (their brain plays missiles, mines and gun drones).
+        const cards = drawCards(s, this.evolutionsOwned.get(id) ?? [], this.tune, this.rng, !this.botIds.has(id));
         if (!cards.length) continue;
         this.cards.set(id, cards);
       }
       if (this.botIds.has(id)) {
         const offer = this.cards.get(id)!;
-        this.pick(id, offer.find((c) => c >= 10) ?? offer[Math.floor(this.rng() * offer.length)]);
+        this.pick(id, offer.find(isEvolveCard) ?? offer[Math.floor(this.rng() * offer.length)]);
       }
     }
   }
@@ -556,13 +562,16 @@ export class World {
     }
     if(freeHomeWarp(this.layout,!!this.siege,this.atWar))s.lockdown=0;
     stepShip(s, input, this.dt, this.tune, speedFloor(this.layout, this.clanOf.get(id) ?? 0, s, this.tune), false);
-    if (s.missileShots !== missilesBefore) this.launchMissile(id, s);
-    if (s.mineShots !== minesBefore) this.dropMine(id, s);
+    // Slot weapons (sim/weapons.ts): the Alt and Deploy charges fire whichever weapon is in the slot.
+    if (s.missileShots !== missilesBefore) { if (weaponIn(s, 1)) this.castChain(id, s); else this.launchMissile(id, s); }
+    if (s.mineShots !== minesBefore) { if (weaponIn(s, 3)) this.startWell(id, s); else this.dropMine(id, s); }
     if (s.shots !== before) {
       // Bots aim for themselves (sim/bots.ts); the guns' lock-on assist is a pilot aid (owner).
-      const shot = muzzleShot(s, this.tune, this.botIds.has(id) ? [] : this.assistTargets(id));
-      this.bullets.push({ owner: id, damage: this.tune.weapon.damage * primaryDamageScale(s, this.tune), x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: this.tune.weapon.bulletLifeSteps, aimed: true });
-      this.events.shots.push({ owner: id, ...shot });
+      const damage = this.tune.weapon.damage * primaryDamageScale(s, this.tune) * primaryShotFactor(s, this.tune);
+      for (const shot of muzzleVolley(s, this.tune, this.botIds.has(id) ? [] : this.assistTargets(id))) {
+        this.bullets.push({ owner: id, damage, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: this.tune.weapon.bulletLifeSteps, aimed: true });
+        this.events.shots.push({ owner: id, ...shot });
+      }
     }
   }
 
@@ -759,7 +768,9 @@ export class World {
       for(const[id,s]of collectors){
         if(id===k.from&&this.tick<k.lockedUntil)continue;
         if(!pickupHasRoom(k,s,t,{bot:this.botIds.has(id),clan:this.clanOf.get(id)??0,homeClan:this.layout?.clan??0,warzone:!!this.siege}))continue;
-        const dx=wrapDelta(s.x,k.x,W),dy=wrapDelta(s.y,k.y,H),d2=dx*dx+dy*dy,radius=t.asteroid.pickupRadius+shipRadius(s.hullMax,t,s.chassis),reach=radius+t.asteroid.pickupMagnetReach;
+        // A gravity well (Deploy slot weapon) reaches much further for minerals and salvage.
+        const well=(this.wells.get(id)??-1)>this.tick&&(k.kind==='mineral'||k.kind==='salvage');
+        const dx=wrapDelta(s.x,k.x,W),dy=wrapDelta(s.y,k.y,H),d2=dx*dx+dy*dy,radius=t.asteroid.pickupRadius+shipRadius(s.hullMax,t,s.chassis),reach=radius+t.asteroid.pickupMagnetReach+(well?t.weapons.wellReach:0);
         if(d2>reach*reach)continue;
         if(!target||d2<target.d2||(d2===target.d2&&id<target.id))target={id,s,dx,dy,d2,radius};
       }
@@ -818,6 +829,12 @@ export class World {
       // No firing in warp mode (brief), turrets included.
       const n = s.hp > 0 && !s.warping && !(s.arrival ?? 0) && !this.quiet.has(id) ? turretCount(s, t) : 0;
       if (!n) {
+        this.turrets.delete(id);
+        continue;
+      }
+      // Repair drones (Defense slot weapon, never on capitals): they mend the hull instead of shooting.
+      if (weaponIn(s, 2) && !isCapital(s.chassis)) {
+        s.hp = Math.min(hullCapacity(s, t), s.hp + t.weapons.repairPerDronePerSecond * n * this.dt);
         this.turrets.delete(id);
         continue;
       }
@@ -997,6 +1014,53 @@ export class World {
       turn: heavy?c.turnRateMissile:m.turnRate + m.turnPerTier * (tier - 1),
     };
     this.ordnance.set(o.id, o);
+  }
+
+  /** Gravity wells running: ship id to the tick they end (the magnet reaches much further meanwhile). */
+  readonly wells = new Map<number, number>();
+
+  /**
+   * Chain lightning (Alt slot weapon): strikes the nearest enemy ship (else asteroid) within chainRange,
+   * then jumps to the nearest unhit target within chainJumpRange, chainJumps + chainJumpsPerTier per
+   * level more times, each jump doing chainFalloff of the last. Instant; clients draw the arc.
+   */
+  private castChain(id: number, s: ShipState): void {
+    const t = this.tune, w = t.weapons, m = t.missile, W = t.world.width, H = t.world.height;
+    const tier = Math.max(1, s.missileTier);
+    let damage = (m.damage + m.damagePerTier * (tier - 1)) * w.chainDamageFactor;
+    const jumps = Math.max(0, Math.round(w.chainJumps + w.chainJumpsPerTier * (tier - 1)));
+    const hit = new Set<string>(), points = [{ x: s.x, y: s.y }];
+    let from = { x: s.x, y: s.y };
+    for (let n = 0; n <= jumps; n++) {
+      const reach = n === 0 ? w.chainRange : w.chainJumpRange;
+      let best: { key: string; x: number; y: number; d: number; ship?: number; rock?: Asteroid } | null = null;
+      for (const [oid, o] of this.ships) {
+        if (oid === id || o.hp <= 0 || this.allies(id, oid) || hit.has('s' + oid)) continue;
+        const d = Math.hypot(wrapDelta(o.x, from.x, W), wrapDelta(o.y, from.y, H));
+        if (d <= reach && (!best || best.rock || d < best.d)) best = { key: 's' + oid, x: o.x, y: o.y, d, ship: oid };
+      }
+      if (!best) for (const a of this.asteroids.values()) {
+        if (hit.has('a' + a.id)) continue;
+        const p = asteroidPos(a, this.tick, t), d = Math.hypot(wrapDelta(p.x, from.x, W), wrapDelta(p.y, from.y, H)) - asteroidRadius(a, t);
+        if (d <= reach && (!best || d < best.d)) best = { key: 'a' + a.id, x: p.x, y: p.y, d, rock: a };
+      }
+      if (!best) break;
+      hit.add(best.key);
+      points.push({ x: best.x, y: best.y });
+      const dx = wrapDelta(best.x, from.x, W), dy = wrapDelta(best.y, from.y, H), len = Math.hypot(dx, dy) || 1;
+      if (best.ship !== undefined) { const o = this.ships.get(best.ship)!; this.damageShip(best.ship, o, damage, id, best.x, best.y); }
+      else if (best.rock) { const pos = new Map([[best.rock.id, { x: best.x, y: best.y }]]); this.damageAsteroid(best.rock, { x: best.x, y: best.y }, damage, dx / len, dy / len, pos, false, id); }
+      from = { x: best.x, y: best.y };
+      damage *= w.chainFalloff;
+    }
+    this.events.zaps.push({ owner: id, points });
+  }
+
+  /** Gravity well (Deploy slot weapon): for wellSeconds (+wellSecondsPerTier per level) the ship's magnet reaches wellReach further. */
+  private startWell(id: number, s: ShipState): void {
+    const w = this.tune.weapons, seconds = w.wellSeconds + w.wellSecondsPerTier * (Math.max(1, s.mineTier) - 1);
+    this.wells.set(id, this.tick + Math.round(seconds * this.tune.net.tickHz));
+    this.events.wells.push({ id, seconds });
   }
 
   /** A mine dropped behind ship id; it arms after armSeconds. Oldest goes when over maxActive. */

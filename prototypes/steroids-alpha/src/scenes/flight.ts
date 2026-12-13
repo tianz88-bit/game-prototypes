@@ -35,13 +35,18 @@ import { engineSound, flightMusic, isMuted, play, setMuted, spatial } from '../a
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
 import { localTransport } from '../tutorial/localServer';
-import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick } from '../../sim/ship';
+import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick, mineralBalance } from '../../sim/ship';
 import { TURRET_MOUNTS, turretCount } from '../../sim/turrets';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, TURRET_MOUNTS_BY_CHASSIS, chassisStats, upgradeTotal,GUNS } from '../../sim/chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier } from '../../sim/shop';
 import { LevelCardArt } from '../render/levelCardArt';
 import type { CardFace } from '../render/levelCardArt';
-import { cardText, pendingPicks } from '../../sim/levels';
+import { cardText, pendingPicks, levelsEarned } from '../../sim/levels';
+import { RunResults, runBests } from '../render/runResults';
+import type { RunSummary, ResultsButton } from '../render/runResults';
+import { ensureAccount } from '../net/account';
+import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
+import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
 import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
 import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
@@ -137,6 +142,9 @@ export class FlightScene extends Phaser.Scene {
   private landingGfx!:Phaser.GameObjects.Graphics;
   /** Pickup readability (owner, 10 December 2026): glints over the drops, last positions for the magnet streak, and "+N" pops. */
   private pickupGlint!:Phaser.GameObjects.Graphics;
+  /** Slot weapons on screen (owner, 13 December 2026): chain lightning arcs, and gravity wells by ship. */
+  private zaps:{points:{x:number;y:number}[];at:number}[]=[];
+  private wellUntil=new Map<number,number>();
   private pickupHalo!:Phaser.GameObjects.Graphics;
   private pickupPrev=new Map<number,{x:number;y:number;at:number}>();
   private gains:{x:number;y:number;sx:number;sy:number;text:string;colour:string;at:number;toCounter:boolean}[]=[];
@@ -187,6 +195,13 @@ export class FlightScene extends Phaser.Scene {
   private turretAim = new Map<number, { angle: number[]; firedAt: number[] }>();
   /** Buttons on the death screen, in logical pixels. */
   private deathButtons: { id: 'respawn' | 'menu'; x: number; y: number; w: number; h: number; label: Phaser.GameObjects.Text }[] = [];
+  /** End-of-run results (owner, 13 December 2026): best place, highest level and pilots seen this run. */
+  private peakRank = Infinity;
+  private peakPilots = 0;
+  private peakLevel = 0;
+  private results: RunResults | null = null;
+  private summary: RunSummary | null = null;
+  private resultButtons: ResultsButton[] = [];
   private deathShownAt = 0;
 
   constructor() {
@@ -291,6 +306,7 @@ export class FlightScene extends Phaser.Scene {
     this.tags.clear();
     this.board.clear();
     this.deathButtons = [];
+    this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
     fitCamera(this);
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
@@ -402,7 +418,7 @@ export class FlightScene extends Phaser.Scene {
       if (i >= 0 && i < 3) {
         const face = this.cardFaces[i], pilot = this.net.predicted;
         const card = this.net.shownCards[i];
-        if (pilot && face && card !== undefined) this.pendingCardFace = { face, pick: pilot.picks, evolution: card >= 10 };
+        if (pilot && face && card !== undefined) this.pendingCardFace = { face, pick: pilot.picks, evolution: isEvolveCard(card) };
         this.net.pickCard(i);
       }
     }
@@ -411,7 +427,13 @@ export class FlightScene extends Phaser.Scene {
     const own = this.net.ownRender();
     if(own&&!dead&&!this.net.warDown&&!this.dyingShips.has(this.net.myId))this.deathSeen.delete(this.net.myId);
     const extracted=!!this.net.extracted || this.net.status==='extracted';
-    if(own && !extracted && !dead)this.lastOwn={...own};
+    if(own && !extracted && !dead){
+      this.lastOwn={...own};
+      // Results screen: track the best place and level reached this run.
+      const ranked=rankPilots(this.net.roster.values()),place=ranked.findIndex((r)=>r.id===this.net.myId);
+      if(place>=0){this.peakRank=Math.min(this.peakRank,place+1);this.peakPilots=Math.max(this.peakPilots,ranked.length);}
+      this.peakLevel=Math.max(this.peakLevel,levelsEarned(own.xp??0,TUNE));
+    }
     const previousOrbit=this.orbit.phase;
     this.orbit=this.orbital.update(this.time.now,!!own,extracted,dead,own?.arrival);
     if(previousOrbit==='entry'&&this.orbit.phase==='flight'&&own&&!dead&&!extracted)this.landingSpark(own);
@@ -550,6 +572,8 @@ export class FlightScene extends Phaser.Scene {
         this.ramCount++;
         this.effects.push({ x:f.x,y:f.y,at:this.time.now,r:100,ms:440,colour:0xffa04a,combat:'ram' });
       } else if (f.kind === 'mineral') this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: 24, ms: 420, colour: 0xffc14a, chips: 8 });
+      else if(f.kind==='zap')this.zaps.push({points:f.points,at:this.time.now});
+      else if(f.kind==='well')this.wellUntil.set(f.id,this.time.now+f.seconds*1000);
       else if(f.kind==='fuel')this.effects.push({x:f.x,y:f.y,at:this.time.now,r:24,ms:360,colour:0x4de0ed,chips:5});
       else if (f.kind === 'heal') this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: TUNE.asteroid.pickupRadius, ms: 500, colour: 0x7dff9a, heal: true });
       else this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: f.kind === 'burst' ? TUNE.asteroid.radius[f.size] : 9, ms: f.kind === 'burst' ? 420 : 180, colour: 0xffc78a, chips: f.kind === 'burst' ? 10 : 4, combat:f.kind==='burst'?'asteroid':undefined });
@@ -1124,6 +1148,7 @@ export class FlightScene extends Phaser.Scene {
 
   /** Death-screen buttons once shown (test hook). */
   deathButtonZones(): { id: string; x: number; y: number }[] {
+    if (this.summary) return this.resultButtons.map((b) => ({ id: b.id, x: b.x, y: b.y }));
     return this.time.now - this.deathShownAt > 700 ? this.deathButtons.map((b) => ({ id: b.id, x: b.x, y: b.y })) : [];
   }
 
@@ -1165,6 +1190,32 @@ export class FlightScene extends Phaser.Scene {
     const v = this.view;
     const p = projectOffset(wrapDelta(wx, v.cx, W), wrapDelta(wy, v.cy, H), clientTune.render.planetRadius);
     return { x: v.w / 2 + p.x * v.k, y: v.h / 2 + p.y * v.k, scale: p.scale * v.k, visible: p.visible };
+  }
+
+  /** Chain lightning arcs (jagged, flickering, fading) and gravity well rings around their ships. */
+  private drawSlotWeapons(now:number):void{
+    const g=this.pickupGlint,ms=clientTune.render.zapMs;
+    this.zaps=this.zaps.filter(z=>now-z.at<ms);
+    for(const z of this.zaps){
+      const k=(now-z.at)/ms,a=(1-k)*(Math.sin(now/22)>-.3?1:.55);
+      for(let i=1;i<z.points.length;i++){
+        const p=this.toScreen(z.points[i-1].x,z.points[i-1].y),q=this.toScreen(z.points[i].x,z.points[i].y);
+        if(!p.visible&&!q.visible)continue;
+        const pts=[p];const dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+        for(let j=1;j<7;j++){const f=j/7,jit=(Math.sin(now/30+j*12.9+i*7.3)*.5)*Math.min(18,len*.12)*p.scale;pts.push({x:p.x+dx*f+nx*jit,y:p.y+dy*f+ny*jit,scale:p.scale,visible:true});}
+        pts.push(q);
+        for(const [w,c,al] of [[7,0x8a5cff,.35],[3,0xc9b0ff,.8],[1.2,0xffffff,1]] as const){g.lineStyle(w*Math.max(.6,p.scale),c,al*a);g.beginPath();g.moveTo(pts[0].x,pts[0].y);for(const pt of pts)g.lineTo(pt.x,pt.y);g.strokePath();}
+        g.fillStyle(0xe8dcff,a).fillCircle(q.x,q.y,6*Math.max(.6,q.scale)*(1-k*.5));
+      }
+    }
+    for(const [id,until] of this.wellUntil){
+      if(now>=until){this.wellUntil.delete(id);continue;}
+      const at=this.shipAt.get(id);if(!at)continue;
+      const s=this.toScreen(at.x,at.y);if(!s.visible)continue;
+      const reach=(TUNE.asteroid.pickupMagnetReach+TUNE.weapons.wellReach)*s.scale,ph=(now/700)%1;
+      for(let r=0;r<3;r++){const f=(ph+r/3)%1;g.lineStyle(2*s.scale,0x5fe08a,.5*(1-f)).strokeCircle(s.x,s.y,reach*(1-f*.85));}
+      g.lineStyle(1.5*s.scale,0x5fe08a,.35).strokeCircle(s.x,s.y,reach);
+    }
   }
 
   /** "+N" pops rising from collected drops, and sparkles that fly to the mineral counter. */
@@ -1709,7 +1760,15 @@ export class FlightScene extends Phaser.Scene {
       // Symbol: a rocket (missile) or a spiked ball (mine).
       const k = r / 30;
       g.fillStyle(ready ? 0xeaf0f4 : 0x8c98a3, 1);
-      if (sl.kind === 'missile') {
+      // Slot weapons: chain lightning shows a bolt, a gravity well shows rings, in the slot colour.
+      if (sl.kind === 'missile' && weaponIn(p, 1)) {
+        g.fillStyle(ready ? SLOTS[1].colour : 0x8c98a3, 1);
+        g.fillPoints([{ x: x + 3 * k, y: y - 15 * k }, { x: x - 8 * k, y: y + 2 * k }, { x: x - 1 * k, y: y + 2 * k }, { x: x - 4 * k, y: y + 15 * k }, { x: x + 8 * k, y: y - 3 * k }, { x: x + 1 * k, y: y - 3 * k }], true);
+      } else if (sl.kind === 'mine' && weaponIn(p, 3)) {
+        g.lineStyle(2.5 * k, ready ? SLOTS[3].colour : 0x8c98a3, 1);
+        for (const rr of [5, 10, 15]) g.strokeCircle(x, y - 1 * k, rr * k);
+        g.fillStyle(ready ? 0xeaf0f4 : 0x8c98a3, 1).fillCircle(x, y - 1 * k, 2.5 * k);
+      } else if (sl.kind === 'missile') {
         g.fillTriangle(x + 13 * k, y - 4 * k, x + 13 * k, y + 4 * k, x + 20 * k, y);
         g.fillRect(x - 12 * k, y - 4 * k, 25 * k, 8 * k);
         g.fillTriangle(x - 12 * k, y - 4 * k, x - 18 * k, y - 9 * k, x - 7 * k, y - 4 * k);
@@ -1777,7 +1836,7 @@ export class FlightScene extends Phaser.Scene {
       cards.slice(0, 3).forEach((card, i) => {
         const face = { x: x + i * (cardWidth + gap), y, w: cardWidth, h: cardHeight };
         this.cardFaces.push(face);
-        const c = cardText(card, p, TUNE), track = SHOP_ITEMS[card], narrow = cardWidth < 97;
+        const c = cardText(card, p, TUNE), track = SHOP_ITEMS[c.weapon ? SLOTS[c.slot].track : card], narrow = cardWidth < 97;
         const tier = track ? shopTier(p, track) + 1 : 0;
         this.levelCardArt.draw(g, i, card, face, tier, SHOP_TIERS, now);
         const title = c.evolve
@@ -1785,7 +1844,7 @@ export class FlightScene extends Phaser.Scene {
           : c.title.replace(/ \d+\/\d+$/, '');
         const t = this.shopTexts[i], tx = face.x + this.levelCardArt.iconBox(face) + (narrow ? 9 : 11);
         t.title.setVisible(true).setFontSize(c.evolve || narrow ? 9 : 12)
-          .setPosition(tx, y + cardHeight / 2 - (title.includes('\n') ? 7 : 11)).setText(title).setColor(c.evolve ? '#f1ce8d' : '#f0f3f5');
+          .setPosition(tx, y + cardHeight / 2 - (title.includes('\n') ? 7 : 11)).setText(title).setColor(c.evolve ? '#f1ce8d' : c.weapon ? css(SLOTS[c.slot].colour) : '#f0f3f5');
         const effect = c.sub.replace(' gun damage', ' damage').replace(' auto drone', ' drone');
         t.sub.setVisible(true).setFontSize(narrow ? 9 : 10)
           .setPosition(tx, y + cardHeight / 2 + (c.evolve ? 13 : 4)).setText(effect).setColor(c.evolve ? '#ddbf8b' : '#c5d2dc');
@@ -1884,7 +1943,8 @@ export class FlightScene extends Phaser.Scene {
       g.strokeCircle(m.x, m.y, 10);
       if (intents.fire) { g.fillStyle(UI.uiDanger, 0.6); g.fillCircle(m.x, m.y, 4); }
     }
-    if (!intents.touch) {
+    // No flight controls without a keyboard, or once the run's results are up.
+    if (!intents.touch || this.summary) {
       intents.clearThrottle();this.maxLabel.setVisible(false);
       intents.dashButton = null;
       intents.schemeButton = null;
@@ -2104,6 +2164,8 @@ export class FlightScene extends Phaser.Scene {
    */
   private deathScreen(w: number, h: number, extracted = false): boolean {
     if(!extracted){const began=this.deathSeen.get(this.net.myId);if(began!==undefined&&this.time.now-began<SHIP_DESTRUCTION_MS+200)return false;}
+    // Results screen for real runs; the tutorial and the Arena keep their own endings.
+    if (this.planet !== TUTORIAL && !isArenaPlanet(this.planet)) return this.resultsScreen(w, h, extracted);
     if (!this.deathShownAt) {
       this.deathShownAt = this.time.now;
       // Run history (always recorded; shown in the hangar with the Run history unlock).
@@ -2114,6 +2176,8 @@ export class FlightScene extends Phaser.Scene {
         salvage: extracted ? this.net.extracted?.salvage ?? 0 : 0,
         kills: extracted ? this.net.extracted?.kills ?? 0 : this.net.roster.get(this.net.myId)?.kills ?? 0,
         seconds: Math.round((Date.now() - this.runStartedAt) / 1000),
+        level: this.peakLevel,
+        rank: Number.isFinite(this.peakRank) ? this.peakRank : undefined,
       });
       const by = this.net.death?.killer ? `Destroyed by ${this.net.death.killerName || 'another pilot'}` : 'Your ship was destroyed';
       const x = this.net.extracted;
@@ -2167,6 +2231,79 @@ export class FlightScene extends Phaser.Scene {
       this.scene.start(this.planet === TUTORIAL ? 'lessons' : 'menu');
       return true;
     }
+    return false;
+  }
+
+  /**
+   * End-of-run results (owner, 13 December 2026; approved mockup): stat cards with records, the
+   * credits rolling up and progress toward the next unlock, then go again (straight into hyperspace,
+   * no hangar launch) or back to the hangar. Space or R goes again; Esc goes to the hangar.
+   */
+  private resultsScreen(w: number, h: number, extracted: boolean): boolean {
+    const now = this.time.now;
+    if (!this.summary) {
+      this.deathShownAt = now;
+      this.message.setText('');
+      const seconds = Math.round((Date.now() - this.runStartedAt) / 1000), x = this.net.extracted;
+      const kills = extracted ? x?.kills ?? 0 : this.net.roster.get(this.net.myId)?.kills ?? 0;
+      const prev = runBests(loadSave().runs ?? []);
+      const rank = Number.isFinite(this.peakRank) ? this.peakRank : 0;
+      recordRun({ at: Date.now(), planet: this.planet, outcome: extracted ? 'extracted' : 'destroyed', salvage: extracted ? x?.salvage ?? 0 : 0, kills, seconds, level: this.peakLevel, rank: rank || undefined });
+      const carried = this.lastOwn ? Math.floor(mineralBalance(this.lastOwn, TUNE)) : 0;
+      const dropped = Math.floor(carried * TUNE.ship.deathSpillFraction), burned = carried - dropped;
+      const clock = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`, round = (n: number) => String(Math.round(n));
+      const record = (v: number, best: number) => prev.any && v > best;
+      const planet = PLANETS.find((p) => p.id === this.planet)?.label ?? this.planet;
+      const killer = !extracted && this.net.death?.killer ? this.net.death.killerName || 'another pilot' : '';
+      this.summary = {
+        extracted,
+        kicker: `${extracted ? 'Run complete' : 'Run over'} · ${clock(seconds)}`,
+        place: killer ? `${planet} · by ${killer}` : planet,
+        stats: [
+          extracted
+            ? { label: 'Minerals banked', value: x?.salvage ?? 0, format: round, sub: 'Warped out', best: record(x?.salvage ?? 0, prev.minerals) }
+            : { label: 'Minerals lost', value: carried, format: (n) => (carried ? '–' : '') + Math.round(n), sub: `${dropped} dropped · ${burned} burned`, lost: carried > 0 },
+          { label: 'Pilots eliminated', value: kills, format: round, sub: 'Bots and pilots', best: record(kills, prev.kills) },
+          { label: 'Level reached', value: this.peakLevel, format: round, sub: prev.any ? `Best: ${Math.max(prev.level, this.peakLevel)}` : 'First run', best: record(this.peakLevel, prev.level) },
+          { label: 'Peak rank', value: rank, format: () => (rank ? `#${rank}` : '–'), sub: this.peakPilots ? `of ${this.peakPilots} pilots` : '', best: prev.any && rank > 0 && rank < prev.rank },
+          { label: 'Time survived', value: seconds, format: clock, sub: prev.any ? `Best: ${clock(Math.max(prev.seconds, seconds))}` : '', best: record(seconds, prev.seconds) },
+        ],
+        credits: null,
+        creditsNote: extracted ? 'Banking…' : 'Checking bank…',
+        next: undefined,
+        primary: extracted ? 'PLAY AGAIN' : 'DROP IN AGAIN',
+        primaryKey: `${planet} · Space`,
+      };
+      this.results = new RunResults(this);
+      const summary = this.summary;
+      void ensureAccount().then((a) => {
+        if (this.summary !== summary) return;
+        if (!a) { if (!summary.credits) summary.creditsNote = 'Bank unavailable'; return; }
+        const n = nextUnlock(a.unlocks, TUNE);
+        summary.next = n ? { name: n.u.name, price: n.price } : null;
+        if (!extracted) summary.credits = { from: a.balance, to: a.balance };
+      });
+    }
+    const s = this.summary!;
+    if (extracted && !s.credits) {
+      const b = this.net.banked;
+      if (b && !b.error && b.balance !== null) s.credits = { from: b.balance - b.amount, to: b.balance };
+      else if (b && !b.error) s.creditsNote = `+${b.amount} banked`;
+      else if (b?.error) s.creditsNote = `Not banked (${b.error})`;
+    }
+    this.resultButtons = this.results!.draw(this.overlay, s, w, h, intents.touch, now);
+    const ready = this.resultButtons.length > 0;
+    let choice: 'respawn' | 'menu' | null = null;
+    for (const t of intents.drainTaps()) {
+      const b = ready && this.resultButtons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
+      if (b) choice = b.id;
+    }
+    // Presses before the buttons show are dropped, so a key hit in the fight that ended does not skip it.
+    if (!ready) for (const p of ['primary', 'warp', 'pause'] as const) intents.consume(p);
+    if (ready && (intents.consume('primary') || intents.consume('warp'))) choice = 'respawn';
+    if (ready && intents.consume('pause')) choice = 'menu';
+    if (choice === 'respawn') { this.scene.restart({ planet: this.planet }); return true; }
+    if (choice === 'menu') { this.scene.start('menu'); return true; }
     return false;
   }
 
@@ -2235,6 +2372,7 @@ export class FlightScene extends Phaser.Scene {
       resourceGlyph(g,item.kind,at.x,at.y,height);
     }
     for(const id of this.pickupPrev.keys())if(!seen.has(id))this.pickupPrev.delete(id);
+    this.drawSlotWeapons(now);
     this.hullFullAlpha=Math.max(0,Math.min(1,this.hullFullAlpha+(tagPod?1:-1)*Math.min(.05,this.game.loop.delta/1000)*6));
     if(tagPod&&own){
       // On the far side of the pod from the ship, so the ship and its rings never cover it.
@@ -2411,7 +2549,7 @@ export class FlightScene extends Phaser.Scene {
     }
     // Missile lock: brackets on the ship a missile would lock onto now.
     const me = this.net.predicted;
-    if (me && me.missileCharges > 0 && !this.net.death) {
+    if (me && me.missileCharges > 0 && !this.net.death && !weaponIn(me, 1)) {
       const ships = this.net.remoteRender().map((r) => [r.id, r.s] as [number, ShipState]);
       const lock = missileLock(this.net.myId, me, ships, TUNE);
       const structure=this.net.layout&&this.net.clan!==this.net.layout.clan?missileStructureLock(me,this.net.layout,this.net.siege?{...this.net.siege,turretHp:this.net.siege.turrets}:null,TUNE):undefined;
