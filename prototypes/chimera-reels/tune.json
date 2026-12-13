@@ -80,6 +80,9 @@
     "maxRolls": 3,
     "slideSpinSec": 0.35
   },
+  "auto": {
+    "decideSec": 1.6
+  },
   "pocket": {
     "defaultSize": 6,
     "stackCap": 3,
@@ -136,6 +139,10 @@
     "springKick": 6,
     "hoverHeight": 0.45,
     "viewerSpinSpeed": 0.6,
-    "volume": 0.5
+    "volume": 0.5,
+    "breakLaunch": 6,
+    "breakLifeSec": 2.2,
+    "superPunch": 0.22,
+    "superPunchSec": 0.5
   }
 }

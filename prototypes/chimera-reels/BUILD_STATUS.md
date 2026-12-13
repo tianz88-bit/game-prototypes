@@ -1,83 +1,73 @@
 ## Current milestone
-Scope step 11 (slot-first fixes, owner and Muse brief of 2026-11-29)
-done: banked rolls, tile readability, the two middle-row badges, floor 1
-balance, defeat screen and title build label. Direction: slot-first,
-real-time, two verbs (Execute, Pocket); pillars autoplay, educated
-agency, spectacle resolution.
+Scope step 12: review pass from the external Codex playtest
+(2026-12-13). Goal: cut the attention load of the live build without
+adding verbs, and make big moments look big. Direction unchanged:
+slot-first, real-time, two verbs (Execute, Pocket).
 
 ## What was implemented
-- Core (unchanged from earlier steps): 3 reels (move, target, mutator),
-  Execute fires the middle row with pocketed duplicates powering it up to
-  a super; Pocket stores the 6 other tiles in type stacks of 3; Burn;
-  shields that also protect parts; part breaks and knock-outs; Souls;
-  rarity; parts viewer; random starter; title screen; saving; 3D attack
-  effects; fullscreen; responsive layout; battle log.
-- Banked rolls: the cooldown runs at full rate between spins, decisions
-  included. Each completed cooldown spins at once if the machine is idle,
-  otherwise it is banked (`bank.maxRolls` 3); past the cap the roll is
-  lost ("ROLL LOST"). After Execute or Pocket the next banked roll slides
-  in with a short spin (`bank.slideSpinSec` 0.35). `decideCooldownRate`
-  removed. Quick past 100% now completes a cooldown, so it banks a roll.
-  No line lock (the grid never changes under the player).
-- Bank pips next to the player's spin meter.
-- Tile readability: column tints on the reel backgrounds and coloured
-  WHAT / WHERE / HOW headers (tiles keep their own colours); side rows
-  dimmed at full size; duplicates of held pocket tiles glow with an
-  "x2"/"x3" corner badge; the weak-spot target tile has a cracked red
-  outline; broken-part tiles are grey with a crack.
-- Middle-row badges (at most two): Execute on the right ("34 > Head",
-  ", 22 shield" when the shield takes part, "SHIELDED", "LETHAL"), Pocket
-  on the left only when it matters ("POCKET > SUPER" or "POCKET x2").
-  The Pocket button pulses when the Pocket badge shows.
-- Floor 1 balance (`run.floor1`, enemies only, floor 1 only): enemy
-  attack x0.7, enemy HP x1.25, enemy speed pulled 20% towards the
-  player's, enemy stacks capped at 2 (no enemy supers on floor 1).
-  New `enemyScale()` shared by the run and both sims.
-- Defeat and yield results say plainly what was lost (monster, entry
-  bet) and what happens next (run ends, or retry the floor if gold
-  covers the bet).
-- Title screen build label "CHIMERAS! · real-time".
-- Strategy sim: floor 1 feel metrics (biggest enemy hit as % of max HP,
-  60%+ hits, enemy acting twice before the player's first action,
-  cadence ratio, lost rolls), `DIAG=1` lists spike hits, mirror matches
-  no longer pick up floor 1 enemy scaling.
+- Auto-attack: a landed roll left alone plays itself after
+  `auto.decideSec` (1.6 s): Execute if the line attacks, otherwise
+  Pocket. A countdown bar sits on top of the button it will press.
+  Burning restarts the countdown. AUTO on/off toggle beside Yield
+  (keyboard O), saved in the save blob (`auto`), on by default. Replaces
+  the "(proposed) full bank plays itself" rule. The strategy sims keep
+  auto off (`Combat.autoPlayer` defaults to false), so their numbers
+  are unchanged.
+- Pocket button shows the outcome: "SUPER BITE READY", "1 MORE = SUPER
+  BITE", "POWER UP x2", else "save N tiles", plus "lose N". The middle
+  row badge reads "POCKET: SUPER READY" / "POCKET: POWER x2".
+- Bank: three large gold pips with a glow and "N rolls ready".
+- One incoming threat: when the enemy pocket holds 2+ of one move and
+  it can build supers, the arena shows "DANGER! SUPER <MOVE> CHARGING"
+  (or READY) and which part to hit. When the line hits that part, the
+  hint becomes "EXECUTE NOW TO INTERRUPT!" and Execute turns gold with
+  a cyan frame. Knocking tiles out of that stack pops "INTERRUPTED!"
+  with sparks and a flash. Never shows on floor 1 (no enemy supers).
+- Spectacle: damage numbers scale with the hit (about 20 px for small
+  hits up to 56 px), very big hits (3x `feel.bigHit`) add a spark
+  burst and shake; supers punch the camera in (`feel.superPunch`,
+  `feel.superPunchSec`); broken parts launch higher and bounce longer
+  (`feel.breakLaunch` 6, `feel.breakLifeSec` 2.2; the old values were
+  hardcoded 3.2 and 1.4); a knock-out bursts the loser into all its
+  remaining parts.
+- Loot screen shows the player's monster already wearing the dropped
+  part ("Shown wearing the new part").
+- BRIEF.md updated (review section, Auto-attack, Pocket wording, threat,
+  spectacle, loot preview, scope step 12).
 
 ## Key technical decisions
-- `computeHit` is pure and drives previews, badges and resolution, so
-  the shown damage always matches what lands.
-- Cooldown pauses while reels spin (as before), so banking did not speed
-  fights up.
-- Floor 1 spikes came from stacked multipliers (tier x Power+ x weak
-  spot) and, in longer fights, enemy supers. Lowering enemy attack alone
-  could not remove them without making floor 1 trivial, so floor 1
-  enemies cannot build supers instead of a hard damage cap.
+- Auto-attack lives in the sim (`playerAuto`, `autoChoice`, `autoLeft`)
+  and reuses the fighter's `aiWait` timer, so the countdown shown is
+  the one that fires.
+- The threat is read from the enemy's pocket (the charge the player can
+  already see), not from a new enemy intent system, so there is no
+  hidden pre-roll and no new rule.
+- New tune values are additions only: `auto.decideSec`,
+  `feel.breakLaunch`, `feel.breakLifeSec`, `feel.superPunch`,
+  `feel.superPunchSec`. No existing tuned value changed.
 
 ## Open questions
-- Full bank plays itself (oldest roll auto-plays instead of being lost):
-  in BRIEF.md as (proposed), not built. Owner to confirm.
-- Rush now loses its mirror matches (42-46% vs Charge and Utility, was
-  about 52%): banking removed the tempo cost of thinking that was Rush's
-  edge. Decide whether Rush needs a new edge.
-- Enemy cadence still follows its own speed: Skyreave's soul tempo
-  keeps its foes at about half its action rate (0.48), Bulwark's foes
-  act 1.17x as often. The brief asks for "roughly equal"; a stronger
-  speed pull made Bulwark fights trivial. Confirm this is close enough.
-- Floor 1 values are Claude's picks from the sim, not owner-tuned.
-- Prep variant (`chimera-reels-prep`) "stays as-is": is it frozen, with
-  its open items parked? Its title has no build label yet.
-- "1 blank per 2 parts destroyed" reading, 3v3 Swap placement and rare /
-  epic part designs are still open from earlier steps.
+- BRIEF.md may need updating to confirm: Auto-attack on by default, and
+  1.6 s as the window. Codex suggested testing it as a toggle; it is a
+  toggle, but the default is my call under the autoplay pillar.
+- Is a "1 MORE = SUPER" pitch from two copies on the side rows (none
+  held yet) too eager? It is correct, but fires often.
+- Codex's bigger asks are not built: exaggerated part silhouettes and
+  proportions (owner art and design), an Auto prototype of its own, and
+  player tests across all versions.
+- Carried over: Rush's edge in mirror matches, enemy cadence closeness,
+  floor 1 values not owner-tuned, open reels and 3v3 items.
 
 ## Known issues
-- Floor 1 sim (Rush / Charge / Utility win %): Tuskrel 73/87/88,
-  Skyreave 75/75/86, Bulwark 80/92/90, Random 76/72/86. Biggest enemy
-  hit: Skyreave 88% of max HP (4% of fights see a 60%+ hit), others
-  53-83%. The player always acts before the enemy's second attack.
-- Floor 2 and up are unchanged and were not re-checked after banking.
-- Not tested on a real phone; verified in headless Chromium at 390x844
-  and 360x640.
-- Rare and epic parts reuse common meshes at a larger size.
+- Passive (auto only) play was not simulated; it is close to the Rush
+  bot (floor 1 Rush win rates 73 to 80% from the last pass), but Auto
+  never burns.
+- The knock-out burst leaves only the loser's body on the result and
+  loot screens until the next fight rebuilds it.
+- Verified in headless Chromium at 390x844 (scripted run plus forced
+  threat, interrupt and loot states); not tested on a real phone.
 
 ## Next proposed step
-Owner plays the slot-first build. Decide on the auto-play proposal and
-Rush's edge; then check floors 2 to 5 with the bots.
+Owner plays a few floors with AUTO on and off, tunes `auto.decideSec`
+and the spectacle values with `?debug=1`, and decides the default.
+Then check floors 2 to 5 with the bots, with an auto-only bot added.

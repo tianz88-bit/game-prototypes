@@ -33,6 +33,16 @@ original notes. Confirm or change them before build starts.
   - **Spectacle resolution:** outcomes play out in the arena (3D hits,
     breaks, popups), not in numbers or the log.
 
+## External review (Codex, 2026-12-13), adopted parts
+
+- Live is the casual build: low decisions, but too much to watch at
+  once. Fix attention, not depth: the roll plays itself if ignored
+  (Auto-attack), Pocket promises an outcome, one incoming threat at a
+  time, bigger peaks for bigger moments.
+- Not adopted: a third "Auto" prototype (Auto-attack is a toggle here
+  instead), a nudge in Live (would be a third verb), new part
+  silhouettes and proportions (owner's design and art call).
+
 ## Core loop (first prototype)
 
 1. Pick a starter chimera.
@@ -160,11 +170,15 @@ Every monster should support 2 to 3 viable strategies (owner direction):
   Prep direction. No line lock is needed: with banking the grid only
   changes after the player decides, so a tap always lands on the row
   the player saw.
-- **(proposed)** Full bank plays itself: when the bank is full and
-  another roll arrives, the oldest roll auto-plays instead of being
-  lost (Execute if its row has an attack, otherwise Pocket). Ignoring
-  the game still fights, badly; paying attention upgrades the play.
-  Not built until the owner confirms.
+- **Auto-attack** (2026-12-13, replaces the proposed "full bank plays
+  itself"): a landed roll the player leaves alone plays itself after
+  `auto.decideSec` (1.6 s): Execute if the line attacks, otherwise
+  Pocket. A thin bar on the button it will press counts down. Burning
+  restarts the countdown. An AUTO toggle beside Yield turns it off
+  (keyboard O); the choice is saved, on by default. Passive play is
+  roughly the Rush strategy; choosing Pocket and Burn at the right
+  moment is the active edge.
+- The bank is shown as three large pips with "N rolls ready".
 
 ### The three reels
 
@@ -266,10 +280,20 @@ The middle row carries at most two badges, to keep the screen calm
   ("34 > Head"), counting the enemy shield ("12 > Head, 22 shield";
   "SHIELDED" when nothing gets through), weak-spot hits highlighted,
   and LETHAL when it would knock the enemy out.
-- **Pocket badge,** only when it matters: "> SUPER" when pocketing
-  completes a move stack of 3, "x2" when it stores a duplicate of a
-  held tile. A tile that completes a super must look exciting, not
-  like passing.
+- **Pocket badge,** only when it matters: "POCKET: SUPER READY" when
+  pocketing completes a move stack of 3, "POCKET: POWER x2" when it
+  stores a duplicate of a held tile. A tile that completes a super
+  must look exciting, not like passing.
+- **Pocket button** states the outcome, not the inventory: "SUPER BITE
+  READY", "1 MORE = SUPER BITE", "POWER UP x2", else "save N tiles"
+  (plus "lose N" when tiles would be discarded).
+- **One incoming threat** (from Prep's interruption idea, kept to one
+  readable call): when the enemy pocket holds 2 or more of one move
+  (a super in the making; never on floor 1, where enemies cannot build
+  supers), the arena shows "DANGER! SUPER BITE CHARGING" and "Hit its
+  Maw head to break it up". When the line hits that part, the hint
+  becomes "EXECUTE NOW TO INTERRUPT!" and Execute turns gold. Knocking
+  tiles out of that stack pops "INTERRUPTED!".
 - Pocket cue: when a duplicate appears, the Pocket button pulses and
   the duplicate tile glows.
 - Banked rolls count next to the spin meter: 3 banked means pocketing
@@ -378,7 +402,8 @@ yield the player retries the same floor if gold covers the bet.
   editing outside these choices.
 - Game over when gold cannot cover the next entry bet.
 - Defeated enemies drop a part that can replace one of yours (later in
-  scope order).
+  scope order). The loot screen shows your monster already wearing the
+  dropped part, so the transformation is the reward.
 - Defeat screen states plainly what was lost (gold, monster) and
   what happens next.
 
@@ -427,6 +452,11 @@ yield the player retries the same floor if gold covers the bet.
   slash streaks, Slam a shockwave ring, Quake a ground ring with rock
   spikes, Gore a horn thrust, Breath and Inferno a stream of fire from
   the attacker's head. Supers play them bigger, burns smaller.
+- Bigger moments look bigger (2026-12-13): damage numbers grow with
+  the hit (a 100 hit is about twice the size of a 10); very big hits
+  add a spark burst and shake; supers punch the camera in; broken
+  parts launch off and bounce (`feel.breakLaunch`, `feel.breakLifeSec`);
+  a knock-out bursts the loser into all its parts.
 - UI is drawn inside the WebGL canvas, not as DOM overlay.
 - Responsive layout (owner request): the canvas fills the whole screen
   on any phone shape. The HUD is designed at 390 x 844 in three bands
@@ -475,6 +505,9 @@ yield the player retries the same floor if gold covers the bet.
 11. Slot-first fixes (2026-11-29): banked rolls, tile readability,
     Execute vs Pocket decision info, Floor 1 balance, in-arena
     feedback, defeat screen, title build label.
+12. Review pass (2026-12-13): Auto-attack toggle, outcome-first Pocket,
+    larger bank, one incoming threat with interruption, spectacle tiers,
+    loot transformation preview.
 
 Feel (spin timing, hit stops, recoil, break effects) is tuned before any
 later step is added.

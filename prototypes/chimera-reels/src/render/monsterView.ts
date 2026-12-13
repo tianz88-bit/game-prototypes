@@ -2,6 +2,7 @@
 // weakspot highlight or a part break can be shown on the exact part.
 import * as THREE from 'three';
 import { PARTS, SLOTS, SOULS, type MonsterSpec, type Slot } from '../sim/content';
+import { tune } from '../tune';
 import { cbox, cone, cyl, part, sphere, Spring, toon, type PartMesh, type ToonMat } from './toon';
 
 const IVORY = '#f4ead2';
@@ -234,8 +235,8 @@ export class MonsterView {
     this.weakSlot = slot;
   }
 
-  /** Detach a broken part so it tumbles off and is gone. */
-  breakSlot(slot: Slot): THREE.Vector3 {
+  /** Detach a broken part so it launches off, bounces and is gone. */
+  breakSlot(slot: Slot, launch = tune.feel.breakLaunch): THREE.Vector3 {
     const g = this.slots[slot];
     const world = new THREE.Vector3();
     g.getWorldPosition(world);
@@ -249,13 +250,22 @@ export class MonsterView {
       parent.add(g);
       this.falling.push({
         group: g,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 2, 3.2, (Math.random() - 0.5) * 2),
-        spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+        vel: new THREE.Vector3((Math.random() - 0.5) * launch * 0.6, launch, (Math.random() - 0.5) * launch * 0.6),
+        spin: new THREE.Vector3(Math.random() * 14, Math.random() * 14, Math.random() * 14),
         age: 0,
       });
     }
     if (slot === 'limbs') this.wings.length = 0;
     return world;
+  }
+
+  /** Knock-out: every part still attached flies off at once. */
+  explode() {
+    for (const slot of ['head', 'limbs', 'legs', 'skin', 'aux'] as Slot[]) {
+      const g = this.slots[slot];
+      // Parts already broken off live in the scene, not on the monster.
+      if (g.parent && g.parent !== this.root.parent) this.breakSlot(slot, tune.feel.breakLaunch * 1.2);
+    }
   }
 
   slotWorld(slot: Slot): THREE.Vector3 {
@@ -310,12 +320,13 @@ export class MonsterView {
       f.group.rotation.y += f.spin.y * dt;
       if (f.group.position.y < 0.1) {
         f.group.position.y = 0.1;
-        f.vel.multiplyScalar(0.4);
-        f.vel.y = Math.abs(f.vel.y) * 0.3;
+        f.vel.multiplyScalar(0.6);
+        f.vel.y = Math.abs(f.vel.y) * 0.55;
         f.spin.multiplyScalar(0.5);
       }
-      f.group.scale.setScalar(Math.max(0.01, 1 - Math.max(0, f.age - 0.9) * 2));
-      if (f.age > 1.4) {
+      const life = tune.feel.breakLifeSec;
+      f.group.scale.setScalar(Math.max(0.01, 1 - Math.max(0, f.age - (life - 0.5)) * 2));
+      if (f.age > life) {
         f.group.parent?.remove(f.group);
         this.falling.splice(i, 1);
       }

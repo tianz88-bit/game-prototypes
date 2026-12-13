@@ -24,6 +24,8 @@ interface SavedRun {
 interface SaveBlob {
   best: number;
   run: SavedRun | null;
+  /** Auto-attack setting (on unless the player turned it off). */
+  auto?: boolean;
 }
 
 function read(): SaveBlob {
@@ -31,18 +33,32 @@ function read(): SaveBlob {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { best: 0, run: null };
     const b = JSON.parse(raw) as SaveBlob;
-    return { best: Number(b.best) || 0, run: b.run && b.run.monster && SAFE.includes(b.run.screen) ? b.run : null };
+    const auto = typeof b.auto === 'boolean' ? b.auto : undefined;
+    return { best: Number(b.best) || 0, run: b.run && b.run.monster && SAFE.includes(b.run.screen) ? b.run : null, auto };
   } catch {
     return { best: 0, run: null };
   }
 }
 
 function write(b: SaveBlob) {
+  if (b.auto === undefined) b.auto = autoSetting;
   try {
     localStorage.setItem(KEY, JSON.stringify(b));
   } catch {
     // Storage blocked (private mode): play continues without saving.
   }
+}
+
+let autoSetting = read().auto;
+
+/** Auto-attack setting (on by default). */
+export function savedAuto(): boolean {
+  return autoSetting ?? true;
+}
+
+export function saveAuto(on: boolean) {
+  autoSetting = on;
+  write({ ...read(), auto: on });
 }
 
 export function hasSavedRun(): boolean {

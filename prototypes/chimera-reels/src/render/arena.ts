@@ -39,6 +39,7 @@ export class Arena {
   private fx: AttackFx;
   private shake = 0;
   private shakeAmp = 0;
+  private punch = 0;
   private time = 0;
   private camBase = new THREE.Vector3(1.4, 4.2, 13.5);
 
@@ -91,7 +92,10 @@ export class Arena {
       const a = this.anim[e.side];
       a.lunge = f.lungeSec;
       a.lungeScale = e.isSuper ? 1.6 : e.burn ? 0.6 : 1;
-      if (e.isSuper) a.spin = f.lungeSec * 2;
+      if (e.isSuper) {
+        a.spin = f.lungeSec * 2;
+        this.punch = f.superPunchSec;
+      }
       this.views[e.side]?.kick(-f.springKick * 0.6);
       // The move's own 3D effect on the receiver (fire comes from the attacker's head).
       const attacker = this.views[e.side];
@@ -141,6 +145,18 @@ export class Arena {
     } else if (e.type === 'end') {
       const loser = e.winner === 'player' ? 'enemy' : 'player';
       this.anim[loser].down = c.fighters[loser].hp <= 0;
+      // A knock-out bursts the loser into its parts.
+      if (this.anim[loser].down) {
+        const v = this.views[loser];
+        if (v) {
+          const at = v.slotWorld('body');
+          v.explode();
+          this.vfx.burst(at, 16, { col: '#ffd66b', shade: '#a3422c', speed: 5, size: 0.4, heat: 1 });
+          this.vfx.flash(at, 2.6);
+          this.shake = 0.5;
+          this.shakeAmp = tune.feel.superShakeAmp * 1.4;
+        }
+      }
     }
   }
 
@@ -202,6 +218,12 @@ export class Arena {
     this.vfx.update(dt);
     this.fx.update(dt);
     this.camera.position.copy(this.camBase);
+    // Super punch-in: the camera lunges towards the fight and eases back.
+    if (this.punch > 0) {
+      this.punch = Math.max(0, this.punch - dt);
+      const k = Math.sin((1 - this.punch / f.superPunchSec) * Math.PI) * f.superPunch;
+      this.camera.position.lerp(new THREE.Vector3(0, 0.6, 0), k);
+    }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt);
       const amp = this.shakeAmp * Math.min(1, this.shake / Math.max(0.001, f.recoilSec));
