@@ -43,7 +43,7 @@ export const margin=b=>b.reduce((n,c)=>n+(c?.owner||0),0)
 export function resolve(state,index,tile){
  const {turn,hands}=state, card=hands[turn][index]
  if(!card||tile<0||tile>8||state.board[tile])throw Error('Illegal placement')
- const board=state.board.slice(),flips=[],effects=new Set()
+ const board=state.board.slice(),flips=[],effects=new Set(),boosts=[0,0,0,0]
  board[tile]={...card,owner:turn}
  const queue=[tile]
  for(const pos of queue){
@@ -66,14 +66,14 @@ export function resolve(state,index,tile){
        case 7: if(tile%2===0)boost=2;break
        case 8: if(tile%2)boost=2;break
      }
+     if(boost){boosts[dir]=boost;effects.add(id)}
      if(a+boost<=b)continue
-     if(boost&&a<=b)effects.add(id)
      board[i]={...target,owner:turn}
      flips.push({pos,i,a,b,boost})
      queue.push(i)
    }
  }
- return {board,hands:{...hands,[turn]:hands[turn].filter((_,j)=>j!==index)},turn:-turn,flips,effects:[...effects]}
+ return {board,hands:{...hands,[turn]:hands[turn].filter((_,j)=>j!==index)},turn:-turn,flips,boosts,effects:[...effects]}
 }
 function moves(state){
  return state.hands[state.turn].flatMap((_,index)=>state.board.flatMap((c,tile)=>c?[]:[{index,tile,next:resolve(state,index,tile)}]))

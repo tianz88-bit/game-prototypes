@@ -8,25 +8,25 @@ body[data-mode=arcade] header,body[data-mode=arcade] #shade,#clash [hidden],#cla
 #clash .mark{font:italic 1000 clamp(17px,3.2vh,31px) Arial;letter-spacing:-.05em;margin-right:auto;text-shadow:2px 2px #874698}
 #clash b,.sc-label{color:var(--a)}
 .sc-label{font:bold 11px monospace;letter-spacing:.13em}
-#clash h2{font:italic 1000 clamp(26px,5dvh,55px)/1 Arial;letter-spacing:-.045em;margin:1.75dvh 0;text-transform:uppercase}
+#clash h2{font:italic 800 clamp(26px,5dvh,55px)/1 Arial;letter-spacing:-.045em;margin:1.75dvh 0;text-transform:uppercase}
 #clash p{color:#d6dfef;font:14px/1.45 Arial;margin:1.6dvh 0}
 #clash .lobby{margin:auto;width:min(95%,970px);min-height:91dvh;display:flex;flex-direction:column;justify-content:center;padding:12px}
 .records,.rivals,.rack,.score{display:flex;justify-content:center}
 .records{gap:4%;font: bold clamp(10px,1.4vh,15px) monospace;color:#bebcdb;margin:1.6dvh 0}
 .records b{display:block;font-size:1.65em}
 .rivals{gap:1%;margin:1dvh 0}
-#clash .rivals button{flex:1;display:flex;align-items:flex-start;justify-content:flex-end;flex-direction:column;text-align:left;height:clamp(210px,48dvh,420px);padding:14px;background:linear-gradient(transparent 35%,#070822ed 83%),var(--art) center 24%/cover;border-radius:10px;transition:.2s}
+#clash .rivals button{flex:1;display:flex;align-items:flex-start;justify-content:flex-end;flex-direction:column;text-align:left;height:clamp(210px,48dvh,420px);padding:14px;background:linear-gradient(transparent 35%,#070822ed 83%),var(--art) center top/cover;border-radius:10px;transition:.2s}
 #clash .rivals button:hover{transform:translateY(-5px);box-shadow:0 6px 24px #56ffe92a}
 .rivals strong{font:italic 1000 25px Arial}
 .rivals b{margin:5px 0;text-transform:uppercase}
 .rivals span{color:#d6dfef;line-height:1.3;min-height:32px}
 #clash .arena{position:relative;display:flex;align-items:center;flex-direction:column;isolation:isolate;--w:min(27vw,14dvh);--h:min(33vw,16dvh);--edge:clamp(13px,2dvh,22px)}
-.arena:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#0e102a22,#0a0a20 44%,#0a0a20 56%,#0e102a28),var(--rival) left 20%/60% auto no-repeat,var(--rival) right 50%/65% auto no-repeat;opacity:.22;filter:blur(4px)}
+.arena:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(#06092000,#06092080),radial-gradient(ellipse at 50% 45%,#203452a6,transparent 65%)}
 .score{width:min(94vw,56dvh);align-items:center;justify-content:space-between;font:bold clamp(12px,2dvh,18px) Arial;height:5dvh;color:var(--a)}
 #clash .score b{color:white}
 .score span:last-child{color:var(--b)}
 .rack{gap:1vw;align-items:center}
-#clash .grid{display:grid;grid-template-columns:repeat(3,var(--w));grid-auto-rows:var(--h);gap:4px;perspective:800px}
+#clash .grid{display:grid;grid-template-columns:repeat(3,var(--w));grid-auto-rows:var(--h);gap:4px;perspective:900px}
 #clash .tile,#clash .rack button,#clash .socket,.large{position:relative;padding:0;border:2px solid var(--team,#ebd282);overflow:hidden;background:#101526;border-radius:7px}
 #clash .tile:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 14px var(--team,#f2bc52)}
 #clash .socket{border:1px dashed #7dc9de77;background:#1924409c;color:#93edff80;font-size:24px}
@@ -60,7 +60,7 @@ body[data-mode=arcade] header,body[data-mode=arcade] #shade,#clash [hidden],#cla
 .large{margin:auto;max-width:63vw;width:34dvh;aspect-ratio:2/3;--edge:3.3dvh}
 @media(max-width:660px){
 .rivals{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-#clash .rivals button{height:clamp(172px,26dvh,300px);padding:9px;background-position:center 20%}
+#clash .rivals button{height:clamp(172px,26dvh,300px);padding:9px;background-position:center top}
 .rivals strong{font-size:20px}
 #clash .lobby{padding:8px}
 .sc-label{letter-spacing:.04em}
@@ -90,13 +90,99 @@ body[data-mode=arcade] header,body[data-mode=arcade] #shade,#clash [hidden],#cla
  #clash .foe b{color:var(--b)}
  #clash .player{left:5vw}
 }
-/* The full-size inspection card exposes the entire foil border. */
-@media(prefers-reduced-motion:no-preference){
- .large .mirrorBreak:after{
-   content:'';position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
-   clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,5% 5%,5% 89%,22% 83%,78% 83%,95% 89%,95% 14%,81% 5%,5% 5%);
-   background:linear-gradient(112deg,transparent 43%,#7a57ff44 47%,#40ffd88c 50%,transparent 54%) 100% 0/340% 100%;
-   animation:mirrorGlint 4.6s ease-in-out infinite
- }
- @keyframes mirrorGlint{0%,22%{background-position:100% 0}78%,100%{background-position:0 0}}
+
+#clash{--display:Tomorrow,Arial,sans-serif;--body:"Barlow Semi Condensed",sans-serif;--team:#f4cd7b;font:600 15px var(--body);background:radial-gradient(ellipse at 5% 100%,#073044,transparent 56%),radial-gradient(ellipse at 95% 0%,#371934,transparent 57%),#080c19}
+#clash :is(button,.power,.tip,p,.portrait){font-family:var(--body)}
+#clash :is(.mark,h2,.score,.score b,.edge,.records b,.rivals strong,.portrait b,.power b){font-family:var(--display);font-weight:800}
+#clash .cabBar{border:0;background:transparent;gap:6px}
+#clash .cabBar button,.clashPanel button{font-size:14px;letter-spacing:.035em;background:#11192e;border:1px solid #8196b75c;padding:8px 14px}
+#clash .mark{text-shadow:none;font-size:clamp(15px,2.8dvh,30px)}
+#clash .lobby{max-width:1050px}
+#clash .rivals{gap:12px}
+#clash .rivals button{border-radius:3px;border:1px solid #8496ac65;background-image:linear-gradient(transparent 32%,#050914aa 64%,#060916 98%),var(--art);background-size:cover;background-position:center top;position:relative;padding:16px;isolation:isolate}
+#clash .rivals button:after{content:'';position:absolute;inset:auto 0 0;height:3px;background:var(--accent)}
+#clash .rivals button:hover{border-color:var(--accent);color:white}
+#clash [data-rival="0"]{--accent:#89ffe5}
+#clash [data-rival="1"]{--accent:#74bbff}
+#clash [data-rival="2"]{--accent:#ffc679}
+#clash [data-rival="3"]{--accent:#ff79ac}
+#clash .rivals strong{font-size:clamp(20px,3.3dvh,32px);letter-spacing:-.04em}
+#clash .rivals b{color:var(--accent);font:800 12px var(--display);letter-spacing:.09em}
+#clash .rivals span{font-size:15px;min-height:36px}
+#clash p{font-size:16px}
+#clash .portrait div{border-radius:6px}
+#clash .portrait.foe div{background-position:center top}
+#clash .grid{gap:5px}
+#clash .socket{background:linear-gradient(130deg,#2537579c,#121b30b3);border:1px solid #698eb352;border-radius:5px;color:#809ebc}
+#clash .socket b{font:800 13px var(--display);letter-spacing:0}
+#clash .socket.aim{border-color:var(--a);background:#164a56}
+#clash .ccard{position:relative;overflow:hidden}
+#clash .ccard canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 26%;pointer-events:none}
+#clash .edge{padding:1px 2px;background:#070c19f0;color:white;line-height:1.08;letter-spacing:-.04em}
+#clash .raised{background:#ffe885;color:#301b00;box-shadow:0 0 10px #ffb325}
+.raised small{font-size:.63em;vertical-align:top;margin-left:2px}
+#clash .tile em{display:none}
+#clash [data-owner="1"]{--team:var(--a)}
+#clash [data-owner="-1"]{--team:var(--b)}
+#clash .tile{overflow:visible;transform-style:preserve-3d;border:0;background:transparent}
+#clash .tile:after{display:none}
+#clash .tile .ccard,.backFace{position:absolute;inset:0;backface-visibility:hidden;border:2px solid var(--team);border-radius:6px;box-shadow:inset 0 -5px var(--team)}
+.backFace{transform:rotateY(180deg);background:50% 50%/cover}
+#clash .turnover{z-index:12}
+#clash .emitting{box-shadow:0 0 16px 4px var(--team)}
+#clash .casting .grid,#clash .casting .rack{opacity:.5;pointer-events:none}
+#clash .fly{position:fixed;z-index:14;pointer-events:none;--edge:min(3.3dvh,6vw);border-radius:8px;box-shadow:0 15px 36px #030512db,0 0 26px var(--team)}
+.fly em,.large em{display:none}
+#clash .fly .ccard{border-radius:inherit}
+#clash .burst{position:absolute;inset:0;pointer-events:none;z-index:20;border-radius:7px;border:3px solid var(--team);box-shadow:0 0 14px var(--team)}
+#clash .actionText{position:absolute;top:0;left:0;right:0;z-index:16;pointer-events:none;margin:auto;width:fit-content;min-width:min(320px,96vw);padding:7px 24px;background:linear-gradient(100deg,transparent,#080c1ffa 12% 88%,transparent);text-transform:uppercase;color:white;font:italic 800 clamp(20px,3.5vh,40px) var(--display);text-shadow:0 2px 8px #080714}
+.actionText small{display:block;color:var(--team);letter-spacing:.12em;font:800 clamp(12px,1.7vh,17px) var(--display)}
+#clash .tip{font-size:clamp(13px,1.85vh,19px)}
+#clash .power{font-size:clamp(13px,1.75vh,18px)}
+@media(max-width:660px){
+ #clash .cabBar button{font-size:12px;padding:7px 8px}
+ #clash .mark{font-size:4.35vw}
+ #clash .rivals{gap:7px}
+ #clash .rivals button{padding:9px}
+ #clash .rivals span{font-size:13px;min-height:32px}
+ #clash h2{font-size:clamp(23px,7vw,34px)}
+ #clash .lobby p{font-size:14px}
+ #clash .rivals strong{font-size:20px}
+ #clash .score{font-size:13px}
+}
+@media(max-height:535px) and (orientation:landscape){
+ #clash .fly{--edge:15px}
+ #clash .actionText{font-size:16px}
+}
+
+#clash .activeArt{position:relative;overflow:hidden}
+#clash .activeArt canvas{position:absolute;inset:0;width:100%;height:100%}
+#clash .turnCount{display:none}
+#clash:not(.lite) :is(.tile,.rack button) .ccard:after{
+ content:'';position:absolute;inset:0;pointer-events:none;
+ background:linear-gradient(115deg,transparent 43%,#58ffe424 48%,#ffe2ff55 50%,#8c7bff33 52%,transparent 56%) 100% 0/320% 100%;
+ mix-blend-mode:screen;animation:scFoil 6s ease-in-out infinite;animation-delay:var(--delay,0s)
+}
+@keyframes scFoil{0%,25%{background-position:100% 0}65%,100%{background-position:0 0}}
+#clash .tile:nth-child(3n){--delay:-.3s}
+#clash .tile:nth-child(3n + 2){--delay:-.15s}
+#clash .edge{z-index:1}
+@media(min-width:820px) and (min-aspect-ratio:6/5) and (min-height:536px){
+ #clash .turnCount{display:block;font:800 12px var(--display);color:#b4c8df;letter-spacing:.12em;text-transform:uppercase;margin-top:1vh}
+ #clash .power{display:none}
+}
+@media(max-width:430px){
+ #clash .cabBar{gap:4px;padding:0 2%}
+ #clash .cabBar button{font-size:12px;padding:7px 5px}
+ #clash .mark{font-size:4vw}
+}
+#clash .actionText{top:6dvh;height:10dvh;display:flex;align-items:center;justify-content:center;flex-direction:column}
+#clash .actionText[hidden]{display:none}
+#clash .arena:has(.actionText:not([hidden])) .rivalHand{visibility:hidden}
+#clash .raised small{display:inline-block;letter-spacing:0;padding-inline:2px}
+#clash .fly .raised.e0{white-space:nowrap}
+#clash .ccard .edge.raised{font-size:calc(var(--edge)*.95)}
+@media(max-height:535px) and (orientation:landscape){
+ #clash .actionText{top:0;height:auto}
+ #clash .arena:has(.actionText:not([hidden])) .score{opacity:0}
 }

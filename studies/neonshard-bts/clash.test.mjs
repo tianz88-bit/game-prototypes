@@ -31,3 +31,13 @@ test('Claudia and Roxxy optimise for their side after the player replies',()=>{
    }
  }finally{Math.random=random}
 })
+test('bonuses are reported on the attacking edge without changing the printed stats',()=>{
+ const board=Array(9).fill(null)
+ board[4]=card(7,7)
+ const claudia=card(2,6,1)
+ const next=resolve({board,turn:1,hands:{1:[claudia],'-1':[]}},0,7)
+ assert.deepEqual(next.boosts,[3,0,0,0])
+ assert.deepEqual(next.effects,[2])
+ assert.deepEqual(next.board[7].s,[6,6,6,6])
+ assert.equal(next.flips[0].boost,3)
+})
