@@ -1,7 +1,7 @@
 import { evolutionCard } from '../render/evolutionCard';
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { shopArt, HangarEffects } from '../render/shopArt';
-import { wallet, cr, creditMark, shopAction } from '../render/credits';
+import { wallet, cr, creditMark, crystalMark, shopAction } from '../render/credits';
 import { shipPreview } from '../render/shipPreview';
 import {shipStatBars} from '../render/hangarStats';
 // Hangar: buy permanent ship/evolution/cosmetic unlocks with banked credits and equip the next mission. A separate confirmation shows the balance after purchase; the
@@ -61,7 +61,9 @@ export class HangarScene extends Phaser.Scene {
   private accountRevision=0;
   private confirmAt=0;
   private dialog:{x:number;y:number;w:number;h:number;canBuy:boolean}|null=null;
-  private receipt:{from:number;to:number;at:number}|null=null;
+  private crystals:number|null=null;
+  private crystalCounter!:ReturnType<typeof wallet>;
+  private receipt:{premium:boolean;from:number;to:number;at:number}|null=null;
   private counter!:ReturnType<typeof wallet>;
   private debit!:Phaser.GameObjects.Text;
   private armed: string | null = null;
@@ -80,6 +82,7 @@ export class HangarScene extends Phaser.Scene {
     const revision=++this.accountRevision;
     this.receipt=null;
     this.busy=false;
+    this.crystals=null;
     this.credits = data?.credits ?? null;
     this.unlocks = data?.unlocks ?? [];
     if (data?.tab === 'evolution') { openTab = 0; openSub[0] = 1; }
@@ -92,6 +95,7 @@ export class HangarScene extends Phaser.Scene {
     intents.drainTaps();
     void ensureAccount().then((a) => {
       if (!a || !this.scene.isActive() || revision!==this.accountRevision) return;
+      this.crystals=a.crystals??0;
       this.credits = a.balance;
       this.unlocks = a.unlocks;
       this.layout();
@@ -106,23 +110,32 @@ export class HangarScene extends Phaser.Scene {
   /** What an item costs this account now: 0 while a gold or ice tint can be exchanged for a palette. */
   private priceOf(u: Unlock): number | null {
     if (u.slot === 'palette' && unclaimedLegacy(this.unlocks)) return 0;
-    return unlockPrice(u, TUNE, this.unlocks);
+    return u.crystalPrice ?? unlockPrice(u, TUNE, this.unlocks);
   }
 
   private countBalance():void {
     const s=this.receipt;
     if(!s)return;
     const elapsed=this.time.now-s.at,t=Math.min(1,Math.max(0,elapsed/900));
-    this.counter.update(Math.round(s.to+(s.from-s.to)*(1-t)**2));
-    this.debit.setText('−'+cr(s.from-s.to)).setVisible(true).setAlpha(Math.min(1,Math.max(0,(1650-elapsed)/420)));
+    (s.premium?this.crystalCounter:this.counter).update(Math.round(s.to+(s.from-s.to)*(1-t)**2));
+    this.debit.setX(s.premium?242:logicalSize().w-166).setOrigin(s.premium?0:1,.5).setColor(s.premium?'#efbcff':'#ff9a72').setText('−'+cr(s.from-s.to)).setVisible(true).setAlpha(Math.min(1,Math.max(0,(1650-elapsed)/420)));
     if(elapsed>=1650){this.receipt=null;this.debit.setVisible(false);}
   }
 
   private action(u:Unlock,equipped:boolean,x:number,y:number,w:number,height:number):void{
     const owned=this.owned(u.id),price=owned?null:this.priceOf(u);
-    const short=price!==null&&this.credits!==null&&price>this.credits;
+    const funds=u.crystalPrice?this.crystals:this.credits;
+    const short=price!==null&&funds!==null&&price>funds;
     const label=owned?(equipped?(u.slot==='ship'?'FLYING':'EQUIPPED'):u.slot==='qol'?'VIEW RUNS':u.slot==='ship'?'FLY':'EQUIP'):price===0?'CLAIM FREE':'BUY';
-    shopAction(this,x,y,w,height,label,price,equipped,short);
+    shopAction(this,x,y,w,height,label,price,equipped,short,!!u.crystalPrice&&!owned);
+  }
+
+  private epicBadge(x:number,y:number):void {
+    const g=this.add.graphics().setDepth(6);
+    const plate=[{x,y},{x:x+39,y},{x:x+39,y:y+11},{x:x+34,y:y+16},{x,y:y+16}];
+    g.fillStyle(0x412365).fillPoints(plate,true);
+    g.lineStyle(1,0xd5a0ff).strokePoints(plate,true);
+    text(this,x+19,y+8,'EPIC',10,'#f5deff').setLetterSpacing(1).setOrigin(.5).setDepth(6);
   }
 
   private purchasePanel(w:number,h:number):void{
@@ -135,24 +148,28 @@ export class HangarScene extends Phaser.Scene {
     const top=y-ph/2,bottom=y+ph/2,g=this.add.graphics();
     g.fillStyle(0x03080e,.86).fillRect(0,0,w,h);
     metalPanel(g,x-pw/2,top,pw,ph,'standard');
-    const after=this.credits===null?null:this.credits-price;
+    const premium=!!u.crystalPrice;
+    const funds=premium?this.crystals:this.credits;
+    const after=funds===null?null:funds-price;
     const canBuy=after!==null&&after>=0;
-    const heading=canBuy?(price?'CONFIRM PURCHASE':'CLAIM PALETTE'):after===null?'BANK UNAVAILABLE':'MORE CREDITS NEEDED';
+    const heading=canBuy?(price?'CONFIRM PURCHASE':'CLAIM PALETTE'):after===null?'BANK UNAVAILABLE':premium?'MORE CRYSTALS NEEDED':'MORE CREDITS NEEDED';
     text(this,x,top+18,heading,12,canBuy?'#7cf2dc':'#ffaa79').setOrigin(.5).setLetterSpacing(1);
     const epic=u.id==='flame.prismatic';
-    titleType(text(this,x,top+43,(epic?'EPIC · ':'')+u.name.toUpperCase(),19,epic?'#e3aaff':'#ffffff')).setOrigin(.5);
+    titleType(text(this,x,top+43,u.name.toUpperCase(),19)).setOrigin(.5);
+    if(epic)this.epicBadge(x-pw/2+24,top+65);
     const look=loadSave().look??{},artH=Math.max(38,ph-187);
     shopArt(this,u,x,top+61+artH/2,pw-42,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.effects);
-    const detail=after===null?'Reconnect to check your balance':after<0?'Earn '+cr(-after)+' more credits by banking minerals':price===0?'Exchange your legacy tint':u.slot==='qol'?'Keep your last 10 runs':u.slot==='ship'&&price===TUNE.unlockPrices.firstShip?'First ship price · Equipped after purchase':'Permanent unlock · Equipped after purchase';
+    const detail=after===null?'Reconnect to check your balance':after<0&&premium?cr(-after)+' more crystals required':after<0?'Earn '+cr(-after)+' more credits by banking minerals':price===0?'Exchange your legacy tint':u.slot==='qol'?'Keep your last 10 runs':u.slot==='ship'&&price===TUNE.unlockPrices.firstShip?'First ship price · Equipped after purchase':'Permanent unlock · Equipped after purchase';
     text(this,x,bottom-108,detail,12,'#b7c8d1').setOrigin(.5);
-    const line=after===null?'—':after<0?cr(this.credits!)+' available   /   '+cr(price)+' required':cr(this.credits!)+'   −   '+cr(price)+'   =   '+cr(after)+' left';
+    const line=after===null?'—':after<0?cr(funds!)+' available   /   '+cr(price)+' required':cr(funds!)+'   −   '+cr(price)+'   =   '+cr(after)+' left';
     const amount=text(this,x+12,bottom-79,line,18).setOrigin(.5);
     amount.setScale(Math.min(1,(pw-65)/amount.width));
-    creditMark(g,x-6-amount.displayWidth/2,bottom-79,21);
+    if(premium)crystalMark(this,x-6-amount.displayWidth/2,bottom-79,24);
+    else creditMark(g,x-6-amount.displayWidth/2,bottom-79,21);
     const by=bottom-33,bw=pw/2-22;
     this.dialog={x,y:by,w:bw,h:44,canBuy};
     shopAction(this,x-pw/4,by,bw,41,'CANCEL',null,false);
-    shopAction(this,x+pw/4,by,bw,41,this.busy?'BUYING…':!canBuy?'GOT IT':price?'BUY':'CLAIM',canBuy&&!this.busy?price:null,false);
+    shopAction(this,x+pw/4,by,bw,41,this.busy?'BUYING…':!canBuy?'GOT IT':price?'BUY':'CLAIM',canBuy&&!this.busy?price:null,false,false,premium);
   }
 
   private layout(): void {
@@ -164,6 +181,7 @@ export class HangarScene extends Phaser.Scene {
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
     titleType(text(this, w / 2, 26, 'HANGAR', w<900?18:25, '#ffac67')).setOrigin(0.5);
+    this.crystalCounter=wallet(this,234,4,this.crystals,false,true);
     this.counter=wallet(this,w-18,4,this.credits);
     this.debit=text(this,w-166,24,'',18,'#ff9a72').setOrigin(1,.5).setVisible(false);
     this.countBalance();
@@ -242,7 +260,8 @@ export class HangarScene extends Phaser.Scene {
             const step=(cw-28)/spectrum.length;
             spectrum.forEach((colour,i)=>g.fillStyle(colour).fillRect(x-cw/2+14+i*step,top+5,step+.2,3));
           }
-          const title=text(this,x,top+ch-foot-23,epic?'EPIC · Prismatic':u.name,cw<175?13:16,epic?'#e3aaff':'#e8f0ff').setOrigin(.5);
+          if(epic&&!this.armed)this.epicBadge(x-cw/2+10,top+11);
+          const title=text(this,x,top+ch-foot-23,u.name,cw<175?13:16,'#e8f0ff').setOrigin(.5);
           title.setScale(Math.min(1,(cw-16)/title.width));
           this.action(u,equipped,x,top+ch-foot/2-8,cw-18,foot);
         }
@@ -364,21 +383,25 @@ export class HangarScene extends Phaser.Scene {
       this.layout();
       return;
     }
-    if(this.busy||this.credits===null||this.credits<price)return;
+    const premium=!!u.crystalPrice;
+    const funds=premium?this.crystals:this.credits;
+    if(this.busy||funds===null||funds<price)return;
     const revision=++this.accountRevision;
     this.busy=true;
     this.layout();
-    const r = await buyUnlock(u.id,price);
+    const r = await buyUnlock(u.id,price,premium?'crystals':'credits');
     if(revision!==this.accountRevision||!this.scene.isActive())return;
     this.armed=null;
     if ('error' in r) {
       this.note = r.error;
       const current=await ensureAccount();
       if(revision!==this.accountRevision||!this.scene.isActive())return;
-      if(current){this.credits=current.balance;this.unlocks=current.unlocks;}
+      if(current){this.crystals=current.crystals??0;this.credits=current.balance;this.unlocks=current.unlocks;}
     }
     else {
-      if(price>0)this.receipt={from:r.balance+price,to:r.balance,at:this.time.now};
+      const remaining=premium?r.crystals:r.balance;
+      if(price>0&&remaining!==undefined)this.receipt={premium,from:remaining+price,to:remaining,at:this.time.now};
+      if(r.crystals!==undefined)this.crystals=r.crystals;
       this.credits = r.balance;
       this.unlocks = r.unlocks;
       // Wear it straight away (except quality-of-life items, which just work).

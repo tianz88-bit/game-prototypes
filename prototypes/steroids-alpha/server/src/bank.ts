@@ -123,7 +123,13 @@ export async function ownedUnlocks(db: D1Like, account: string): Promise<string[
   return (res.results ?? []).map((r) => r.unlock_id);
 }
 
-export type BuyResult = { ok: true; balance: number; unlocks: string[] } | { ok: false; error: 'unknown account' | 'not for sale' | 'owned' | 'not enough credits' | 'price changed'; balance?: number };
+export async function crystalsOf(db:D1Like, account:string):Promise<number> {
+  const row=await db.prepare('SELECT COALESCE(SUM(amount),0) AS balance FROM crystal_ledger WHERE account_id = ?')
+    .bind(account).first<{balance:number}>();
+  return Number(row?.balance ?? 0);
+}
+
+export type BuyResult = { ok: true; crystals?: number; balance: number; unlocks: string[] } | { ok: false; error: 'unknown account' | 'not for sale' | 'owned' | 'not enough credits' | 'not enough crystals' | 'price changed'; balance?: number };
 
 /**
  * Buy an unlock: one atomic batch. The purchase row is written only if the balance covers the
@@ -135,9 +141,9 @@ export type BuyResult = { ok: true; balance: number; unlocks: string[] } | { ok:
  * What an item costs this account, given what it owns: a price (0 for a free legacy claim, with a
  * marker row to grant alongside), 'owned', or null when it is not for sale.
  */
-export type Quote = { price: number; grant?: string } | 'owned' | null;
+export type Quote = { price: number; currency?: "crystals"; grant?: string } | 'owned' | null;
 
-export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, quoteOrPrice: number | null | ((owned: string[]) => Quote), expectedPrice?: unknown): Promise<BuyResult> {
+export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, quoteOrPrice: number | null | ((owned: string[]) => Quote), expectedPrice?: unknown, currency?: unknown): Promise<BuyResult> {
   const account = await accountFor(db, secret);
   if (!account) return { ok: false, error: 'unknown account' };
   if (typeof unlockId !== 'string') return { ok: false, error: 'not for sale' };
@@ -149,6 +155,13 @@ export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, 
   // A stale confirmation must never spend more than the displayed first-ship or legacy offer.
   // Older clients omit this field. Only the server quote decides the debit.
   if (expectedPrice !== undefined && quote.price !== expectedPrice) return {ok:false,error:'price changed'};
+  // Old clients may omit currency for credit purchases only. Never infer crystal consent.
+  const premium = quote.currency === 'crystals';
+  if ((currency ?? 'credits') !== (quote.currency ?? 'credits') ||
+      (premium && (expectedPrice !== quote.price || !Number.isSafeInteger(quote.price) || quote.price <= 0))) {
+    return {ok:false,error:'price changed'};
+  }
+  const ledger = premium ? 'crystal_ledger' : 'ledger';
   const price = quote.price;
   const key = `purchase:${account}:${unlockId}`;
   const now = Date.now();
@@ -156,15 +169,18 @@ export async function buyUnlock(db: D1Like, secret: unknown, unlockId: unknown, 
   await db.batch([
     db
       .prepare(
-        "INSERT OR IGNORE INTO ledger (id, account_id, kind, amount, created_at) SELECT ?, ?, 'purchase', ?, ? " +
-          'WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE account_id = ?) >= ? ' +
+        `INSERT OR IGNORE INTO ${ledger} (id, account_id, kind, amount, created_at) SELECT ?, ?, 'purchase', ?, ? ` +
+          `WHERE (SELECT COALESCE(SUM(amount), 0) FROM ${ledger} WHERE account_id = ?) >= ? ` +
           'AND NOT EXISTS (SELECT 1 FROM unlocks WHERE account_id = ? AND unlock_id = ?)',
       )
       .bind(key, account, -Math.floor(price), now, account, Math.floor(price), account, unlockId),
-    db.prepare('INSERT OR IGNORE INTO unlocks (account_id, unlock_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)').bind(account, unlockId, now, key),
+    db.prepare(`INSERT OR IGNORE INTO unlocks (account_id, unlock_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM ${ledger} WHERE id = ?)`).bind(account, unlockId, now, key),
     // A free legacy claim also records that the claim is used (same condition).
-    ...(quote.grant ? [db.prepare('INSERT OR IGNORE INTO unlocks (account_id, unlock_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)').bind(account, quote.grant, now, key)] : []),
+    ...(quote.grant ? [db.prepare(`INSERT OR IGNORE INTO unlocks (account_id, unlock_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM ${ledger} WHERE id = ?)`).bind(account, quote.grant, now, key)] : []),
   ]);
   const [balance, unlocks] = await Promise.all([balanceOf(db, account), ownedUnlocks(db, account)]);
+  if (premium) return unlocks.includes(unlockId)
+    ? {ok:true,balance,crystals:await crystalsOf(db,account),unlocks}
+    : {ok:false,error:'not enough crystals',balance};
   return unlocks.includes(unlockId) ? { ok: true, balance, unlocks } : { ok: false, error: 'not enough credits', balance };
 }
