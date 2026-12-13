@@ -90,9 +90,21 @@
         document.addEventListener('visibilitychange', waitForFrame);
         window.addEventListener('resize', waitForFrame);
         document.addEventListener('webglcontextlost', () => recover('context'), true);
+        // Compatibility graphics only fix graphics failures. Any other startup error would happen in
+        // Canvas too, so it no longer costs the player the 3D rocks and outlines; a true stall still
+        // falls back after the timer. A script that fails to load offers a reload instead.
+        const graphicsFailure = /webgl|framebuffer|shader|context|gpu|texture|renderbuffer/i;
+        function failed() {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          message.textContent = 'Couldn’t start Steroids-Alpha.';
+          retry.hidden = false;
+        }
         window.addEventListener('error', event => {
-          if (event.target instanceof HTMLScriptElement ||
-              (event.target === window && event.filename && event.filename.startsWith(location.origin + '/'))) recover('error');
+          if (event.target instanceof HTMLScriptElement) failed();
+          else if (event.target === window && event.filename && event.filename.startsWith(location.origin + '/') &&
+              graphicsFailure.test(String(event.message || ''))) recover('error');
         }, true);
         window.addEventListener('steroids:loading', event => {
           if (finished) return;
