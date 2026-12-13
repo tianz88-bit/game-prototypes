@@ -56,7 +56,7 @@ export function duet(scene,people){
       }
       geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
       geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
-      const {material,song}=stageFace(map,mark)
+      const {material,song,closed:lid}=stageFace(map,mark)
       const actor=new T.SkinnedMesh(geo,material)
       const bones=[]
       function joint(parent,x,y){
@@ -113,7 +113,8 @@ export function duet(scene,people){
           }
           const blink=(t+id*.76)%(gem?2.85:seek?3.24:3.56)
           const closed=(blink>.15&&blink<.266)||(!reduced&&belt&&Math.sin(phase*.5)>.68)
-          song.set(open,round,closed&&mark!=="G2"&&mark!=="S1"?1:0,gem?1:0)
+          lid.value=closed?1:0
+          song.set(open,round)
         }
       }
     }

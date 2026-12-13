@@ -16,7 +16,7 @@ export const cast = [
 
 // One ellipse per visible eye in the 160x80 facial crop. Entries give
 // centre, radii, slope and the translation to the closed artwork in texels.
-const eyes = [
+export const eyes = [
   [[49,46,27,19,-.29,-2,0],[112,28,15,19,-.55,0,-1]],
   [[57,49,6.5,9,.2,0,2],[102,34,20,12,-.35,0,0]],
   [[56,47,14,7,-.29,0,0],[101,29,15,8,-.43,0,0]],
@@ -30,7 +30,7 @@ const eyes = [
 
 // Each WebP contains one whole body plus a 160x80 registered blink inset.
 // Keep the rest of the art completely stable when the eyelids close.
-function faceMaterial(map,x,y,blink,regions){
+export function faceMaterial(map,x,y,blink,regions){
   const material=new T.MeshBasicMaterial({map,transparent:true,alphaTest:.075,
     color:0xfff6ff,depthWrite:false})
   material.onBeforeCompile=shader=>{

@@ -54,16 +54,22 @@ export function makeScore(levels,lyrics=express){
   return (n,t,k)=>{
     const [at,shot]=lyrics[n],line=lines[n]
     if(!shot.includes(k)||!line.length||(original&&answers[n]&&shot[+(t-at>=answers[n])]!==k))return [0,0]
-    const i=line.findLastIndex(p=>p.t<=t+.025)
+    const i=line.findLastIndex(p=>p.t<=t)
     if(i<0||i===line.length-1)return [0,0]
-    const {v,t:start}=line[i],next=line[i+1],prev=line[i-1]?.v??'_'
-    const [open,round]=shapes[v]
-    const attack=prev===v?1:smooth((t-start+.025)/.084)
-    const release=next.v===v?1:smooth((next.t-t-.025)/.084)
-    const env=(energy(t-.02)+2*energy(t)+energy(t+.02))/4
-    const gain=.52+.48*smooth(env*1.85)
-    const floor=next.v==='_'||next.v==='m'?0:.29
-    return [gain*open*Math.min(attack+(prev==='_'||prev==='m'?0:.29),floor+(1-floor)*release),
-      round+(shapes[next.v][1]-round)*(1-release)*.65]
+    // Crossfade vowels through the boundary, keeping a sustained sound
+    // open. Only a rest or labial consonant fully closes the lips.
+    const j=i>0&&t<(line[i].t+line[i+1].t)*.5?i:i+1
+    const a=line[j-1], b=line[j]
+    const [from,roundA]=shapes[a.v], [to,roundB]=shapes[b.v]
+    const dt=Math.min(.083,(b.t-a.t)*.48,((line[j+1]?.t??Infinity)-b.t)*.48)
+    const weight=smooth((t-b.t+dt)/(2*dt))
+    const open=from+(to-from)*weight
+    const round=roundA+(roundB-roundA)*weight
+    const env=(energy(t-.06)+2*energy(t)+energy(t+.06))/4
+    const gain=.59+.41*smooth(env*1.6)
+    const start=smooth((t-at+.018)/.09)
+    const finish=smooth((line.at(-1).t-t)/.115)
+    const whisper=!original&&((at>=166&&at<178)||at>=219)
+    return [open*gain*start*finish*(whisper?.52:1),round]
   }
 }
