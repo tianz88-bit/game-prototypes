@@ -364,6 +364,9 @@ console.log('Steroids-Alpha bank: codes, hashed accounts, idempotent capped cred
 // Permanent evolution purchases and authoritative pre-mission equipment, owner18 Nov2026.
 {
  const tune=JSON.parse(readFileSync(path.join(root,'prototypes/steroids-alpha/tune.json'),'utf8')),db=d1(),acct=await B.createAccount(db);
+ assert.equal(B.unlockPrice(B.unlockById('flame.prismatic'),tune),2*tune.unlockPrices.flame);
+ assert.deepEqual(B.cleanLook({flame:'flame.prismatic'},[]),{});
+ assert.deepEqual(B.cleanLook({flame:'flame.prismatic'},['flame.prismatic']),{flame:'flame.prismatic'});
  const quote=id=>owned=>{const u=B.unlockById(id);return B.effectiveOwned(owned).has(id)?'owned':u?{price:B.unlockPrice(u,tune)}:null;};
  assert.equal(B.unlockPrice(B.unlockById('evolution.battlecruiser'),tune),500);assert.equal(B.unlockPrice(B.unlockById('evolution.missile-cruiser'),tune),500);
  assert(!B.effectiveOwned([]).has('evolution.battlecruiser'));assert.deepEqual(B.cleanLook({evolution:'evolution.missile-cruiser'},[]),{});

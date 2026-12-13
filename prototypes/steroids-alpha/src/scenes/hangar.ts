@@ -1,6 +1,6 @@
 import { evolutionCard } from '../render/evolutionCard';
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
-import { shopArt, HangarFlames } from '../render/shopArt';
+import { shopArt, HangarEffects } from '../render/shopArt';
 import { wallet, cr, creditMark, shopAction } from '../render/credits';
 import { shipPreview } from '../render/shipPreview';
 import {shipStatBars} from '../render/hangarStats';
@@ -29,7 +29,7 @@ const TABS: { label: string; subs: { label: string; items: string[] }[] }[] = [
   ] },
   { label: 'STYLE', subs: [
     { label: 'PALETTES', items: ['palette.0', 'palette.1', 'palette.2', 'palette.3'] },
-    { label: 'FLAMES', items: ['flame.green', 'flame.violet', 'flame.white', 'flame.red'] },
+    { label: 'FLAMES', items: ['flame.green', 'flame.violet', 'flame.white', 'flame.red', 'flame.prismatic'] },
     { label: 'SHIELDS', items: ['shield.green', 'shield.gold', 'shield.pink'] },
     { label: 'KILL FX', items: ['killfx.nova'] },
     { label: 'BADGES', items: ['badge.crown', 'badge.spark', 'badge.skull'] },
@@ -57,7 +57,7 @@ export class HangarScene extends Phaser.Scene {
   backButton = { x: 0, y: 0, w: 0, h: 0 };
   tabs: { index: number; label: string; x: number; y: number; w: number; h: number }[] = [];
   subTabs: { index: number; label: string; x: number; y: number; w: number; h: number }[] = [];
-  private flames!:HangarFlames;
+  private effects!:HangarEffects;
   private accountRevision=0;
   private confirmAt=0;
   private dialog:{x:number;y:number;w:number;h:number;canBuy:boolean}|null=null;
@@ -75,8 +75,8 @@ export class HangarScene extends Phaser.Scene {
 
   create(data: { credits?: number | null; unlocks?: string[]; tab?: 'evolution' }): void {
     revealMenuScreen(this);
-    this.flames=new HangarFlames(this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>this.flames.clear());
+    this.effects=new HangarEffects(this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>this.effects.clear());
     const revision=++this.accountRevision;
     this.receipt=null;
     this.busy=false;
@@ -139,9 +139,10 @@ export class HangarScene extends Phaser.Scene {
     const canBuy=after!==null&&after>=0;
     const heading=canBuy?(price?'CONFIRM PURCHASE':'CLAIM PALETTE'):after===null?'BANK UNAVAILABLE':'MORE CREDITS NEEDED';
     text(this,x,top+18,heading,12,canBuy?'#7cf2dc':'#ffaa79').setOrigin(.5).setLetterSpacing(1);
-    titleType(text(this,x,top+43,u.name.toUpperCase(),19)).setOrigin(.5);
+    const epic=u.id==='flame.prismatic';
+    titleType(text(this,x,top+43,(epic?'EPIC · ':'')+u.name.toUpperCase(),19,epic?'#e3aaff':'#ffffff')).setOrigin(.5);
     const look=loadSave().look??{},artH=Math.max(38,ph-187);
-    shopArt(this,u,x,top+61+artH/2,pw-42,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.flames);
+    shopArt(this,u,x,top+61+artH/2,pw-42,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.effects);
     const detail=after===null?'Reconnect to check your balance':after<0?'Earn '+cr(-after)+' more credits by banking minerals':price===0?'Exchange your legacy tint':u.slot==='qol'?'Keep your last 10 runs':u.slot==='ship'&&price===TUNE.unlockPrices.firstShip?'First ship price · Equipped after purchase':'Permanent unlock · Equipped after purchase';
     text(this,x,bottom-108,detail,12,'#b7c8d1').setOrigin(.5);
     const line=after===null?'—':after<0?cr(this.credits!)+' available   /   '+cr(price)+' required':cr(this.credits!)+'   −   '+cr(price)+'   =   '+cr(after)+' left';
@@ -155,7 +156,7 @@ export class HangarScene extends Phaser.Scene {
   }
 
   private layout(): void {
-    this.flames.clear();
+    this.effects.clear();
     for (const child of this.children.list.slice()) child.destroy();
     fitCamera(this);
     const { w, h } = logicalSize();
@@ -234,8 +235,14 @@ export class HangarScene extends Phaser.Scene {
         }else{
           const foot=ch<175?26:35;
           const artH=ch-foot-49;
-          if(!this.armed||u.slot!=='flame')shopArt(this,u,x,top+10+artH/2,cw-18,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.flames);
-          const title=text(this,x,top+ch-foot-23,u.name,cw<175?13:16,'#e8f0ff').setOrigin(.5);
+          if(!this.armed||(u.slot!=='flame'&&u.slot!=='shield'))shopArt(this,u,x,top+10+artH/2,cw-18,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.effects);
+          const epic=u.id==='flame.prismatic';
+          if(epic){
+            const spectrum=[0x9e72ff,0x50ccff,0x65ffbb,0xffe376,0xff8857,0xff66ca];
+            const step=(cw-28)/spectrum.length;
+            spectrum.forEach((colour,i)=>g.fillStyle(colour).fillRect(x-cw/2+14+i*step,top+5,step+.2,3));
+          }
+          const title=text(this,x,top+ch-foot-23,epic?'EPIC · Prismatic':u.name,cw<175?13:16,epic?'#e3aaff':'#e8f0ff').setOrigin(.5);
           title.setScale(Math.min(1,(cw-16)/title.width));
           this.action(u,equipped,x,top+ch-foot/2-8,cw-18,foot);
         }
@@ -383,7 +390,7 @@ export class HangarScene extends Phaser.Scene {
   }
 
   update(_time:number,delta:number): void {
-    this.flames.update(delta);
+    this.effects.update(delta);
     if(menuScreenLeaving(this)){intents.drainTaps();return;}
     this.countBalance();
     if(this.busy){intents.drainTaps();intents.consume('pause');return;}

@@ -17,12 +17,14 @@ import { clientTune } from '../clientTune';
 import { TUNE } from '../../sim/tune';
 import { PALETTES } from './palette';
 import { hoverLightTexture } from './hoverLight';
+import { PRISMATIC } from '../../sim/unlocks';
 import { ThrusterVFX,exhaustSpeedBand } from './thrusters';
 import type { NozzleOrigin, ThrusterInput } from './thrusters';
 import { energyFxFor } from './energyFx';
 import { celFxFor } from './celFx';
 import type { BlownPartFlight as BlownPart } from './shipDestruction';
 
+const spectrum = [0xffffff,0x73ffff,0x35ffc0,0xe8ff73,0xffb637,0xff6969,0xff46de,0xb772ff,0x6772ff];
 const SHIP_DEPTH = 20;
 
 /** Where and how to draw a ship this frame, from the planet projection and lighting. */
@@ -44,6 +46,7 @@ export interface ShipPlacement {
    * its shadow's size and sits on it, and its hover glow fades out.
    */
   landed?: number;
+  enginesOff?: boolean;
   /** Orbital arrival/departure: visual height in screen pixels; ground anchors stay fixed. */
   orbitalLift?: number;
   orbitalGroundAlpha?: number;
@@ -302,7 +305,7 @@ export class ShipView {
       d.img.setPosition(d.x + d.b.vx * k, d.y + d.b.vy * k).setRotation(d.rot + d.b.spin * k).setAlpha(life).setVisible(life > 0);
     }
     this.container.setPosition(x, y).setScale(scale);
-    this.updateExhaust(dt / 1000, at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
+    this.updateExhaust(dt / 1000, at.enginesOff||at.destroying||landed > 0.3 ? { ...demand, throttle: false, left: false, right: false, off: true } : demand, angle, timeMs, at, boosting && landed <= 0.3&&!at.destroying);
     // Torn-off parts burn as they fly: a fire-to-smoke trail behind each one (owner, 10 December 2026).
     for (const d of this.detached.values()) {
       const life = Math.max(0, 1 - Math.max(0, timeMs - d.b.at) / d.b.lifeMs);
@@ -437,7 +440,7 @@ export class ShipView {
         const px=at.x+n.x*s, py=at.y+n.y*s, width=n.width*s;
         const tail=a+Math.PI/2, reach=width*(hot?3.9:slow?1.02:1.83)*sputter;
         cel.draw(hot ? 'thrust' : slow ? 'slow' : 'cruise', px, py, reach, width*(hot?1.45:slow?.66:.93),
-          tail, frame, at.opacity??1);
+          tail, frame, at.opacity??1, this.exhaust.palette);
         if (hot && Math.abs(lag) > .07 && frame < .82) {
           const drift=tail+lag, distance=reach*(.70+frame*.45);
           cel.draw('cruise', px+Math.cos(drift)*distance, py+Math.sin(drift)*distance,
@@ -446,13 +449,13 @@ export class ShipView {
       }
       if (energy) {
         const flavour = hot ? 0x64caff : slow ? 0xa98eff : 0x51dec0;
-        const colour = hot ? this.exhaust.palette?.[0] ?? flavour : flavour;
+        const colour = hot ? this.exhaust.palette?.[2] ?? flavour : flavour;
         energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(hot?2.7:slow?.85:1.45),
           n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour,
           (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1));
       }
       if (!cel) {
-        g.fillStyle(0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
+        g.fillStyle((hot && this.exhaust.palette)?this.exhaust.palette[2]:0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
         g.fillStyle(0xe8fdff,.85);rect(n.x,n.y,n.width*.24,n.width*.38,a,n.width*.12);
       }
     }
@@ -461,9 +464,14 @@ export class ShipView {
       for(const side of [-1,1])for(let i=0;i<3;i++){const start=20+i*14,end=start+24-i*4,off=side*(16+i*7);
         g.lineBetween(at.x+(dx*start+sx*off)*s,at.y+(dy*start+sy*off)*s,at.x+(dx*end+sx*off)*s,at.y+(dy*end+sy*off)*s);}
     }
+    const prism = this.exhaust.palette === PRISMATIC;
     for (const p of this.exhaust.particles) {
       const a = 1 - p.age / p.life;
-      g.fillStyle(p.colour, a * a);
+      if (prism && p.colour!==0xffffff && PRISMATIC.includes(p.colour)) {
+        // Travelling colour bands follow the actual particles through turns.
+        const band=Math.floor((1-a)*13+timeMs*.004+p.w*.15)%spectrum.length;
+        g.fillStyle(spectrum[band],a);
+      } else g.fillStyle(p.colour, a * a);
       rect(p.x, p.y, p.w, p.h, p.angle);
     }
     for (const f of this.exhaust.flashes) {

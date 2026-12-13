@@ -1,3 +1,4 @@
+import { PRISMATIC, UNLOCKS } from '../../sim/unlocks';
 import type Phaser from 'phaser';
 
 // Original effect drawings on one shared atlas. Normal blending keeps the silhouettes solid.
@@ -10,7 +11,7 @@ type Effect = keyof typeof FRAMES;
 const scenes = new WeakMap<Phaser.Scene, CelFx>();
 export const celFxFor = (scene: Phaser.Scene) => scenes.get(scene);
 
-function shape(c: CanvasRenderingContext2D, colour: string, points: number[]): void {
+function shape(c: CanvasRenderingContext2D, colour: string | CanvasGradient, points: number[]): void {
   c.beginPath();
   c.moveTo(points[0], points[1]);
   for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
@@ -19,18 +20,29 @@ function shape(c: CanvasRenderingContext2D, colour: string, points: number[]): v
   c.fill();
 }
 
-function drawFlame(c: CanvasRenderingContext2D, effect: 'slow' | 'cruise' | 'thrust', frame: number): void {
-  const colours = {
+function drawFlame(c: CanvasRenderingContext2D, effect: 'slow' | 'cruise' | 'thrust', frame: number, palette?:number[]): void {
+  const colours: (string | CanvasGradient)[] = palette ? palette.slice(1).map(value=>'#'+value.toString(16).padStart(6,'0')) : {
     slow: ['#5442a3', '#af99ef', '#f5eaff'],
     cruise: ['#166d80', '#61dac8', '#eaffdf'],
     thrust: ['#2250aa', '#5fdaff', '#fff4ce'],
   }[effect];
+  if (palette === PRISMATIC) {
+    // Sweep the spectrum along the jet. Prebake all five poses for both renderers.
+    const wave = 6*Math.sin(frame*2*Math.PI/5);
+    for (let i=0;i<2;i++) {
+      const gradient=c.createLinearGradient(18+wave,48,82+wave-i*10,48);
+      const stops=i ? ['#ffffff','#52ffff','#66ffa1','#fff465','#ff8357','#ff51ca']
+                    : ['#4898ff','#4d48ff','#994aff','#ff38ce','#ff534d','#ffb541'];
+      stops.forEach((colour,j)=>gradient.addColorStop(j/(stops.length-1),colour));
+      colours[i]=gradient;
+    }
+  }
   const tips = [84, 76, 89, 80, 93];
   const k = tips[frame];
   const wobble = [2, -5, 6, -2, 3][frame];
   shape(c, colours[0], [13,46,22,25,38,23,56,29,68,35+wobble,k-12,39+wobble,k,48+wobble,70,54+wobble,57,64,32,70,19,63]);
   shape(c, colours[1], [14,46,23,31,43,30,59,37,76,48+wobble,59,54,41,63,23,61]);
-  shape(c, colours[2], [13,46,23,38,39,37,50,43,59+(frame%2)*9,48+wobble*.3,44,52,32,57,22,56]);
+  shape(c, colours[2], [13,46,23,38,39,37,50,43,(palette===PRISMATIC?42:59)+(frame%2)*9,48+wobble*.3,44,52,32,57,22,56]);
   shape(c, '#fcffff', [13,46,24,42,40,48,25,52]);
 }
 
@@ -91,7 +103,8 @@ function drawCloud(c: CanvasRenderingContext2D, effect: 'blast' | 'smoke', frame
 function prepare(scene: Phaser.Scene): boolean {
   if (scene.textures.exists(KEY)) return true;
   const columns = 8;
-  const count = Object.values(FRAMES).reduce((a, b) => a + b, 0);
+  const flames=UNLOCKS.filter(u=>u.slot==='flame' && u.palette);
+  const count = Object.values(FRAMES).reduce((a, b) => a + b, 0) + flames.length*FRAMES.thrust;
   const texture = scene.textures.createCanvas(KEY, SIZE * columns, SIZE * Math.ceil(count / columns));
   if (!texture) return false;
   const c = texture.context;
@@ -106,6 +119,17 @@ function prepare(scene: Phaser.Scene): boolean {
       else if (effect === 'shield') drawShield(c, f);
       else if (effect === 'blast' || effect === 'smoke') drawCloud(c, effect, f);
       else drawFlash(c, effect, f);
+      c.restore();
+    }
+  }
+  // Bake colour variants once so Canvas and WebGL share the same bright core.
+  for(const {palette} of flames){
+    for(let f=0;f<FRAMES.thrust;f++,cell++){
+      const x=cell%columns*SIZE,y=Math.floor(cell/columns)*SIZE;
+      texture.add('thrust'+palette![1]+'-'+f,0,x,y,SIZE,SIZE);
+      c.save();
+      c.translate(x,y);
+      drawFlame(c,'thrust',f,palette);
       c.restore();
     }
   }
@@ -135,9 +159,10 @@ export class CelFx {
   }
   end(): void { for (let i = this.used; i < this.sprites.length; i++) this.sprites[i].setVisible(false); }
 
-  draw(effect: Effect, x: number, y: number, w: number, h: number, rotation: number, progress: number, alpha = 1): void {
+  draw(effect: Effect, x: number, y: number, w: number, h: number, rotation: number, progress: number, alpha = 1, palette?:number[]|null): void {
     if (!this.enabled || this.used >= 96 || progress < 0 || progress >= 1 || alpha <= 0) return;
-    const frame = effect + Math.floor(progress * FRAMES[effect]);
+    const prefix=effect==='thrust' && palette ? effect+palette[1]+'-' : effect;
+    const frame = prefix + Math.floor(progress * FRAMES[effect]);
     const image = this.sprites[this.used] ?? this.scene.add.image(0, 0, KEY, frame);
     if (!this.sprites[this.used]) this.target?.add(image);
     this.sprites[this.used++] = image;

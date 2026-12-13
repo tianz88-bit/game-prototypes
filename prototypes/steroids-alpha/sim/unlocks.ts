@@ -27,6 +27,8 @@ export interface Unlock {
   index?: number;
 }
 
+export const PRISMATIC = [0xff64c9, 0x7547fb, 0x52ffef, 0xffffff];
+
 export const UNLOCKS: readonly Unlock[] = [
   { id: 'ship.sparrow', slot: 'ship', name: 'Sparrow', index: 3, free: true },
   { id: 'ship.scrappy', slot: 'ship', name: 'Falcon', index: 0 },
@@ -47,6 +49,7 @@ export const UNLOCKS: readonly Unlock[] = [
   { id: 'flame.violet', slot: 'flame', name: 'Violet flame', palette: [0xff9ad6, 0x7a4dff, 0xb48cff, 0xf3e8ff] },
   { id: 'flame.white', slot: 'flame', name: 'White flame', palette: [0xfff2c4, 0xb8c4d6, 0xe8eef7, 0xffffff] },
   { id: 'flame.red', slot: 'flame', name: 'Red flame', palette: [0xffe27a, 0xd8321e, 0xff7a3a, 0xffd9b0] },
+  { id: 'flame.prismatic', slot: 'flame', name: 'Prismatic', palette: PRISMATIC },
   { id: 'shield.green', slot: 'shield', name: 'Green shield', colour: 0x3ad97a },
   { id: 'shield.gold', slot: 'shield', name: 'Gold shield', colour: 0xffc23a },
   { id: 'shield.pink', slot: 'shield', name: 'Pink shield', colour: 0xff5ac8 },
@@ -70,6 +73,7 @@ export const unlockById = (id: unknown): Unlock | undefined => UNLOCKS.find((u) 
 export function unlockPrice(u: Unlock, tune: Tune, owned?: readonly string[]): number | null {
   if (u.free || u.legacy) return null;
   const p = tune.unlockPrices;
+  if (u.id === 'flame.prismatic') return p.flame * 2;
   if (u.slot === 'ship' && owned && isFirstShip(owned)) return p.firstShip;
   return u.id === 'runlog' ? p.runlog : p[u.slot as Exclude<LookSlot, 'tint'>];
 }
