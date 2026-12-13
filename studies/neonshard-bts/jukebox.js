@@ -6,10 +6,7 @@ export const deck=new T.Vector3(-2.48,1.36,7.82)
 const discs=[
  [false,'夏行き急行','8:17 • Express to Summer','Gemma, Ginni & D. Seeker','2:50','#70f7ed',[['Gemma',51,20],['Ginni',36,21],['D. Seeker',65,35]]],
  [true,'明日を忘れても','Even If I Forget Tomorrow','G.P. Tee & Claudia','4:09','#ffb27f',[['G.P. Tee',33,19],['Claudia',48,11]]],
- ['M','すり抜ける','Slip Through','Myuse','2:52','#d6a0ff',[['Myuse',61,28]]],
- ['R','重力のせい','Blame Gravity','Roxxy','2:54','#ff7397',[['Roxxy',85,14]]],
- ['K','月の数え方','How to Count Moons','Kimi','3:02','#92bcff',[['Kimi',50,25]]],
- ['D','一拍早い','One Beat Early','Cid','2:11','#52f6ff',[['Cid',50,26]]]
+ ['M','すり抜ける','Slip Through','Myuse','2:52','#d6a0ff',[['Myuse',61,28]]]
 ]
 export function buildJukebox(scene,walls,paint){
  const g=new T.Group()
@@ -59,7 +56,7 @@ export function browse(play,exit){
      img.style.backgroundPosition=x+'% '+y+'%'
      el.append(img)
    }
-   el.insertAdjacentHTML('beforeend','<b>'+jp+'</b><em>NEONSHARD</em>')
+   el.insertAdjacentHTML('beforeend','<b>'+jp+'</b><em>NS • 00'+(i+1)+'</em>')
    el.onclick=()=>{if(!dragged)i===index?start.click():select(i)}
    rack.append(el);return el
  })
@@ -67,12 +64,11 @@ export function browse(play,exit){
    index=(n+cds.length)%cds.length
    const [,,en,who,time,color]=discs[index]
    d.style.setProperty('--lit',color)
-   info.textContent='◉  STEREO     '+time
+   info.textContent='DISC 0'+(index+1)+' / 0'+cds.length+'     ◉  STEREO     '+time
    title.textContent=en;cast.textContent=who
    cds.forEach((el,i)=>{
-     const offset=(i-index+cds.length+3)%cds.length-3
-     el.style.setProperty('--offset',Math.sign(offset))
-     el.hidden=Math.abs(offset)>1
+     const offset=(i-index+cds.length+1)%cds.length-1
+     el.style.setProperty('--offset',offset)
      el.classList.toggle('current',!offset)
      el.setAttribute('aria-pressed',String(!offset))
    })
