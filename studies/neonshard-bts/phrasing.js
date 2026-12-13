@@ -1,4 +1,4 @@
-import {lyrics} from './express.js'
+import {lyrics as express} from './express.js'
 
 // Take A. Each block starts at a word or breath (seconds into the line).
 // Doubled vowels sustain, _ is a rest, m closes the lips before a plosive.
@@ -27,13 +27,14 @@ const ends={1:2.67,2:4.29,3:.72,10:3.28,11:2.82,14:1.55,15:1.33,31:2.85,32:.99,3
 const answers={12:.76,13:1.23,22:1.54}
 const shapes={a:[1,0],e:[.72,0],i:[.36,0],o:[.83,.8],u:[.53,1],m:[0,.3],_:[0,0]}
 const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x)
-export function makeScore(levels){
+export function makeScore(levels,lyrics=express){
+  const original=lyrics===express
   // Nudge each syllable onto nearby vocal-band attacks, within 40 ms.
   const energy=t=>(levels?.[Math.round(50*t)*2+1]??120)/255
   const lines=lyrics.map(([at,,jp],n)=>{
     if(!jp)return []
-    const words=score[n].split(' ')
-    const end=ends[n]??lyrics[n+1][0]-at-.09
+    const words=(original?score[n]:lyrics[n][4]).split(' ')
+    const end=original?ends[n]??lyrics[n+1][0]-at-.09:lyrics[n][5]-at
     const notes=[]
     for(let i=0;i<words.length;i+=2){
       const start=+words[i],text=words[i+1],dt=((+words[i+2]||end)-start)/text.length
@@ -52,7 +53,7 @@ export function makeScore(levels){
   })
   return (n,t,k)=>{
     const [at,shot]=lyrics[n],line=lines[n]
-    if(!shot.includes(k)||!line.length||(answers[n]&&shot[+(t-at>=answers[n])]!==k))return [0,0]
+    if(!shot.includes(k)||!line.length||(original&&answers[n]&&shot[+(t-at>=answers[n])]!==k))return [0,0]
     const i=line.findLastIndex(p=>p.t<=t+.025)
     if(i<0||i===line.length-1)return [0,0]
     const {v,t:start}=line[i],next=line[i+1],prev=line[i-1]?.v??'_'

@@ -16,18 +16,21 @@ export function duet(scene,people){
     extra[k].colorSpace=T.SRGBColorSpace
   }
   for(const [key,id,eyeX,eyeY,neckX,neckY,hips,elbowX,elbowY] of [
+    ['P',1,250,133,281,201,550,419,388],
+    ['C',2,341,161,353,224,506,325,380],
     ['G',0,350,170,351,251,512,474,379],
     ['I',8,315,183,311,260,488,156,381],
     ['S',3,317,141,329,210,442,455,335]
   ]){
     const gem=key==='G',seek=key==='S'
+    const ballad=key==='P'||key==='C',single=seek||ballad
     const anchor=people[id]
     const variants={}
     for(const mark of [key,key+'1',key+'2']){
       const alt=poses[mark]
       const [left,right,focusX,focusY,nx,ny,hip,ax,ay]=alt??[0,627,eyeX,eyeY,neckX,neckY,hips,elbowX,elbowY]
-      const map=alt?extra[key]:seek?anchor.children[0].material.map:atlas
-      const w=alt?right-left:seek?map.image.width:627,h=alt?1024:seek?map.image.height-88:1254
+      const map=alt?extra[key]:single?anchor.children[0].material.map:atlas
+      const w=alt?right-left:single?map.image.width:627,h=alt?1024:single?map.image.height-88:1254
       const scale=alt?.00116:1.68/h
       const geo=new T.PlaneGeometry(scale*w,scale*h,48,96)
       geo.translate(0,h*scale/2,0)
@@ -35,10 +38,11 @@ export function duet(scene,people){
       for(let i=0;i<uv.count;i++){
         const x=w*uv.getX(i),y=h*(1-uv.getY(i))
         if(alt)uv.setX(i,(left+x)/1536)
-        else if(seek)uv.setY(i,(h-y)/(h+88))
+        else if(single)uv.setY(i,(h-y)/(h+88))
         else uv.setX(i,(key==='I'?1:0)*.5+x/1254)
         const upper=1-ramp(y,hip-80,hip+270)
         const arm=alt?(
+          mark==='C2'?ramp(x+left,1250,1380)*ramp(y,300,480):
           mark==='G2'?ramp(x+left,1210,1325)*(1-ramp(y,275,467)):
           mark==='I2'?(1-ramp(x+left,925,1080))*ramp(y,255,320)*(1-ramp(y,508,750)):
           mark==='S2'?ramp(x+left,1290,1370)*(1-ramp(y,400,610)):0
@@ -79,18 +83,18 @@ export function duet(scene,people){
           anchor.visible=!active
           if(!active)return
           actor.rotation.y=angle
-          const b=(t-2.16)/beat
-          const phase=b*Math.PI+(gem?0:seek?.46:2.88)
-          const drive=(reduced?.46:1)*(chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
+          const b=ballad?(t-88)/.8:(t-2.16)/beat
+          const phase=b*Math.PI+(ballad?(key==='P'?0:2.65):gem?0:seek?.46:2.88)
+          const drive=(reduced?.46:1)*(ballad?(chorus?.65:t>165&&t<179?.16:.36):chorus?1.17:t<10.45||t>153?.56:.91)*(gem?1:seek?.74:.89)
           // Answer phrases lean into the other panel. The three beeps cue a hand flick.
-          const reply=(n===12||n===13||n===22)?Math.sin(Math.PI*open*.5):0
+          const reply=!ballad&&(n===12||n===13||n===22)?Math.sin(Math.PI*open*.5):0
           const dip=.5+.5*Math.cos(2*Math.PI*b-.56)
           const cue=(n===16||n===20||n===39||n===43)?dip:0
           const groove=Math.sin(phase*.5)*drive
           const accent=Math.sin(phase-.55)*drive
-          const lift=drive*(.032-.065*dip+.012*Math.cos(phase))
-          const belt=(n===19||n===42||n===46||n===37)
-          const leap=(n===21||n===44)?Math.max(0,1-((t-(n===21?62.79:136.3))/.30)**2):0
+          const lift=ballad?.023*groove:drive*(.032-.065*dip+.012*Math.cos(phase))
+          const belt=!ballad&&(n===19||n===42||n===46||n===37)
+          const leap=!ballad&&(n===21||n===44)?Math.max(0,1-((t-(n===21?62.79:136.3))/.30)**2):0
           actor.position.y=ground+(reduced?0:.105*leap*drive)
           spine.position.copy(rest)
           spine.position.x+=.048*groove

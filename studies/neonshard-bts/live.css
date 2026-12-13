@@ -1,7 +1,12 @@
-#setlist{display:grid;text-align:left;gap:6px;width:100%;padding:15px 16px;margin:12px 0;background:linear-gradient(115deg,#123748,#261938 75%,#54284e);border:1px solid #76eaff77;border-left:4px solid #6affdf;font:12px Arial;color:#d2e7ff}
-#setlist span{font:bold 11px monospace;letter-spacing:.12em;color:#78ffdf}
-#setlist strong{font:bold 19px sans-serif}
-#setlist:hover{border-color:#6affdf}
+:is(#setlist,#ending){display:grid;text-align:left;gap:6px;width:100%;padding:15px 16px;margin:12px 0;background:linear-gradient(115deg,#123748,#261938 75%,#54284e);border:1px solid #76eaff77;border-left:4px solid #6affdf;font:12px Arial;color:#d2e7ff}
+:is(#setlist,#ending) span{font:bold 11px monospace;letter-spacing:.12em;color:#78ffdf}
+:is(#setlist,#ending) strong{font:bold 19px sans-serif}
+:is(#setlist,#ending):hover{border-color:#6affdf}
+#ending{background:linear-gradient(112deg,#191d39,#342039 65%,#603340);border-color:#ffbd9777;border-left-color:#ffc792}
+#ending span{color:#ffc792}
+#liveUI.ed #ticket strong{background:#ffc792}
+#liveUI.ed #ticket{color:#ffd4ad}
+#liveUI.ed{background:linear-gradient(#0a0e24cc,transparent 24%,transparent 64%,#190a20ca)}
 #liveUI,#panels,body[data-mode=live] header{display:none}
 body[data-mode=live] #liveUI,body[data-mode=live] #panels{display:block;position:fixed;inset:0;pointer-events:none}
 #liveUI{background:linear-gradient(#08071bba,transparent 17%,transparent 74%,#08071bcc)}

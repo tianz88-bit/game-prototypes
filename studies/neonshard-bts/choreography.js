@@ -3,10 +3,17 @@ import ginni from './art/ginni-stage.webp?url'
 import seeker from './art/seeker-stage.webp?url'
 import {lyrics} from './express.js'
 
-export const sheets={G:gemma,I:ginni,S:seeker}
+import tee from './art/tee-stage.webp?url'
+import claudia from './art/claudia-stage.webp?url'
+import {ending} from './tomorrow.js'
+export const sheets={P:tee,C:claudia,G:gemma,I:ginni,S:seeker}
 // Bounds in atlas pixels, focal point, neck, waist, gesture pivot.
 // Ginni's outstretched hand extends beyond the middle of her sheet.
 export const poses={
+  P1:[0,694,288,186,362,303,731,380,690],
+  P2:[694,1536,1217,165,1236,296,685,1010,300],
+  C1:[0,768,332,165,396,270,644,204,607],
+  C2:[768,1536,1115,148,1168,264,680,1308,543],
   G1:[0,768,514,258,503,367,694,603,423],
   G2:[768,1536,1124,225,1128,335,695,1295,335],
   I1:[0,669,351,231,342,329,686,315,539],
@@ -18,6 +25,12 @@ export const poses={
 // 0 is the full-body mark, 1 the response, 2 the rally. Cuts land on
 // phrase starts. Each panel keeps its own mark until its next cue.
 const cues={
+  P:[[13.12,1],[30.5,2],[61,0],[69.32,2],[88,1],[94.3,2],[106.76,0],[113.26,2],
+     [125.5,1],[133.8,0],[146.1,1],[161.48,0],[169.94,2],[182.27,1],[188.34,2],
+     [193.6,0],[206.28,2],[219.16,1]],
+  C:[[37.74,1],[50,0],[56.36,2],[61,1],[82.4,2],[88,0],[94.3,1],[100.49,2],
+     [113.26,1],[119.85,2],[133.8,0],[152.5,1],[166.53,2],[174.9,1],[182.27,2],
+     [188.34,0],[199.9,1],[206.28,2],[219.16,1],[236.6,2]],
   G:[[10.45,1],[11.8,2],[18.76,0],[26.45,1],[29.93,0],[37.08,1],[42.48,0],
      [45.84,2],[50.12,0],[53.94,1],[57.87,0],[59.77,2],[63.6,1],[67.02,0],
      [79.95,2],[99.72,1],[115.92,0],[119.41,2],[123.79,1],[127.47,0],[133.28,2],
@@ -37,6 +50,14 @@ export function markAt(key,t){
 // Anticipation and follow-through over the first beat of a lyric.
 // The motion is sampled from song time, so seeking also restores the pose.
 export function gesture(mark,t,n,drive,phase,spine,neck,arm){
+  if('PC'.includes(mark[0])){
+    const breath=Math.sin(Math.min(Math.PI,(t-ending[n][0])*1.85))*drive
+    neck.rotation.z+=breath*(mark==='P2'?-.12:.092)
+    spine.rotation.z+=breath*(mark==='C2'?-.065:.03)
+    if(mark==='C2')arm.rotation.z+=.15*breath
+    if(mark==='P2')neck.rotation.z*=.52
+    return
+  }
   const elapsed=t-lyrics[n][0]
   const attack=Math.sin(Math.min(Math.PI,elapsed*6.6))
   const slow=Math.sin(phase*.5-.55)
