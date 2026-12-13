@@ -4,7 +4,10 @@
 //   secondary = re-spin (costs gold)
 //   row       = queue or unqueue a grid row
 //   nudge     = shift a reel by one row (dir 1 = tiles move down, -1 = up)
-//   burn      = burn the pocket group at `group` (index into pocket groups)
+//   burn      = burn the stash group at `group` (index into stash groups)
+//   stash     = tap a stash group: first tap inspects it, a second tap burns
+//   speed     = cycle the clash speed (1x, 2x, 4x)
+//   advance   = fire the next clash action now
 //   choose    = pick option `index` (starter, level-up tile)
 //   yield     = give up the current fight (asks for a second tap)
 //   viewer    = open or close the parts viewer
@@ -15,6 +18,9 @@ export type Intent =
   | { type: 'primary' }
   | { type: 'secondary' }
   | { type: 'burn'; group: number }
+  | { type: 'stash'; group: number }
+  | { type: 'speed' }
+  | { type: 'advance' }
   | { type: 'row'; row: number }
   | { type: 'nudge'; reel: 0 | 1 | 2; dir: 1 | -1 }
   | { type: 'choose'; index: number }
@@ -45,6 +51,7 @@ export function bindKeyboard(onAny: () => void) {
     else if (e.code === 'KeyQ' || e.code === 'KeyW' || e.code === 'KeyE') pushIntent({ type: 'nudge', reel: 'QWE'.indexOf(e.code[3]) as 0 | 1 | 2, dir: 1 });
     else if (e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD') pushIntent({ type: 'nudge', reel: 'ASD'.indexOf(e.code[3]) as 0 | 1 | 2, dir: -1 });
     else if (e.code === 'KeyV') pushIntent({ type: 'viewer' });
+    else if (e.code === 'KeyF') pushIntent({ type: 'speed' });
     else if (e.code === 'KeyL') pushIntent({ type: 'log' });
     else if (e.code === 'Escape') pushIntent({ type: 'pause' });
     else if (/^Digit[1-9]$/.test(e.code)) {

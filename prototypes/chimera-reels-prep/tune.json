@@ -10,11 +10,14 @@
   "prep": {
     "spinBaseCost": 10,
     "spinStepCost": 10,
-    "nudgeCost": 5
+    "nudgeCost": 5,
+    "nudgeStep": 5,
+    "freeNudges": 1
   },
   "clash": {
     "actionGap": 1.6,
     "minSpacing": 0.75,
+    "fizzleSpacing": 0.35,
     "endPause": 1.0,
     "baseSlots": 2,
     "fastSpeed": 1.25,
@@ -149,6 +152,9 @@
     "springKick": 6,
     "hoverHeight": 0.45,
     "viewerSpinSpeed": 0.6,
-    "volume": 0.5
+    "volume": 0.5,
+    "slowMoSec": 0.6,
+    "slowMoScale": 0.3,
+    "clashSpeeds": [1, 2, 4]
   }
 }
