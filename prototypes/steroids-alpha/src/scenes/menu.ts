@@ -15,7 +15,7 @@ import { SHARE_URL, logicalSize, serverOrigin } from '../base';
 import QRCode from 'qrcode';
 import { goImmersive } from '../input/immersive';
 import { intents } from '../input/intents';
-import { fitCamera, text, versionStamp } from './common';
+import { fitCamera, text, titleType, versionStamp } from './common';
 import { cleanName } from '../../sim/protocol';
 import { loadSave, writeSave } from '../save';
 import { clientTune } from '../clientTune';
@@ -23,7 +23,7 @@ import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
-import { drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
+import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
 import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
 import { isMuted, play, setMuted } from '../audio/sfx';
@@ -183,9 +183,17 @@ export class MenuScene extends Phaser.Scene {
   hangarButton: { x: number; y: number; w: number; h: number } | null = null;
   private drawName(x:number,y:number,w:number,label:string,depth=0):void{
     const f=nameField();this.nameBox={x,y,w,h:40};
-    text(this,x-w/2,y-31,label,10,'#9fb3c7').setDepth(depth);
+    const inline=label==='CALLSIGN';
+    if(!inline)text(this,x-w/2+3,y-36,label,11,'#bbc1c7').setDepth(depth);
     this.nameFrame=this.add.rectangle(x,y,w,40,metal.well,1).setStrokeStyle(1,metal.seam).setDepth(depth);
-    this.nameText=text(this,x-w/2+10,y,'',16).setOrigin(0,.5).setDepth(depth+1);
+    if(inline){
+      const rail=this.add.graphics(),left=x-w/2;
+      utilityIcon(rail,'account',left+18,y);
+      rail.lineStyle(1,0x515965).lineBetween(left+34,y-10,left+34,y+10);
+      rail.lineStyle(3,0xabb5bd).lineBetween(left+w-22,y+4,left+w-13,y-5);
+      rail.fillStyle(0xc4ccd0).fillTriangle(left+w-25,y+7,left+w-24,y+3,left+w-21,y+6);
+    }
+    this.nameText=text(this,x-w/2+(inline?46:10),y,'',inline?17:16).setOrigin(0,.5).setDepth(depth+1);
     if(document.activeElement!==f&&!this.codeMode)f.value=loadSave().name??'';
     f.maxLength=this.codeMode?64:16;f.setAttribute('aria-label',this.codeMode?'Recovery code':'Pilot name');
     Object.assign(f.style,{display:'block',left:`${x-w/2}px`,top:`${y-20}px`,width:`${w}px`,height:'40px'});
@@ -212,11 +220,10 @@ export class MenuScene extends Phaser.Scene {
     }else{
       text(this,l.logo.x-l.logo.w/2,l.logo.y,'STEROIDS–α',Math.min(30,w/13),css(metal.light)).setOrigin(0,.5);
     }
-    if(l.desktop)text(this,l.logo.x-l.logo.w/2,l.pitchY,'Mine, upgrade and fight across the system.',14,'#bacbd5');
     const creditW=l.desktop?162:120, creditH=l.desktop?52:39;
     metalPanel(g,l.creditX-creditW,l.creditY-3,creditW,creditH,'recess');
-    text(this,l.creditX-10,l.creditY+3,'BANKED CREDITS',l.desktop?11:9,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
-    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?22:15,css(metal.light)).setOrigin(1,0);
+    text(this,l.creditX-10,l.creditY+3,'CREDITS',l.desktop?13:10,'#b4c5d0').setOrigin(1,0).setLetterSpacing(.7);
+    text(this,l.creditX-10,l.creditY+(l.desktop?18:15),this.credits===null?'—':String(this.credits),l.desktop?25:18,css(metal.light)).setOrigin(1,0);
     const look=loadSave().look??{},ship=selectedFighter(look,this.unlocks),palette=Number((look.palette??'palette.0').split('.')[1]);
     const chassis=ship.index!;
     const fighterSize=hero.h*Math.min(1,chassisStats(chassis,TUNE).radius/TUNE.ship.radius);
@@ -225,21 +232,28 @@ export class MenuScene extends Phaser.Scene {
     // Light layers need WebGL blend modes; the Canvas recovery renderer keeps the plain title.
     this.updateLight=this.game.renderer.type===Phaser.WEBGL?menuLight(this,w,h,hero,chassis,palette,fighterSize,crane3d):()=>{};
     if(crane3d){const padW=Math.min(hero.w*.84,hero.h*1.32);this.crane=new HangarCrane3D(this,hero,padW,hero.h*1.13,Math.max(25,Math.min(56,w*.059)));}
-    text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?24:l.compact?12:16,css(metal.light)).setOrigin(.5).setLetterSpacing(l.desktop?3:1.2).setStroke('#080e16',4);
-    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?12:10,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
+    const plateW=l.desktop?218:Math.min(158,hero.w-8);
+    if(!l.compact){
+      metalPanel(g,hero.x-plateW/2,l.shipY-(l.desktop?16:11),plateW,l.desktop?52:39,'recess');
+      for(const sign of [-1,1])for(let j=0;j<3;j++){
+        const x=hero.x+sign*(plateW/2-14-j*4);
+        g.lineStyle(2,metal.steel,.52).lineBetween(x,l.shipY+2,x+sign*3,l.shipY-3);
+      }
+    }
+    titleType(text(this,hero.x,l.shipY,ship.name.toUpperCase(),l.desktop?20:l.compact?12:14,css(metal.light))).setOrigin(.5).setLetterSpacing(l.desktop?1.2:.5);
+    if(!l.compact)text(this,hero.x,l.paletteY,PALETTES[palette]?.name.split(' / ')[0]??'Cobalt',l.desktop?14:12,'#b5ccdc').setOrigin(.5).setStroke('#080e16',3);
     this.hangarButton=l.hangar;
-    this.drawLandingButton(g,l.hangar,'hangar','Hangar',l.desktop?15:13);
+    this.drawLandingButton(g,l.hangar,'hangar','Hangar',l.desktop?15:12);
 
     this.nameBox={x:-1000,y:-1000,w:0,h:0};
     this.nameFrame=this.add.rectangle(-1000,-1000,1,1,0,0);
     this.nameText=text(this,-1000,-1000,'',16).setVisible(false);
-    if(l.name)this.drawName(l.name.x,l.name.y,l.name.w,'PILOT');
+    if(l.name)this.drawName(l.name.x,l.name.y,l.name.w,'CALLSIGN');
     this.warpButton=l.warp;
     warpFace(g,l.warp);
     this.warpPulse=this.add.graphics();
     const warpX=l.warp.x-l.warp.w/2+16;
-    text(this,warpX,l.warp.y-(l.desktop?10:8),'WARP',l.desktop?31:22,'#f0f9ff').setOrigin(0,.5).setLetterSpacing(l.desktop?3:1.8);
-    if(l.warp.w>=132)text(this,warpX,l.warp.y+(l.desktop?17:13),'Choose a planet',l.desktop?12:10,'#cee2ec').setOrigin(0,.5);
+    titleType(text(this,warpX,l.warp.y,'WARP',Math.min(l.desktop?42:30,l.warp.w*.16),'#111a22')).setOrigin(0,.5).setLetterSpacing(1);
     this.tutorialButton=l.tutorial;
     const lesson=this.tutorialButton;
     this.drawLandingButton(g,lesson,'learn','Learn to fly',l.desktop?14:12);
@@ -258,8 +272,14 @@ export class MenuScene extends Phaser.Scene {
 
   private drawLandingButton(g: Phaser.GameObjects.Graphics, b: MenuRect, icon: string, label: string, size: number, utility = false): void {
     menuButtonFace(g,b,utility?'utility':'secondary');
-    const title=text(this,b.x+(b.w>=100?7:0),b.y,label,size,'#e0ecf2').setOrigin(.5);
-    if(title.width+34<=b.w)utilityIcon(g,icon,b.x-title.width/2-8,b.y);
+    const title=text(this,b.x,b.y,utility?label:label.toUpperCase(),size+(utility?2:3),'#f2f3f4').setFontStyle(utility?'normal':'bold').setOrigin(.5);
+    if(!utility&&b.w>=104){
+      const inset=actionBadge(g,b,icon);
+      title.setX(b.x+inset/2).setScale(Math.min(1,(b.w-inset-12)/title.width));
+    }else if(title.width+36<=b.w){
+      title.setX(b.x+11);
+      utilityIcon(g,icon,b.x-title.width/2-6,b.y);
+    }
   }
 
   private activateLanding(button: MenuRect, action: () => void): void {
@@ -269,45 +289,45 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private drawUtility(w:number,h:number):void{
-    const b=menuDialog(w,h),left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
+    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,this.settingsTab==='controls'?248:208);const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
     if(this.utility!=='account'){nameField().blur();nameField().style.display='none';intents.textBox=null;}
     g.fillStyle(0x080b10,.88).fillRect(0,0,w,h);metalPanel(g,left,top,b.w,b.h,'recess');
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
     const label=(x:number,y:number,s:string,size=12,c='#dfe8ff')=>text(this,x,y,s,size,c).setOrigin(.5).setDepth(102);
-    const button=(x:number,y:number,w:number,s:string,on=false)=>{const box={x,y,w,h:44};menuButtonFace(g,box,on?'selected':'secondary');label(x,y,s,11);return box;};
-    label(left+18,top+23,this.utility==='news'?"What's new":this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18).setOrigin(0,.5);
+    const button=(x:number,y:number,w:number,s:string,on=false)=>{const box={x,y,w,h:44};menuButtonFace(g,box,on?'selected':'secondary');label(x,y,s,13).setFontStyle('bold');return box;};
+    titleType(label(left+18,top+23,this.utility==='news'?"What's new":this.utility==='settings'?'Settings':this.utility==='share'?'Share':this.codeMode?'Recover account':'Account',18)).setOrigin(0,.5);
     if(this.utility==='news'){
       const small=b.h<380,size=small?10:12,gap=small?15:20;let y=top+(small?50:60);
       for(const [head,body] of NEWS){
-        label(left+20,y,head,size,'#ffd98a').setOrigin(0,0);
+        label(left+20,y,head,size,'#e7ebee').setOrigin(0,0);
         const t=label(left+20+(small?62:78),y,body,size,'#dfe8ff').setOrigin(0,0).setWordWrapWidth(b.w-(small?96:116));
         y+=Math.max(gap,t.height+(small?4:7));
       }
     }else if(this.utility==='settings'){
-      this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+65,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
+      this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+74,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
       if(this.settingsTab==='sound'){
         // Placeholder sound (owner, 4 December 2026): on by default; M also toggles it in flight.
-        label(b.x,top+103,'Sound effects (M toggles them in flight)',11,'#9fb5c7');
-        this.soundButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+143,b.w*.4,on?'ON':'OFF',!isMuted()===on)}));
+        label(b.x,top+110,'Sound effects (M toggles them in flight)',11,'#9fb5c7');
+        this.soundButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+151,b.w*.4,on?'ON':'OFF',!isMuted()===on)}));
       }else if(this.settingsTab==='clan'){
-        label(b.x,top+103,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
-        this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+143,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
+        label(b.x,top+110,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
+        this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+151,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
       }else if(intents.touch){
         // Phone FIRE button (owner, 6 December 2026): hold, toggle on/off, or auto-fire on a target.
-        label(b.x,top+100,'Drag to steer. FIRE button:',11,'#9fb5c7');const fw=(b.w-40)/3;
-        this.fireModeButtons=(['hold','toggle','auto'] as const).map((mode,i)=>({mode,...button(left+20+fw*(i+.5),top+138,fw-6,mode.toUpperCase(),intents.fireMode===mode)}));
-        label(b.x,top+176,intents.fireMode==='hold'?'Hold to shoot.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
+        label(b.x,top+107,'Drag to steer. Choose how to fire.',11,'#9fb5c7');const fw=(b.w-40)/3;
+        this.fireModeButtons=(['hold','toggle','auto'] as const).map((mode,i)=>({mode,...button(left+20+fw*(i+.5),top+146,fw-6,mode.toUpperCase(),intents.fireMode===mode)}));
+        label(b.x,top+185,intents.fireMode==='hold'?'Hold Fire to shoot. Hold the rocket for Boosters.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
       }
       else{
-        label(b.x,top+100,'Steering',10,'#9fb5c7');
-        this.controlButtons=(['marker','craft'] as const).map((id,i)=>({id,...button(b.x+(i?1:-1)*b.w*.22,top+127,b.w*.4,id==='marker'?'MOUSE':'KEYBOARD',intents.scheme===id)}));
-        label(b.x,top+159,'Key hints',10,'#9fb5c7');this.hintButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+186,b.w*.4,on?'ON':'OFF',(loadSave().keyHints!==false)===on)}));
+        label(b.x,top+107,'Steering',10,'#9fb5c7');
+        this.controlButtons=(['marker','craft'] as const).map((id,i)=>({id,...button(b.x+(i?1:-1)*b.w*.22,top+135,b.w*.4,id==='marker'?'MOUSE':'KEYBOARD',intents.scheme===id)}));
+        label(b.x,top+166,'Key hints',10,'#9fb5c7');this.hintButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+194,b.w*.4,on?'ON':'OFF',(loadSave().keyHints!==false)===on)}));
       }
     }else if(this.utility==='account'){
       if(this.codeMode){
         label(b.x,top+56,'Enter your recovery code.',11,'#9fb5c7');this.drawName(b.x,top+107,b.w-40,'RECOVERY CODE',101);
         this.nameText.setDepth(102);this.nameFrame.setDepth(101);this.restoreButton=button(b.x,top+158,b.w-40,this.recoveryPending?'CHECKING…':'RECOVER');
-        if(this.accountNote)label(b.x,top+194,this.accountNote,11,'#ffd98a').setWordWrapWidth(b.w-32);
+        if(this.accountNote)label(b.x,top+194,this.accountNote,11,'#e7ebee').setWordWrapWidth(b.w-32);
       }else{
         this.drawName(b.x,top+88,b.w-40,'PILOT',101);this.nameText.setDepth(102);this.nameFrame.setDepth(101);
         label(b.x,top+126,this.accountNote||'Recovery code',10,'#9fb5c7');label(b.x,top+148,loadSave().account?.recovery??'Unavailable',12);
@@ -436,8 +456,17 @@ export class MenuScene extends Phaser.Scene {
       const b = this.warpButton, pulse = .5 + .5 * Math.sin(time / 330);
       const x=b.x-b.w/2,y=b.y-b.h/2;
       this.warpPulse.clear().lineStyle(2,menuIce,.35+pulse*.55);
-      this.warpPulse.lineBetween(x+2,y+2,x+b.w-20,y+2);
-      this.warpPulse.lineBetween(x+5,y+8,x+5,y+b.h-8);
+      const pointer=intents.mouse;
+      if(pointer&&!intents.touch){
+        const hover=[b,this.hangarButton,this.tutorialButton,...this.utilityButtons].find(r=>r&&Math.abs(r.x-pointer.x)<=r.w/2&&Math.abs(r.y-pointer.y)<=r.h/2);
+        if(hover){
+          const l=hover.x-hover.w/2,t=hover.y-hover.h/2;
+          const colour=actionTint[hover===b?'warp':hover===this.hangarButton?'hangar':hover===this.tutorialButton?'learn':'id' in hover?String(hover.id):'warp']??menuIce;
+          this.warpPulse.fillStyle(colour,.16).fillRect(l+4,t+4,hover.w-8,hover.h-8);
+          this.warpPulse.lineStyle(2,colour).lineBetween(l+5,t+hover.h-3,l+hover.w-12,t+hover.h-3);
+        }
+      }
+      this.warpPulse.lineStyle(2,menuIce,.18+pulse*.45).strokeEllipse(x+b.w-b.h*.73,b.y,b.h*.54,b.h*.8);
     }
     const closeMap = intents.consume('pause');
     if (this.mapOpen && closeMap) {if(this.stellarMap?.dismissInfo())return;this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
@@ -445,7 +474,7 @@ export class MenuScene extends Phaser.Scene {
     const copied = intents.consume('copied');
     const failed = intents.consume('copyFailed');
     if (this.shareHint?.active && (copied || failed)) {
-      this.shareHint.setText(copied ? 'Link copied!' : SHARE_URL.replace('https://', '')).setColor(copied ? '#7dff9a' : '#ffd98a');
+      this.shareHint.setText(copied ? 'Link copied!' : SHARE_URL.replace('https://', '')).setColor(copied ? '#7dff9a' : '#e7ebee');
       this.shareHintUntil = time + (copied ? 1800 : 6000);
     }
     if (this.shareHint?.active && this.shareHintUntil && time > this.shareHintUntil) {
@@ -461,12 +490,12 @@ export class MenuScene extends Phaser.Scene {
     const caret = editing && Math.floor(time / 500) % 2 === 0 ? '|' : '';
     if (this.codeMode) {
       const code = input.value.toUpperCase();
-      this.nameText.setText(code || editing ? code + caret : 'Tap to type your code').setColor(code || editing ? '#ffd98a' : '#6d7a96');
+      this.nameText.setText(code || editing ? code + caret : 'Tap to type your code').setColor(code || editing ? '#e7ebee' : '#a6adb4');
     }
     const name = this.codeMode ? loadSave().name ?? '' : cleanName(input.value);
-    if (!this.codeMode) this.nameText.setText(name || editing ? name + caret : 'Tap to enter a name').setColor(name || editing ? '#e8f0ff' : '#6d7a96');
-    let shown=this.nameText.text;while(this.nameText.width>this.nameBox.w-20&&shown.length>1){shown=shown.slice(1);this.nameText.setText('…'+shown);}
-    this.nameFrame.setStrokeStyle(1, editing ? metal.steel : metal.seam);
+    if (!this.codeMode) this.nameText.setText(name || editing ? name + caret : 'Pilot name').setColor(name || editing ? '#e8f0ff' : '#a6adb4');
+    let shown=this.nameText.text;while(this.nameText.width>this.nameBox.w-(this.utility?20:84)&&shown.length>1){shown=shown.slice(1);this.nameText.setText('…'+shown);}
+    this.nameFrame.setStrokeStyle(1, editing ? metal.steel : this.utility?metal.seam:metal.well);
     for (const t of intents.drainTaps()) {
       if (this.stellarMap) {
         const action = this.stellarMap.tap(t.x, t.y);

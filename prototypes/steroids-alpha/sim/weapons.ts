@@ -42,9 +42,9 @@ export function slotOfTrack(track: number): number {
   return SLOTS.findIndex((s) => s.track === track);
 }
 
-/** Whether the slot's weapon can be swapped: capitals keep their deck guns (CIWS) on Defense. */
+/** Whether the slot's weapon can be swapped: only fighters can change weapons. */
 export function canSwap(s: ShipState, slot: number): boolean {
-  return !(SLOTS[slot]?.key === 'defense' && isCapital(s.chassis));
+  return !!SLOTS[slot] && !isCapital(s.chassis);
 }
 
 /** Swap slot to its other weapon. */

@@ -1,5 +1,7 @@
+import { chargePlate, mark, pad, slotColour } from '../render/slotArt';
+import { discharge, gravity, repair, spreadBolt } from '../render/slotEffects';
 import { classicLaser, drawLaserPulse, drawPulseContact } from '../render/laserArt';
-import { missileRefillSeconds } from '../../sim/ship';
+import { missileRefillSeconds, mineRefillSeconds } from '../../sim/ship';
 import {resourceGlyph,RESOURCE_ART} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
 import { drawCombatImpact, drawShieldShatter,drawRamAttack } from '../render/combatEffects';
@@ -19,7 +21,6 @@ import { OrbitalTransition, remoteArrivalPose } from '../render/orbitalTransitio
 import type { OrbitalPose } from '../render/orbitalTransition';
 import { drawOrbitalEffects, drawArrivalTrail, drawLandingSpark, LANDING_SPARK_MS } from '../render/orbitalEffects';
 import {flightHeader,flightControls,objectiveBox,combatNotice,hintBox,levelStrip} from '../render/hudLayout';
-import { shipPreview } from '../render/shipPreview';
 import type { FFDControl } from '../render/shipTilt';
 import {configVersion} from '../liveConfig';
 // On a planet. The view is centred on your ship. Gameplay is a flat wrapping map; everything is
@@ -45,6 +46,7 @@ import { cardText, pendingPicks, levelsEarned } from '../../sim/levels';
 import { RunResults, runBests } from '../render/runResults';
 import type { RunSummary, ResultsButton } from '../render/runResults';
 import { ensureAccount } from '../net/account';
+import { cruiserTraits } from '../render/evolutionCard';
 import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
 import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
@@ -69,7 +71,7 @@ import { loadSave, recordRun, pilotName } from '../save';
 import { findRun } from '../net/tabRun';
 import type { ShipPlacement } from '../render/shipView';
 import { missileLock,missileStructureLock } from '../../sim/ordnance';
-import { UI, css, panel, flightButton, flightControlFace, controlClearRight } from '../render/ui';
+import { UI, css, panel, flightButton, controlClearRight } from '../render/ui';
 import { unlockById } from '../../sim/unlocks';
 import type { Look } from '../../sim/unlocks';
 import { drawOrdnance, drawExplosionCore, drawBullet, drawDrone, drawHitSpark } from '../render/worldArt';
@@ -157,16 +159,13 @@ export class FlightScene extends Phaser.Scene {
   private mobilePanel: 'shop' | 'board' | null = null;
   private mobileButtons: { action: 'shop' | 'board'; x: number; y: number; w: number }[] = [];
   private mobileNavLabels: Phaser.GameObjects.Text[] = [];
-  private evolvePreview!: Phaser.GameObjects.Container;
-  private evolvePreviewBuild=-1;
   /** Charge counts on the missile and mine buttons. */
+  private lastCast = [-Infinity, -Infinity];
   private weaponTexts: Phaser.GameObjects.Text[] = [];
   /** Bounty label: over the holder's ship, at the edge tracker, or "BOUNTY ON YOU". */
   private bountyText!: Phaser.GameObjects.Text;
   /** Label on the warp button: lockdown countdown, WARP, or warp progress and CANCEL. */
   private warpText!: Phaser.GameObjects.Text;
-  /** "MAX" under the held max-speed button (touch only). */
-  private maxLabel!: Phaser.GameObjects.Text;
   /** Hot zone label: on the zone when in view, else on its edge tracker. */
   private hotZoneText!: Phaser.GameObjects.Text;
   /** Edge markers for clan base landmarks (treasury, gate). */
@@ -196,6 +195,7 @@ export class FlightScene extends Phaser.Scene {
   /** Buttons on the death screen, in logical pixels. */
   private deathButtons: { id: 'respawn' | 'menu'; x: number; y: number; w: number; h: number; label: Phaser.GameObjects.Text }[] = [];
   /** End-of-run results (owner, 13 December 2026): best place, highest level and pilots seen this run. */
+  private currentRank = 0;
   private peakRank = Infinity;
   private peakPilots = 0;
   private peakLevel = 0;
@@ -236,6 +236,7 @@ export class FlightScene extends Phaser.Scene {
     this.stuckLabels = [];
     this.hudAnchor.visible=false;
     this.orbital.reset();
+    this.zaps = []; this.wellUntil.clear(); this.lastCast = [-Infinity, -Infinity];
     this.remoteArrivals.clear();
     this.landingSparks=[];
     this.orbitalUi.clear();
@@ -281,7 +282,7 @@ export class FlightScene extends Phaser.Scene {
       intents.schemeButton = null;
       intents.fireButton = null;
       intents.missileButton = null;
-      intents.mineButton = null;intents.clearThrottle();this.maxLabel?.setVisible(false);
+      intents.mineButton = null;intents.clearThrottle();
       intents.fireLatched = false;intents.autoFireReady = false;
       intents.warpButton = null;
       intents.shopZones = [];
@@ -300,13 +301,13 @@ export class FlightScene extends Phaser.Scene {
     if(this.rocks instanceof Rocks3D)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
     this.siegeTexts=[];
-    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;this.fireModeText=null;
+    this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;
     this.orbitalUi.clear();
     this.ships.clear();
     this.tags.clear();
     this.board.clear();
     this.deathButtons = [];
-    this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
+    this.currentRank = 0; this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
     fitCamera(this);
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
@@ -346,10 +347,9 @@ export class FlightScene extends Phaser.Scene {
     this.keyHints = text(this, 0, 0, '', 10, '#8fa2c8').setOrigin(0, 1).setDepth(950).setAlpha(0.75).setVisible(false);
     this.baseMarkerTexts = [0, 1].map(() => text(this, 0, 0, '', 10, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false));
     this.warpText = text(this, 0, 0, '', 12, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false);
-    this.maxLabel = text(this, 0, 0, 'MAX', 10, '#c9d6e2').setOrigin(0.5).setDepth(953).setVisible(false);
     this.bountyText = text(this, 0, 0, '', 11, '#ffd23a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.lockText = text(this, 0, 0, 'INCOMING MISSILE', 12, '#ff5a3a').setOrigin(0.5).setDepth(953).setVisible(false);
-    this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setOrigin(0.5).setDepth(952).setVisible(false));
+    this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.shopHeader=text(this,0,0,'',11,'#dfe8ff').setDepth(954).setVisible(false);
     this.combatState=text(this,0,0,'',11,'#ffb28c').setOrigin(.5).setDepth(956).setVisible(false);
     this.combatHud = new CombatHud(this);
@@ -358,8 +358,6 @@ export class FlightScene extends Phaser.Scene {
     this.crystalChips=new CrystalChips(this);
     this.buildingRigs=new BuildingRigs(this);
     this.mobileNavLabels = [0,1].map(() => text(this,0,0,'',11).setOrigin(.5).setDepth(954).setVisible(false));
-    this.evolvePreview = shipPreview(this,this.net.equippedEvolution===1?4:2,0,0,0,18,16).setDepth(952).setVisible(false);
-    this.evolvePreviewBuild=this.net.equippedEvolution??-1;
     this.levelCardGraphics = this.add.graphics().setDepth(953.5);
     this.levelCardArt = new LevelCardArt(this);
     this.shopKeys = Array.from({ length: 3 }, () => text(this, 0, 0, '', 13, '#f6dfa8').setOrigin(.5).setDepth(954));
@@ -367,7 +365,7 @@ export class FlightScene extends Phaser.Scene {
     this.lastCardPick = -1;
     this.cardFaces = [];
     this.shopTexts = Array.from({ length: 3 }, () => ({
-      title: text(this, 0, 0, '', 12, '#ffffff').setOrigin(0, 0.5).setDepth(954).setVisible(false),
+      title: text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0, 0.5).setDepth(954).setVisible(false),
       sub: text(this, 0, 0, '', 10, '#c9d6f2').setOrigin(0, 0.5).setDepth(954).setVisible(false),
     }));
     versionStamp(this);
@@ -431,6 +429,7 @@ export class FlightScene extends Phaser.Scene {
       this.lastOwn={...own};
       // Results screen: track the best place and level reached this run.
       const ranked=rankPilots(this.net.roster.values()),place=ranked.findIndex((r)=>r.id===this.net.myId);
+      this.currentRank=place+1;
       if(place>=0){this.peakRank=Math.min(this.peakRank,place+1);this.peakPilots=Math.max(this.peakPilots,ranked.length);}
       this.peakLevel=Math.max(this.peakLevel,levelsEarned(own.xp??0,TUNE));
     }
@@ -736,7 +735,6 @@ export class FlightScene extends Phaser.Scene {
   private hitFrom: { angle: number; at: number; shield: boolean }[] = [];
   private killConfirm: { name: string; at: number } | null = null;
   private killText: Phaser.GameObjects.Text | null = null;
-  private fireModeText: Phaser.GameObjects.Text | null = null;
   private look = { x: 0, y: 0, at: 0 };
 
   /** This frame's effects: where our shots landed, our kills, and which side hits on us came from. */
@@ -911,8 +909,8 @@ export class FlightScene extends Phaser.Scene {
     const s = this.net.predicted, prev = this.soundPrev;
     if (s && s.hp > 0) {
       if (s.dashTime > 0 && prev.dash <= 0) play('dash');
-      if (prev.missiles >= 0 && s.missileShots > prev.missiles) play('missile');
-      if (prev.mines >= 0 && s.mineShots > prev.mines) play('mine');
+      if (prev.missiles >= 0 && s.missileShots > prev.missiles) { this.lastCast[0]=this.time.now; play(weaponIn(s,1)?'hitShield':'missile'); }
+      if (prev.mines >= 0 && s.mineShots > prev.mines) { this.lastCast[1]=this.time.now; play(weaponIn(s,3)?'fuel':'mine'); }
       prev.dash = s.dashTime; prev.missiles = s.missileShots; prev.mines = s.mineShots;
     } else { prev.dash = 0; prev.missiles = -1; prev.mines = -1; }
     const cards = this.net.cards.length;
@@ -1122,7 +1120,7 @@ export class FlightScene extends Phaser.Scene {
       const d = this.net.deposited;
       note = 'DOCKED · REPAIRING' + (d && performance.now() - d.at < 3000 ? `\n+${d.amount} fuel to the ${clanName(this.net.clan)} Nexus` : '');
     }
-    this.banner.setVisible(!this.urgentMessage&&!this.tipActive&&!intents.helpHeld&&!isTeamPlanet(this.planet)&&!!note && this.net.status==='open' && !this.net.death && !this.net.extracted).setText(note).setPosition(hintBox(w,h,intents.touch,this.cardRowTop).x,hintBox(w,h,intents.touch,this.cardRowTop).bottom-42);
+    this.banner.setVisible(this.cardRowTop===null&&!this.urgentMessage&&!this.tipActive&&!intents.helpHeld&&!isTeamPlanet(this.planet)&&!!note && this.net.status==='open' && !this.net.death && !this.net.extracted).setText(note).setPosition(hintBox(w,h,intents.touch,this.cardRowTop).x,hintBox(w,h,intents.touch,this.cardRowTop).bottom-42);
     styleClanBanner(this.banner,layout?.clan??0,this.net.clan===layout?.clan,!!this.net.docked,w,intents.touch);
     this.banner.setWordWrapWidth(hintBox(w,h,intents.touch,this.cardRowTop).w-20,true);
     this.treasuryText.setVisible(false);
@@ -1197,24 +1195,16 @@ export class FlightScene extends Phaser.Scene {
     const g=this.pickupGlint,ms=clientTune.render.zapMs;
     this.zaps=this.zaps.filter(z=>now-z.at<ms);
     for(const z of this.zaps){
-      const k=(now-z.at)/ms,a=(1-k)*(Math.sin(now/22)>-.3?1:.55);
       for(let i=1;i<z.points.length;i++){
         const p=this.toScreen(z.points[i-1].x,z.points[i-1].y),q=this.toScreen(z.points[i].x,z.points[i].y);
-        if(!p.visible&&!q.visible)continue;
-        const pts=[p];const dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
-        for(let j=1;j<7;j++){const f=j/7,jit=(Math.sin(now/30+j*12.9+i*7.3)*.5)*Math.min(18,len*.12)*p.scale;pts.push({x:p.x+dx*f+nx*jit,y:p.y+dy*f+ny*jit,scale:p.scale,visible:true});}
-        pts.push(q);
-        for(const [w,c,al] of [[7,0x8a5cff,.35],[3,0xc9b0ff,.8],[1.2,0xffffff,1]] as const){g.lineStyle(w*Math.max(.6,p.scale),c,al*a);g.beginPath();g.moveTo(pts[0].x,pts[0].y);for(const pt of pts)g.lineTo(pt.x,pt.y);g.strokePath();}
-        g.fillStyle(0xe8dcff,a).fillCircle(q.x,q.y,6*Math.max(.6,q.scale)*(1-k*.5));
+        if(p.visible||q.visible)discharge(g,p,q,(now-z.at)/ms,i-1,z.points.length-1,p.scale);
       }
     }
     for(const [id,until] of this.wellUntil){
       if(now>=until){this.wellUntil.delete(id);continue;}
       const at=this.shipAt.get(id);if(!at)continue;
       const s=this.toScreen(at.x,at.y);if(!s.visible)continue;
-      const reach=(TUNE.asteroid.pickupMagnetReach+TUNE.weapons.wellReach)*s.scale,ph=(now/700)%1;
-      for(let r=0;r<3;r++){const f=(ph+r/3)%1;g.lineStyle(2*s.scale,0x5fe08a,.5*(1-f)).strokeCircle(s.x,s.y,reach*(1-f*.85));}
-      g.lineStyle(1.5*s.scale,0x5fe08a,.35).strokeCircle(s.x,s.y,reach);
+      gravity(g,s.x,s.y,(TUNE.asteroid.pickupMagnetReach+TUNE.weapons.wellReach)*s.scale,now,until-now);
     }
   }
 
@@ -1463,12 +1453,16 @@ export class FlightScene extends Phaser.Scene {
       const d = ((want - prev + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
       const a = prev + d * 0.15;
       aim.angle[i] = a;
+      if (!mounted && weaponIn(s,2) && !isCapital(s.chassis)) {
+        repair(g,x,y,at,k,now+173*i,!s.warping && !s.arrival && s.hp<hullCapacity(s,TUNE));
+        continue;
+      }
       if (!mounted) (isCapital(s.chassis)?drawCapitalEscort:drawDrone)(g,x,y,k,a,now,id+i,light,now-(aim.firedAt[i]??-1e9)<70,unlockById(this.net.roster.get(id)?.look?.palette)?.index??0);
     }
   }
 
   /**
-   * Hot zone (placeholder look): a dashed green ring on the planet while in view, labelled with the
+   * Hot zone: a projected light curtain on the planet while in view, labelled with the
    * bonus and the time until it moves; otherwise a green arrow on the inner screen ellipse.
    */
   private drawHotZone(p: ShipState | null, w: number, h: number): void {
@@ -1502,10 +1496,10 @@ export class FlightScene extends Phaser.Scene {
       panel(g,x-bw/2,y-11,bw,22,inside?0x9edbaa:0x567e78,inside);
       this.hotZoneText.setPosition(x,y);
     };
-    // Ground-only boundary retains the exact server radius and projection.
+    // Ground emitter retains the exact server radius and projection.
     drawSalvageZoneRing(this.world,z,(x,y)=>this.toScreen(x,y),inside,now);
     if (intents.touch) {
-      if(inside){this.hotZoneText.setVisible(true).setText('ZONE ×'+TUNE.hotZone.mineralMultiplier).setPosition(w<600?280:304,90);return;}
+      if(inside){this.hotZoneText.setVisible(true).setText(war?'MINERAL ZONE':'ZONE ×'+TUNE.hotZone.mineralMultiplier).setPosition(w<600?280:304,90);return;}
       if(centre.visible && centre.x>40 && centre.x<w-40 && centre.y>94 && centre.y<h-60)return;
       const a=Math.atan2(dy,dx),c=Math.cos(a),s=Math.sin(a);
       const x=w/2+c*w*.3,y=Math.max(100,Math.min(h-110,h/2+s*h*.25));
@@ -1533,7 +1527,7 @@ export class FlightScene extends Phaser.Scene {
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
-    const lines=intents.scheme==='marker'?['MOUSE steer · W faster · S brake','LEFT CLICK fire · RIGHT CLICK / Q missile','SHIFT dash · E mine · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q missile · E mine · R warp','1–3 pick level card · TAB pilots'];
+    const lines=intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
     this.keyHints.setText(full?lines.join('\n'):'1–3 level cards · TAB pilots · H controls').setPosition(12,h-12);
   }
 
@@ -1610,7 +1604,7 @@ export class FlightScene extends Phaser.Scene {
       : warLocked?'WAR LOCK': locked
         ? `LOCKED ${sec === 60 ? m + 1 : m}:${String(sec === 60 ? 0 : sec).padStart(2, '0')}`
         : `WARP${this.warpBonusLabel()}${key}`;
-    this.warpText.setFontSize(intents.touch ? (header.tight ? 9 : 11) : 12).setText(intents.touch ? label.replace('LOCKED','WARP').replace(' · CANCEL',' ×') : label).setPosition(x, y).setColor(locked && !p.warping ? '#8fa2c8' : '#ffffff');
+    this.warpText.setFontStyle('bold').setFontSize(intents.touch ? (header.tight ? 9 : 11) : 12).setText(intents.touch ? label.replace('LOCKED','WARP').replace(' · CANCEL',' ×') : label).setPosition(x, y).setColor(locked && !p.warping ? '#8fa2c8' : '#ffffff');
     if (!locked || p.warping) intents.warpButton = { x, y, hw: bw / 2, hh: intents.touch ? 22 : bh / 2 };
   }
 
@@ -1670,7 +1664,8 @@ export class FlightScene extends Phaser.Scene {
     const c = Math.cos(a);
     const s = Math.sin(a);
     let x = w / 2 + c * w * 0.4;
-    const y = h / 2 + s * h * 0.38;
+    const y = Math.max(76,Math.min((this.cardRowTop??h)-46,h / 2 + s * h * 0.38));
+    if (intents.touch) x=Math.min(x, controlClearRight(w,h)-28);
     const boardBottom=Math.max(0,...[...this.board.values()].map(chip=>chip.y+BOARD_CHIP_H/2))+24;
     if(y<260 && x<190)x=190;
     if(y<boardBottom && x>w-Math.min(BOARD_CHIP_W,w*.34)-35)x=w-Math.min(BOARD_CHIP_W,w*.34)-35;
@@ -1741,7 +1736,7 @@ export class FlightScene extends Phaser.Scene {
     const fr = clientTune.touch.fireButtonRadius;
     const slots = [
       { kind: 'missile' as const, tier: p.chassis===MISSILE_CRUISER?TUNE.missileCruiser.capacity:p.missileTier, charges: p.missileCharges, cd: p.missileCd, refill: missileRefillSeconds(p, TUNE), key: 'Q' },
-      { kind: 'mine' as const, tier: p.mineTier, charges: p.mineCharges, cd: p.mineCd, refill: TUNE.mine.refillSeconds, key: 'E' },
+      { kind: 'mine' as const, tier: p.mineTier, charges: p.mineCharges, cd: p.mineCd, refill: mineRefillSeconds(p,TUNE), key: 'E' },
     ];
     slots.forEach((sl, i) => {
       if (sl.tier <= 0) return;
@@ -1749,45 +1744,17 @@ export class FlightScene extends Phaser.Scene {
       const c=flightControls(w,h,m,dr,fr)[sl.kind];
       const x = touch ? c.x : 42+i*140;
       const y = touch ? c.y : h-(this.keyHints.visible?this.keyHints.displayHeight+52:46);
-      const ready = sl.charges > 0;
-      flightControlFace(g,x,y,r,ready);
-      if (sl.charges < sl.tier && sl.cd > 0) {
-        g.lineStyle(3, 0x7fd6ff, 0.9);
-        g.beginPath();
-        g.arc(x, y, r - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - sl.cd / sl.refill));
-        g.strokePath();
-      }
-      // Symbol: a rocket (missile) or a spiked ball (mine).
-      const k = r / 30;
-      g.fillStyle(ready ? 0xeaf0f4 : 0x8c98a3, 1);
-      // Slot weapons: chain lightning shows a bolt, a gravity well shows rings, in the slot colour.
-      if (sl.kind === 'missile' && weaponIn(p, 1)) {
-        g.fillStyle(ready ? SLOTS[1].colour : 0x8c98a3, 1);
-        g.fillPoints([{ x: x + 3 * k, y: y - 15 * k }, { x: x - 8 * k, y: y + 2 * k }, { x: x - 1 * k, y: y + 2 * k }, { x: x - 4 * k, y: y + 15 * k }, { x: x + 8 * k, y: y - 3 * k }, { x: x + 1 * k, y: y - 3 * k }], true);
-      } else if (sl.kind === 'mine' && weaponIn(p, 3)) {
-        g.lineStyle(2.5 * k, ready ? SLOTS[3].colour : 0x8c98a3, 1);
-        for (const rr of [5, 10, 15]) g.strokeCircle(x, y - 1 * k, rr * k);
-        g.fillStyle(ready ? 0xeaf0f4 : 0x8c98a3, 1).fillCircle(x, y - 1 * k, 2.5 * k);
-      } else if (sl.kind === 'missile') {
-        g.fillTriangle(x + 13 * k, y - 4 * k, x + 13 * k, y + 4 * k, x + 20 * k, y);
-        g.fillRect(x - 12 * k, y - 4 * k, 25 * k, 8 * k);
-        g.fillTriangle(x - 12 * k, y - 4 * k, x - 18 * k, y - 9 * k, x - 7 * k, y - 4 * k);
-        g.fillTriangle(x - 12 * k, y + 4 * k, x - 18 * k, y + 9 * k, x - 7 * k, y + 4 * k);
-      } else {
-        g.fillCircle(x, y - 2 * k, 8 * k);
-        for (let s = 0; s < 6; s++) {
-          const a = (s / 6) * Math.PI * 2;
-          g.fillCircle(x + Math.cos(a) * 11 * k, y - 2 * k + Math.sin(a) * 11 * k, 2.4 * k);
-        }
-      }
-      this.weaponTexts[i]
-        .setVisible(true)
-        .setFontSize(touch ? 18 : 22)
-        .setOrigin(0, 0.5)
-        .setPosition(x + r + 4, y)
-        .setText(touch ? `${sl.charges}` : `${sl.charges} [${sl.key}]`)
-        .setColor(ready ? '#eaf0f4' : '#8c98a3');
-      const zone = { x, y, hw: r * 1.25, hh: r * 1.25 };
+      const ready = sl.charges > 0 && (i !== 0 || p.missileFireCd <= 0);
+      const slot = i === 0 ? 1 : 3, colour = slotColour(slot);
+      const progress = i===0 && p.missileFireCd>0
+        ? 1-p.missileFireCd/Math.max(1,Math.ceil(TUNE.missileCruiser.repeatSeconds*TUNE.net.tickHz))
+        : sl.charges < sl.tier && sl.cd > 0 ? 1-sl.cd/sl.refill : 1;
+      pad(g,mark(slot,weaponIn(p,slot)),x,y,r,colour,this.time.now-this.lastCast[i]<135,ready,progress);
+      const label=chargePlate(g,x,y,r,ready?colour:0x697884,touch);
+      this.weaponTexts[i].setVisible(true).setFontSize(touch?14:16)
+        .setOrigin(.5).setPosition(label.x,label.y).setText(touch?String(sl.charges):sl.key+'  '+sl.charges)
+        .setColor(ready?'#ffffff':'#9aabba');
+      const zone = { x:touch?x:x+28, y, hw:touch?r*1.25:56, hh:r*1.25 };
       if (sl.kind === 'missile') intents.missileButton = zone;
       else intents.mineButton = zone;
     });
@@ -1802,7 +1769,7 @@ export class FlightScene extends Phaser.Scene {
     const g = this.levelCardGraphics.clear();
     const cards = this.net.shownCards;
     const show = !!p && p.hp > 0 && !this.net.death && !this.net.extracted && cards.length > 0 && (this.planet!==TUTORIAL||guide.policy.shop);
-    this.evolvePreview.setVisible(false);this.shopHeader.setVisible(show);
+    this.shopHeader.setVisible(show);
     for (const t of this.shopTexts) {
       t.title.setVisible(false);
       t.sub.setVisible(false);
@@ -1830,7 +1797,7 @@ export class FlightScene extends Phaser.Scene {
       this.cardRowTop = strip.top;
       const waiting = pendingPicks(p, TUNE);
       this.levelCardArt.tray(g, x - 4, y - 23, width + 8, cardHeight + 28, waiting, now);
-      this.shopHeader.setPosition(x + 4, y - 20).setColor('#f1ce8d')
+      this.shopHeader.setPosition(x + 12, y - 21).setColor('#d7f6ff').setFontStyle('bold')
         .setText(`LEVEL ${p.picks + 1} · PICK ONE`);
       intents.uiZones.push({ x: x + width / 2, y: zoneY - 23 + (cardHeight + 28) / 2, hw: (width + 8) / 2, hh: (cardHeight + 28) / 2 });
       cards.slice(0, 3).forEach((card, i) => {
@@ -1838,22 +1805,28 @@ export class FlightScene extends Phaser.Scene {
         this.cardFaces.push(face);
         const c = cardText(card, p, TUNE), track = SHOP_ITEMS[c.weapon ? SLOTS[c.slot].track : card], narrow = cardWidth < 97;
         const tier = track ? shopTier(p, track) + 1 : 0;
-        this.levelCardArt.draw(g, i, card, face, tier, SHOP_TIERS, now);
-        const title = c.evolve
-          ? card === 11 ? 'MISSILE\nCRUISER' : narrow ? 'BATTLE\nCRUISER' : c.title
-          : c.title.replace(/ \d+\/\d+$/, '');
-        const t = this.shopTexts[i], tx = face.x + this.levelCardArt.iconBox(face) + (narrow ? 9 : 11);
-        t.title.setVisible(true).setFontSize(c.evolve || narrow ? 9 : 12)
-          .setPosition(tx, y + cardHeight / 2 - (title.includes('\n') ? 7 : 11)).setText(title).setColor(c.evolve ? '#f1ce8d' : c.weapon ? css(SLOTS[c.slot].colour) : '#f0f3f5');
-        const effect = c.sub.replace(' gun damage', ' damage').replace(' auto drone', ' drone');
-        t.sub.setVisible(true).setFontSize(narrow ? 9 : 10)
-          .setPosition(tx, y + cardHeight / 2 + (c.evolve ? 13 : 4)).setText(effect).setColor(c.evolve ? '#ddbf8b' : '#c5d2dc');
+        const variant=c.slot<0?0:weaponIn(p,c.slot) ^ Number(c.weapon);
+        this.levelCardArt.draw(g,i,card,face,tier,SHOP_TIERS,now,variant);
+        const box=this.levelCardArt.iconBox(face),tx=face.x+box+(box?10:5),space=face.x+face.w-tx-5;
+        const title=c.title.replace('TWIN GUNS','GUNS').replace(/ \d+\/\d+$/, '');
+        const t=this.shopTexts[i];
+        const fit=(label:Phaser.GameObjects.Text,value:string,size:number,cy:number,colour:string,room:number)=>{
+          if (label.style.color!==colour) label.setColor(colour);
+          if (label.style.fontSize!==size+'px') label.setFontSize(size);
+          label.setVisible(true).setPosition(tx,cy).setText(value);
+          label.setScale(Math.min(1,room/Math.max(1,label.width)),1);
+        };
+        const short:Record<string,string>={'CHAIN LIGHTNING':'LIGHTNING','REPAIR DRONES':'REPAIR','GRAVITY WELL':'GRAVITY','SPREAD SHOT':'SPREAD','MISSILE CRUISER':'MISSILE CR.','BATTLECRUISER':'BATTLE CR.'};
+        fit(t.title,(space<93?short[title]:null)??title,narrow?10:mobile?11:12,y+cardHeight*.31,c.evolve?'#ffe2a1':'#ffffff',space-(mobile?0:20));
+        const effect=c.evolve ? cruiserTraits(card===11).offer :
+          c.weapon ? c.sub.replace('twin guns','guns') : c.sub.replace(' auto drone',' drone');
+        fit(t.sub,effect,narrow?9:mobile?10:11,y+cardHeight*(c.evolve?.65:.6),c.evolve?'#ffe2a1':'#d1deea',space);
         if (!mobile) {
           // Large key badge: keyboard players learn they never need to click.
           const keyX = face.x + face.w - 14, keyY = y + 14;
-          g.fillStyle(0x2a2112, 1).fillRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
-          g.lineStyle(1.5, 0xeac47b, .95).strokeRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
-          this.shopKeys[i].setVisible(true).setPosition(keyX, keyY).setText(String(i + 1));
+          g.fillStyle(0x101927, 1).fillRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
+          g.lineStyle(1.5, 0x8299ad, .95).strokeRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
+          this.shopKeys[i].setColor('#f1f7ff').setVisible(true).setPosition(keyX, keyY).setText(String(i + 1));
         }
         intents.shopZones.push({ item: i, zone: { x: face.x + face.w / 2, y: zoneY + face.h / 2, hw: face.w / 2, hh: face.h / 2 } });
       });
@@ -1867,13 +1840,14 @@ export class FlightScene extends Phaser.Scene {
     if(!p || this.net.death || this.net.extracted)return;
     const header=flightHeader(w,intents.touch);
     // Level cards replaced the upgrade drawer; only the scoreboard toggle remains.
+    const rank=this.currentRank;
     const entries = [
-      {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?'TAB':'SCOREBOARD [TAB]'},
+      {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?'TAB':(rank?'#'+rank+'  ·  ':'')+'STATS [TAB]'},
     ];
     entries.forEach(({action,rect,label},i)=>{
       const open=this.mobilePanel===action;
       flightButton(this.overlay,rect.x-rect.w/2,rect.y-18,rect.w,36,open);
-      this.mobileNavLabels[i].setVisible(true).setPosition(rect.x,rect.y).setFontSize(header.tight?10:11).setText(open?'CLOSE':label);
+      this.mobileNavLabels[i].setFontStyle('bold').setVisible(true).setPosition(rect.x,rect.y).setFontSize(header.tight?10:11).setText(open?'CLOSE':label);
       this.mobileButtons.push({action,x:rect.x,y:rect.y,w:rect.w});
       intents.uiZones.push({x:rect.x,y:rect.y,hw:rect.w/2,hh:22});
     });
@@ -1916,7 +1890,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawSiege(w, h);
     this.drawArena(w, h);
     this.drawDogfightAids(w, h);
-    const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution,this.cardRowTop);
+    const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&this.cardRowTop===null&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution,this.cardRowTop);
     this.tipActive=!!tip;
     if (this.planet === TUTORIAL && guide.wantsExit) {
       guide.wantsExit = false;
@@ -1945,11 +1919,10 @@ export class FlightScene extends Phaser.Scene {
     }
     // No flight controls without a keyboard, or once the run's results are up.
     if (!intents.touch || this.summary) {
-      intents.clearThrottle();this.maxLabel.setVisible(false);
+      intents.clearThrottle();
       intents.dashButton = null;
       intents.schemeButton = null;
       intents.fireButton = null;
-      this.fireModeText?.setVisible(false);
       return;
     }
     // Dash button in the bottom-right corner; the fire button, held to shoot, sits to its left.
@@ -1957,27 +1930,15 @@ export class FlightScene extends Phaser.Scene {
     const b=controls.dash,fb=controls.fire,r=b.r,fr=fb.r;
     intents.dashButton={x:b.x,y:b.y,hw:b.hw,hh:b.hh};
     intents.fireButton={x:fb.x,y:fb.y,hw:fb.hw,hh:fb.hh};
-    flightControlFace(g,fb.x,fb.y,fr,intents.fire);
-    // Phone fire mode (owner, 6 December 2026): the button says when it is toggled on or on auto.
-    if(!this.fireModeText)this.fireModeText=text(this,0,0,'',10,'#c9d6e2').setOrigin(.5).setDepth(953);
-    const fm=intents.fireMode;this.fireModeText.setVisible(fm!=='hold').setPosition(fb.x,fb.y+fr+10).setText(fm==='toggle'?(intents.fireLatched?'FIRING · TAP TO STOP':'TAP TO FIRE'):(intents.autoFireReady?'AUTO · ON TARGET':'AUTO')).setColor(fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady?'#ffb4a8':'#c9d6e2');
-    const fireY=classicCombatHud?fb.y:fb.y-5;
-    if(!classicCombatHud)this.fireModeText.setVisible(true).setPosition(fb.x,fb.y+9).setFontSize(8).setText(fm.toUpperCase());
-    g.lineStyle(2,intents.fire?UI.uiDanger:0xeaf0f4,.9);g.strokeCircle(fb.x,fireY,fr*.22);
-    for(let i=0;i<4;i++){const a=i*Math.PI/2;g.lineBetween(fb.x+Math.cos(a)*fr*.32,fireY+Math.sin(a)*fr*.32,fb.x+Math.cos(a)*fr*.48,fireY+Math.sin(a)*fr*.48);}
-    // No steering toggle on phones (owner, 14 November 2026): the stick is always the direction marker.
-    const cd = this.net.predicted?.dashCd ?? 0;
-    const ready = cd <= 0;
-    flightControlFace(g,b.x,b.y,r,ready);
-    g.lineStyle(3,0xeaf0f4,ready?.95:.4);
-    for(let i=0;i<3;i++){const x=b.x-12+i*10;g.lineBetween(x,b.y-10,x+8,b.y);g.lineBetween(x+8,b.y,x,b.y+10);}
-    // Max speed (owner, 21 November 2026): held, beside Dash. The stick handles brake and cruise.
+    const pilot=this.net.predicted,fm=intents.fireMode;
+    const firing=intents.fire||fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady;
+    pad(g,pilot&&weaponIn(pilot,0)?'spread':'primary',fb.x,fb.y,fr,slotColour(0),firing,!pilot?.overheated);
+    if(pilot?.overheated)g.lineStyle(3,0xff6545,.9).strokeCircle(fb.x,fb.y,fr-4);
+    const cd=pilot?.dashCd??0;
+    pad(g,'dash',b.x,b.y,r,0x6ee9ff,(pilot?.dashTime??0)>0,cd<=0,1-cd/TUNE.ship.dashCooldown);
     const mx=controls.boost,held=intents.heldThrottle>0;
     intents.throttleButtons=[{thrust:1,x:mx.x,y:mx.y,hw:mx.hw,hh:mx.hh}];
-    flightControlFace(g,mx.x,mx.y,mx.r,held);
-    g.lineStyle(3,held?0x7fe9ff:0xeaf0f4,.95);
-    for(let i=0;i<2;i++){const y=mx.y+4-i*9;g.lineBetween(mx.x-10,y+5,mx.x,y-4);g.lineBetween(mx.x,y-4,mx.x+10,y+5);}
-    this.maxLabel.setVisible(true).setPosition(mx.x,mx.y+mx.r+9);
+    pad(g,'boost',mx.x,mx.y,mx.r,0x94baff,held,true);
     const st = intents.stick;
     if (st) {
       g.lineStyle(2, 0xffffff, 0.35);
@@ -2055,14 +2016,14 @@ export class FlightScene extends Phaser.Scene {
    * kill, and one that climbed gets a brief glow while it moves.
    */
   private drawBoard(w: number): void {
-    if ((intents.touch&&this.mobilePanel!=='board')||this.mobilePanel==='shop'||this.net.death||this.net.extracted) {
+    if (this.mobilePanel!=='board'||this.net.death||this.net.extracted) {
       this.boardTitle.setVisible(false);for(const chip of this.board.values())chip.box.setVisible(false);return;
     }
     const ranked = rankPilots(this.net.roster.values());
-    const expanded=this.mobilePanel==='board';
+
     const viewport=logicalSize(),ct=clientTune.touch,ctrl=flightControls(w,viewport.h,ct.dashButtonMargin,ct.dashButtonRadius,ct.fireButtonRadius),boardTop=flightHeader(w,intents.touch).drawer.y-22;
-    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):expanded?9:4;
-    const rows=ranked.slice(0,intents.touch?cap-1:expanded?8:3);
+    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):9;
+    const rows=ranked.slice(0,cap-1);
     const own = ranked.find(r=>r.id===this.net.myId);
     if(own&&!rows.includes(own))rows.push(own);
     const cw = Math.min(BOARD_CHIP_W, w * 0.34);
@@ -2070,7 +2031,7 @@ export class FlightScene extends Phaser.Scene {
     const top = !intents.touch&&this.net.siege&&w<1100?110:boardTop;
     const ch=intents.touch?17:BOARD_CHIP_H;
     const now = this.time.now;
-    this.boardTitle.setPosition(right, top).setText(expanded?'LEVEL · KO · MINERALS':'TOP PILOTS · YOU PINNED').setVisible(rows.length > 0);
+    this.boardTitle.setPosition(right, top).setText('LEVEL · KO · MINERALS').setVisible(rows.length > 0);
     const keep = new Set(rows.map((r) => r.id));
     for (const [id, chip] of this.board) {
       if (!keep.has(id)) {
@@ -2496,7 +2457,10 @@ export class FlightScene extends Phaser.Scene {
       }
       const bolt={...head,scale:head.scale*size};
       const light=b.mine?(b.look===1?0xa7a0ff:0x54cdff):(b.tower?0xffae6d:0xff745d);
-      if(!classicLaser && !b.small && !b.tower){
+      if(b.spread){
+        this.energyFx.bolt(bolt,tail,b.mine?0xff992d:0xff475d,false,false,.22);
+        spreadBolt(g,bolt,tail,b.mine,bolt.scale);
+      }else if(!classicLaser && !b.small && !b.tower){
         this.energyFx.bolt(bolt,tail,light,false,false,.24);
         drawLaserPulse(g,bolt,tail,b.mine,b.look??0);
       }else{

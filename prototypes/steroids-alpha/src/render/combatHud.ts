@@ -130,7 +130,7 @@ export class CombatHud {
     const xpBar=(bx:number,by:number,bw:number,bh:number)=>{
       const gain=clamp(1-(now-this.xpGainAt)/450),f=clamp(this.xpShown);
       g.fillStyle(0x0b1016,.9).fillRect(bx,by,bw,bh);
-      g.fillStyle(0xe2b45f,.95).fillRect(bx,by,bw*f,bh);
+      g.fillStyle(0xafbdc7,.95).fillRect(bx,by,bw*f,bh);
       if(gain>0)g.fillStyle(0xfff1c8,gain*.85).fillRect(bx+bw*Math.max(0,f-.12),by,bw*Math.min(f,.12),bh);
       if(lv>this.xpLevel)g.fillStyle(0xffffff,.35+.35*Math.sin(now/60)).fillRect(bx,by,bw*f,bh);
     };
@@ -145,15 +145,16 @@ export class CombatHud {
       xpBar(13,34.5,width-2,3);
       return;
     }
-    panel(g,12,12,196,41,UI.uiBorder);
+    const showDetail=home||hold!=='none'&&runSeconds>=TUNE.salvage.haulBonusStartSeconds;
+    panel(g,12,12,196,showDetail?41:29,UI.uiBorder);
     icon(0,'mineral',25,24,18);
-    label(0,40,16,`MIN ${Math.floor(carried)}/${cap}`,full?0xffb394:UI.uiGold,touch?13:14,0);
+    label(0,40,16,`MIN ${Math.floor(carried)}/${cap}`,full?0xffb394:UI.uiText,touch?13:14,0);
     label(1,198,18,`Lv.${lv} ${Math.max(0,xp)}/${step}`,UI.uiText,10,1);
-    xpBar(15,46,190,4);
+    xpBar(15,showDetail?46:36,190,3);
     if(home){
       icon(1,'fuel',25,40,13);
       label(2,38,34,`FUEL ${Math.floor(p.fuel)} · HOME: MINERALS DON'T BANK`,0xffc9a3,9,0);
-    }else if(hold!=='none'){
+    }else if(showDetail){
       label(2,40,34,haulLine(runSeconds),0xc5d2dc,9,0);
     }
     if(full&&hold!=='none'){

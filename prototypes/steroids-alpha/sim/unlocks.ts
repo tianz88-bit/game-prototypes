@@ -124,7 +124,13 @@ export function selectedFighter(look: unknown, owned: readonly string[]): Unlock
     ?? UNLOCKS.find(u => u.id === 'ship.sparrow')!;
 }
 
-/** A loadout has one evolution slot. This helper expects a server-cleaned look, never a saved numeric preference. */
+/** Older clients and newly purchased cruisers default to enabled. A preference can only remove owned builds. */
+export function equippedBuilds(owned: readonly string[], disabled: unknown): number[] {
+  return UNLOCKS.filter(u => u.slot === 'evolution' && owned.includes(u.id)
+    && !(Array.isArray(disabled) && disabled.includes(u.id))).map(u => u.index!);
+}
+
+/** Legacy single-build shop selection. This helper expects a server-cleaned look, never a saved numeric preference. */
 export function evolutionBuild(look:unknown):0|1|null{const u=unlockById((look as Look|undefined)?.evolution);return u?.slot==='evolution'&&(u.index===0||u.index===1)?u.index:null;}
 /** Menu selection is useful only when the account owns and equips it. */
 export function selectedEvolution(look:unknown,owned:readonly string[]):Unlock|undefined{return unlockById(cleanLook(look,owned).evolution);}

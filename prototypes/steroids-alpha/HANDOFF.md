@@ -1,5 +1,54 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex/steroids-slot-art approved release
+DID: Owner approved the six local passes below together. Supersedes their local-only notes and the first pass's variable cruiser weapons. New HUD, menus, card art, slot VFX, zone lighting, fixed cruiser kits and independent equip switches.
+FILES: src, sim, server/src/room.ts, root font dependencies, sim regression tests.
+SEAM: Optional disabledEvolutions on auth removes owned builds from the draw. Protocol 38 unchanged. Ship Worker and itch together.
+CROSS: Rebased on aa516728. Typecheck, sim, bank, live config, rig, layout, build and staged Brave checks passed.
+FOR claude: Fighters only swap weapons. Both owned cruisers default on. Account purchases persist, opt-outs are per device. Physical handset feel still needs owner feedback.
+
+## 2026-12-13 codex cruiser ability cards (local review)
+DID: Hangar now pairs rotating cruiser art and build requirements with its signature weapon, role and trade-offs. Short combat offers draw from the same trait helper.
+FILES: src/render/evolutionCard.ts, src/scenes/{flight,hangar}.ts.
+SEAM: UI only. Uses the configured missile factors, capacity, refill timing, gun mounts, turret minimum and burst size.
+CROSS: Staged Brave desktop, folded and small phone previews, rig, layout, build and type checks.
+FOR claude: Four alternating barrels, not a damage multiplier. Damage and lock range compare cruiser missiles to normal missiles of the same tier. Local only.
+
+## 2026-12-13 codex functional button accents (local review)
+DID: Cyan launch gate, orange hangar, mint flight school, blue settings, violet pilot and teal share icons. Combat pads use small matching ready arcs and retain cooldown sweeps.
+FILES: src/render/{menuArt,slotArt,ui}, src/scenes/{hangar,lessons,menu}.
+SEAM: Client presentation only. No external assets, input or gameplay changes.
+CROSS: Relative Vite build, rig, responsive layouts and TypeScript passed.
+FOR claude: Preserve gold for evolution. Keep colour on badges and state indicators so the metal housing stays neutral. Pending local review.
+
+## 2026-12-13 codex menu typography and tactile controls (local review)
+DID: Tomorrow ExtraBold Italic for key titles, Barlow Semi Condensed for UI, bundled Latin fonts with system fallback. Enamel Warp key, steel button facets, hover feedback, editable pilot strip, clearer ship and map typography.
+FILES: package.json and lock, src/render/{fonts,menuArt,stellarMap,ui}, src/scenes/{boot,common,hangar,menu}.
+SEAM: Client only. Include Vite's hashed WOFF2s under assets as usual. Font licenses included with client.
+CROSS: Vite relative build, tsc, rig and responsive layout checks. Local Brave startup with all three font files blocked and allowed passed. No external font service.
+FOR claude: Local review only. Use titleType sparingly on major headings and the shared text helper for body labels.
+
+## 2026-12-13 codex quieter HUD and metal menus (local review)
+DID: Rank in desktop Stats, standings on demand, compact cargo, restrained weapon controls and level cards. Grouped launch panel, engraved hangar displays, utility dock and map spacing. Reworked shared frames and icons, lessons and results buttons.
+FILES: src/scenes/{flight,hangar,lessons,menu}, src/render/{combatHud,landingLayout,levelCardArt,menuArt,runResults,slotArt,stellarMap,ui}.
+SEAM: Client presentation only. No new asset dependency.
+CROSS: TypeScript, Vite, rig and landing layout checks passed. Staged headless Brave previews, no physical handset.
+FOR claude: Keep slot colour in icons and feedback, gold for evolution. Local only, same branch as the fixed cruiser changes.
+
+## 2026-12-13 codex fixed cruisers and independent equip switches (local review)
+DID: Supersedes previous entry. Cruisers reset all fighter variants while retaining tiers. No swap cards for capitals. All owned builds enabled by default. Hangar switches opt out per browser. Icon-only controls, projected mineral field and home landing lights.
+FILES: sim/{levels,shop,unlocks,weapons}, server/src/room, src/{save,net/client,scenes/{flight,hangar,menu},render/{slotArt,flightIndicators,clanBaseArt}}, scripts/test-steroids-alpha-sim.mjs.
+SEAM: Optional disabledEvolutions string IDs on auth. Room filters confirmed unlocks. Binary protocol unchanged. Release server and client together.
+CROSS: Owner requested gameplay and UI. Simulation, rig, tsc, Vite and local staged Brave 640/848/1366 tests pass.
+FOR claude: Keep both ready builds in the level-up draw, fighter swaps only. Local review, no deployment yet.
+
+## 2026-12-13 codex slot art and controls (local review)
+DID: Shared weapon icons, press and refill feedback, compact upgrade cards, four weapon effects, results styling and slot-based evolution copy. Built and tested sim, rig, typecheck and staged headless Brave layouts at 1366x768, 848x344 and 640x320.
+FILES: src/render/{slotArt,slotEffects,levelCardArt,hudLayout,hangarStats,runResults,ui}.ts, src/scenes/{flight,hangar}.ts, src/net/client.ts, scripts/test-steroids-alpha-sim.mjs.
+SEAM: No sim or protocol change. Spread flag is local presentation data.
+CROSS: Client bullet visuals and evolution regression test. Missile Cruiser with Lightning gets eight casts. Both cruisers replace Repair Drones with deck guns.
+FOR claude: Keep slot names in requirements. Local preview pending owner review.
+
 ## 2026-12-13 claude slot-based upgrades: four coloured slots, one new weapon each
 DID: Owner 13 Dec ("introduce coloured or typed upgrades... for each part slot there can be many weapons... getting the part replaces the current control slot and raises the part level by 1"; evolutions still owned; went with Claude's suggestions: one new weapon per slot first, 3 cards a level with a weapon card every few levels). Slots (sim/weapons.ts) reuse the existing tiers as slot levels: Primary orange (damage: TWIN GUNS / SPREAD SHOT, 3 bullets fanned 9 deg at 0.5 damage each), Alt purple (missile: MISSILES / CHAIN LIGHTNING, uses missile charges; strikes the nearest enemy ship (else rock) within 420 and jumps 1 more time per level within 240, 0.8 of missile damage falling 0.7 per jump), Defense blue (turret: GUN DRONES / REPAIR DRONES, 0.5 hull per drone per second instead of shooting; capitals always keep deck guns and evolving resets it), Deploy green (mine: MINES / GRAVITY WELL, uses mine charges; the magnet reaches 320 further for minerals and salvage for 3 s + 1 s per level). Every shop.weaponCardEvery (3) levels one offered card is a weapon card (NEW WEAPON tag in the slot colour): it swaps the slot's weapon and still adds a slot level. Bots keep the original weapons (never offered weapon cards). Track cards name the weapon in the slot (e.g. CHAIN LIGHTNING 3/4). Cards carry slot colours; the Q/E buttons show a bolt or rings; missile lock brackets hide for lightning; tips describe the weapon in the slot. Evolution requirements unchanged (slot levels = the old tiers). Protocol 38 (full ship gains a loadout byte); new 'zaps' and 'wells' text frames draw arcs and well rings for every client.
 FILES: sim/weapons.ts (new), sim/levels.ts, sim/world.ts, sim/ship.ts, sim/protocol.ts, server/src/room.ts, src/net/client.ts, src/scenes/flight.ts, src/render/levelCardArt.ts, src/tutorial/contextTips.ts, tune.json (weapons group, shop.weaponCardEvery), client.tune.json (render.zapMs), scripts/test-steroids-alpha-sim.mjs.
@@ -55,52 +104,3 @@ FILES: src/main.ts, src/scenes/menu.ts, src/render/menuLight.ts.
 SEAM: none.
 CROSS: menuLight.ts is Codex's title lighting; guard only, no look change.
 FOR codex: nothing to draw.
-
-## 2026-12-10 claude quiet ring around the ship; gold XP bar
-DID: Owner 10 Dec ("hide all the UI around the player when they are full, so they only show up when they are being interacted with, linking the understanding"; "add a progress bar to next level that increases when XP is gained"). The instrument ring around your ship now shows each instrument only while it is in play: shield and hull while either is below full or the shield is recovering, gun heat while the guns are warm, dash while it is charging, active or recharging. Each appears instantly when it changes and fades out render.hudMeterHoldMs 1500 after it is full again, over hudMeterFadeMs 400. Hull-critical flashing and the HULL CRITICAL / OVERHEATED labels are unchanged. XP: a 4 px gold bar along the bottom of the top-left mineral panel (panel 5 px taller; HOLD FULL line moved down) eases toward your XP (render.xpBarEase 6), with a bright leading edge while it grows; on a level-up it fills to the end, pulses, then restarts empty. Compact panel gets the same bar.
-FILES: src/render/combatHud.ts, client.tune.json.
-SEAM: none.
-CROSS: HUD presentation is Codex's lane; owner request.
-FOR codex: the XP bar is a plain gold fill; restyle if you like.
-
-## 2026-12-10 claude violent ship death: instant break-up, burning parts, full burst, shake
-DID: Owner 10 Dec ("the death animation needs to be more violent with parts flying off and satisfaction"; approved all six changes). On death 2 or 3 parts (render.deathOpenParts 2, plus one half the time) tear off at once with sparks and a white-hot pop. Torn parts fly harder and longer (deathPartSpeed 1300, was 900; deathPartLifeMs 900, was 550) and leave a fire-to-smoke trail. Small blasts are twice the size (deathBlastScale 2) with a white-hot core. The final explosion adds a white flash, a shockwave ring with 16 shards, and blows every remaining part off the rig, hull core included; the empty rig carries its flying parts until they burn out. A short screen shake (deathShakeMs 220, deathShakeIntensity 0.006) plays for the killer, at half strength for a wreck within deathShakeRange 700 of you; the killer also hears the heavier blast sound. Same 0.8 s collapse timing.
-FILES: src/scenes/flight.ts, src/render/shipView.ts, src/render/shipDestruction.ts, client.tune.json, scripts/test-steroids-ram-tutorial.mjs.
-SEAM: DeathCrash gains openPicks, opened, burstAt; ShipView.remainingParts().
-CROSS: death visuals are Codex's lane; owner request.
-FOR codex: trails, sparks, flash and shockwave reuse code-drawn effects; restyle freely.
-
-## 2026-12-10 claude loot balance: half the cargo burns on a kill, looted minerals give half XP
-DID: Owner 10 Dec ("when a ship with lots of cargo gets destroyed the resources can be picked up with no loss, causing the server to be saturated with minerals for quick level up"; chose option C). A destroyed ship now drops tune.json ship.deathSpillFraction 0.5 of its carried minerals (was 1); the rest is destroyed. Minerals spilled by a ship (death or hull hits, pickup.from set) give ship.lootXpFactor 0.5 of their XP; they still bank in full. Mined minerals unchanged. Example: a kill on a 200-mineral ship drops 100 minerals worth 50 XP (was 200 and 200). Live config: records from before lootXpFactor existed take both new values once (loot epoch); later owner edits survive; lootXpFactor validated 0 to 1.
-FILES: sim/world.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-alpha-sim.mjs, scripts/test-steroids-progression-balance.mjs.
-SEAM: new tune key ship.lootXpFactor; loot epoch keyed on its absence.
-CROSS: none.
-FOR codex: nothing to draw.
-
-## 2026-12-10 claude fix: kills in multiplayer skipped the death animation; unnamed pilots counted up
-DID: Owner 10 Dec ("ships killed in multiplayer and the animation doesn't play; just sync that the ship is dead and simulate the animation locally"; "an unnamed pilot gets a count-up number each time"). Death: the server sent 'deaths' and then, in the same tick, a snapshot that still held the dead ship (removal happens after), so clients re-created it as a live remote and drew it alive over its own wreck until the 1.5 s remote timeout. Server snapshots now skip ships at 0 hull; the client also ignores 0-hull ships and any ship it heard die in the last 2 s (client.tune.json net.deadIgnoreMs), so death is synced once and the collapse plays locally. Room test reproduces the old failure. Names: the server's fallback was "Pilot <join id>", and every respawn is a new join. The client now flies an unnamed pilot as one stand-in "Pilot NNNN", made once and kept in the save (autoName); the menu name field stays empty.
-FILES: server/src/room.ts, src/net/client.ts, client.tune.json, src/save.ts, src/scenes/flight.ts, src/scenes/arenaLobby.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: save.ts pilotName(); no protocol change.
-CROSS: none.
-FOR codex: nothing to draw.
-
-## 2026-12-10 claude repair pods: "HULL FULL" prompt and fewer drops at full hull
-DID: Owner 10 Dec ("we need clearer health full pickup prompt; reduce drop rates for health when you are full health"; chose to leave pods on the ground rather than consume them). At full hull your repair pods now look unavailable (dim, no glow, glint, wobble or streak, like fuel that is not yours) and the nearest one within 150 units shows a green "HULL FULL" tag on its far side from your ship, fading in and out; once damaged they light up again. Rule: a rock broken by a pilot at full hull drops a repair pod at tune.json asteroid.healthDropChanceFullHull 0.05 instead of healthDropChance 0.15; damaged pilots and rocks broken by nobody keep 0.15. Pickup rule unchanged (pods still need a damaged hull).
-FILES: sim/world.ts, sim/liveConfig.ts, tune.json, src/scenes/flight.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
-SEAM: new tune key asteroid.healthDropChanceFullHull (old live records gain it on upgrade; validated 0 to 1); client.tune.json render.hullFullTagRange.
-CROSS: none beyond the pickup presentation already logged.
-FOR codex: the "HULL FULL" tag is plain outlined text; restyle if you like.
-
-## 2026-12-10 claude pickups read as pickups: glow, wobble, glint, magnet streak, "+N" pop
-DID: Owner 10 Dec ("the pickups from the asteroids don't look like pickups, do I shoot them?"; approved fixes 1 to 4, "build both and go live"). Drops were orange chunks (the colour of explosions and warnings) with a 2px bob, so they read as debris to shoot. Now every collectible drop has an additive glow in its own colour (mineral gold, salvage purple, fuel cyan, repair green) with a pale rim, a wobble, a gentle size breathe and a bigger bob, and a white star glint about every 1.4 s. A drop being pulled by the magnet draws a short streak behind it. Collecting your own drop pops a "+N" (or +REPAIR / +FUEL) at the pickup, and minerals and salvage send a sparkle to the MIN counter. No rule change: pickupMagnetReach and pickup radius untouched. Values in client.tune.json render.pickup*.
-FILES: src/scenes/flight.ts, src/render/combatSprites.ts, src/net/client.ts, client.tune.json.
-SEAM: NetFx collected carries pickup kind, value and position for own pickups; CombatSprites.pickup takes wobble and bob.
-CROSS: pickup art presentation is Codex's lane; owner request.
-FOR codex: halo, glint and streak are code-drawn placeholders; replace with painted versions if you like, keeping drops warm, moving and clearly apart from danger orange.
-
-## 2026-12-10 claude level cards: bottom-centre row with a gold "ready" hierarchy
-DID: Owner 10 Dec ("the upgrades are too far for people to click"; "row at the bottom center works universally"; "add some UI hierarchy between combat buttons and upgrade buttons, many people don't click on it"). The three level cards moved from the top-left to one row at bottom-centre on every device: just above the key-help line on PC (short mouse travel from the ship), between the thumbs on phones. The row stays centred and shrinks on narrow phones to clear the Fire/Dash cluster (740 wide: 82px cards with a smaller icon well); only when even that does not fit does it move left. Hierarchy: combat buttons stay round and cool; cards are warm gold rectangles with a larger icon well, a gold tray, a "N READY" pill, large 1/2/3 key badges on PC, a slide-up arrival with a strong glow for 3 s, then a slow pulse. Bottom tips, the arrival banner and the zone badge sit above the row while it shows. The existing levelUp chime already marks the moment, so no new sound. Tutorial upgrade arrow now points at the first card from its left on both devices.
-FILES: src/render/hudLayout.ts, src/render/levelCardArt.ts, src/scenes/flight.ts, src/tutorial/contextTips.ts, scripts/test-steroids-landing-layout.mjs.
-SEAM: levelStrip(w, h, touch, controls) returns top for the row; hintBox(w, h, touch, rowTop) lifts hints above it; LevelCardArt.tray takes waiting and now, adds slide(now) and iconBox(face).
-CROSS: card and tray styling are Codex's lane; owner request.
-FOR codex: the gold card look is a code blockout; restyle freely, keeping cards warm and rectangular and combat buttons cool and round.

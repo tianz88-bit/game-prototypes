@@ -1,3 +1,4 @@
+import { evolutionCard } from '../render/evolutionCard';
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { drawUnlockEmblem } from '../render/flightIndicators';
 import { shipPreview } from '../render/shipPreview';
@@ -8,11 +9,11 @@ import {shipStatBars} from '../render/hangarStats';
 import Phaser from 'phaser';
 import { logicalSize } from '../base';
 import { intents } from '../input/intents';
-import { fitCamera, text, versionStamp } from './common';
+import { fitCamera, text, titleType, versionStamp } from './common';
 import { loadSave, writeSave } from '../save';
-import { css, metal, metalPanel } from '../render/ui';
+import { css, metal, metalPanel, turntable } from '../render/ui';
 import { TUNE } from '../../sim/tune';
-import { UNLOCKS, selectedFighter, evolutionBuild, effectiveOwned, unclaimedLegacy, unlockPrice } from '../../sim/unlocks';
+import { UNLOCKS, selectedFighter, equippedBuilds, effectiveOwned, unclaimedLegacy, unlockPrice } from '../../sim/unlocks';
 import type { Unlock } from '../../sim/unlocks';
 import { buyUnlock, ensureAccount } from '../net/account';
 
@@ -111,10 +112,10 @@ export class HangarScene extends Phaser.Scene {
     this.add.rectangle(w / 2, h / 2, w, h, metal.backdrop);
     const rail=this.add.graphics();
     rail.lineStyle(1,metal.seam,.85).lineBetween(20,48,w-20,48);
-    text(this, w / 2, 26, 'HANGAR', w<900?16:24, css(metal.light)).setOrigin(0.5);
+    titleType(text(this, w / 2, 26, 'HANGAR', w<900?18:25, '#ffac67')).setOrigin(0.5);
     // Credits on the right, always in view, with where they come from.
-    text(this, w - 24, 20, `${this.credits ?? '…'} CR`, w<900?14:16, '#ffd98a').setOrigin(1, 0.5);
-    text(this, w - 24, 37, 'warp out with minerals to earn', 9, metal.muted).setOrigin(1, 0.5);
+    text(this, w - 24, 20, `${this.credits ?? '…'} CR`, w<900?14:16, '#dfe4e9').setOrigin(1, 0.5);
+    text(this, w - 24, 37, 'Bank minerals on warp out', 9, metal.muted).setOrigin(1, 0.5);
     this.backButton = { x: 20 + 50, y: 26, w: 100, h: 32 };
     metalPanel(rail, 20, 10, 100, 32);
     text(this, 70, 26, 'BACK', 13).setOrigin(0.5);
@@ -129,8 +130,12 @@ export class HangarScene extends Phaser.Scene {
       const x = tLeft + i * (tw + gap) + tw / 2;
       const y = 70;
       const on = i === openTab;
-      metalPanel(rail, x - tw / 2, y - 16, tw, 32, on ? 'selected' : 'recess');
-      text(this, x, y, t.label, 13, on ? '#ffffff' : metal.muted).setOrigin(0.5);
+      if(on){
+        metalPanel(rail,x-tw/2,y-16,tw,32,'standard');
+        rail.fillStyle(0xff8835,.17).fillRect(x-tw/2+5,y-11,tw-10,22);
+        rail.fillStyle(0xff8835).fillRect(x-tw/2+10,y+12,tw-20,3);
+      }
+      text(this, x, y, t.label, 15, on ? '#ffffff' : metal.muted).setOrigin(0.5);
       return { index: i, label: t.label, x, y, w: tw, h: 32 };
     });
     // Sub-tabs: a row of smaller chips under the tab (not shown when a tab has only one).
@@ -140,16 +145,16 @@ export class HangarScene extends Phaser.Scene {
       const sw = Math.min(120, (w - 40 - 6 * (subs.length - 1)) / subs.length), sLeft = (w - (sw * subs.length + 6 * (subs.length - 1))) / 2;
       this.subTabs = subs.map((t, i) => {
         const x = sLeft + i * (sw + 6) + sw / 2, y = 106, on = i === openSub[openTab];
-        metalPanel(rail, x - sw / 2, y - 12, sw, 24, on ? 'standard' : 'recess');
-        text(this, x, y, t.label, sw < 80 ? 9 : 10, on ? '#ffffff' : metal.muted).setOrigin(0.5);
-        if (on) rail.fillStyle(0xffd98a, .9).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
+        rail.lineStyle(1,metal.seam).lineBetween(x-sw/2,y+10,x+sw/2,y+10);
+        text(this, x, y, t.label, sw < 80 ? 10 : 12, on ? '#ffffff' : metal.muted).setOrigin(0.5);
+        if (on) rail.fillStyle(t.label==='EVOLUTIONS'?metal.gold:0xff9043,.98).fillRect(x - sw / 2 + 8, y + 10, sw - 16, 2);
         return { index: i, label: t.label, x, y, w: sw, h: 24 };
       });
     }
     // The open sub-tab's items, large cards.
     this.builds=[];this.cards=[];
     const contentTop = subs.length > 1 ? 128 : 104;
-    if(openTab===0&&openSub[0]===1){this.drawEvolution(w,h,contentTop);if (this.note) text(this, w / 2, h - 16, this.note, 12, '#ffd98a').setOrigin(0.5);versionStamp(this);return;}
+    if(openTab===0&&openSub[0]===1){this.drawEvolution(w,h,contentTop);if (this.note) text(this, w / 2, h - 16, this.note, 12, '#dfe4e9').setOrigin(0.5);versionStamp(this);return;}
     const items = subs[openSub[openTab]].items;
     const shipTab = openTab === 0;
     const visualTab = shipTab || (openTab === 1 && openSub[1] === 0);
@@ -201,66 +206,63 @@ export class HangarScene extends Phaser.Scene {
         this.cards.push({ u, x, y, w: cw, h: ch });
       }
     });
-    const hint = shipTab ? 'The ship you fly next run. Evolutions: see the EVOLUTIONS tab.' : openTab === 1 ? 'Looks only: no effect on how your ship flies or fights.' : '';
-    if (this.note) text(this, w / 2, h - 16, this.note, 12, '#ffd98a').setOrigin(0.5);
+    const hint = shipTab ? 'Select your fighter for the next run.' : openTab === 1 ? 'Looks only: no effect on how your ship flies or fights.' : '';
+    if (this.note) text(this, w / 2, h - 16, this.note, 12, '#dfe4e9').setOrigin(0.5);
     else if (hint) text(this, w / 2, h - 16, hint, w<650?10:11, '#acbdce').setOrigin(0.5);
     if (this.showRuns) this.drawRuns(w, h);
     versionStamp(this);
   }
 
   private drawEvolution(w:number,h:number,top=104):void{
-    const gap=12,cw=Math.min(400,(w-40-gap)/2),ch=h-top-50,y=top+ch/2;
+    const gap=14,cw=Math.min(410,(w-40-gap)/2),ch=Math.min(510,h-top-(h<300?24:50)),y=top+ch/2;
+    const equipped=equippedBuilds(this.unlocks,loadSave().disabledEvolutions);
     for(const build of[0,1] as const){
       const u=UNLOCKS.find(u=>u.slot==='evolution'&&u.index===build)!,owned=this.owned(u.id),armed=this.armed===u.id;
-      const x=w/2+(build===0?-1:1)*(cw+gap)/2,g=this.add.graphics();
-      metalPanel(g,x-cw/2,y-ch/2,cw,ch,'evolution');
-      const status=this.busy?'WORKING…':owned?'OWNED · OFFERED IN RUNS':armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
-      this.drawShipStats(build?4:2,u.name,status,x,y-18,cw,ch-36,Number((loadSave().look?.palette??'palette.0').split('.')[1]),metal.gold);
-      const req=build?[['MISSILES',TUNE.missileCruiser.minMissiles],['MINES',TUNE.missileCruiser.minMines]]:[['TURRETS',TUNE.battlecruiser.minTurrets],['GUNS',TUNE.battlecruiser.minGuns]];
-      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-35;text(this,sx,sy,String(label)+' '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(metal.gold,.85).fillRect(sx+n*11,sy+13,7,4);});
+      const x=w/2+(build===0?-1:1)*(cw+gap)/2;
+      const active=equipped.includes(build);
+      const status=this.busy?'WORKING…':owned?(active?'EQUIPPED  ·  TAP TO REMOVE':'+   EQUIP'):armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
+      evolutionCard(this,build,u.name,status,active,x,y,cw,ch,Number((loadSave().look?.palette??'palette.0').split('.')[1]));
       this.builds.push({u,x,y,w:cw,h:ch});
     }
-    // Run levels (owner, 19-20 November 2026): every owned evolution is offered as a gold level-up
-    // card once its requirements are met; there is nothing to equip.
-    if(!this.note)text(this,w/2,h-17,'Unlock once here. In a run, meet the requirements and a gold level-up card evolves you.',w<650?9:11,'#d5c197').setOrigin(.5);
+    if(!this.note&&h>=300)text(this,w/2,y+ch/2+28,'Equip either or both. Meet the requirements to draw a gold card.\nEvolution keeps slot levels and replaces fighter weapons with a fixed kit.',w<650?9:11,metal.muted).setOrigin(.5).setAlign('center');
   }
 
   private drawShipStats(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
     // Short, wide cards (phones in landscape): art on the left, stats on the right, so the ship stays big.
     if(h<300&&w>=230){this.drawShipStatsSide(chassis,name,status,x,y,w,h,palette,colour);return;}
     const left=x-w/2+10,top=y-h/2,compact=h<160,row=compact?11:h<240?13:20,statsTop=top+h-(compact?26:30)-row*5,g=this.add.graphics(),small=w<160;
-    text(this,x,top+(compact?11:15),name,compact?12:small?11:16,css(metal.light)).setOrigin(.5);
+    titleType(text(this,x,top+(compact?11:15),name.toUpperCase(),compact?12:small?11:16,css(metal.light))).setOrigin(.5);
     const artH=Math.max(20,statsTop-top-(compact?30:40));
     const artY=top+(compact?22:28);
-    g.fillStyle(0x11151a,.76).fillRoundedRect(left,artY,w-20,artH,3);
+    turntable(g,left,artY,w-20,artH);
     g.lineStyle(1,metal.seam,.65).lineBetween(left+5,artY+artH,left+w-25,artY+artH);
     shipPreview(this,chassis,palette,x,artY+artH/2,w-24,artH,{spin:true,relative:true,relativeFloor:h<240?.83:.66});
     // One line per stat: label, a bar, then the value, so bars never run through the text.
-    const size=compact||small?8:10,labelW=compact||small?42:58,valueW=compact||small?30:42,barW=Math.max(10,w-20-labelW-valueW),barH=compact?3:4;
+    const size=compact||small?10:12,labelW=compact||small?42:58,valueW=compact||small?30:42,barW=Math.max(10,w-20-labelW-valueW),barH=compact?3:4;
     shipStatBars(chassis,TUNE).forEach((stat,i)=>{
       const sy=statsTop+i*row+row/2;
       text(this,left,sy,stat.label,size,'#9fb7c8').setOrigin(0,.5);
       text(this,x+w/2-10,sy,stat.display,size,css(metal.light)).setOrigin(1,.5);
       g.fillStyle(metal.seam,.9).fillRect(left+labelW,sy-barH/2,barW,barH);
-      g.fillStyle(colour,.85).fillRect(left+labelW,sy-barH/2,barW*stat.fill,barH);
+      g.fillStyle(metal.steel,.85).fillRect(left+labelW,sy-barH/2,barW*stat.fill,barH);
     });
-    text(this,x,top+h-14,status,small?9:11,css(colour)).setOrigin(.5);
+    text(this,x,top+h-14,status,small?9:12,css(colour)).setOrigin(.5);
   }
 
   private drawShipStatsSide(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{
-    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+26,artH=h-26-26;
-    text(this,x,top+13,name,13,css(metal.light)).setOrigin(.5);
-    g.fillStyle(0x11151a,.76).fillRoundedRect(left,artTop,artW,artH,3);
+    const left=x-w/2+10,top=y-h/2,g=this.add.graphics(),artW=Math.round((w-20)*.42),artTop=top+23,artH=h-42;
+    titleType(text(this,x,top+13,name.toUpperCase(),13,css(metal.light))).setOrigin(.5);
+    turntable(g,left,artTop,artW,artH);
     shipPreview(this,chassis,palette,left+artW/2,artTop+artH/2,artW-6,artH-6,{spin:true,relative:true,relativeFloor:.83});
     const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=44,valueW=34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
     rows.forEach((stat,i)=>{
       const sy=y0+i*row+row/2;
-      text(this,sx,sy,stat.label,8,'#9fb7c8').setOrigin(0,.5);
-      text(this,x+w/2-10,sy,stat.display,8,css(metal.light)).setOrigin(1,.5);
+      text(this,sx,sy,stat.label,10,'#9fb7c8').setOrigin(0,.5);
+      text(this,x+w/2-10,sy,stat.display,10,css(metal.light)).setOrigin(1,.5);
       g.fillStyle(metal.seam,.9).fillRect(sx+labelW,sy-1.5,barW,3);
-      g.fillStyle(colour,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
+      g.fillStyle(metal.steel,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
     });
-    text(this,x,top+h-13,status,10,css(colour)).setOrigin(.5);
+    text(this,x,top+h-9,status,10,css(colour)).setOrigin(.5);
   }
 
   /** Run history (the Run history unlock): the last ten runs, newest first. */
@@ -290,7 +292,10 @@ export class HangarScene extends Phaser.Scene {
     if (this.owned(u.id)) {
       this.armed = null;
       if (u.slot === 'evolution') {
-        this.note = `${u.name} is yours: it appears as a level-up card in runs`;
+        const disabled=new Set(loadSave().disabledEvolutions ?? []);
+        if(!disabled.delete(u.id))disabled.add(u.id);
+        writeSave({disabledEvolutions:[...disabled]});
+        this.note = '';
       } else if (u.slot === 'qol') {
         this.showRuns = true;
       } else {
@@ -331,7 +336,7 @@ export class HangarScene extends Phaser.Scene {
       this.unlocks = r.unlocks;
       // Wear it straight away (except quality-of-life items, which just work).
       if (u.slot !== 'qol'&&u.slot!=='evolution') writeSave({ look: { ...(loadSave().look ?? {}), [u.slot]: u.id } });
-      this.note = u.slot==='evolution'?`${u.name} unlocked · offered in runs`:`${u.name} bought`;
+      this.note = u.slot==='evolution'?`${u.name} unlocked · equipped`:`${u.name} bought`;
     }
     if (this.scene.isActive()) this.layout();
   }

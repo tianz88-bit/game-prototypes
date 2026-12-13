@@ -1,10 +1,11 @@
+import { metalPanel } from './ui';
 import type Phaser from 'phaser';
 import type { MenuRect } from './landingLayout';
 import { hangarStructure } from './hangarParts';
 
 const hangarLightKey = 'menu-hangar-light';
 export const menuIce = 0xa5ddeb;
-const graphite = 0x101820;
+
 
 /** Overhead service deck. Raised pieces share a short, downward-facing edge. */
 export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: MenuRect): (time:number)=>void {
@@ -78,42 +79,58 @@ export function menuHangar(scene: Phaser.Scene, w: number, h: number, hero: Menu
 }
 
 export function drawMenuStage(g: Phaser.GameObjects.Graphics, warp: MenuRect, formTop: number, footer: number, w: number, h: number): void {
-  const panelX=warp.x-warp.w/2-9, panelW=warp.w+18, panelBottom=footer-6;
-  if(panelBottom>formTop){
-    const panelH=Math.min(panelBottom-formTop,warp.y+warp.h/2+65-formTop);
-    g.fillStyle(graphite,.93).fillRoundedRect(panelX,formTop,panelW,panelH,5);
-    g.lineStyle(1,0x546b7b,.65).strokeRoundedRect(panelX+.5,formTop+.5,panelW-1,panelH-1,5);
-    g.lineStyle(2,menuIce,.52).lineBetween(panelX+8,formTop+.5,panelX+39,formTop+.5);
+  // A single machined console holds the launch controls. The deck remains visible under the ship.
+  const inset=w>990?16:9,x=warp.x-warp.w/2-inset, width=warp.w+2*inset;
+  const bottom=Math.min(footer-3,warp.y+warp.h/2+69);
+  metalPanel(g,x,formTop-4,width,bottom-formTop+4,'recess');
+  if(formTop>85&&h>=500){
+    for(const side of [-1,1]){
+      const y=side===1?bottom+2:formTop-20;
+      g.fillStyle(0x080c10,.94).fillRect(x+16,y,width-32,14);
+      for(let i=0;i<8;i++)g.fillStyle(0x65696c,.6).fillRect(x+23+i*6,y+3,3,7);
+      g.lineStyle(1,0x969da1,.4).lineBetween(x+86,y+6,x+width-25,y+6);
+    }
   }
-  g.fillStyle(0x0a1119,.94).fillRect(0,footer,w,h-footer);
-  g.lineStyle(1,0x607789,.48).lineBetween(0,footer+.5,w,footer+.5);
+  // Small utility dock instead of a full-width opaque footer.
+  const dw=Math.min(w-12,w>=1000?432:380);
+  metalPanel(g,(w-dw)/2,footer,dw,54,'recess');
+  for(const side of [-1,1])g.lineStyle(1,0x838b91,.34).lineBetween(w/2+side*dw/6,footer+15,w/2+side*dw/6,footer+39);
 }
 
-export function warpFace(g: Phaser.GameObjects.Graphics, b: MenuRect): void {
-  const x=b.x-b.w/2,y=b.y-b.h/2,cut=Math.min(16,b.h*.28);
-  const shape=[{x,y},{x:x+b.w-cut,y},{x:x+b.w,y:y+cut},{x:x+b.w,y:y+b.h},{x:x+cut,y:y+b.h},{x,y:y+b.h-cut}];
-  g.fillStyle(0x07131e,.94).fillPoints(shape.map(p=>({x:p.x,y:p.y+4})),true);
-  g.fillStyle(0x223c4b,1).fillPoints(shape,true);
-  g.lineStyle(1.5,menuIce,.9).strokePoints(shape,true);
-  g.fillStyle(menuIce,.85).fillRect(x+5,y+8,3,b.h-16);
-  const lineX=x+b.w-42;
-  g.lineStyle(1,menuIce,.34).lineBetween(lineX,y+10,lineX,y+b.h-10);
-  g.lineStyle(2,menuIce,1);
-  for(const offset of [0,5]){
-    g.beginPath().moveTo(lineX+13+offset,b.y-6).lineTo(lineX+19+offset,b.y).lineTo(lineX+13+offset,b.y+6).strokePath();
+export function warpFace(g:Phaser.GameObjects.Graphics,b:MenuRect):void{
+  const x=b.x-b.w/2,y=b.y-b.h/2;
+  const w=b.w,h=b.h,corner=10;
+  // Enamel launch key, with an exposed black housing under its leading edge.
+  const key=(offset:number)=>[{x,y:y+corner+offset},{x:x+corner,y:y+offset},
+    {x:x+w,y:y+offset},{x:x+w,y:y+h-corner+offset},{x:x+w-corner,y:y+h+offset},{x,y:y+h+offset}];
+  g.fillStyle(0x060c13).fillPoints(key(6),true);
+  g.fillStyle(0x6f8993).fillPoints(key(4),true);
+  g.fillStyle(0xdce6e6).fillPoints(key(0),true);
+  g.fillStyle(0xfafff8,.7).fillPoints([{x,y:y+corner},{x:x+corner,y},{x:x+w*.61,y},{x:x+w*.47,y:y+h},{x,y:y+h}],true);
+  g.lineStyle(2,0xffffff,.9).lineBetween(x+corner,y+1,x+w-2,y+1);
+  g.lineStyle(2,0x95aab3,.7).lineBetween(x+1,y+h-1,x+w-corner,y+h-1);
+  const panel=x+w-h*1.35;
+  g.fillStyle(0x103856).fillPoints([{x:panel+16,y},{x:x+w,y},{x:x+w,y:y+h-corner},{x:x+w-corner,y:y+h},{x:panel,y:y+h}],true);
+  if(w>214)for(let i=1;i<4;i++){
+    const a=panel-i*8;
+    g.fillStyle(i===1?0x008ad6:0x1e4d6b,.98-i*.16).fillPoints([{x:a+16,y},{x:a+21,y},{x:a+5,y:y+h},{x:a,y:y+h}],true);
   }
+  // A cutaway warp gate with concentric emitter hoops and light streaks.
+  const cx=x+b.w-b.h*.73,r=b.h*.37;
+  for(let i=0;i<6;i++){
+    const dy=(i-2.5)*r*.29;
+    g.lineStyle(i%2+1,menuIce,.32).lineBetween(cx-r*(.94+i%3*.21),b.y+dy,cx,b.y+dy);
+  }
+  g.fillStyle(0x063259).fillEllipse(cx,b.y,r*1.45,2*r);
+  for(const [offset,size,c,weight] of [[-5,1,0x008fe9,4],[0,1,0x39edff,4],[0,.9,0xf4ffff,1.6],[0,.69,0x068ce6,2],[0,.52,0x29cffa,1]]){
+    g.lineStyle(weight,c,1).strokeEllipse(cx+offset,b.y,r*size*1.35,2*r*size);
+  }
+  g.fillStyle(0xffffff).fillTriangle(cx-r*.32,b.y-r*.3,cx+r*.35,b.y,cx-r*.32,b.y+r*.3);
 }
 
-export function menuButtonFace(g: Phaser.GameObjects.Graphics,b: MenuRect,style:'secondary'|'utility'|'selected'='secondary'): void {
-  const x=b.x-b.w/2,y=b.y-b.h/2, utility=style==='utility', selected=style==='selected';
-  g.fillStyle(0x070f17,.93).fillRoundedRect(x,y+3,b.w,b.h,4);
-  g.fillStyle(selected?0x2b414b:utility?0x17232d:0x24343f,1).fillRoundedRect(x,y,b.w,b.h,4);
-  g.lineStyle(1,selected?menuIce:0x77909e,utility?.48:.77).strokeRoundedRect(x+.5,y+.5,b.w-1,b.h-1,4);
-  g.lineStyle(1,0xa5c3cf,.32).lineBetween(x+6,y+3,x+b.w-6,y+3);
-  if(!utility){
-    g.fillStyle(selected?menuIce:0x7397aa,.72).fillRect(x+4,y+9,2,b.h-18);
-    g.lineStyle(1,0x09151e,.9).lineBetween(x+7,y+b.h-5,x+b.w-7,y+b.h-5);
-  }
+export function menuButtonFace(g:Phaser.GameObjects.Graphics,b:MenuRect,style:'secondary'|'utility'|'selected'='secondary'):void{
+  if(style==='utility')return;
+  metalPanel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,style==='selected'?'selected':'standard');
 }
 
 export function menuPressFace(g: Phaser.GameObjects.Graphics, b: MenuRect, progress: number): void {
@@ -125,23 +142,59 @@ export function menuPressFace(g: Phaser.GameObjects.Graphics, b: MenuRect, progr
   g.fillStyle(0xd5f5ff,.85*alpha).fillRect(b.x-spread/2,y+b.h-7,spread,2);
 }
 
-export function utilityIcon(g: Phaser.GameObjects.Graphics, id: string, x: number, y: number): void {
-  g.lineStyle(1.25,0x96b3c4,.95);
-  if(id==='settings'){
-    for(const [offset,knob] of [[-4,-2],[0,3],[4,-1]]){
-      g.lineBetween(x-6,y+offset,x+6,y+offset);g.fillStyle(0x96b3c4,1).fillRect(x+knob-1,y+offset-1,2,2);
-    }
-  }else if(id==='hangar'){
-    g.strokeRect(x-6,y-5,12,10);
-    g.lineBetween(x,y-5,x,y+5);
-    g.lineBetween(x-3,y+1,x-1,y+1);g.lineBetween(x+1,y+1,x+3,y+1);
+// Only the icon end of a key is enamel. Keep the label over dark steel.
+export const actionTint:Record<string,number>={
+  hangar:0xff8835, learn:0x36edb4, settings:0x6cbdff, account:0xb4a0ff, share:0x59ead6, warp:0x3be6ff
+};
+
+export function actionBadge(g:Phaser.GameObjects.Graphics,b:MenuRect,id:string){
+  const c=actionTint[id],x=b.x-b.w/2+3,y=b.y-b.h/2+3,h=b.h-7,w=Math.min(44,b.w*.31);
+  const field=[{x,y:y+7},{x:x+7,y},{x:x+w,y},{x:x+w-9,y:y+h},{x,y:y+h}];
+  g.fillStyle(c,.13).fillPoints(field,true);
+  g.lineStyle(2,c,.85).lineBetween(x+w,y,x+w-9,y+h);
+  g.lineStyle(2,c).lineBetween(x+7,y,x+w,y);
+  utilityIcon(g,id,x+(w-5)/2,b.y,Math.min(1.18,w/35));
+  return w-4;
+}
+
+export function utilityIcon(g:Phaser.GameObjects.Graphics,id:string,x:number,y:number,k=1){
+  const c=actionTint[id],ink=0x09131f,white=0xf2fcff;
+  const poly=(colour:number,...v:number[])=>{
+    const pts=[];
+    for(let i=0;i<v.length;i+=2)pts.push({x:x+v[i]*k,y:y+v[i+1]*k});
+    g.fillStyle(colour).fillPoints(pts,true);
+  };
+  const disk=(t:number,a:number,b:number,d:number)=>g.fillStyle(t).fillCircle(x+a*k,y+b*k,d*k);
+  if(id==='hangar'){
+    // Orange blast doors and the silhouette of a fighter on the lift.
+    poly(ink,-12,9,-12,-4,0,-11,12,-4,12,9);
+    poly(c,-11,8,-11,-3,0,-10,11,-3,11,8,7,8,7,-1,0,-5,-7,-1,-7,8);
+    poly(0xffda94,-11,-3,0,-10,11,-3,11,-1,0,-8,-11,-1);
+    poly(white,0,-3,2,2,6,5,2,5,1,8,-1,8,-2,5,-6,5,-2,2);
+    for(const s of [-1,1])poly(0xb64314,7*s,4,11*s,1,11*s,4,7*s,7);
   }else if(id==='learn'){
-    g.beginPath().moveTo(x-6,y+4).lineTo(x,y-5).lineTo(x+6,y+4).lineTo(x,y+1).closePath().strokePath();
+    // Flight school wings.
+    for(const s of [-1,1]){
+      poly(c,3*s,-4,13*s,-4,10*s,0,5*s,0);
+      poly(0x0eaf97,6*s,2,9*s,2,7*s,5);
+    }
+    poly(white,0,-11,6,5,0,2,-6,5);
+    poly(c,0,-6,2,1,0,0,-2,1);
+    poly(c,-3,5,0,4,3,5,0,10);
+  }else if(id==='settings'){
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      g.lineStyle(3.6*k,c).lineBetween(x+5*k*Math.cos(a),y+5*k*Math.sin(a),x+9*k*Math.cos(a),y+9*k*Math.sin(a));
+    }
+    disk(c,0,0,7);disk(ink,0,0,4.7);disk(white,0,0,2.6);
   }else if(id==='account'){
-    g.strokeCircle(x,y-3,2.4);
-    g.beginPath().arc(x,y+6,5,Math.PI,Math.PI*2,false).strokePath();
-  }else{
-    g.lineBetween(x-4,y,x+4,y-4);g.lineBetween(x-4,y,x+4,y+4);
-    for(const [dx,dy] of [[-4,0],[4,-4],[4,4]])g.strokeCircle(x+dx,y+dy,1.4);
+    disk(c,0,-1,8);poly(0x7365da,-7,0,7,0,5,7,0,9,-5,7);
+    poly(ink,-7,-3,7,-3,6,2,0,4,-6,2);
+    poly(white,-6,-2,-1,-2,-4,1,-6,1);
+    poly(0xdecfff,-3,5,3,5,2,7,-2,7);
+  }else if(id==='share'){
+    poly(c,-10,-1,10,-9,5,9,-1,4,-5,8,-5,2);
+    poly(ink,-5,2,7,-6,-1,4,-4,7);
+    poly(white,-10,-1,10,-9,-5,0);
   }
 }

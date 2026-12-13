@@ -23,6 +23,7 @@ export { Room } from ${JSON.stringify(path.join(root, 'prototypes/steroids-alpha
 export * from ${JSON.stringify(path.join(sim, 'asteroids.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'protocol.ts'))};
 export * from ${JSON.stringify(path.join(sim, 'leaderboard.ts'))};
+export { equippedBuilds } from ${JSON.stringify(path.join(sim, 'unlocks.ts'))};
 export * as weapons from ${JSON.stringify(path.join(sim, 'weapons.ts'))};
 export * as levels from ${JSON.stringify(path.join(sim, 'levels.ts'))};
 export * as thrusters from ${JSON.stringify(path.join(root, 'prototypes/steroids-alpha/src/render/thrusters.ts'))};
@@ -1225,6 +1226,38 @@ assert.equal(S.cleanName(null), '');
     assert(Lv.applyCard(s, 10, t), 'battlecruiser');
     assert.equal(Wp.weaponIn(s, 2), 0, 'repair drones go back to deck guns');
     assert(!Wp.canSwap(s, 2), 'and capitals are not offered the swap');
+  }
+  // Only owned and enabled builds are offered. Cruisers always restore their fixed equipment.
+  {
+    const ids=['evolution.battlecruiser','evolution.missile-cruiser'];
+    assert.deepEqual(S.equippedBuilds(ids,undefined),[0,1]);
+    assert.deepEqual(S.equippedBuilds(ids,ids),[]);
+    assert.deepEqual(S.equippedBuilds([ids[0]], [ids[1]]),[0]);
+    const w=new S.World(base(),rng(24)), s=placeShip(w,1,1000,1000,0);
+    Object.assign(s,{hp:50,loadout:15,damageTier:4,turrets:2,missileTier:4,mineTier:2});
+    const offers = disabled => Lv.drawCards(s,S.equippedBuilds(ids,disabled),w.tune,rng(8)).filter(Wp.isEvolveCard);
+    assert.deepEqual(offers([]),[10,11]);
+    assert.deepEqual(offers([ids[0]]),[11]);
+    assert.deepEqual(offers(ids),[]);
+    assert(Lv.applyCard(s,10,w.tune));
+    assert.equal(s.loadout,0);
+    assert.equal(s.damageTier,4);
+    for(let i=0;i<4;i++)assert(!Lv.applyCard(s,20+i,w.tune));
+    w.tune.shop.weaponCardEvery=1;
+    assert(!Lv.drawCards(s,[0,1],w.tune,rng(4)).some(Wp.isWeaponCard));
+  }
+  {
+    const w = new S.World(base(), rng(25)); w.drain();
+    const s = placeShip(w, 1, 1000, 1000, 0);
+    placeShip(w, 2, 1200, 1000, 0);
+    Object.assign(s, { hp: 50, arrival: 0, missileTier: 4, mineTier: 2, damageTier: 1, turrets: 1,
+      loadout: 15, missileCharges: 0, missileFireCd: 0, missileCd: 0 });
+    assert(Lv.applyCard(s, 11, w.tune));
+    assert.equal(s.loadout, 0, 'cruiser replaces all fighter variants');
+    assert.equal(s.missileCharges, 8);
+    w.stepShip(1, { ...idle, missile: true }); w.step();
+    assert.equal(w.drain().zaps.length, 0, 'Alt launches a missile instead of lightning');
+    assert.equal(s.missileCharges, 7);
   }
   // Spread shot fires a fan of weaker bullets.
   {

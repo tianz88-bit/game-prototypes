@@ -10,7 +10,7 @@ import { bankedMinerals, copyShip, maxShield, hullCapacity, mineralBalance } fro
 import {EVOLVE_ITEM} from '../../sim/shop';
 import { SPARROW } from '../../sim/chassis';
 import type { ShipInput, ShipState } from '../../sim/ship';
-import { selectedFighter, cleanLook, evolutionBuild } from '../../sim/unlocks';
+import { selectedFighter, cleanLook, evolutionBuild, equippedBuilds } from '../../sim/unlocks';
 import type { Look } from '../../sim/unlocks';
 import { World } from '../../sim/world';
 import type { WorldEvents } from '../../sim/world';
@@ -77,7 +77,7 @@ interface Player {
   look: Look;
   /** Only an auth initiated before the first binary intent may equip this run. */
   loadoutOpen:boolean;
-  /** Evolutions the account owns (0 Battlecruiser, 1 Missile Cruiser): offered as level cards once ready. */
+  /** Evolutions owned and equipped (0 Battlecruiser, 1 Missile Cruiser): offered as level cards once ready. */
   evolutions?: number[];
   /** The level card offer last sent to this pilot, so it is resent only when it changes. */
   cardsKey?: string;
@@ -900,7 +900,7 @@ export class Room {
     // only stored here; the bank checks it when crediting an extraction.
     if (typeof data === 'string' && player.secret === null && data.length <= 600) {
       try {
-        const m = JSON.parse(data) as { type?: unknown; secret?: unknown; look?: unknown };
+        const m = JSON.parse(data) as { type?: unknown; secret?: unknown; look?: unknown; disabledEvolutions?: unknown };
         if (m.type === 'auth' && typeof m.secret === 'string' && /^[A-Za-z0-9_-]{40,64}$/.test(m.secret)) {
           const preMission=player.loadoutOpen&&this.tick-player.joinedAt<=3*this.tune.net.tickHz;player.loadoutOpen=false;
           player.secret = m.secret;
@@ -913,9 +913,8 @@ export class Room {
               .then((ids) => {
                 if (this.players.get(player.id)!==player) return;
                 player.look = cleanLook(m.look, ids ?? []);
-                // Run levels (owner, 19 November 2026): every owned evolution is offered as a card.
-                const have = new Set(ids ?? []);
-                player.evolutions = [have.has('evolution.battlecruiser') ? 0 : -1, have.has('evolution.missile-cruiser') ? 1 : -1].filter((b) => b >= 0);
+                // The client can opt out, never grant itself an unlock.
+                player.evolutions ??= equippedBuilds(ids ?? [], m.disabledEvolutions);
                 if(!preMission)delete player.look.evolution;
                 // Ship chosen in the menu (owner design): an owned fighter replaces the starter,
                 // only right after drop-in so nobody swaps ship mid-run.
@@ -1037,7 +1036,7 @@ export class Room {
       // Run levels: BUY carries a level card, and tier must equal the pilot's pick count, so a
       // repeated tap cannot pick twice. The old shop path stays for levelUp 0.
       if(this.tune.shop.levelUp){if(b.tier===p.ship.picks)this.world.pick(b.id,b.item);continue;}
-      if(b.item!==EVOLVE_ITEM||evolutionBuild(p.look)===b.tier)this.world.buy(b.id,b.item,b.tier);}
+      if(b.item!==EVOLVE_ITEM||(p.evolutions?.includes(b.tier) && evolutionBuild(p.look)===b.tier))this.world.buy(b.id,b.item,b.tier);}
     for (const p of this.players.values()) this.world.evolutionsOwned.set(p.id, p.evolutions ?? []);
     // Pilots away longer than the grace period lose their ship.
     // Disconnects (owner, 21 November 2026): a dropped ship is safe at once (it uses the arrival

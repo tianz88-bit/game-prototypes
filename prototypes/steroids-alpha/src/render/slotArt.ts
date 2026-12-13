@@ -1,0 +1,103 @@
+import type Phaser from 'phaser';
+import { SLOTS } from '../../sim/weapons';
+type G = Phaser.GameObjects.Graphics;
+const ink=0x090f1c, white=0xf6fcff, tau=Math.PI*2;
+export type SymbolId='primary'|'spread'|'missile'|'chain'|'drone'|'repair'|'mine'|'well'|'dash'|'boost'|'shield';
+const marks:SymbolId[][]=[['primary','spread'],['missile','chain'],['drone','repair'],['mine','well']];
+export function mark(slot:number,variant:number):SymbolId{return marks[slot]?.[variant]??'shield';}
+
+// One set of silhouettes for both the card being offered and the resulting control.
+export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,ready=true) {
+  const k=r/16, light=ready?white:0xa6b2bc,c=ready?colour:0x64717e;
+  const poly=(t:number,...v:number[])=>{
+    const points=[];
+    for(let i=0;i<v.length;i+=2)points.push({x:x+v[i]*k,y:y+v[i+1]*k});
+    g.fillStyle(t).fillPoints(points,true);
+  };
+  const dot=(t:number,a:number,b:number,d:number)=>g.fillStyle(t).fillCircle(x+a*k,y+b*k,d*k);
+  switch(id){
+    case 'primary':
+      for(const s of [-1,1]){
+        const a=s*6;
+        poly(c,a-4,12,a-4,-7,a,-14,a+4,-7,a+4,9,a,14);
+        poly(light,a-3,5,a-3,-6,a,-12,a+3,-6,a+3,5);
+        poly(ink,a-4,6,a+4,6,a+4,8,a-4,8);
+      }break;
+    case 'spread':
+      for(const s of [-1,1])poly(c,s*6,6,s*6,-4,s*15,-10,s*14,0,s*8,9);
+      poly(light,-4,4,-4,-7,0,-15,4,-7,4,4,0,12);
+      poly(c,-3,9,0,13,3,9,0,16);break;
+    case 'chain':
+      poly(c,1,-15,14,-15,5,-4,12,-4,-7,16,-3,4,-12,4);
+      poly(light,2,-15,11,-15,1,-2,8,-2,-5,12,0,1,-9,1);
+      poly(light,-13,-9,-6,-9,-9,-5);poly(light,8,8,15,6,12,12);break;
+    case 'missile':
+      poly(c,-11,-1,-4,-6,14,-14,10,2,5,6,3,14,-3,8,-10,2,-15,0);
+      poly(light,-9,1,-1,-8,7,-12,13,-13,11,-6,7,1,0,8);
+      dot(ink,5,-5,3);dot(c,5,-5,1.6);poly(c,-10,5,-5,9,-15,15);break;
+    case 'mine':
+      for(let j=0;j<6;j++){const a=j*tau/6;dot(light,Math.sin(a)*12,Math.cos(a)*12,3)}
+      dot(c,0,0,11);dot(light,0,-1,9);dot(ink,0,0,6);dot(c,0,0,3);break;
+    case 'well':
+      for(let j=0;j<3;j++){
+        const pts=[];
+        for(let i=0;i<12;i++){const a=j*tau/3+i*.205,d=(15-i*.92)*k;pts.push({x:x+Math.cos(a)*d,y:y+Math.sin(a)*d})}
+        g.lineStyle(3.6*k,j===1?c:light).strokePoints(pts,false);
+      }dot(c,0,0,2.8);break;
+    case 'repair': case 'drone':
+      for(const s of [-1,1])poly(c,8*s,-5,15*s,-10,15*s,4,10*s,10,8*s,4);
+      if(id==='repair')poly(light,-3,-11,3,-11,3,-4,8,-4,8,2,3,2,3,9,-3,9,-3,2,-8,2,-8,-4,-3,-4);
+      else {poly(light,-7,-6,-3,-10,3,-10,7,-6,7,4,0,11,-7,4);dot(ink,0,-1,4);dot(c,0,-1,2)}break;
+    case 'boost':
+      // White rocket, swept fins and twin-temperature exhaust.
+      poly(c,-5,-3,-11,4,-11,10,-4,6,4,6,11,10,11,4,5,-3);
+      poly(light,0,-16,4,-10,5,-5,4,4,-4,4,-5,-5,-4,-10);
+      g.fillStyle(ink).fillCircle(x,y-5*k,k*2.6);
+      poly(ready?0xff8835:c,-4,6,4,6,0,17);poly(light,-2,6,2,6,0,12);break;
+    case 'dash':
+      poly(light,-3,-12,6,-12,16,0,6,12,-3,12,6,0);
+      poly(c,-14,-10,-7,-10,1,0,-7,10,-14,10,-6,0);break;
+    case 'shield':poly(light,0,-14,12,-9,9,6,0,14,-9,6,-12,-9);poly(c,0,-10,8,-6,6,4,0,9);break;
+  }
+}
+
+export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:boolean,ready:boolean,progress=1,label=false){
+  const colour=ready?c:0x677687, sink=pressed?2:-1;
+  if(pressed)g.fillStyle(c,.22).fillCircle(x,y,r+5);
+  g.fillStyle(ink,.92).fillCircle(x,y+2,r+1);
+  y+=sink;
+  g.fillStyle(0x434a50,.82).fillCircle(x,y,r-1);
+  g.fillStyle(0x14181d,.94).fillCircle(x,y+1,r-3);
+  g.fillStyle(colour,pressed?.52:ready?.19:.08).fillCircle(x,y,r-5);
+  // Cut facets catch the upper light, with a dark lower lip that disappears on press.
+  const d=r-6;
+  g.fillStyle(white,pressed?.18:.09).fillPoints([
+    {x:x-d*.95,y:y-d*.22},{x:x-d*.58,y:y-d*.8},{x:x+d*.12,y:y-d*.98},
+    {x:x+d*.64,y:y-d*.71},{x:x-d*.76,y:y+d*.42}
+  ],true);
+  if(!pressed)g.lineStyle(3.5,ink,.43).beginPath().arc(x,y,d-1,.32,2.82).strokePath();
+  g.lineStyle(pressed?3:1.5,pressed?colour:0xabb4be,ready?.78:.42).strokeCircle(x,y,r-4);
+  g.lineStyle(1.3,white,.56).beginPath().arc(x,y,r-2.5,3.58,5.18).strokePath();
+  if(progress<1){
+    g.lineStyle(4,ink,.84).beginPath().arc(x,y,r-4,-Math.PI/2+tau*Math.max(.001,progress),Math.PI*1.5).strokePath();
+    g.lineStyle(2.6,c,1).beginPath().arc(x,y,r-4,-Math.PI/2,-Math.PI/2+tau*Math.max(.001,progress)).strokePath();
+  }
+  if (ready && progress>=1) {
+    // Twin enamel grips. Only the cooldown gets a full sweep.
+    for(const a of [-.58,Math.PI-.58]){
+      g.lineStyle(3.6,colour).beginPath().arc(x,y,r-4,a,a+1.16).strokePath();
+    }
+    for(const a of [2.68,5.82]) {
+      g.lineStyle(2,ink,.88).lineBetween(x+Math.cos(a)*(r-6),y+Math.sin(a)*(r-6),x+Math.cos(a)*r,y+Math.sin(a)*r);
+    }
+  }
+  emblem(g,id,x,y-(label?6:0),r*(label?.46:.60)*(pressed?.91:1),c,ready);
+}
+
+export function chargePlate(g:G,x:number,y:number,r:number,c:number,touch:boolean){
+  const w=touch?22:58, h=touch?20:28, cx=x+(touch?r*.69:r+27), cy=y+(touch?r*.66:0);
+  g.fillStyle(ink).fillRoundedRect(cx-w/2,cy-h/2,w,h,5);
+  g.lineStyle(1,c,.8).strokeRoundedRect(cx-w/2,cy-h/2,w,h,5);
+  return {x:cx,y:cy};
+}
+export const slotColour=(index:number)=>SLOTS[index].colour;

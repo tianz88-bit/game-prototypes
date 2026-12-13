@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { BaseLayout } from '../../sim/clanBase';
+import { drawSalvageZoneRing } from './flightIndicators';
 import { padUnder } from '../../sim/clanBase';
 import type { ShipState } from '../../sim/ship';
 import type { Tune } from '../../sim/tune';
@@ -97,6 +98,7 @@ export function drawClanBase(g:Phaser.GameObjects.Graphics,o:ClanBaseArtOptions)
     poly(g,hex(at.x,at.y-3*k,(r-5)*k),c.dark,0x9b9697,Math.max(.8,1.6*k));
     g.lineStyle(Math.max(1,3*k),lit?(docked?0xd5ffc4:0x8de5cc):c.mid,lit?.95:.65);
     g.strokePoints(hex(at.x,at.y-3*k,(r-11)*k),true);
+    if(o.member)drawSalvageZoneRing(g,{...pad,r},project,lit,now,lit?0x61ffbf:c.glow,true);
     // Painted landing chevrons leave the centre open for the ship.
     g.lineStyle(Math.max(1,3*k),0xf2dfbd,.9);
     for(const side of [-1,1]){

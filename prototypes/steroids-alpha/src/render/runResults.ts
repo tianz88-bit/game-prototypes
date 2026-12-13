@@ -2,6 +2,7 @@
 // Battlefield and Overwatch. A banner (EXTRACTED or DESTROYED), five stat cards that count up one after
 // another with BEST badges for records, the banked credits rolling up, a bar toward the next unlock,
 // then PLAY AGAIN / DROP IN AGAIN and HANGAR. Display only: Flight owns the choice and the scene change.
+import { metalPanel } from './ui';
 import type Phaser from 'phaser';
 import { text } from '../scenes/common';
 import { clientTune } from '../clientTune';
@@ -54,7 +55,7 @@ export function runResultsLayout(w: number, h: number, touch: boolean) {
   };
 }
 
-const GOLD = 0xf2c46b, GOLD_LIGHT = '#ffe3a0', RED = 0xff6a55, EDGE = 0x2b3a49, MUTED = '#8fa2b8';
+const CYAN = 0x71dcfc, ICE = '#c5f6ff', RED = 0xff6a55, EDGE = 0x2b3a49, MUTED = '#8fa2b8';
 
 export class RunResults {
   private texts: Phaser.GameObjects.Text[] = [];
@@ -64,7 +65,7 @@ export class RunResults {
 
   private t(i: number, size: number, colour = '#e8f0ff'): Phaser.GameObjects.Text {
     while (this.texts.length <= i) this.texts.push(text(this.scene, 0, 0, '', 12).setDepth(962).setVisible(false));
-    return this.texts[i].setVisible(true).setFontSize(size).setColor(colour).setOrigin(0, 0).setAlpha(1).setLetterSpacing(0).setStroke('#000000', 0).setWordWrapWidth(0);
+    return this.texts[i].setVisible(true).setFontStyle(size>=13?'bold':'normal').setFontSize(size).setColor(colour).setOrigin(0, 0).setAlpha(1).setLetterSpacing(0).setStroke('#000000', 0).setWordWrapWidth(0);
   }
 
   /** Draws the screen; returns the buttons once they can be pressed. */
@@ -72,15 +73,15 @@ export class RunResults {
     if (!this.shownAt) this.shownAt = now;
     this.texts.forEach((t) => t.setVisible(false));
     const L = runResultsLayout(w, h, touch), age = now - this.shownAt, r = clientTune.render;
-    const accent = s.extracted ? GOLD : RED;
+    const accent = s.extracted ? CYAN : RED;
     // Dim the world behind, strongest under the column.
     g.fillStyle(0x050b15, .55).fillRect(0, 0, w, h);
     if (!L.compact) g.fillStyle(0x050b15, .35).fillRect(L.x - 40, 0, w - L.x + 40, h);
     const intro = Math.min(1, age / 260), slide = (1 - intro) * 24;
     let i = 0;
     this.t(i++, L.compact ? 9 : 12, MUTED).setText(s.kicker.toUpperCase().split('').join(' ')).setPosition(L.x + slide, L.top).setAlpha(intro);
-    const title = this.t(i++, L.banner, s.extracted ? GOLD_LIGHT : '#ff6a55').setText(s.extracted ? 'EXTRACTED' : 'DESTROYED').setPosition(L.x + slide, L.top + 12).setAlpha(intro);
-    title.setStroke(s.extracted ? '#5a4210' : '#4a1510', 2);
+    const title = this.t(i++, L.banner, s.extracted ? ICE : '#ff6a55').setText(s.extracted ? 'EXTRACTED' : 'DESTROYED').setPosition(L.x + slide, L.top + 12).setAlpha(intro);
+    title.setStroke(s.extracted ? '#093556' : '#4a1510', 2);
     this.t(i++, L.compact ? 10 : 14, MUTED).setText(s.place).setPosition(L.x + title.width + 14 + slide, L.top + 12 + L.banner * .55).setAlpha(intro);
     g.fillStyle(accent, .9 * intro).fillRect(L.x, L.top + 14 + L.banner + 4, L.width * intro, 2);
     // Stat cards: each counts up in turn.
@@ -89,16 +90,16 @@ export class RunResults {
       const cx = L.x + k * (L.cardW + L.cardGap), cy = L.cardsY, start = 300 + k * per, p = Math.max(0, Math.min(1, (age - start) / (per * 1.4)));
       const on = age >= start, done = p >= 1, hot = !!st.best && done;
       g.fillStyle(0x111b27, on ? .95 : .4).fillRoundedRect(cx, cy, L.cardW, L.cardH, 5);
-      g.lineStyle(hot ? 2 : 1, hot ? GOLD : EDGE, on ? 1 : .4).strokeRoundedRect(cx, cy, L.cardW, L.cardH, 5);
+      g.lineStyle(hot ? 2 : 1, hot ? CYAN : EDGE, on ? 1 : .4).strokeRoundedRect(cx, cy, L.cardW, L.cardH, 5);
       if (!on) return;
       this.t(i++, L.compact ? 8 : 10, MUTED).setText(st.label.toUpperCase()).setPosition(cx + 8, cy + 8).setWordWrapWidth(L.cardW - 14, true);
       const ease = 1 - Math.pow(1 - p, 3);
-      this.t(i++, L.compact ? 18 : 30, st.lost ? '#ff6a55' : hot ? GOLD_LIGHT : '#e8f0ff').setText(st.format(st.value * ease)).setPosition(cx + 8, cy + (L.compact ? 26 : 44));
+      this.t(i++, L.compact ? 18 : 30, st.lost ? '#ff6a55' : hot ? ICE : '#e8f0ff').setText(st.format(st.value * ease)).setPosition(cx + 8, cy + (L.compact ? 26 : 44));
       if (!L.compact) this.t(i++, 11, MUTED).setText(st.sub).setPosition(cx + 8, cy + 78).setWordWrapWidth(L.cardW - 14, true);
       if (hot) {
         const bw = L.compact ? 34 : 44, bh = L.compact ? 12 : 16, bx = cx + L.cardW - bw - 6, by = cy - bh / 2;
-        g.fillStyle(GOLD, 1).fillRoundedRect(bx, by, bw, bh, bh / 2);
-        this.t(i++, L.compact ? 7 : 9, '#2b1e08').setText('BEST').setOrigin(.5, .5).setPosition(bx + bw / 2, by + bh / 2);
+        g.fillStyle(CYAN, 1).fillRoundedRect(bx, by, bw, bh, bh / 2);
+        this.t(i++, L.compact ? 7 : 9, '#0c1c29').setText('BEST').setOrigin(.5, .5).setPosition(bx + bw / 2, by + bh / 2);
       }
     });
     // Credits roll, then the bar toward the next unlock fills.
@@ -113,7 +114,7 @@ export class RunResults {
     const gained = s.credits ? s.credits.to - s.credits.from : 0;
     if (shown === null) this.t(i++, L.compact ? 11 : 14, MUTED).setText(s.creditsNote).setOrigin(1, 0).setPosition(L.x + rowW - 12, ry + (L.compact ? 6 : 12));
     else {
-      const num = this.t(i++, L.compact ? 18 : 28, GOLD_LIGHT).setText(shown.toLocaleString('en-US')).setOrigin(1, 0);
+      const num = this.t(i++, L.compact ? 18 : 28, ICE).setText(shown.toLocaleString('en-US')).setOrigin(1, 0);
       const delta = gained > 0 && roll > 0 ? this.t(i++, L.compact ? 11 : 15, '#7dff9a').setText(`+${gained}`).setOrigin(1, 0) : null;
       const right = L.x + rowW - 12;
       delta?.setPosition(right, ry + (L.compact ? 10 : 18));
@@ -126,29 +127,28 @@ export class RunResults {
       this.t(i++, L.compact ? 9 : 12, MUTED).setText(`${Math.min(have, s.next.price).toLocaleString('en-US')} / ${s.next.price.toLocaleString('en-US')}`).setOrigin(1, 0).setPosition(L.x + 12 + barW, barY - (L.compact ? 16 : 22));
       g.fillStyle(0x0a1018, 1).fillRoundedRect(L.x + 12, barY, barW, L.compact ? 6 : 9, 4);
       const f0 = Math.min(1, from / s.next.price), f1 = Math.min(1, have / s.next.price);
-      g.fillStyle(0x8a6a2f, 1).fillRect(L.x + 12, barY, barW * f0, L.compact ? 6 : 9);
-      if (f1 > f0) g.fillStyle(0xffe3a0, 1).fillRect(L.x + 12 + barW * f0, barY, barW * (f1 - f0), L.compact ? 6 : 9);
+      g.fillStyle(0x276187, 1).fillRect(L.x + 12, barY, barW * f0, L.compact ? 6 : 9);
+      if (f1 > f0) g.fillStyle(0x99f2ff, 1).fillRect(L.x + 12 + barW * f0, barY, barW * (f1 - f0), L.compact ? 6 : 9);
     }
-    // Next unlock card: flips gold once the credits reach it.
+    // Next unlock card: lights up once the credits reach it.
     const ux = L.x + rowW + 10, ready = !!s.next && (shown ?? 0) >= s.next.price;
-    g.fillStyle(ready ? 0x2e2313 : 0x101823, .95).fillRoundedRect(ux, ry, L.unlockW, L.rowH, 5);
-    g.lineStyle(1, ready ? GOLD : EDGE, 1).strokeRoundedRect(ux, ry, L.unlockW, L.rowH, 5);
-    this.t(i++, L.compact ? 8 : 10, ready ? '#f2c46b' : MUTED).setText(ready ? 'UNLOCK AVAILABLE' : 'NEXT UNLOCK').setPosition(ux + 10, ry + (L.compact ? 8 : 14));
+    g.fillStyle(ready ? 0x16384a : 0x101823, .95).fillRoundedRect(ux, ry, L.unlockW, L.rowH, 5);
+    g.lineStyle(1, ready ? CYAN : EDGE, 1).strokeRoundedRect(ux, ry, L.unlockW, L.rowH, 5);
+    this.t(i++, L.compact ? 8 : 10, ready ? '#8fedff' : MUTED).setText(ready ? 'UNLOCK AVAILABLE' : 'NEXT UNLOCK').setPosition(ux + 10, ry + (L.compact ? 8 : 14));
     if (s.next) {
       this.t(i++, L.compact ? 13 : 18, '#e8f0ff').setText(s.next.name).setPosition(ux + 10, ry + (L.compact ? 22 : 34));
       const left = Math.max(0, s.next.price - (shown ?? s.credits?.from ?? 0));
-      this.t(i++, L.compact ? 9 : 11, '#d8c49b').setText(ready ? 'Buy it in the Hangar' : `${left.toLocaleString('en-US')} credits to go`).setPosition(ux + 10, ry + (L.compact ? 40 : 60));
+      this.t(i++, L.compact ? 9 : 11, '#a8d4e5').setText(ready ? 'Buy it in the Hangar' : `${left.toLocaleString('en-US')} credits to go`).setPosition(ux + 10, ry + (L.compact ? 40 : 60));
     } else this.t(i++, L.compact ? 11 : 14, s.next === null ? '#e8f0ff' : MUTED).setText(s.next === null ? 'Everything owned' : '—').setPosition(ux + 10, ry + (L.compact ? 24 : 38));
     // Buttons once the cards have played (presses before that are ignored by Flight).
     const btnReady = age >= Math.min(cardsDone, 1400);
     if (!btnReady) return [];
     for (const b of L.buttons) {
       const primary = b.id === 'respawn', bx = b.x - b.w / 2, by = b.y - b.h / 2;
-      if (primary) { g.fillStyle(0xe4b55a, 1).fillRoundedRect(bx, by, b.w, b.h, 6); g.fillStyle(0xf6d27d, 1).fillRoundedRect(bx, by, b.w, b.h * .5, { tl: 6, tr: 6, bl: 0, br: 0 }); }
-      else { g.fillStyle(0x0f1722, 1).fillRoundedRect(bx, by, b.w, b.h, 6); g.lineStyle(1, EDGE, 1).strokeRoundedRect(bx, by, b.w, b.h, 6); }
-      const label = this.t(i++, L.compact ? 13 : 16, primary ? '#2b1e08' : '#e8f0ff').setText(primary ? s.primary : 'HANGAR').setOrigin(.5, .5).setPosition(b.x, b.y - (touch ? 0 : L.compact ? 5 : 8));
-      label.setLetterSpacing(2);
-      if (!touch) this.t(i++, L.compact ? 8 : 10, primary ? '#5a4210' : MUTED).setText(primary ? s.primaryKey : 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));
+      metalPanel(g,bx,by,b.w,b.h,primary?'primary':'standard');
+      const label = this.t(i++, L.compact ? 13 : 16, primary ? '#e7fdff' : '#d5e4f1').setText(primary ? s.primary : 'HANGAR').setOrigin(.5, .5).setPosition(b.x, b.y - (touch ? 0 : L.compact ? 5 : 8));
+      label.setLetterSpacing(1);
+      if (!touch) this.t(i++, L.compact ? 8 : 10, primary ? '#a2eaf9' : MUTED).setText(primary ? s.primaryKey : 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));
     }
     return L.buttons;
   }

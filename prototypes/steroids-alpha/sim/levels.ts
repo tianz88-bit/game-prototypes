@@ -105,8 +105,9 @@ export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
   if (isEvolveCard(card)) {
     const build = card - EVOLVE_CARD;
     if (!evolutionReady(s, build, tune)) return false;
-    // Capitals keep their deck guns: repair drones go back to gun drones.
-    if (weaponIn(s, 2)) swapWeapon(s, 2);
+    // Preserve earned slot levels, replace all four fighter variants.
+    s.loadout = 0;
+    s.missileFireCd = 0;
     const shieldShare = s.shield / Math.max(1, maxShield(s, tune));
     s.chassis = build === 1 ? MISSILE_CRUISER : BATTLECRUISER;
     if (build === 1) s.missileCharges = tune.missileCruiser.capacity;
