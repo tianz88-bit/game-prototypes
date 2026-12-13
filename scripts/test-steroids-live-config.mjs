@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {createHash,webcrypto} from 'node:crypto';
 import {createPublisher,WORKFLOW} from './steroids-lab-server.mjs';
-const result=await build({stdin:{contents:`export * from './prototypes/steroids-alpha/sim/liveConfig.ts';export * from './prototypes/steroids-alpha/server/src/configStore.ts';export * from './prototypes/steroids-alpha/server/src/configAuth.ts';export * from './prototypes/steroids-alpha/server/src/room.ts';export * from './prototypes/steroids-alpha/sim/protocol.ts';export * from './prototypes/steroids-alpha-lab/preview.ts';export * from './prototypes/steroids-alpha/server/src/adminAuth.ts';export * from './prototypes/steroids-alpha/server/src/admin.ts';export {default as worker} from './prototypes/steroids-alpha/server/src/index.ts';export {currentData,importSettings,baseVersion} from './prototypes/steroids-alpha-lab/draft.ts';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',write:false});
+const result=await build({stdin:{contents:`export {xpForLevel} from './prototypes/steroids-alpha/sim/levels.ts';export * from './prototypes/steroids-alpha/sim/liveConfig.ts';export * from './prototypes/steroids-alpha/server/src/configStore.ts';export * from './prototypes/steroids-alpha/server/src/configAuth.ts';export * from './prototypes/steroids-alpha/server/src/room.ts';export * from './prototypes/steroids-alpha/sim/protocol.ts';export * from './prototypes/steroids-alpha-lab/preview.ts';export * from './prototypes/steroids-alpha/server/src/adminAuth.ts';export * from './prototypes/steroids-alpha/server/src/admin.ts';export {default as worker} from './prototypes/steroids-alpha/server/src/index.ts';export {currentData,importSettings,baseVersion} from './prototypes/steroids-alpha-lab/draft.ts';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',write:false});
 const S=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 const base=S.defaultConfig();assert.deepEqual(S.validateConfig(base),base);
 {const old=S.defaultConfig();old.tune.net.snapshotHz=15;old.clientTune.net.interpDelayMs=100;delete old.clientTune.net.extrapolateMs;const r=S.parseRecord({version:'a'.repeat(64),publishedAt:'x',actor:'owner',data:old});assert.deepEqual(r.data.tune.net,base.tune.net,'stored records take the deployed net settings');assert.deepEqual(r.data.clientTune.net,base.clientTune.net);assert.throws(()=>S.validateConfig(old),'publishing a net edit is still refused');}
@@ -68,8 +68,11 @@ class Socket extends EventTarget {sent=[];closed=null;send(v){this.sent.push(v);
  assert.equal(roster.find(r=>r.id===human.id).level,0,'fresh ship has zero upgrades');
  Object.assign(human.ship,{turrets:1,shieldTier:2,damageTier:3,missileTier:4,mineTier:2});
  for(let i=0;i<31;i++)room.step();
- const updated=ws.sent.filter(v=>typeof v==='string').map(v=>JSON.parse(v)).filter(v=>v.type==='roster').at(-1).players;
- assert.equal(updated.find(r=>r.id===human.id).level,12,'upgrade-only change refreshes the authoritative roster across all categories');
+ const level=()=>ws.sent.filter(v=>typeof v==='string').map(v=>JSON.parse(v)).filter(v=>v.type==='roster').at(-1).players.find(r=>r.id===human.id).level;
+ assert.equal(level(),0,'Equipment alone does not award run levels');
+ human.ship.xp=S.xpForLevel(12,base.tune);
+ for(let i=0;i<31;i++)room.step();
+ assert.equal(level(),12,'XP alone refreshes the authoritative roster level');
  ws.close(1000);room.stop();}
 const room=new S.Room(100000),socket=new Socket();room.join(socket);room.stop();const player=[...room.players.values()][0];player.started=true;player.ship.arrival=0;player.ship.heading=0;player.ship.travelHeading=0;player.ship.speed=260;player.ship.x=2000;player.ship.y=2000;
 for(let i=1;i<=70;i++)room.onMessage(player,S.encodeInput({seq:i,turn:0,aim:NaN,thrust:0,dash:false,fire:false}));await player.reading;assert.ok(player.queue.length<=base.tune.net.maxQueuedInputs);const x=player.ship.x;room.stepPlayer(player);assert.ok(Math.abs(player.ship.x-x-260/base.tune.net.tickHz)<1e-6,'Flooded input queue never buys a second movement step');
