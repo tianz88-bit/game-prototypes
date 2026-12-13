@@ -344,6 +344,14 @@ export class ShipView {
     this.ring.setPosition(x, groundY).setScale(scale).setAlpha(groundAlpha);
   }
 
+  /** Fit the live rig after its first pose, leaving room aft for the exhaust. */
+  fitHangar(layer: Phaser.GameObjects.Layer, x:number, y:number, size:number) {
+    layer.add([this.shadow,this.ring,this.hoverLight,this.exhaustGfx,this.container,this.shieldGfx]);
+    const bounds=this.container.getBounds();
+    const scale=size/Math.max(1,bounds.width,bounds.height);
+    return {x:x-bounds.centerX*scale,y:y-bounds.centerY*scale,scale};
+  }
+
   /** Parts a crash may blow off (wings, engines, cowlings, guns, live turret heads; never the hull core), at their rig-local spot. */
   crashCandidates(): { id: string; x: number; y: number }[] {
     const core = new Set(['chassis', 'armour', 'cockpit', 'canopy']);

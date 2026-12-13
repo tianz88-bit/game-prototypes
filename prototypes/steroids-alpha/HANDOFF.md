@@ -5,7 +5,7 @@ DID: Credit chip and balance in main menu and hangar, matching prices and result
 FILES: src/render/{credits,shopArt,evolutionCard,runResults}.ts, src/scenes/{menu,hangar}.ts, src/net/account.ts, server/src/{bank,index}.ts, scripts/test-steroids-alpha-bank.mjs.
 SEAM: New clients send optional expectedPrice on /account/buy. Worker rejects stale prices before debit, retaining its own catalogue. Deploy Worker before itch. No schema or realtime protocol change.
 CROSS: Typecheck, build, layout, rig, bank including stale quote. Isolated Brave desktop and two phone widths with simulated account, cancellation, confirmation, debit, rejected and insufficient purchases. No live credits used.
-FOR claude: This follows the local graphics pass. Both pending owner release. Cosmetic previews are illustrative and use selected ship and pilot name. Run history preview uses example data.
+FOR claude: This follows the local graphics pass. Both pending owner release. Flames now use the actual ShipView, ThrusterVFX, CelFx and EnergyFx at top speed on the selected fighter, including the confirmation dialog. Other cosmetic previews remain illustrative. Run history preview uses example data.
 
 ## 2026-12-13 codex/steroids-spatial-render (local review)
 DID: Left crane, static prop and rich rock batching, Settings renderer reason and retry, Canvas terrain, projected stone and building tilt. Wrapped cell broad phase for asteroid rendering, bullet visuals and crowded snapshot fan-out. Empty ordnance lists only on initial sync and transitions.

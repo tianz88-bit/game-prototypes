@@ -1,13 +1,76 @@
 import type Phaser from 'phaser';
 import type { Unlock } from '../../sim/unlocks';
-import { BATTLECRUISER, MISSILE_CRUISER } from '../../sim/chassis';
+import { BATTLECRUISER, MISSILE_CRUISER, shipMotion } from '../../sim/chassis';
 import { text } from '../scenes/common';
 import { drawUnlockEmblem } from './flightIndicators';
 import { shipPreview } from './shipPreview';
 import { css, turntable } from './ui';
+import { CelFx } from './celFx';
+import { EnergyFx } from './energyFx';
+import { ShipView } from './shipView';
+import { TUNE } from '../../sim/tune';
+
+/** Use Flight's ShipView, nozzles, particle simulation, cel atlas and energy pass.
+ * All preview ships hold top speed to show the purchased throttle palette. */
+export class HangarFlames {
+  private cel?:CelFx;
+  private energy?:EnergyFx;
+  private layer?:Phaser.GameObjects.Layer;
+  private clip?:Phaser.GameObjects.Graphics;
+  private draws:((time:number)=>void)[]=[];
+  private elapsed=0;
+  private readonly reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  constructor(private scene:Phaser.Scene){}
+
+  clear(){
+    this.draws.length=0;
+    this.elapsed=0;
+    this.layer?.clearMask(true);
+    this.cel?.begin();
+    this.energy?.begin();
+    this.clip?.destroy();
+    this.clip=undefined;
+    this.layer=undefined;
+  }
+
+  add(x:number,y:number,w:number,h:number,chassis:number,palette:number,colours:number[]){
+    if(!this.layer){
+      this.cel??=new CelFx(this.scene);
+      this.energy??=new EnergyFx(this.scene);
+      this.clip=this.scene.make.graphics({x:0,y:0},false);
+      this.layer=this.scene.add.layer().setDepth(5).setMask(this.clip.createGeometryMask());
+    }
+    this.clip!.fillStyle(0xffffff).fillRect(x-w/2,y-h/2,w,h);
+    const ship=new ShipView(this.scene,false,chassis,palette);
+    const top=shipMotion(chassis,TUNE).maxSpeed;
+    ship.setLook(null,colours,null);
+    const at={x:0,y:0,scale:1,visible:true,brightness:1,shadowAlpha:0,shadowX:0,shadowY:0,orbitalGroundAlpha:0};
+    const draw=(ms:number)=>ship.update(at,-Math.PI/2,ms,top,false,undefined,top);
+    this.cel!.begin(this.layer);
+    this.energy!.begin(this.layer);
+    draw(0);
+    const size=Math.min(w*.78,h*.52,95);
+    Object.assign(at,ship.fitHangar(this.layer,x,y-h*.19,size));
+    this.draws.push(draw);
+  }
+
+  update(delta:number){
+    if(!this.layer || (this.reduced&&this.elapsed>0))return;
+    // Warm up to a settled stream when switching cards, including reduced motion.
+    const frames=this.elapsed===0?7:1;
+    for(let i=0;i<frames;i++){
+      this.elapsed+=frames>1?40:Math.min(50,delta);
+      this.cel!.begin(this.layer);
+      this.energy!.begin(this.layer);
+      for(const draw of this.draws)draw(this.elapsed);
+      this.cel!.end();
+      this.energy!.end();
+    }
+  }
+}
 
 /** Show the cosmetic on a fighter or a sample pilot plate, at shop-card scale. */
-export function shopArt(scene:Phaser.Scene,u:Unlock,x:number,y:number,w:number,h:number,chassis:number,palette:number,name:string){
+export function shopArt(scene:Phaser.Scene,u:Unlock,x:number,y:number,w:number,h:number,chassis:number,palette:number,name:string,flames:HangarFlames){
   const g=scene.add.graphics(), d=Math.min(w,h,176);
   turntable(g,x-w/2,y-h/2,w,h);
   const colour=u.colour??u.palette?.[2]??0x90e6ff;
@@ -20,22 +83,8 @@ export function shopArt(scene:Phaser.Scene,u:Unlock,x:number,y:number,w:number,h
     fx.once('destroy',()=>scene.events.off('update',tick));
   };
   if(u.slot==='flame'){
-    const p=u.palette!,k=d/100;
-    animate(t=>{
-      for(const side of [-1,1]){
-        const px=x+side*d*.15,py=y+d*.07;
-        const length=d*(.32+.032*Math.sin(t*22+side));
-        for(let i=0;i<3;i++){
-          const a=(10-i*3)*k;
-          fx.fillStyle(p[i+1],i===0?.84:1).fillTriangle(px-a,py,px+a,py,px,py+length*(1-i*.21));
-        }
-        for(let j=0;j<7;j++){
-          const q=(t*1.8+j*.37)%1;
-          fx.fillStyle(p[j%4],1-q).fillRect(px+Math.sin(j*12+side)*10*k,py+q*d*.38,2*k,5*k);
-        }
-      }
-    });
-    shipPreview(scene,chassis,palette,x,y-d*.11,d*.63,d*.57);
+    // The Hangar owns a single frame pass for every visible flame card.
+    flames.add(x,y,w,h,chassis,palette,u.palette!);
   }else if(u.slot==='shield'){
     shipPreview(scene,chassis,palette,x,y,d*.55,d*.54);
     animate(t=>{

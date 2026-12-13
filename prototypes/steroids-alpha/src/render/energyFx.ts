@@ -111,7 +111,15 @@ export class EnergyFx {
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => activeLayers.delete(scene));
   }
 
-  begin(): void { this.used = 0; }
+  private target?: Phaser.GameObjects.Layer;
+  begin(target?: Phaser.GameObjects.Layer): void {
+    // Hangar rebuilds destroy the previous layer and its pooled sprites.
+    if (target !== this.target) {
+      this.quads.length = 0;
+      this.target = target;
+    }
+    this.used = 0;
+  }
   end(): void { for (let i = this.used; i < this.quads.length; i++) this.quads[i].setVisible(false); }
 
   private draw(shape: number, x: number, y: number, w: number, h: number, angle: number, colour: number, alpha: number): void {
@@ -120,6 +128,7 @@ export class EnergyFx {
     if (!quad) {
       quad = this.scene.add.image(x, y, ATLAS, String(shape)).setDepth(19.4).setBlendMode(Phaser.BlendModes.ADD);
       if (this.mode === 'shader') quad.setPipeline(PIPELINE);
+      this.target?.add(quad);
       this.quads.push(quad);
     }
     this.used++;

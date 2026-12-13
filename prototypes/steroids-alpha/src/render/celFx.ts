@@ -124,13 +124,22 @@ export class CelFx {
     scene.events.once('shutdown', () => scenes.delete(scene));
   }
 
-  begin(): void { this.used = 0; }
+  private target?: Phaser.GameObjects.Layer;
+  begin(target?: Phaser.GameObjects.Layer): void {
+    // Hangar rebuilds destroy the previous layer and its pooled sprites.
+    if (target !== this.target) {
+      this.sprites.length = 0;
+      this.target = target;
+    }
+    this.used = 0;
+  }
   end(): void { for (let i = this.used; i < this.sprites.length; i++) this.sprites[i].setVisible(false); }
 
   draw(effect: Effect, x: number, y: number, w: number, h: number, rotation: number, progress: number, alpha = 1): void {
     if (!this.enabled || this.used >= 96 || progress < 0 || progress >= 1 || alpha <= 0) return;
     const frame = effect + Math.floor(progress * FRAMES[effect]);
     const image = this.sprites[this.used] ?? this.scene.add.image(0, 0, KEY, frame);
+    if (!this.sprites[this.used]) this.target?.add(image);
     this.sprites[this.used++] = image;
     const exhaust = effect === 'slow' || effect === 'cruise' || effect === 'thrust' || effect === 'ignition';
     image.setFrame(frame).setPosition(x, y).setDisplaySize(w, h).setRotation(rotation)
