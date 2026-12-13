@@ -1,16 +1,19 @@
-// Placeholder sound effects (owner, 4 December 2026): every sound is synthesized with the Web Audio
-// API (oscillators and filtered noise), the audio equivalent of the placeholder rectangles. Real
-// sounds can replace a recipe later without touching the callers: they only ask for a sound by name.
+// Sampled Web Audio with the lightweight synth retained for slow or failed downloads.
+import { drive, prepare, sample, selectMusic, stopEngine } from './score';
 // Phones only allow audio after a tap, so the context starts (or resumes) on the first gesture.
 // Volumes live in client.tune.json audio.*; the player's mute choice is saved (Settings, or M).
 import { clientTune } from '../clientTune';
 import { loadSave, writeSave } from '../save';
 
-export type SoundName =
+type Recipe =
   | 'shot' | 'hitShield' | 'hitHull' | 'kill' | 'hurt' | 'shieldBreak' | 'explosion' | 'rock' | 'blast' | 'ram'
   | 'pickup' | 'levelUp' | 'dash' | 'missile' | 'mine'
   | 'beep' | 'beepHigh' | 'fight' | 'victory' | 'defeat' | 'draw' | 'tap';
 
+const fallback = {
+  shieldDamage: 'hurt', fuel: 'pickup', salvage: 'pickup', turn: 'dash', boost: 'dash', warp: 'dash', evolve: 'levelUp',
+} as const;
+export type SoundName = Recipe | keyof typeof fallback;
 interface PlayOptions {
   /** -1 (left) to 1 (right). */
   pan?: number;
@@ -33,7 +36,13 @@ function context(): AudioContext | null {
     ctx = new Ctor();
     master = ctx.createGain();
     master.gain.value = muted ? 0 : clientTune.audio.master;
-    master.connect(ctx.destination);
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -7;
+    limiter.knee.value = 5;
+    limiter.ratio.value = 10;
+    limiter.attack.value = .003;
+    limiter.release.value = .16;
+    master.connect(limiter).connect(ctx.destination);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -47,8 +56,14 @@ function context(): AudioContext | null {
 export function installAudioUnlock(): void {
   const unlock = () => {
     const c = context();
-    if (c && c.state !== 'running') void c.resume().catch(() => {});
+    if (c && master && !muted) prepare(c, master);
+    if (c && !document.hidden && c.state !== 'running') void c.resume().catch(() => {});
   };
+  document.addEventListener('visibilitychange', () => {
+    if (!ctx) return;
+    if (document.hidden) void ctx.suspend().catch(() => {});
+    else unlock();
+  });
   for (const type of ['pointerdown', 'touchend', 'keydown'] as const) addEventListener(type, unlock, { capture: true, passive: true });
 }
 
@@ -59,7 +74,35 @@ export function isMuted(): boolean {
 export function setMuted(on: boolean): void {
   muted = on;
   writeSave({ muted: on });
+  if (!on && ctx && master) prepare(ctx, master);
   if (master && ctx) master.gain.setTargetAtTime(on ? 0 : clientTune.audio.master, ctx.currentTime, 0.02);
+}
+
+export function flightMusic(flying: boolean) {
+  stopEngine();
+  selectMusic(flying ? 'combat' : 'hangar');
+  if (!muted && ctx && master) prepare(ctx, master);
+  previousBoost = false;
+  previousTurn = 0;
+}
+
+let previousBoost = false, previousTurn = 0, lastJet = -1;
+export function engineSound(thrust: number | null, turn: number) {
+  if (thrust === null || muted || !ctx || !master || ctx.state !== 'running') {
+    stopEngine();
+    previousBoost = false;
+    previousTurn = 0;
+    return;
+  }
+  drive(ctx, master, Math.max(-1, Math.min(1, thrust)));
+  const boost = thrust > .35, side = Math.abs(turn) > .35 ? Math.sign(turn) : 0;
+  if (boost && !previousBoost) play('boost');
+  else if (side && side !== previousTurn && ctx.currentTime - lastJet > .28) {
+    play('turn', { pan: -side * .62, volume: .52 });
+    lastJet = ctx.currentTime;
+  }
+  previousTurn = side;
+  previousBoost = boost;
 }
 
 /** Envelope helper: a gain node that rises in `attack` s, then decays to silence by `length` s. */
@@ -100,7 +143,7 @@ function hiss(c: AudioContext, out: AudioNode, at: number, filter: BiquadFilterT
 }
 
 /** Each recipe schedules its sound from `at` and returns how long it lasts (s). r: pitch jitter. */
-const RECIPES: Record<SoundName, (c: AudioContext, out: AudioNode, at: number, r: number) => number> = {
+const RECIPES: Record<Recipe, (c: AudioContext, out: AudioNode, at: number, r: number) => number> = {
   // Gunshot: a bright snap, a short crack of noise and a low thump underneath, so it has weight.
   shot: (c, o, t, r) => Math.max(tone(c, o, t, 'square', 1150 * r, 320 * r, 0.15, 0.08), hiss(c, o, t, 'bandpass', 4200 * r, 1400, 0.16, 0.045, 0.002, 1.2), tone(c, o, t, 'sine', 190 * r, 70, 0.3, 0.07, 0.002)),
   // Our shot hit a shield: a clear metallic ting that rings briefly.
@@ -137,7 +180,8 @@ const RECIPES: Record<SoundName, (c: AudioContext, out: AudioNode, at: number, r
 export function play(name: SoundName, opts: PlayOptions = {}): void {
   const a = clientTune.audio;
   if (muted || !ctx || ctx.state !== 'running' || !master || !noise) return;
-  const volume = (opts.volume ?? 1) * ((a.sounds as Record<string, number>)[name] ?? 1);
+  const recipe = name in fallback ? fallback[name as keyof typeof fallback] : name as Recipe;
+  const volume = (opts.volume ?? 1) * ((a.sounds as Record<string, number>)[recipe] ?? 1);
   if (volume < 0.03) return;
   const now = ctx.currentTime;
   if ((voices.get(name) ?? 0) >= a.maxVoices || now - (lastAt.get(name) ?? -1) < a.minGapSeconds) return;
@@ -151,7 +195,7 @@ export function play(name: SoundName, opts: PlayOptions = {}): void {
     p.connect(master);
   } else gain.connect(master);
   const jitter = 1 + (Math.random() * 2 - 1) * a.pitchJitter;
-  const length = RECIPES[name](ctx, gain, now + 0.005, jitter);
+  const length = sample(ctx, gain, name, jitter) || RECIPES[recipe](ctx, gain, now + 0.005, jitter);
   voices.set(name, (voices.get(name) ?? 0) + 1);
   setTimeout(() => { voices.set(name, Math.max(0, (voices.get(name) ?? 1) - 1)); try { gain.disconnect(); } catch { /* done */ } }, (length + 0.1) * 1000);
 }
