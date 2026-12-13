@@ -371,7 +371,7 @@ export class MenuScene extends Phaser.Scene {
    * scene, whose hyperspace keeps moving the same way. Any tap or key skips to the fade. Relaunching
    * from a run (play again, drop in again) never plays it and starts in hyperspace.
    */
-  private launching:{planet:PlanetId;at:number;from:number;heading:number;x:number;y:number;scale:number;sx:number;sy:number;fadeAt:number;endAt:number;gfx:Phaser.GameObjects.Graphics}|null=null;
+  private launching:{ignited?:boolean;planet:PlanetId;at:number;from:number;heading:number;x:number;y:number;scale:number;sx:number;sy:number;fadeAt:number;endAt:number;gfx:Phaser.GameObjects.Graphics}|null=null;
   private launchTo(planet:PlanetId):void{
     const heading=clientTune.render.launchAngleDeg*Math.PI/180;
     if(this.mapOpen){this.stellarMap?.destroy();this.stellarMap=null;this.mapOpen=false;this.notifyWar=false;this.layout();}
@@ -403,6 +403,7 @@ export class MenuScene extends Phaser.Scene {
     // Engine flame behind the ship, growing with speed.
     const g=L.gfx.clear();
     if(run>0){
+      if (!L.ignited) { L.ignited = true; play('boost'); }
       const k=Math.min(1,run*1.6),size=hero.getBounds().width*.5/lift,len=(size*.6+size*2.6*k);
       const rx=hero.x-dx*size*.42,ry=hero.y-dy*size*.42,px=-dy,py=dx,wid=size*(.16+.08*k);
       for(const [c,a,s] of [[0x2fb7ff,.35,1.6],[0x7fe9ff,.55,1],[0xffffff,.85,.45]] as const){

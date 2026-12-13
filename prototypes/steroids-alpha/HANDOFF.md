@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-13 codex mechanical SFX and looping music
+DID: Owner-approved 37-cue stereo-panned Web Audio bank with procedural fallback. Hangar uses Dockside Shift A, flight uses Break Orbit A, each with a one-time intro and sample-timed loop. Generated with owner's Suno, no Artlist. Audio loads on interaction, never blocks Boot. M/settings mute both.
+FILES: src/audio/{score.ts,sfx.ts,machine.json,machine.wav,hangar.mp3,combat.mp3}, src/scenes/{menu,flight}.ts.
+SEAM: No wire, server, balance or config changes. Reuses collected.pickup, confirmed evolution, orbit and wreck phases. Engine gains follow local input. Ship burst sound follows pose.finished.
+CROSS: Minimal menu ignition and flight lifecycle hooks. Keep flightMusic(false) on shutdown so returning to menu releases engine voices.
+FOR claude: No Worker deploy required. Keep machine.json paired with machine.wav and loop points paired with the MP3s. Check on physical mobile when convenient.
+
 ## 2026-12-13 claude hangar launch sequence into hyperspace
 DID: Owner 13 Dec ("when warping to a planet, go back to the hangar view, rotate the ship towards the runway and launch it onto a fade to black, then the hyperspace transition, maintaining movement direction"; "launch sequence can skip; relaunch doesn't play it, start at hyperspace"). Warping from the title (planet map Warp, Warzone join, Warzone auto-join) now closes the map onto the hangar; the ship stops spinning and turns to the launch ramp (render.launchAngleDeg 318, up-right where the chevrons point) over launchTurnMs 650, lifts and accelerates out with an engine flame over launchRunMs 1150 above the gantry and crane, its ground shadow following and fading, and the screen fades to black over launchFadeMs 450. The flight scene receives that heading: hyperspace streaks flow the same way, the arriving ship faces it, and over the first launchBlendShare 0.6 of the arrival the view swings smoothly to the ship's real heading. Any tap or key skips straight to a short fade. Relaunches (play again, drop in again, respawn), the tutorial, Arena and ?planet= links never play it and start in hyperspace. Reduced motion skips the animation. Frame-stepped at 1280x720 and 848x344 with a local worker; skip checked.
 FILES: src/scenes/menu.ts, src/scenes/flight.ts, src/render/shipPreview.ts, src/render/menuLight.ts, client.tune.json.
@@ -95,12 +102,5 @@ FOR codex: small blast sprites are unchanged and still small on fighters; torn-o
 DID: Owner 9 Dec ("turrets seem too weak especially on evolution ships"; "maybe the accuracy of the turrets is a problem"; "the gang should scale from 2 to 3 to 4 based on highest player level, even if he chooses not to evolve"; picked levels 8/12/16). Drones and evolution-ship CIWS now aim where the target will be (its current velocity and the shot's flight time) instead of where it is. Headless hit rate against ships only (no rocks): drones 17% to 56%, CIWS 43% to 86%. No damage numbers changed. Lawless gang: 2 bots hunt the top pilot from level 8, 3 from level 12, 4 (every bot) from level 16, evolved or not; tune.json botThreat.gangSize and gangThreat are replaced by gangLevels [8, 12, 16] (old live records gain it on upgrade). Flank slots spread by the current gang size.
 FILES: sim/world.ts, sim/bots.ts, sim/liveConfig.ts, tune.json, scripts/test-steroids-bot-threat.mjs, scripts/test-steroids-counterplay.mjs.
 SEAM: none; no protocol change.
-CROSS: none.
-FOR codex: nothing to draw.
-
-## 2026-12-09 claude one gun hit downs a missile; Threats lesson made beatable
-DID: Owner 9 Dec ("mines don't detonate missiles and it's impossible to clear the tutorial with gun as the missile hits from behind"; "stick to 1 hit flat, but turrets will need 3 hits"). Rule: any main-gun bullet destroys any enemy missile (heavy too) in one hit, everywhere; drones (12 a hit, 3 hits) and CIWS keep chipping at missile hp; mines unchanged. Lesson 4: the missile now launches 900 away from the launcher's real side (was always 560 straight behind the nose, so turning round never helped and it arrived about 1.0 s after appearing, before a fresh mine could arm). Headless: a mine dropped up to 0.6 s after launch stops it, facing and firing within 0.6 s shoots it down, doing nothing still gets hit. Warning text: "Turn to face it and shoot, E drops a mine, or SHIFT to dash aside."; success text says one gun hit.
-FILES: sim/world.ts, src/tutorial/guide.ts, scripts/test-steroids-counterplay.mjs.
-SEAM: none; no protocol or tune.json change.
 CROSS: none.
 FOR codex: nothing to draw.
