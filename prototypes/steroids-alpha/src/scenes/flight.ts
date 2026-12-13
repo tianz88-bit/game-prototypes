@@ -45,6 +45,7 @@ import { cardText, pendingPicks, levelsEarned } from '../../sim/levels';
 import { RunResults, runBests } from '../render/runResults';
 import type { RunSummary, ResultsButton } from '../render/runResults';
 import { ensureAccount } from '../net/account';
+import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
 import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
 import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
@@ -141,6 +142,9 @@ export class FlightScene extends Phaser.Scene {
   private landingGfx!:Phaser.GameObjects.Graphics;
   /** Pickup readability (owner, 10 December 2026): glints over the drops, last positions for the magnet streak, and "+N" pops. */
   private pickupGlint!:Phaser.GameObjects.Graphics;
+  /** Slot weapons on screen (owner, 13 December 2026): chain lightning arcs, and gravity wells by ship. */
+  private zaps:{points:{x:number;y:number}[];at:number}[]=[];
+  private wellUntil=new Map<number,number>();
   private pickupHalo!:Phaser.GameObjects.Graphics;
   private pickupPrev=new Map<number,{x:number;y:number;at:number}>();
   private gains:{x:number;y:number;sx:number;sy:number;text:string;colour:string;at:number;toCounter:boolean}[]=[];
@@ -411,7 +415,7 @@ export class FlightScene extends Phaser.Scene {
       if (i >= 0 && i < 3) {
         const face = this.cardFaces[i], pilot = this.net.predicted;
         const card = this.net.shownCards[i];
-        if (pilot && face && card !== undefined) this.pendingCardFace = { face, pick: pilot.picks, evolution: card >= 10 };
+        if (pilot && face && card !== undefined) this.pendingCardFace = { face, pick: pilot.picks, evolution: isEvolveCard(card) };
         this.net.pickCard(i);
       }
     }
@@ -561,6 +565,8 @@ export class FlightScene extends Phaser.Scene {
         this.ramCount++;
         this.effects.push({ x:f.x,y:f.y,at:this.time.now,r:100,ms:440,colour:0xffa04a,combat:'ram' });
       } else if (f.kind === 'mineral') this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: 24, ms: 420, colour: 0xffc14a, chips: 8 });
+      else if(f.kind==='zap')this.zaps.push({points:f.points,at:this.time.now});
+      else if(f.kind==='well')this.wellUntil.set(f.id,this.time.now+f.seconds*1000);
       else if(f.kind==='fuel')this.effects.push({x:f.x,y:f.y,at:this.time.now,r:24,ms:360,colour:0x4de0ed,chips:5});
       else if (f.kind === 'heal') this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: TUNE.asteroid.pickupRadius, ms: 500, colour: 0x7dff9a, heal: true });
       else this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: f.kind === 'burst' ? TUNE.asteroid.radius[f.size] : 9, ms: f.kind === 'burst' ? 420 : 180, colour: 0xffc78a, chips: f.kind === 'burst' ? 10 : 4, combat:f.kind==='burst'?'asteroid':undefined });
@@ -1179,6 +1185,32 @@ export class FlightScene extends Phaser.Scene {
     return { x: v.w / 2 + p.x * v.k, y: v.h / 2 + p.y * v.k, scale: p.scale * v.k, visible: p.visible };
   }
 
+  /** Chain lightning arcs (jagged, flickering, fading) and gravity well rings around their ships. */
+  private drawSlotWeapons(now:number):void{
+    const g=this.pickupGlint,ms=clientTune.render.zapMs;
+    this.zaps=this.zaps.filter(z=>now-z.at<ms);
+    for(const z of this.zaps){
+      const k=(now-z.at)/ms,a=(1-k)*(Math.sin(now/22)>-.3?1:.55);
+      for(let i=1;i<z.points.length;i++){
+        const p=this.toScreen(z.points[i-1].x,z.points[i-1].y),q=this.toScreen(z.points[i].x,z.points[i].y);
+        if(!p.visible&&!q.visible)continue;
+        const pts=[p];const dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+        for(let j=1;j<7;j++){const f=j/7,jit=(Math.sin(now/30+j*12.9+i*7.3)*.5)*Math.min(18,len*.12)*p.scale;pts.push({x:p.x+dx*f+nx*jit,y:p.y+dy*f+ny*jit,scale:p.scale,visible:true});}
+        pts.push(q);
+        for(const [w,c,al] of [[7,0x8a5cff,.35],[3,0xc9b0ff,.8],[1.2,0xffffff,1]] as const){g.lineStyle(w*Math.max(.6,p.scale),c,al*a);g.beginPath();g.moveTo(pts[0].x,pts[0].y);for(const pt of pts)g.lineTo(pt.x,pt.y);g.strokePath();}
+        g.fillStyle(0xe8dcff,a).fillCircle(q.x,q.y,6*Math.max(.6,q.scale)*(1-k*.5));
+      }
+    }
+    for(const [id,until] of this.wellUntil){
+      if(now>=until){this.wellUntil.delete(id);continue;}
+      const at=this.shipAt.get(id);if(!at)continue;
+      const s=this.toScreen(at.x,at.y);if(!s.visible)continue;
+      const reach=(TUNE.asteroid.pickupMagnetReach+TUNE.weapons.wellReach)*s.scale,ph=(now/700)%1;
+      for(let r=0;r<3;r++){const f=(ph+r/3)%1;g.lineStyle(2*s.scale,0x5fe08a,.5*(1-f)).strokeCircle(s.x,s.y,reach*(1-f*.85));}
+      g.lineStyle(1.5*s.scale,0x5fe08a,.35).strokeCircle(s.x,s.y,reach);
+    }
+  }
+
   /** "+N" pops rising from collected drops, and sparkles that fly to the mineral counter. */
   private drawGains(now:number):void{
     const ms=clientTune.render.pickupPopMs;
@@ -1714,7 +1746,15 @@ export class FlightScene extends Phaser.Scene {
       // Symbol: a rocket (missile) or a spiked ball (mine).
       const k = r / 30;
       g.fillStyle(ready ? 0xeaf0f4 : 0x8c98a3, 1);
-      if (sl.kind === 'missile') {
+      // Slot weapons: chain lightning shows a bolt, a gravity well shows rings, in the slot colour.
+      if (sl.kind === 'missile' && weaponIn(p, 1)) {
+        g.fillStyle(ready ? SLOTS[1].colour : 0x8c98a3, 1);
+        g.fillPoints([{ x: x + 3 * k, y: y - 15 * k }, { x: x - 8 * k, y: y + 2 * k }, { x: x - 1 * k, y: y + 2 * k }, { x: x - 4 * k, y: y + 15 * k }, { x: x + 8 * k, y: y - 3 * k }, { x: x + 1 * k, y: y - 3 * k }], true);
+      } else if (sl.kind === 'mine' && weaponIn(p, 3)) {
+        g.lineStyle(2.5 * k, ready ? SLOTS[3].colour : 0x8c98a3, 1);
+        for (const rr of [5, 10, 15]) g.strokeCircle(x, y - 1 * k, rr * k);
+        g.fillStyle(ready ? 0xeaf0f4 : 0x8c98a3, 1).fillCircle(x, y - 1 * k, 2.5 * k);
+      } else if (sl.kind === 'missile') {
         g.fillTriangle(x + 13 * k, y - 4 * k, x + 13 * k, y + 4 * k, x + 20 * k, y);
         g.fillRect(x - 12 * k, y - 4 * k, 25 * k, 8 * k);
         g.fillTriangle(x - 12 * k, y - 4 * k, x - 18 * k, y - 9 * k, x - 7 * k, y - 4 * k);
@@ -1781,7 +1821,7 @@ export class FlightScene extends Phaser.Scene {
       cards.slice(0, 3).forEach((card, i) => {
         const face = { x: x + i * (cardWidth + gap), y, w: cardWidth, h: cardHeight };
         this.cardFaces.push(face);
-        const c = cardText(card, p, TUNE), track = SHOP_ITEMS[card], narrow = cardWidth < 97;
+        const c = cardText(card, p, TUNE), track = SHOP_ITEMS[c.weapon ? SLOTS[c.slot].track : card], narrow = cardWidth < 97;
         const tier = track ? shopTier(p, track) + 1 : 0;
         this.levelCardArt.draw(g, i, card, face, tier, SHOP_TIERS, now);
         const title = c.evolve
@@ -1789,7 +1829,7 @@ export class FlightScene extends Phaser.Scene {
           : c.title.replace(/ \d+\/\d+$/, '');
         const t = this.shopTexts[i], tx = face.x + this.levelCardArt.iconBox(face) + (narrow ? 9 : 11);
         t.title.setVisible(true).setFontSize(c.evolve || narrow ? 9 : 12)
-          .setPosition(tx, y + cardHeight / 2 - (title.includes('\n') ? 7 : 11)).setText(title).setColor(c.evolve ? '#f1ce8d' : '#f0f3f5');
+          .setPosition(tx, y + cardHeight / 2 - (title.includes('\n') ? 7 : 11)).setText(title).setColor(c.evolve ? '#f1ce8d' : c.weapon ? css(SLOTS[c.slot].colour) : '#f0f3f5');
         const effect = c.sub.replace(' gun damage', ' damage').replace(' auto drone', ' drone');
         t.sub.setVisible(true).setFontSize(narrow ? 9 : 10)
           .setPosition(tx, y + cardHeight / 2 + (c.evolve ? 13 : 4)).setText(effect).setColor(c.evolve ? '#ddbf8b' : '#c5d2dc');
@@ -2317,6 +2357,7 @@ export class FlightScene extends Phaser.Scene {
       resourceGlyph(g,item.kind,at.x,at.y,height);
     }
     for(const id of this.pickupPrev.keys())if(!seen.has(id))this.pickupPrev.delete(id);
+    this.drawSlotWeapons(now);
     this.hullFullAlpha=Math.max(0,Math.min(1,this.hullFullAlpha+(tagPod?1:-1)*Math.min(.05,this.game.loop.delta/1000)*6));
     if(tagPod&&own){
       // On the far side of the pod from the ship, so the ship and its rings never cover it.
@@ -2493,7 +2534,7 @@ export class FlightScene extends Phaser.Scene {
     }
     // Missile lock: brackets on the ship a missile would lock onto now.
     const me = this.net.predicted;
-    if (me && me.missileCharges > 0 && !this.net.death) {
+    if (me && me.missileCharges > 0 && !this.net.death && !weaponIn(me, 1)) {
       const ships = this.net.remoteRender().map((r) => [r.id, r.s] as [number, ShipState]);
       const lock = missileLock(this.net.myId, me, ships, TUNE);
       const structure=this.net.layout&&this.net.clan!==this.net.layout.clan?missileStructureLock(me,this.net.layout,this.net.siege?{...this.net.siege,turretHp:this.net.siege.turrets}:null,TUNE):undefined;

@@ -79,6 +79,21 @@
     "coolPerSecond": 0.35,
     "unlockHeat": 0.3
   },
+  "weapons": {
+    "spreadCount": 3,
+    "spreadDeg": 9,
+    "spreadDamageFactor": 0.5,
+    "chainRange": 420,
+    "chainJumpRange": 240,
+    "chainJumps": 1,
+    "chainJumpsPerTier": 1,
+    "chainDamageFactor": 0.8,
+    "chainFalloff": 0.7,
+    "repairPerDronePerSecond": 0.5,
+    "wellSeconds": 3,
+    "wellSecondsPerTier": 1,
+    "wellReach": 320
+  },
   "turret": {
     "range": 380,
     "turnRate": 4,
@@ -160,6 +175,7 @@
     "levelEvolutionWeight": 3,
     "shieldPerLevel": 4,
     "shieldPassiveLevels": 16,
+    "weaponCardEvery": 3,
     "balanceVersion": 9
   },
   "missile": {

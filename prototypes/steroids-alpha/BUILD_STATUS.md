@@ -1,5 +1,7 @@
 ## Current milestone
 
+Slot upgrades (owner, 13 December 2026, preview on branch): cards are grouped into four coloured slots, and every third level offers a new weapon for a slot: spread shot, chain lightning, repair drones or a gravity well. See HANDOFF 2026-12-13.
+
 Results screen (owner, 13 December 2026, preview on branch): runs end on a rewarding results screen with counting stat cards, records, a credits roll and progress to the next unlock. See HANDOFF 2026-12-13.
 
 Launch sequence (owner, 13 December 2026, preview on branch): warping from the title flies the ship off the hangar pad into hyperspace in one continuous direction; skippable, and relaunches start in hyperspace. See HANDOFF 2026-12-13.
@@ -129,6 +131,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Slot weapons: numbers (spread 3 x 0.5 damage, lightning range/jumps/falloff, repair 0.5/s per drone, well +320 reach for 3 s + 1 s per level) are first guesses in tune.json weapons and need playtesting; BRIEF.md does not describe slots or weapon swaps yet and should.
 
 - Results screen: PLAY AGAIN after extracting replaces the 16 November 2026 rule that warping out returns to the menu only; BRIEF.md should record the new end-of-run flow.
 

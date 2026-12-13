@@ -131,6 +131,7 @@
     "launchBlendShare": 0.6,
     "resultsCardMs": 220,
     "resultsCreditsMs": 700,
+    "zapMs": 320,
     "thrusterTurnDegPerSec": 30,
     "thrusterAccel": 30,
     "thrusterHoldMs": 140,

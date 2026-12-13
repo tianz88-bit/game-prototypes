@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { partKey } from './shipArt';
 import { text } from '../scenes/common';
+import { SLOTS, WEAPON_CARD, isEvolveCard, isWeaponCard } from '../../sim/weapons';
 
 const steel = 0x9caab5;
 const gold = 0xeac47b;
@@ -21,6 +22,7 @@ export type CardFace = { x: number; y: number; w: number; h: number };
 export class LevelCardArt {
   private readonly icons: Phaser.GameObjects.Image[];
   private readonly ready: Phaser.GameObjects.Text;
+  private readonly tags: Phaser.GameObjects.Text[];
   private opening = -Infinity;
   private showing = false;
   private picked: { face: CardFace; at: number; evolution: boolean } | null = null;
@@ -28,6 +30,7 @@ export class LevelCardArt {
   constructor(scene: Phaser.Scene) {
     this.icons = Array.from({ length: 3 }, () => scene.add.image(0, 0, '__WHITE').setVisible(false).setDepth(954));
     this.ready = text(scene, 0, 0, '', 10, '#2b1e08').setOrigin(.5).setDepth(955).setVisible(false);
+    this.tags = Array.from({ length: 3 }, () => text(scene, 0, 0, 'NEW WEAPON', 8, '#10141a').setOrigin(.5).setDepth(955).setVisible(false));
   }
 
   /** Vertical offset (px) of the row while it slides in; 0 once it has arrived. */
@@ -47,6 +50,7 @@ export class LevelCardArt {
     this.showing = visible;
     this.icons.forEach(icon => icon.setVisible(false));
     this.ready.setVisible(false);
+    this.tags.forEach(t => t.setVisible(false));
   }
 
   confirm(face: CardFace, now: number, evolution: boolean) {
@@ -85,13 +89,22 @@ export class LevelCardArt {
 
   draw(g: Phaser.GameObjects.Graphics, slot: number, card: number, face: CardFace, tier: number, slots: number, now: number) {
     const { x, y, w, h } = face;
-    const evolve = card >= 10;
-    const colour = evolve ? gold : steel, box = this.iconBox(face);
+    const evolve = isEvolveCard(card), weapon = isWeaponCard(card);
+    // Slot colour (owner, 13 December 2026): Primary orange, Alt purple, Defense blue, Deploy green.
+    const slotIndex = weapon ? card - WEAPON_CARD : SLOTS.findIndex(sl => sl.track === card), slotColour = SLOTS[slotIndex]?.colour;
+    const colour = evolve ? gold : slotColour ?? steel, box = this.iconBox(face);
     g.fillStyle(evolve ? 0x3a2d17 : 0x2b2a26, 1).fillRoundedRect(x, y, w, h, 4);
     g.lineStyle(1.5, gold, evolve ? 1 : .7).strokeRoundedRect(x + .5, y + .5, w - 1, h - 1, 4);
     g.lineStyle(1, gold, .55).lineBetween(x + 6, y + 2.5, x + w - 6, y + 2.5);
     g.fillStyle(0x14171b, 1).fillRoundedRect(x + 5, y + 6, box, h - 12, 3);
-    g.lineStyle(1, evolve ? 0x9a7a45 : 0x6b5d42, 1).strokeRoundedRect(x + 5, y + 6, box, h - 12, 3);
+    g.lineStyle(weapon ? 2 : 1, evolve ? 0x9a7a45 : slotColour ?? 0x6b5d42, weapon ? 1 : .8).strokeRoundedRect(x + 5, y + 6, box, h - 12, 3);
+    if (slotColour !== undefined) g.fillStyle(slotColour, .9).fillRect(x + 1.5, y + 7, 2.5, h - 14);
+    if (weapon) {
+      // A new weapon card wears a tag in its slot colour on the top edge.
+      const tag = this.tags[slot], tw = w < 110 ? 54 : 66, th = w < 110 ? 11 : 13;
+      g.fillStyle(slotColour ?? gold, 1).fillRoundedRect(x + w / 2 - tw / 2, y - th / 2, tw, th, th / 2);
+      tag.setVisible(true).setFontSize(w < 110 ? 7 : 8).setPosition(x + w / 2, y);
+    }
     const cx = x + 5 + box / 2, cy = y + h / 2;
     const key = evolve ? evolutionArt[card - 10] : undefined;
     const icon = this.icons[slot];
@@ -99,7 +112,7 @@ export class LevelCardArt {
       icon.setTexture(key).setPosition(cx, cy).setVisible(true);
       const scale = Math.min((box - 6) / icon.frame.width, (h - 18) / icon.frame.height);
       icon.setDisplaySize(icon.frame.width * scale, icon.frame.height * scale);
-    } else this.glyph(g, card, cx, cy, colour, Math.min(1.5, box / 26));
+    } else this.glyph(g, weapon ? SLOTS[slotIndex].track : card, cx, cy, colour, Math.min(1.5, box / 26));
     if (!evolve) {
       for (let i = 0; i < slots; i++) {
         const px = x + box + (w < 110 ? 9 : 11) + i * 9;

@@ -1102,6 +1102,9 @@ export class Room {
     if (ev.rams.length) this.broadcast(JSON.stringify({ type: 'rams', rams: ev.rams }));
     if (ev.hotZone) this.broadcast(this.hotZoneFrame());
     if (ev.blasts.length) this.broadcast(JSON.stringify({ type: 'blasts', blasts: ev.blasts }));
+    // Slot weapons (owner, 13 December 2026): lightning arcs and gravity wells are drawn by every client.
+    if (ev.zaps.length) this.broadcast(JSON.stringify({ type: 'zaps', zaps: ev.zaps }));
+    if (ev.wells.length) this.broadcast(JSON.stringify({ type: 'wells', wells: ev.wells }));
     for(const p of ev.pickupsMoved)this.pickupMoves.set(p.id,p);
     for(const p of ev.pickupsGone)this.pickupMoves.delete(p.id);
     const moveTick=this.tick%Math.max(1,Math.round(this.tune.net.tickHz/this.tune.net.snapshotHz))===0;
