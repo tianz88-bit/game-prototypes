@@ -25,9 +25,12 @@ export function panel(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,h
 }
 
 export function flightButton(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,h:number,active=false,locked=false):void {
-  g.fillStyle(locked?0x181d22:active?0x34404a:0x272e35,.97).fillRoundedRect(x,y,w,h,4);
-  g.lineStyle(1,active?0xc5d2dc:0x9caab5,locked?.3:.65).strokeRoundedRect(x+.5,y+.5,w-1,h-1,4);
-  g.lineStyle(1,0xc5d2dc,locked?.13:.42).lineBetween(x+6,y+3,x+w-6,y+3);
+  const edge=locked?0x53667a:active?0x76ecff:0x9fb8ce;
+  g.fillStyle(0x040c18,.95).fillRoundedRect(x,y+3,w,h,8);
+  g.fillStyle(locked?0x162032:active?0x154965:0x25364a,.98).fillRoundedRect(x,y,w,h,8);
+  g.lineStyle(1.5,edge,.86).strokeRoundedRect(x+.5,y+.5,w-1,h-1,8);
+  g.lineStyle(2,edge,locked?.14:.38).lineBetween(x+8,y+3,x+w-8,y+3);
+  g.fillStyle(edge,active?1:.38).fillRoundedRect(x+w*.31,y+h-5,w*.38,2,1);
 }
 
 export const metal = {

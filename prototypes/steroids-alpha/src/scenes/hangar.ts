@@ -1,3 +1,4 @@
+import { SLOTS } from '../../sim/weapons';
 import { leaveMenuScreen, menuScreenLeaving, revealMenuScreen } from '../render/menuTransition';
 import { drawUnlockEmblem } from '../render/flightIndicators';
 import { shipPreview } from '../render/shipPreview';
@@ -216,13 +217,13 @@ export class HangarScene extends Phaser.Scene {
       metalPanel(g,x-cw/2,y-ch/2,cw,ch,'evolution');
       const status=this.busy?'WORKING…':owned?'OWNED · OFFERED IN RUNS':armed?'TAP AGAIN TO BUY':this.priceLine(u,this.priceOf(u)).toUpperCase();
       this.drawShipStats(build?4:2,u.name,status,x,y-18,cw,ch-36,Number((loadSave().look?.palette??'palette.0').split('.')[1]),metal.gold);
-      const req=build?[['MISSILES',TUNE.missileCruiser.minMissiles],['MINES',TUNE.missileCruiser.minMines]]:[['TURRETS',TUNE.battlecruiser.minTurrets],['GUNS',TUNE.battlecruiser.minGuns]];
-      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-35;text(this,sx,sy,String(label)+' '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(metal.gold,.85).fillRect(sx+n*11,sy+13,7,4);});
+      const req=build?[['ALT',TUNE.missileCruiser.minMissiles],['DEPLOY',TUNE.missileCruiser.minMines]]:[['DEFENSE',TUNE.battlecruiser.minTurrets],['PRIMARY',TUNE.battlecruiser.minGuns]];
+      req.forEach(([label,count],i)=>{const sx=x-cw/2+12+i*cw/2,sy=y+ch/2-35;text(this,sx,sy,String(label)+' LV '+count,cw<200?8:10,metal.muted);for(let n=0;n<Number(count);n++)g.fillStyle(SLOTS[build?[1,3][i]:[2,0][i]].colour,.95).fillRect(sx+n*11,sy+13,7,4);});
       this.builds.push({u,x,y,w:cw,h:ch});
     }
     // Run levels (owner, 19-20 November 2026): every owned evolution is offered as a gold level-up
     // card once its requirements are met; there is nothing to equip.
-    if(!this.note)text(this,w/2,h-17,'Unlock once here. In a run, meet the requirements and a gold level-up card evolves you.',w<650?9:11,'#d5c197').setOrigin(.5);
+    if(!this.note)text(this,w/2,h-17,'Level either weapon in each slot. Cruisers replace repair drones with deck guns.',w<650?9:11,'#d5c197').setOrigin(.5);
   }
 
   private drawShipStats(chassis:number,name:string,status:string,x:number,y:number,w:number,h:number,palette:number,colour:number):void{

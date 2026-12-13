@@ -1226,6 +1226,20 @@ assert.equal(S.cleanName(null), '');
     assert.equal(Wp.weaponIn(s, 2), 0, 'repair drones go back to deck guns');
     assert(!Wp.canSwap(s, 2), 'and capitals are not offered the swap');
   }
+  // Missile Cruiser refills the equipped Alt, even with all four alternative weapons.
+  {
+    const w = new S.World(base(), rng(25)); w.drain();
+    const s = placeShip(w, 1, 1000, 1000, 0);
+    placeShip(w, 2, 1200, 1000, 0);
+    Object.assign(s, { hp: 50, arrival: 0, missileTier: 4, mineTier: 2, damageTier: 1, turrets: 1,
+      loadout: 15, missileCharges: 0, missileFireCd: 0, missileCd: 0 });
+    assert(Lv.applyCard(s, 11, w.tune));
+    assert.equal(s.loadout, 11, 'only repair drones revert to deck guns');
+    assert.equal(s.missileCharges, 8);
+    w.stepShip(1, { ...idle, missile: true }); w.step();
+    assert.equal(w.drain().zaps.length, 1, 'Alt still casts Chain Lightning');
+    assert.equal(s.missileCharges, 7);
+  }
   // Spread shot fires a fan of weaker bullets.
   {
     const w = new S.World(base(), rng(4)); w.drain();

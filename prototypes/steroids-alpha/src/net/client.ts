@@ -12,7 +12,7 @@ import type { BaseLayout } from '../../sim/clanBase';
 //    one was late), and a ship whose next snapshot is overdue keeps moving for a moment.
 import { TUNE, stepSeconds } from '../../sim/tune';
 import { copyShip, stepShip, shipVelocity } from '../../sim/ship';
-import { muzzleVolley } from '../../sim/weapons';
+import { muzzleVolley, weaponIn } from '../../sim/weapons';
 import { asteroidPos, asteroidRadius } from '../../sim/asteroids';
 import { richCrystalHit } from '../render/crystalChipMotion';
 import type { CrystalChipEvent } from '../render/crystalChipMotion';
@@ -93,6 +93,7 @@ export function closeReason(code: number, reason: string): string {
 
 /** A bullet as drawn. Damage is decided by the server; this is only what the player sees. */
 export interface VisualBullet {
+  spread?: boolean;
   /** Visual-only tower origin/parity: never changes the server projectile. */
   tower?:{x:number;y:number;lateral:number;duration:number};
   x: number;
@@ -547,7 +548,7 @@ export class NetClient {
         }
         const buf = this.remotes.get(s.owner)?.buf;
         const shooter = buf && buf.length ? buf[buf.length - 1].s : null;
-        this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: false, look: shotLook(shooter?.damageTier ?? 0) });
+        this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: false, spread: !!shooter && !!weaponIn(shooter, 0), look: shotLook(shooter?.damageTier ?? 0) });
         this.fx.push({ kind: 'shot', id: s.owner, side: s.side });
       }
       return;
@@ -695,7 +696,7 @@ export class NetClient {
           ];
           // Spread shot (Primary slot weapon) predicts its whole fan, as the server fires it.
           const volley = muzzleVolley(this.predicted, TUNE, targets);
-          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: true, look: shotLook(this.predicted.damageTier) });
+          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: true, spread: volley.length > 1, look: shotLook(this.predicted.damageTier) });
           this.fx.push({ kind: 'shot', id: this.myId, side: volley[0].side });
         }
       }
