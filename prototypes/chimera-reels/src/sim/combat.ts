@@ -130,6 +130,8 @@ export interface Combat {
   log: LogEntry[];
   /** When false the built-in enemy AI is off (headless sims drive both sides). */
   enemyAi: boolean;
+  /** Auto-attack: a landed player roll plays itself after `auto.decideSec`. */
+  autoPlayer: boolean;
 }
 
 export const other = (s: Side): Side => (s === 'player' ? 'enemy' : 'player');
@@ -259,7 +261,7 @@ function buildStrips(c: Combat, f: Fighter) {
 }
 
 export function createCombat(player: Fighter, enemy: Fighter, rng: Rng): Combat {
-  const c: Combat = { fighters: { player, enemy }, winner: null, events: [], rng, time: 0, log: [], enemyAi: true };
+  const c: Combat = { fighters: { player, enemy }, winner: null, events: [], rng, time: 0, log: [], enemyAi: true, autoPlayer: false };
   buildStrips(c, player);
   buildStrips(c, enemy);
   return c;
@@ -617,6 +619,8 @@ export function burn(c: Combat, side: Side, id: TileId): boolean {
   const n = removeFromPocket(f, id, 3).length;
   if (!n) return false;
   c.events.push({ type: 'burn', side, id, count: n, from: Array(n).fill(stack) });
+  // Burning is deciding: the auto-attack countdown starts again.
+  if (side === 'player') f.aiWait = 0;
   const log = newEntry(c, side, 'burn', id);
   log.count = n;
   if (isMove(id)) {
@@ -732,6 +736,32 @@ export function tick(c: Combat, dt: number) {
     }
   }
   enemyThink(c, dt);
+  playerAuto(c, dt);
+}
+
+// ---------------------------------------------------------------- auto-attack
+
+/** What a roll does when the player leaves it: Execute if the line attacks, else Pocket. */
+export function autoChoice(f: Fighter): 'execute' | 'pocket' {
+  const m = executeMatches(f);
+  const attacks = isMove(m.move) && isTarget(m.target);
+  return attacks || pocketRoom(f) <= 0 ? 'execute' : 'pocket';
+}
+
+/** Seconds until the waiting player roll plays itself, or null when auto is off or nothing waits. */
+export function autoLeft(c: Combat): number | null {
+  const f = c.fighters.player;
+  if (!c.autoPlayer || !f.landed || c.winner) return null;
+  return Math.max(0, tune.auto.decideSec - f.aiWait);
+}
+
+function playerAuto(c: Combat, dt: number) {
+  const f = c.fighters.player;
+  if (!c.autoPlayer || !f.landed || c.winner) return;
+  f.aiWait += dt;
+  if (f.aiWait < tune.auto.decideSec) return;
+  if (autoChoice(f) === 'execute') execute(c, 'player');
+  else pocket(c, 'player');
 }
 
 // ---------------------------------------------------------------- enemy AI

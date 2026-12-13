@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { tune } from '../tune';
 import {
+  autoChoice,
+  autoLeft,
   executeMatches,
   isFlying,
   planPocket,
@@ -39,6 +41,7 @@ import {
   tileRarity,
   ZONE_LABEL,
   type MonsterSpec,
+  type MoveId,
   type PartId,
   type Rarity,
   type ReelIndex,
@@ -135,6 +138,12 @@ export class Hud {
   /** Post-battle combat log state. */
   logOpen = false;
   logPage = 0;
+  /** Auto-attack on (set by main from the save). */
+  auto = true;
+  /** The enemy threat shown last frame, to spot an interruption. */
+  private lastThreat: { id: TileId; count: number } | null = null;
+  /** Visible design rows of the arena band on this screen. */
+  private arenaTop = TOP_END;
 
   constructor() {
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -212,6 +221,8 @@ export class Hud {
     this.bandUv(this.bands[0], 0, TOP_END);
     this.place(this.bands[1], v, v.offX, v.midTop, colW, midH);
     this.bandUv(this.bands[1], TOP_END, BOTTOM_START);
+    // On short screens the arena band is cropped at the top, behind the enemy panel.
+    this.arenaTop = Math.max(TOP_END, TOP_END + (v.topH - v.midTop) / v.scale);
     this.place(this.bands[2], v, v.bottomOffX, v.cssH - v.bottomH, WIDTH * v.bottomScale, v.bottomH);
     this.bandUv(this.bands[2], BOTTOM_START, HEIGHT);
     this.place(this.backs[0], v, 0, 0, v.cssW, v.topH + 10 * v.scale);
@@ -296,6 +307,8 @@ export class Hud {
     return (run.screen === 'result' || run.screen === 'gameover') && !!run.combat;
   }
 
+  /** Auto-attack toggle, left of Yield. */
+  private static readonly AUTO: Rect = { x: 250, y: 517, w: 62, h: 18 };
   private static readonly NEW_RUN: Rect = { x: 115, y: 770, w: 160, h: 40 };
   private static readonly FULLSCREEN: Rect = { x: 276, y: 14, w: 100, h: 28 };
 
@@ -349,6 +362,7 @@ export class Hud {
         if (inside(L.execute, x, y)) return { type: 'primary' };
         if (inside(L.pocket, x, y)) return { type: 'secondary' };
         if (inside(L.yield, x, y)) return { type: 'yield' };
+        if (inside(Hud.AUTO, x, y)) return { type: 'auto' };
         const f = c.fighters.player;
         const groups = pocketGroups(f);
         for (let i = 0; i < groups.length; i++) {
@@ -443,7 +457,14 @@ export class Hud {
         const big = e.amount >= f.bigHit;
         const absorbed = e.shielded >= e.amount;
         const tags = [absorbed && 'SHIELDED', e.weak && 'WEAK SPOT!', e.resist > 1.05 && 'EFFECTIVE', e.resist < 0.95 && 'RESISTED'].filter(Boolean).join(' ');
-        this.pop(e.side, String(e.amount), absorbed ? '#bfefff' : e.weak || big ? '#ffd84a' : '#ffffff', big ? 30 : 22, 6);
+        // The number grows with the hit, so a huge hit looks outrageous next to a small one.
+        const size = absorbed ? 22 : Math.min(56, 20 + e.amount * 0.32 + (e.weak ? 4 : 0));
+        this.pop(e.side, String(e.amount), absorbed ? '#bfefff' : e.weak || big ? '#ffd84a' : '#ffffff', size, 6, tune.feel.popupSec * (size > 40 ? 1.5 : 1));
+        if (!absorbed && e.amount >= f.bigHit * 3) {
+          const hp = this.headPos(e.side);
+          this.sparkBurst(hp.x, Math.max(205, hp.y), 36, ['#ffe24a', '#ff6a2a', '#ffffff'], 320, 4.5);
+          this.shake = Math.max(this.shake, 0.45);
+        }
         if (tags) this.pop(e.side, tags, e.weak ? '#ff9a5a' : '#cfd6ff', 13, 30);
         if (absorbed) sfx.block();
         else sfx.hit(big);
@@ -459,6 +480,7 @@ export class Hud {
         sfx.pocket();
         break;
       case 'drop': {
+        this.checkInterrupt(e.side, c);
         this.pop(e.side, 'TILE KNOCKED OUT', '#ffb36b', 14, 54);
         const fl = c.fighters[e.side];
         const r = center(this.slotRect(e.side, e.from, fl.pocketSize));
@@ -469,6 +491,7 @@ export class Hud {
         const p = c.fighters[e.side].parts[e.part];
         this.pop(e.side, `${PARTS[p.id].name.toUpperCase()} BROKEN!`, '#ff9a3a', 20, -50, 1.4);
         if (e.cancelled) this.pop(e.side, 'MOVE CANCELLED', '#ff8a7a', 14, -28, 1.2);
+        this.checkInterrupt(e.side, c);
         this.shake = 0.35;
         sfx.break();
         break;
@@ -857,7 +880,7 @@ export class Hud {
     }
     const pk = this.pocketBadge(f);
     if (pk) {
-      const label = `POCKET ${pk}`;
+      const label = `POCKET: ${pk}`;
       const pulse = 1 + 0.08 * Math.sin(this.time * 10);
       const w = (label.length * 6.4 + 16) * pulse;
       const x = P.reelX[0] - 2;
@@ -884,10 +907,72 @@ export class Hud {
     let best = 0;
     for (const t of plan.store) {
       const after = pocketCount(f, t.id) + plan.store.filter((u) => u.id === t.id).length;
-      if (isMove(t.id) && after >= 3 && f.stackCap >= 3) return '> SUPER';
+      if (isMove(t.id) && after >= 3 && f.stackCap >= 3) return 'SUPER READY';
       if (pocketCount(f, t.id) > 0) best = Math.max(best, after);
     }
-    return best ? `x${best}` : null;
+    return best ? `POWER x${best}` : null;
+  }
+
+  /** The Pocket button's promise, as an outcome rather than an inventory count. */
+  private pocketPitch(f: Fighter): { text: string; hot: boolean } {
+    const plan = planPocket(f);
+    let charge: TileId | null = null;
+    let dup = 0;
+    for (const t of plan.store) {
+      const had = pocketCount(f, t.id);
+      const after = had + plan.store.filter((u) => u.id === t.id).length;
+      const name = isMove(t.id) ? MOVES[t.id].label.toUpperCase() : '';
+      if (isMove(t.id) && after >= 3 && f.stackCap >= 3) return { text: `SUPER ${name} READY`, hot: true };
+      if (isMove(t.id) && after === 2 && f.stackCap >= 3) charge = t.id;
+      if (had > 0) dup = Math.max(dup, after);
+    }
+    if (charge) return { text: `1 MORE = SUPER ${MOVES[charge as MoveId].label.toUpperCase()}`, hot: true };
+    if (dup) return { text: `POWER UP x${dup}`, hot: true };
+    return { text: plan.store.length ? `save ${plan.store.length} tiles` : 'nothing to save', hot: false };
+  }
+
+  /** The enemy's biggest charged move stack (a super in the making) and the part it came from. */
+  private threat(c: Combat): { id: TileId; count: number; part: number; text: string } | null {
+    const e = c.fighters.enemy;
+    if (e.stackCap < 3) return null;
+    const g = pocketGroups(e).filter((x) => isMove(x.id) && x.count >= 2).sort((a, b) => b.count - a.count)[0];
+    if (!g) return null;
+    const from = new Map<number, number>();
+    for (const t of e.pocket) if (t.id === g.id && t.part !== undefined) from.set(t.part, (from.get(t.part) ?? 0) + 1);
+    const part = [...from.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+    const name = MOVES[g.id as MoveId].label.toUpperCase();
+    return { id: g.id, count: g.count, part, text: g.count >= 3 ? `SUPER ${name} READY` : `SUPER ${name} CHARGING` };
+  }
+
+  /** A hit knocked tiles out of the threat stack: celebrate the interruption. */
+  private checkInterrupt(side: Side, c: Combat) {
+    const t = this.lastThreat;
+    if (side !== 'enemy' || !t) return;
+    if (pocketCount(c.fighters.enemy, t.id) >= t.count) return;
+    this.lastThreat = null;
+    this.pop('enemy', 'INTERRUPTED!', '#78e6ff', 30, -70, 1.6);
+    const hp = this.headPos('enemy');
+    this.sparkBurst(hp.x, Math.max(205, hp.y), 30, ['#78e6ff', '#ffffff', '#ffe24a'], 280, 4);
+    this.superFlash = Math.max(this.superFlash, 0.2);
+    sfx.super();
+  }
+
+  /** One prominent incoming threat, with how to stop it. */
+  private drawThreat(c: Combat, aimPart: number, aimHits: boolean) {
+    const t = this.threat(c);
+    this.lastThreat = t ? { id: t.id, count: t.count } : null;
+    if (!t) return;
+    const e = c.fighters.enemy;
+    const part = t.part >= 0 ? e.parts[t.part] : null;
+    const breakable = !!part && !!part.zone && !part.broken;
+    const now = breakable && aimHits && aimPart === t.part;
+    const y = this.arenaTop + 22;
+    const pulse = 0.75 + 0.25 * Math.sin(this.time * 8);
+    this.g.globalAlpha = pulse;
+    this.outlined(`DANGER! ${t.text}`, 195, y, 17, '#ff6a5a');
+    this.g.globalAlpha = 1;
+    const hint = now ? 'EXECUTE NOW TO INTERRUPT!' : breakable ? `Hit its ${PARTS[part!.id].name} to break it up` : 'Shield up!';
+    this.outlined(hint, 195, y + 22, now ? 15 : 12, now ? '#ffe24a' : '#ffd0c8', now ? 1 + 0.06 * Math.sin(this.time * 12) : 1);
   }
 
   private drawPocket(c: Combat, f: Fighter, side: Side, aimPart = -1) {
@@ -960,14 +1045,19 @@ export class Hud {
     if (e.landed) this.text('deciding...', 374, 160, 10, '#e8c15a', 'right');
 
     this.bars(p, L.player.hpY, L.player.cdY);
-    // Banked rolls next to the spin meter.
+    if (!frozen) this.drawThreat(c, aimPart, !!aim && aim.hit.toHp > 0);
+    // Banked rolls next to the spin meter: big pips, so a full bank is worth noticing.
     const cap = tune.bank.maxRolls;
-    this.text('BANK', 16, 527, 9, '#a89fbc', 'left', '800');
+    this.text('BANK', 16, 526, 10, '#e8c15a', 'left', '900');
     for (let i = 0; i < cap; i++) {
       const on = i < p.banked;
-      this.rr({ x: 46 + i * 14, y: 522, w: 10, h: 10 }, 5, on ? '#e8c15a' : 'rgba(255,255,255,0.1)', on ? '#fff3b0' : 'rgba(255,255,255,0.2)', 1);
+      const r = { x: 50 + i * 19, y: 518, w: 15, h: 15 };
+      if (on) this.rr({ x: r.x - 2, y: r.y - 2, w: r.w + 4, h: r.h + 4 }, 9.5, `rgba(255,226,74,${0.25 + 0.2 * Math.sin(this.time * 6 + i)})`);
+      this.rr(r, 7.5, on ? '#ffd24a' : 'rgba(255,255,255,0.08)', on ? '#fff3b0' : 'rgba(255,255,255,0.25)', 1.5);
     }
-    if (this.missedFlash > 0) this.text('Bank full, a roll was lost!', 46 + cap * 14 + 6, 527, 10, '#ff8a7a', 'left', '700');
+    const bx = 50 + cap * 19 + 4;
+    if (this.missedFlash > 0) this.text('Bank full, a roll was lost!', bx, 526, 10, '#ff8a7a', 'left', '700');
+    else if (p.banked) this.text(`${p.banked} roll${p.banked > 1 ? 's' : ''} ready`, bx, 526, 10, '#ffe08a', 'left', '800');
     this.drawReels(p, 'player', e);
     if (!frozen) this.drawLineBadges(c, p);
     this.text(`Pocket ${pocketGroups(p).length}/${p.pocketSize} types, stacks of ${tune.pocket.stackCap}`, 16, L.player.pocketY - 9, 10, '#cfc7d9', 'left', '700');
@@ -975,6 +1065,10 @@ export class Hud {
     this.drawPocket(c, p, 'player');
     if (!frozen) {
       this.drawButtons(c, p);
+      const a = Hud.AUTO;
+      const sa = 1 - (this.press.auto ?? 0) * 0.6;
+      this.rr({ x: a.x + (a.w * (1 - sa)) / 2, y: a.y, w: a.w * sa, h: a.h }, 6, this.auto ? 'rgba(95,208,139,0.3)' : 'rgba(255,255,255,0.08)', this.auto ? '#5fd08b' : 'rgba(255,255,255,0.2)', 1);
+      this.text(this.auto ? 'AUTO on' : 'AUTO off', a.x + a.w / 2, a.y + a.h / 2 + 1, 10, this.auto ? '#b6ffd9' : 'rgba(255,255,255,0.6)', 'center', '800');
       const y = L.yield;
       this.rr(y, 6, this.yieldArmed > 0 ? '#e2574c' : 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0.2)', 1);
       this.text(this.yieldArmed > 0 ? 'SURE?' : 'Yield', y.x + y.w / 2, y.y + y.h / 2 + 1, 10, '#fff', 'center', '700');
@@ -1025,7 +1119,14 @@ export class Hud {
     const m = live ? executeMatches(f) : null;
     const pv = live ? previewExecute(c, 'player') : null;
     const hot = !!m && m.tier >= 3;
-    this.button(ex, 'execute', !live ? '#3a2f3f' : hot ? '#e8a020' : '#d4554b', live);
+    // Executing now would knock tiles out of the enemy's charging super: Execute turns gold.
+    const t = live ? this.threat(c) : null;
+    const interrupt = !!t && !!pv && pv.hit.toHp > 0 && pv.hit.part === t.part;
+    if (interrupt) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.time * 12);
+      this.rr({ x: ex.x - 3, y: ex.y - 3, w: ex.w + 6, h: ex.h + 6 }, 18, 'rgba(0,0,0,0)', `rgba(120,230,255,${pulse})`, 3);
+    }
+    this.button(ex, 'execute', !live ? '#3a2f3f' : hot || interrupt ? '#e8a020' : '#d4554b', live);
     const cue = live && !!this.pocketBadge(f);
     if (cue) {
       const pulse = 0.55 + 0.45 * Math.sin(this.time * 9);
@@ -1050,8 +1151,17 @@ export class Hud {
     if (m.mut === 'shield') this.text('+ SHIELD', ex.x + ex.w / 2, ex.y + 66, 10, '#bfefff', 'center', '900');
     if (m.mut === 'quick') this.text(['+ QUICK 50%', '+ INSTANT NEXT SPIN', '+ DOUBLE MOVE'][m.mutMatches] ?? '', ex.x + ex.w / 2, ex.y + 66, 10, '#b6ffd9', 'center', '900');
     const plan = planPocket(f);
-    this.text(`store ${plan.store.length}`, po.x + po.w / 2, po.y + 46, 14, '#1a1424', 'center', '800');
-    if (plan.discard.length) this.text(`lose ${plan.discard.length}`, po.x + po.w / 2, po.y + 62, 11, 'rgba(26,20,36,0.75)', 'center', '700');
+    const pitch = this.pocketPitch(f);
+    this.text(pitch.text, po.x + po.w / 2, po.y + 42, pitch.text.length > 18 ? 12 : 14, pitch.hot ? '#5a1a00' : '#1a1424', 'center', '900');
+    if (plan.discard.length) this.text(`lose ${plan.discard.length}`, po.x + po.w / 2, po.y + 60, 11, 'rgba(26,20,36,0.75)', 'center', '700');
+    // Auto-attack countdown on the button it will press.
+    const left = autoLeft(c);
+    if (left !== null) {
+      const r = autoChoice(f) === 'execute' ? ex : po;
+      const frac = left / Math.max(0.01, tune.auto.decideSec);
+      this.rr({ x: r.x + 14, y: r.y + 4, w: r.w - 28, h: 3 }, 1.5, 'rgba(0,0,0,0.25)');
+      this.rr({ x: r.x + 14, y: r.y + 4, w: (r.w - 28) * frac, h: 3 }, 1.5, 'rgba(255,255,255,0.9)');
+    }
   }
 
   private drawFlies() {
@@ -1199,6 +1309,7 @@ export class Hud {
     this.outlined('PART DROPPED!', 195, 56, 28, '#ffb36b');
     this.text(`The enemy left its ${PARTS[drop].name}.`, 195, 96, 13, '#cfc7d9', 'center', '700');
     this.text(`Swap it into your ${slot} slot, or keep yours.`, 195, 118, 12, '#a89fbc', 'center');
+    this.text('Shown wearing the new part', 195, 140, 11, '#ffb36b', 'center', '700');
     this.partCard(this.lootRect(0), drop, 'TAKE NEW', '#ffb36b');
     this.partCard(this.lootRect(1), current, 'KEEP CURRENT', 'rgba(255,255,255,0.4)');
   }

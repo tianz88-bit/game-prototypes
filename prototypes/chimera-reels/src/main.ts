@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { Arena } from './render/arena';
 import { Hud } from './render/hud';
 import { TitleScene } from './render/titleScene';
-import { clearRun, hasSavedRun, loadRun, saveRun, savedBest } from './save';
+import { clearRun, hasSavedRun, loadRun, saveAuto, saveRun, savedAuto, savedBest } from './save';
 import { autoFullscreen, toggleFullscreen } from './fullscreen';
 import { arenaToDesign, fitView, screenToDesign, wholeToDesign } from './render/view';
 import { bindKeyboard, bindPointer, drainIntents, type Intent } from './input/intents';
 import { burn, execute, pocket, pocketGroups, tick } from './sim/combat';
-import { SLOTS, STARTERS } from './sim/content';
+import { PARTS, SLOTS, STARTERS, type MonsterSpec } from './sim/content';
 import { makeRng } from './sim/rng';
 import {
   chooseLoot, chooseOffer, chooseStarter, continueAfterResult, enterFight, entryBet, rerollRandomStarter, starterOptions, finishFight, newRun, playerYield, restartRun, type Run,
@@ -65,6 +65,7 @@ function startFromTitle(fresh: boolean) {
 let endDelay = 0;
 /** Hit-stop: sim and 3D freeze briefly on big impacts. */
 let hitStop = 0;
+hud.auto = savedAuto();
 
 let view = fitView();
 function resize() {
@@ -161,7 +162,12 @@ function applyIntent(intent: Intent) {
       break;
     case 'fight':
       if (!c || c.winner) break;
-      if (intent.type === 'primary') {
+      if (intent.type === 'auto') {
+        hud.auto = !hud.auto;
+        saveAuto(hud.auto);
+        hud.pressed('auto');
+        sfx.ui();
+      } else if (intent.type === 'primary') {
         if (execute(c, 'player')) hud.pressed('execute');
       } else if (intent.type === 'secondary') {
         if (pocket(c, 'player')) hud.pressed('pocket');
@@ -208,7 +214,18 @@ function syncArena() {
   arena.viewer = hud.viewerOpen ? { slot: SLOTS[hud.viewerSlot] ?? null } : null;
   if (run.screen === 'select') arena.setMonsters(starterOptions(run)[hud.selectIndex], null);
   else if (run.screen === 'gameover') arena.setMonsters(null, run.enemy);
+  else if (run.screen === 'loot') arena.setMonsters(lootPreview(), run.enemy);
   else arena.setMonsters(run.monster, run.enemy);
+}
+
+/** Loot screen: show the monster already wearing the dropped part. */
+let preview: { key: string; spec: MonsterSpec } | null = null;
+function lootPreview(): MonsterSpec | null {
+  const m = run.monster;
+  if (!m || !run.drop) return m;
+  const key = `${m.name}:${JSON.stringify(m.build)}:${run.drop}`;
+  if (preview?.key !== key) preview = { key, spec: { ...m, build: { ...m.build, [PARTS[run.drop].slot]: run.drop } } };
+  return preview.spec;
 }
 
 let last = performance.now();
@@ -240,6 +257,7 @@ function frame(now: number) {
     simDt = 0;
   }
   if (run.screen === 'fight' && c) {
+    c.autoPlayer = hud.auto;
     tick(c, simDt);
     for (const e of c.events.splice(0)) {
       arena.onEvent(e, c);

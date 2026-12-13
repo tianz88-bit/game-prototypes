@@ -8,6 +8,7 @@
 //   viewer    = open or close the parts viewer
 //   fullscreen = toggle fullscreen (title screen)
 //   log       = open or close the post-battle combat log
+//   auto      = turn auto-attack on or off
 //   pause     = reserved, not used yet
 export type Intent =
   | { type: 'primary' }
@@ -18,6 +19,7 @@ export type Intent =
   | { type: 'viewer' }
   | { type: 'fullscreen' }
   | { type: 'log' }
+  | { type: 'auto' }
   | { type: 'pause' };
 
 const queue: Intent[] = [];
@@ -39,6 +41,7 @@ export function bindKeyboard(onAny: () => void) {
     else if (e.code === 'KeyY') pushIntent({ type: 'yield' });
     else if (e.code === 'KeyV') pushIntent({ type: 'viewer' });
     else if (e.code === 'KeyL') pushIntent({ type: 'log' });
+    else if (e.code === 'KeyO') pushIntent({ type: 'auto' });
     else if (e.code === 'Escape') pushIntent({ type: 'pause' });
     else if (/^Digit[1-9]$/.test(e.code)) {
       const n = Number(e.code.slice(5)) - 1;
