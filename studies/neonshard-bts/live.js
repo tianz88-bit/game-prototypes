@@ -1,3 +1,5 @@
+import {shows} from './solos.js'
+import {soloCamera,soloStage} from './soloStage.js'
 import soloTrack from './slip.mp3?url'
 import soloEnvelope from './slip.bin?url'
 import {slip,stops as soloStops,period,chorus} from './slip.js'
@@ -15,6 +17,7 @@ import './live.css'
 
 const $=s=>document.querySelector(s)
 const leads={M:4,P:1,C:2,G:0,I:8,S:3}, colors={M:'#d1acff',P:"#b5ceff",C:"#ffb775",G:'#ffabe9',I:'#ffc770',S:'#6de6ff'}
+for(const [key,s] of Object.entries(shows)){leads[key]=s.id;colors[key]=s.color}
 const names=k=>cast[leads[k]][0]
 const expressStops=[0,19.62,37.08,44.08,71.12,85.88,103.65,117.65,147.12,161.36]
 const preference=matchMedia('(prefers-reduced-motion: reduce)')
@@ -78,6 +81,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     })
     rigs[key]={group,wash,beams,bars}
   }
+  const animateSolo=soloStage(rigs,soft,people)
+  let special=null,hit=0
   const field=nullField(rigs.M.group)
   let solo=false,active=false,levels,idx=-1,keys='',start=0,lastT=-1,panels=[],ready=false
   let lyrics=express,stops=expressStops,ed=false,beat=.4379
@@ -93,19 +98,20 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     active=rig.visible=true
     solo=second==='M'
     ed=second===true
-    lyrics=solo?slip:ed?ending:express
-    stops=solo?soloStops:ed?endingStops:expressStops
+    special=shows[second]
+    lyrics=special?special.lyrics:solo?slip:ed?ending:express
+    stops=special?special.stops:solo?soloStops:ed?endingStops:expressStops
     $('#liveUI').classList.toggle('solo',solo)
-    beat=solo?period:ed?.8:.4379
+    beat=special?special.beat:solo?period:ed?.8:.4379
     $('#liveUI').classList.toggle('ed',ed)
-    $('#ticket strong').textContent=solo?'03':ed?'ED 01':'8:17'
-    $('#trackTitle').textContent=solo?'　すり抜ける · Slip Through':ed?'　明日を忘れても':'　EXPRESS TO SUMMER'
+    $('#ticket strong').textContent=special?special.number:solo?'03':ed?'ED 01':'8:17'
+    $('#trackTitle').textContent=special?special.title:solo?'　すり抜ける · Slip Through':ed?'　明日を忘れても':'　EXPRESS TO SUMMER'
     ready=false
-    song.src=solo?soloTrack:ed?masterB:track
+    song.src=special?special.audio:solo?soloTrack:ed?masterB:track
     play.textContent='Pause'
     // 50 Hz pairs of bass and vocal-band energy measured from the master.
     const selected=lyrics
-    const url=solo?soloEnvelope:ed?envelopeB:envelope
+    const url=special?special.env:solo?soloEnvelope:ed?envelopeB:envelope
     levels=cache.get(url)
     vocal=makeScore(levels,lyrics)
     if(!levels)fetch(url).then(r=>r.ok?r.arrayBuffer():null).then(data=>{
@@ -117,7 +123,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       }
     }).catch(()=>{})
     song.currentTime=0
-    $('#stamp').textContent=solo?'0:00 / 2:52':ed?'0:00 / 4:09':'0:00 / 2:50'
+    $('#stamp').textContent=special?'0:00':solo?'0:00 / 2:52':ed?'0:00 / 4:09':'0:00 / 2:50'
     seek.value=0
     idx=lastT=-1
     keys=''
@@ -127,6 +133,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     if(!active)return
     active=rig.visible=false
     song.pause()
+    for(const {group} of Object.values(rigs))group.visible=false
     for(const actor of Object.values(doubles))actor.pose(false,0,0,0)
     for(const [light,v] of lights)light.intensity=v
     $('#panels').replaceChildren()
@@ -176,6 +183,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         $('#panels').replaceChildren(...panels)
       }
     }
+    if(special)$('#caption').hidden=!jp||t>lyrics[n][5]+.33
     if(shot==='T')ambience.depart(time-(t-start)-.57)
     lastT=t
     seek.value=t
@@ -183,7 +191,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
     const j=Math.floor(t*50)*2
     const pulse=gentle?0:levels?Math.max(levels[j]||0,(levels[j-6]||0)*.7)/255:Math.exp(-6*((t+.03)%beat)/beat)
     const sway=gentle?0:Math.sin((t-(solo?40.06:ed?88:2.16))*Math.PI/beat)
-    const intensity=solo?(chorus(t)?1:.5):ed?(t>165&&t<178?.04:shot.length===2?.66:.32):1
+    hit=pulse
+    const intensity=special?(special.hot(t)?1:.45):solo?(chorus(t)?1:.5):ed?(t>165&&t<178?.04:shot.length===2?.66:.32):1
     for(const [light,v] of lights)light.intensity=v*(.84+.85*pulse*intensity)
     for(const k of Object.keys(leads)){
       const {group,wash,beams,bars}=rigs[k]
@@ -195,7 +204,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       }
       bars.forEach((bar,i)=>{
         const v=gentle ? .55:Math.max(0,1-Math.abs(i%7-6*pulse)*.31)
-        bar.material.opacity=ed||solo?0:.18+.81*v
+        bar.material.opacity=ed||solo||special&&k!=='D'?0:.18+.81*v
         bar.scale.x=.38+v
       })
       wash.material.opacity=.31+.42*pulse*intensity
@@ -204,7 +213,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         b.material.opacity=(.44+.52*pulse)*intensity
       })
       const [open,round]=vocal(n,t,k)
-      doubles[k].pose(on,group.rotation.y,t,n,open,round,solo?chorus(t):shot.length===(ed?2:3),gentle)
+      doubles[k].pose(on,group.rotation.y,t,n,open,round,special?special.hot(t):solo?chorus(t):shot.length===(ed?2:3),gentle)
+      if(special)animateSolo(k,t,pulse,gentle,doubles[k].mark)
       if(solo)field(t,gentle?(levels?.[j]??0)/255:pulse,gentle,doubles.M.close)
     }
   }
@@ -231,6 +241,8 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         cam.fov=38
         cam.position.set(phase*1.7,3.58,2.4)
         cam.lookAt(0,6.36,-4)
+      }else if(special){
+        soloCamera(cam,key,people[leads[key]].position,doubles[key],t,gentle,hit)
       }else{
         const id=leads[key],p=people[id].position
         const angle=headings[id]+hero[id]*Math.PI/4+.21*phase

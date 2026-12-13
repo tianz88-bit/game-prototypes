@@ -90,7 +90,7 @@ const early=score('D',[
  [115.04,117.84,'いち、に…せーの！','One, two… together!','0 ii .84 i 1.65 eeeo'],[117.93],[123,123,'','','','T'],[126.3]
 ])
 export const shows={
- R:{id:5,title:'重力のせい · Blame Gravity',color:'#ff7c9e',audio:roxxy,env:orbit,lyrics:gravity,beat:60/93.45,stops:[0,11.87,33.18,43.68,63.7,74,83.69,104.75,115.64,135.39,152.1],hot:t=>t>=43&&t<74||t>=115.92&&t<146},
- K:{id:6,title:'月の数え方 · How to Count Moons',color:'#92bcff',audio:kimi,env:moon,lyrics:water,beat:60/90.55,stops:[0,12.24,33.5,42.96,67,85.95,109.08,127.77,154.21,163],hot:t=>t>=44&&t<67||t>=118&&t<150},
- D:{id:7,title:'一拍早い · One Beat Early',color:'#52f6ff',audio:cid,env:rush,lyrics:early,beat:60/165.45,stops:[0,3.77,16.35,28.05,39.02,59.55,65.55,78.12,91.12,115.04],hot:t=>t>=38.5&&t<59.5||t>=90.7&&t<112}
+ R:{id:5,number:'04',title:'重力のせい · Blame Gravity',color:'#ff7c9e',audio:roxxy,env:orbit,lyrics:gravity,beat:60/93.45,stops:[0,11.87,33.18,43.68,63.7,74,83.69,104.75,115.64,135.39,152.1],hot:t=>t>=43&&t<74||t>=115.92&&t<146},
+ K:{id:6,number:'05',title:'月の数え方 · How to Count Moons',color:'#92bcff',audio:kimi,env:moon,lyrics:water,beat:60/90.55,stops:[0,12.24,33.5,42.96,67,85.95,109.08,127.77,154.21,163],hot:t=>t>=44&&t<67||t>=118&&t<150},
+ D:{id:7,number:'06',title:'一拍早い · One Beat Early',color:'#52f6ff',audio:cid,env:rush,lyrics:early,beat:60/165.45,stops:[0,3.77,16.35,28.05,39.02,59.55,65.55,78.12,91.12,115.04],hot:t=>t>=38.5&&t<59.5||t>=90.7&&t<112}
 }
