@@ -292,6 +292,7 @@ export function midnight(camera,people,ambience,stage){
   tick.playing=()=>body.dataset.mode==='arcade'&&approach===1
   tick.afterRender=save
   tick.renderLive=live.render
+  tick.inConcert=live.active
   tick.frozen=()=>frozen||live.paused()
   tick.raining=()=>rain
   return tick

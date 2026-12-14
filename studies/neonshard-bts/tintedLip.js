@@ -18,6 +18,8 @@ export const tintedLip=`
    vec3 skin=mix(above,below,smoothstep(top,bottom,d.y));
    float cover=(1.-smoothstep(1.03,1.25,abs(d.x)))*
      smoothstep(top,top+.17,d.y)*(1.-smoothstep(bottom-.22,bottom,d.y+(profileView?.45:.22)*x*x));
+   if(!front)cover=max(cover,(1.-smoothstep(1.13,1.34,abs(d.x)))*
+     smoothstep(-.54,-.24,d.y)*(1.-smoothstep(.26,.52,d.y)));
    vec3 base=mix(cel.rgb,skin,cover);
    float width=mix(1.,voice.x*(front?.93:1.04),activity);
    float u=(d.x-(front?0.:.058*voice.w))/width;
@@ -25,7 +27,7 @@ export const tintedLip=`
    float arch=max(0.,1.-q*q);
    vec2 vowel=trace(-u);
    if(front)vowel=.5*(vowel+trace(u));
-   float depth=max(0.,vowel.y-vowel.x)*activity*(front?.91:.95);
+   float depth=max(0.,vowel.y-vowel.x)*activity*(front?.91:profileView?.83:.74);
    // Tee's lifted chin leaves a shallow arch between the two painted corners.
    float rest=tee?-.18*arch:front?.015+.018*q*q-.018*arch*sin(4.*q)*sin(4.*q):
       profileView?.095-.061*q:.225*arch-.026*q;
@@ -50,8 +52,11 @@ export const tintedLip=`
      // Roxxy's three paintings have different lip volumes and highlights.
      // Carry each painted lip outward from its own moving edge. Keep the
      // sampling within the lip so the chin prop never travels with it.
-     float lipX=clamp((d.x-.058*voice.w)/mix(1.,width,.56),-.92,.92);
+     // Fade with the unclamped coordinate. Otherwise the last sample
+     // repeats as a stripe across both cheeks when the mouth narrows.
+     float lipX=(d.x-.058*voice.w)/mix(1.,width,.56);
      float fullness=max(0.,1.-lipX*lipX);
+     lipX=clamp(lipX,-.92,.92);
      float paintedY=profileView?.095-.061*lipX:.225*fullness-.026*lipX;
      bool lowerLip=d.y>(upperY+lowerY)*.5;
      float gap=max(0.,lowerLip?d.y-lowerY:-dy);

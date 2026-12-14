@@ -4,8 +4,8 @@ import * as T from 'three'
 import {district} from './district.js'
 import {navigate} from './controls.js'
 
-function alley(){
-  globalThis.matchMedia=()=>({matches:false})
+function alley(reduced=false){
+  globalThis.matchMedia=()=>({matches:reduced})
   const people=Array.from({length:9},()=>{
     const actor=new T.Group()
     actor.position.set(-3,0,-10)
@@ -17,9 +17,43 @@ function alley(){
   const camera=new T.PerspectiveCamera()
   camera.position.set(1.28,1.49,6.4)
   const player=camera.position.clone()
-  const tick=district({scene:new T.Scene(),people,player,windows:null,soft:null})
-  return {people,camera,player,tick}
+  const scene=new T.Scene()
+  const tick=district({scene,people,player,windows:null,soft:null})
+  return {people,camera,player,tick,trail:scene.getObjectByName('Cid wheel sparks')}
 }
+
+test('music suspends skating and sparks, then resumes from the same wheel position',()=>{
+  const {people,player,tick,trail}=alley()
+  const cid=people[7]
+  player.x=0
+  for(let i=1;i<=30;i++)tick(i/60,1/60)
+  assert.ok(trail.visible)
+  const z=cid.position.z
+  for(let i=1;i<=131*30;i++)tick(.5+i/30,1/30,true)
+  assert.equal(cid.position.z,z)
+  assert.equal(cid.userData.shadow.position.z,z)
+  assert.equal(trail.visible,false)
+  tick(131.52,1/60)
+  assert.ok(Math.abs(cid.position.z-(6.32+.94*Math.sin(.69*31/60)))<1e-9)
+  assert.equal(trail.visible,false)
+})
+
+test('wheel sparks fade when blocked and stay off for reduced motion',()=>{
+  for(const reduced of [false,true]){
+    const {people,player,tick,trail}=alley(reduced)
+    player.x=0
+    for(let i=1;i<=60;i++){
+      people[7].userData.sector=i%8
+      tick(i/60,1/60)
+    }
+    assert.equal(trail.visible,!reduced)
+    const geo=trail.children[0].geometry
+    assert.ok(geo.attributes.position.array.every(Number.isFinite))
+    player.copy(people[7].position)
+    for(let i=1;i<=30;i++)tick(1+i/60,1/60)
+    assert.equal(trail.visible,false)
+  }
+})
 
 test('Cid respects the return position while the camera approaches Signal Clash',()=>{
   const {people,camera,player,tick}=alley()

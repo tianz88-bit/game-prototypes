@@ -3,6 +3,62 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 const {sin,cos,PI}=Math
 const tau=2*PI
+// Wheel contacts in metres along the billboard's local X axis, by viewing angle.
+const wheels=[[-.24,.12],[-.22,.15],[-.10,.12],[-.20,.16],[-.16,.20],[-.16,.20],[-.15,.09],[-.26,.16]]
+function skateTrail(scene,soft){
+  const count=24,geo=new T.BufferGeometry()
+  const xyz=new Float32Array(count*6),rgb=new Float32Array(count*6)
+  geo.setAttribute('position',new T.BufferAttribute(xyz,3).setUsage(T.DynamicDrawUsage))
+  geo.setAttribute('color',new T.BufferAttribute(rgb,3).setUsage(T.DynamicDrawUsage))
+  const style={transparent:true,depthWrite:false,vertexColors:true,blending:T.AdditiveBlending}
+  const trail=new T.Group()
+  trail.name='Cid wheel sparks'
+  trail.add(new T.LineSegments(geo,new T.LineBasicMaterial(style)),
+    new T.Points(geo,new T.PointsMaterial({...style,map:soft,size:.064})))
+  for(const child of trail.children){child.frustumCulled=false;child.renderOrder=2}
+  scene.add(trail)
+  // Leave each spark where it launched, even when the billboard turns.
+  const pool=Array.from({length:count},()=>({life:0,age:0}))
+  let cursor=0,carry=0
+  return (cid,dt,dz,disabled)=>{
+    if(disabled){
+      if(trail.visible)for(const p of pool)p.life=0
+      trail.visible=false;carry=0
+      return
+    }
+    const speed=dt>0?Math.abs(dz)/dt:0
+    carry+=Math.abs(dz)*82*T.MathUtils.smoothstep(speed,.06,.42)
+    while(carry>=1){
+      carry--
+      const p=pool[cursor++%count],angle=cid.children[0].rotation.y
+      const side=wheels[cid.userData.sector??0][cursor%2]
+      p.x=cid.position.x+side*cos(angle)
+      p.z=cid.position.z-side*sin(angle)
+      p.vx=(Math.random()-.5)*1.3
+      p.vz=-Math.sign(dz)*(.24+Math.random()*.94)
+      p.vy=.48+Math.random()*1.05
+      p.life=2*p.vy/10
+      p.age=-dt*Math.random()
+      p.warm=Math.random()<.32
+    }
+    let n=0
+    for(const p of pool){
+      if(p.age>=p.life)continue
+      p.age+=dt
+      if(p.age>=p.life)continue
+      const light=(1-p.age/p.life)**1.4
+      for(let end=0;end<2;end++){
+        const t=Math.max(0,p.age-end*.036),v=end?light*.08:light
+        xyz[n]=p.x+p.vx*t;xyz[n+1]=.022+t*(p.vy-5*t);xyz[n+2]=p.z+p.vz*t
+        rgb[n]=v*(p.warm?1.6:.35);rgb[n+1]=v*(p.warm?.64:1.28);rgb[n+2]=v*(p.warm?.15:1.8)
+        n+=3
+      }
+    }
+    trail.visible=n>0
+    geo.setDrawRange(0,n/3)
+    if(n)geo.attributes.position.needsUpdate=geo.attributes.color.needsUpdate=true
+  }
+}
 function cetacean(){
   // Tapered body, flexible tail stock, swept flukes and pectoral fins.
   const parts=[],vertices=[],faces=[]
@@ -112,9 +168,10 @@ export function district({scene,people,player,windows,soft}){
   scene.add(orbit)
   const path=t=>[1.98*cos(t*.57)-.38,2.35+.34*sin(t*1.14),1.08*sin(t*.57)-.18]
   let skate=0
+  const trail=skateTrail(scene,soft)
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   let depart=-4.5
-  const update=(t,dt)=>{
+  const update=(t,dt,inConcert=false)=>{
     const x=((t-depart)%24)*6-36
     train.visible=x<36;train.position.set(x,0,-4)
     for(const car of coaches)car.wall.color.setScalar(1-.98*T.MathUtils.smoothstep(Math.abs(car.x+x),6,13))
@@ -125,11 +182,12 @@ export function district({scene,people,player,windows,soft}){
     orbit.position.copy(people[4].position);orbit.position.y+=.23
     orbit.rotation.set(.24*sin(t),t*.5,.14)
     for(const ring of orbit.children)ring.material.uniforms.cue.value.set(t,0)
-    const cid=people[7]
+    const cid=people[7],previousZ=cid.position.z
     const next=skate+dt*.69,z=6.32+.94*sin(next)
-    if(!reduced&&Math.hypot(player.x-cid.position.x,player.z-z)>.98){
+    if(!inConcert&&!reduced&&dt>0&&Math.hypot(player.x-cid.position.x,player.z-z)>.98){
       skate=next;cid.position.z=z;cid.userData.shadow.position.z=z
     }
+    trail(cid,dt,cid.position.z-previousZ,inConcert||reduced)
     mist.forEach((s,i)=>{
       const a=(t*.77+i/8)%1
       s.visible=people[0].userData.sector===7

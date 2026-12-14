@@ -270,13 +270,14 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       const panel=panels[i]
       if(panel)Object.assign(panel.style,{left:x+'px',top:top+'px',width:w+'px',height:h+'px'})
       cam.aspect=w/h
-      const phase=gentle?0:Math.sin((t-start)*(ed?.28:.47)+i*2-.95)
+      const phase=gentle||special===shows.D?0:Math.sin((t-start)*(ed?.28:.47)+i*2-.95)
       if(key==='T'){
         cam.fov=38
         cam.position.set(phase*1.7,3.58,2.4)
         cam.lookAt(0,6.36,-4)
       }else if(special){
-        soloCamera(cam,key,people[leads[key]].position,doubles[key],t,gentle)
+        // Frame the stage mark independently of the alley sprite.
+        soloCamera(cam,key,rigs[key].group.position,doubles[key],t,gentle)
       }else{
         const id=leads[key],p=people[id].position
         const angle=headings[id]+hero[id]*Math.PI/4+.21*phase

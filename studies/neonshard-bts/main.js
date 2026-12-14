@@ -281,7 +281,7 @@ renderer.setAnimationLoop(now=>{
   const delta=mode.frozen()?0:dt;time+=delta
   for(const p of people)p.userData.tick(time,camera)
   attract(time);spin(time)
-  ambience(time,delta)
+  ambience(time,delta,mode.inConcert())
   for(let i=1;i<drops.length;i+=6){
     const dy=drops[i]<0?9:-delta*5.8
     drops[i]+=dy;drops[i+3]+=dy

@@ -118,7 +118,16 @@ export function makeHybrid(tex,pose,anchor,custom=null){
       float vocalX=facing*u;
       float rest=restingY(u);
       vec2 vowel=trace(vocalX);
-      ${custom?.pointing?'vowel=.75*mix(vowel,trace(-vocalX),.35);':''}
+      ${custom?.pointing?`
+      // The pointing cel has a painted open smile. Shape the opening
+      // around its curved seam and bring both lips to the same corners.
+      float arc=max(0.,1.-u*u);
+      vec2 mid=trace(0.);
+      float depth=max(0.,mid.y-mid.x);
+      float opening=.78*depth*sqrt(arc)*mix(arc,1.,.55+.35*voice.w);
+      float topY=arc*(.035-.22*depth-.045*u-.10*voice.w);
+      vowel=vec2(topY,topY+opening);
+      `:''}
       vec2 boundary=mix(vec2(rest),vowel,activity);
       float h=max(.001,boundary.y-boundary.x);
       float dy=mouth.y-boundary.x;
@@ -152,6 +161,10 @@ export function makeHybrid(tex,pose,anchor,custom=null){
         float cover=(1.-smoothstep(1.01,1.23,abs(d.x)))*smoothstep(-.48,-.24,d.y)
           *(1.-smoothstep(1.23,1.53,d.y+.55*x*x))*smoothstep(.92,1.18,length((p-mic)/vec2(8.4,5.7)));
         base=mix(cel.rgb,skin,cover);
+        ${custom?.pointing?`
+        float gloss=exp(-pow(abs((u-.16)*5.),2.)-pow(abs((under-.115)*15.),2.));
+        base+=vec3(.11,.075,.07)*gloss*arc;
+        `:''}
         edgeColor=skin*vec3(.37,.094,.13);
       }
       vec3 dark=skin*vec3(.18,.055,.065);
