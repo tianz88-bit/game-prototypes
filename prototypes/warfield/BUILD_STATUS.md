@@ -1,4 +1,13 @@
 ## Current milestone
+Latest (17 Dec 2026, owner: "Update BRIEF.md"): BRIEF.md rewritten to match the live build. Docs
+only; no code, tune.json or protocol change.
+- Player count 4v4 (was 16v16), infantry waves of 8 in squads of 4, deploys at the home yard (not
+  the nearest held point), weapon table with sidegrades, off-role chip damage, phone fire button and
+  arc layout, left-stick turret tracking, home yards, district archetypes, progression, rooms (code,
+  invite link, bots box, 30 s shutdown), HUD layout, netcode, hosting and a scope status list.
+- Every "BRIEF.md may need updating" note under Open questions is now covered in BRIEF.md and has
+  been taken out; the design questions in those notes stay.
+
 Latest (12 Dec 2026, owner: "Do 2,4,5", round 5 of the suggested improvements): test
 reliability. Tests and a test hook only; no gameplay change.
 - The controls test reads the phone buttons' positions from the game (`pads` in the test hook,
@@ -1369,41 +1378,25 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
-- The TDM soak is bots only; a human play test of the six offered arenas is still needed. BRIEF.md needs updating to describe TDM and the private room
-  lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
-- Should the heli also face the auto target when only the left stick is used (it would fly
-  sideways while facing the enemy)? Ground vehicles only for now. BRIEF.md may need updating to
-  record the left-stick turret tracking.
+- The TDM soak is bots only; a human play test of the six offered arenas is still needed.
+- Should the heli also face the auto target when only the left stick is used (it would fly sideways
+  while facing the enemy)? Ground vehicles only for now.
 - tune.json aim.tapMs is no longer read: the fire and alt buttons treat any press released in the
   centre as a tap (owner asked for tap-to-shoot, no hold). Remove the key, or keep a time limit?
-  BRIEF.md may need updating to cover the Mobile Legends style fire button.
 - Off-role chip values (9 Dec 2026) and the shorter vehicle life (median 28.7 -> 22.9 s in a bot
-  war) need a play test: is the chip noticeable but not a counter? BRIEF.md's counter triangle
-  ("beats") still holds, but BRIEF.md may need updating to say off-role weapons chip.
-- BRIEF.md says nothing about infantry attack animations or the javelin's top attack; both came
-  from the owner in chat (9 Dec 2026). BRIEF.md may need updating to record them.
-- BRIEF.md does not describe the intro's freeze-frame style or the parked vehicle looks; both came
-  from owner requests in chat (9 Dec 2026). BRIEF.md may need updating to record them.
+  war) need a play test: is the chip noticeable but not a counter?
 - 2D or 3D intro? The 2D convoy is the default on trial; the owner picks one and the other goes.
 - Codex's title design (52467b5d: logo PNGs, letterbox .065h, hold 1.4 s) awaits the owner's
-  approval before codex uploads it. BRIEF.md may need updating to record the chosen intro.
-- BRIEF.md does not mention a title screen, an intro animation or river banks; the owner asked for
-  them in chat (8 Dec 2026). BRIEF.md may need updating to record them.
-- BRIEF.md does not mention diagonal streets or turned buildings; the owner's "1 a d 2" answer
-  (angled buildings and diagonal roads) chose them. BRIEF.md may need updating to record it.
-
+  approval before codex uploads it.
 
 - Lighting: codex's look target (city-palettes.png, capture-point-390px.png) is on Tian's PC; the
   pass matches codex's written numbers but has not been compared against the mockup.
 - Codex's revised shell impact (8762c104): bundle on Tian's PC, codex cannot push. Deferred by
   Tian to a later session ("Effects next time").
 
-- BRIEF.md has no art or modelling section; the top-down modelling rule now lives in CLAUDE.md and
-  the kit sheets in codex's delivery. Record them in BRIEF.md too?
 - Codex's ground textures are very low contrast; I stretch them x3 (`DETAIL` in groundTex.ts).
   Owner may want codex to repaint them bolder instead.
 - Water keeps its animated shader; use tex-water-* and tex-shore-* there, or leave as is?
-
 
 - Riverside's B is on the far bank by measurement, matching the approved table's "one on the far
   bank"; the island neck (24 m land link to the far bank) is my addition to stop the island being
@@ -1411,100 +1404,58 @@ Brief history kept from the owner's notes:
 
 - Autocannon at +50% vs vehicles is my pick for "slightly more effective"; tune by play.
 
-- BRIEF.md does not cover home yards (size, safety, no firing out, instant swap); it may need
-  updating. "No firing from the yard" was my decision, not the owner's.
-- BRIEF.md does not describe district archetypes or point placement rules; the approved table
-  above may need recording there.
-
-- BRIEF.md may need its UI section updated again (top-centre points/tickets, bottom-centre health)
-  and for Brawl Stars style aim footprints.
 - Infantry at x6 rifles and 300 javelins: a full wave now takes most of a tank in a few seconds.
   That is what was picked; tune by play.
-- BRIEF.md may need updating for the sidegrade weapons and where they unlock: the notes did not
-  say the level, so I placed them at levels 10-13. Smoke numbers (40%, 6 s, 8 m), squad cooldown
-  (45 s) and the missile numbers are my first guesses; tune by play.
+- Sidegrade levels (10-13), smoke numbers (40%, 6 s, 8 m), squad cooldown and the missile numbers
+  are my first guesses; tune by play.
 - Lock-on gives no marker on the locked heli yet, only the HUD text. If players can't tell what
   they are locking, a bracket on the target is the next step.
 - Ranges still exceed the portrait view sideways (about 24 m). If off-screen hits still feel
   unfair, the next lever is a further zoom-out on portrait, at the cost of smaller units.
 - Javelin numbers (90 damage every 6 s) are my first guess at "decent flat damage"; tune by play.
-- BRIEF.md may need its UI section updated for the new layout (minimap top-left, scores
-  top-right, ability left, full-width health strip, picker on the respawn screen only).
-- BRIEF.md may need updating for the start menu and rooms (create, join by code, bots box, 30 s
-  shutdown, per-room campaign); it currently describes one shared live war.
 - Should the invite link point at the itch.io page instead of the game's iframe address? That
   needs the itch.io page to pass the room code in, which itch does not do by default.
-- BRIEF.md may need updating for the 6 Dec 2026 gameplay notes: base-only respawn, heli capture at
-  half rate, infantry squads and their group bonus, vehicles crossing obstacles at half speed, and
-  (coming) the start menu and multiplayer rooms.
 - The new infantry values (`creeps.*` squad and group numbers, `waveIntervalSec`) are my first
   guesses, not tuned in play. Same for `capture.heliWeight` 0.5 and `rubbleSpeedMult` 0.5, which
   the owner asked for directly.
 - UI art and the new vehicle shapes were approved in chat (6 Dec 2026, "complete all the 3D ones
-  and implement the UI elements"). BRIEF.md has no art section and may need one.
+  and implement the UI elements").
 - Should the unused sprites (fire arc, locked aim line, point flag, commander card, minimap unit
   markers) replace their current shapes? Each needs a small design call.
 - Bots never retreat, so they get little from the faster regen. Teach them to pull back when low
-  (and to avoid enemy mines)? BRIEF.md does not cover bot tactics at this level.
-- BRIEF.md may need to record the Battlefield-reference balance and the retreat-and-regen loop as
-  design intent, since both now drive tune.json.
+  (and to avoid enemy mines)?
 - Cannon splash on vehicles is still half a direct hit (now about 405 front-armour damage from a
   near miss). Battlefield splash on armour is smaller; lower it if near misses feel too strong.
 - Turn building outlines off on Low quality for more frame rate in dense areas (about 14% in
   the headless measurement), at the cost of a flatter look on Low? Owner's call.
 - The frame-rate readout is on for everyone in every build, not just debug (owner request). Hide
   it again before any public release?
-- BRIEF.md says 16v16 (lines 3, 48 and 119); the owner asked for 8v8 on 3 Dec and 4v4 on 5 Dec
-  2026 in chat. BRIEF.md needs updating.
 - With 4v4 the map (320 x 192 m, 5 points) feels emptier: about 8 vehicle kills a minute against
   20 at 8v8. Keep, or shrink the map or the point count for 4v4? Tickets were left at 150.
-- BRIEF.md does not say how helis relate to buildings or how tough buildings are; towers
-  blocking helis and the HP cap were decided in chat (5 Dec 2026) and may need recording there.
 - The HP cap (1500) and the damage bar timing are my starting values for the owner to tune.
 - Battlefield comparison asked by the owner: Battlefield's destruction is authored states
   (EA describes part-based destruction and a state-transition system). Warfield works the same
   way (standing or a fixed rubble footprint), so the nav update cost stays small.
-- BRIEF.md does not cover aim assist, the release dead zone or the fire cone (decided in chat,
-  4 Dec 2026); they may need recording there.
 - The new `aim` values and the doubled turret speeds are my starting values for the owner to tune.
 - Lead on moving targets is not done: rounds go where you aim, so a fast target needs leading by
   hand. A lead hint or lead in the snap could come next if misses on movers remain.
 - Level design pilot: does the three-lane plan feel right in play? If yes, the same rules go to
   the other 6 districts (Harbor, Industrial, Old Town, Riverside, Suburbs, Airfield).
-- The pilot moved points (owner OK, 4 Dec 2026). BRIEF.md does not describe lanes or point
-  placement rules; the three-lane plan may need recording there.
+- The pilot moved points (owner OK, 4 Dec 2026).
 - The round library collides as the rectangle under its podium (agreed in chat, 4 Dec 2026).
   True round collision would need a new shape in the sim; say if wanted.
 - The "calmer height rhythm" from the layout request was not done: building heights are sim data
   (they set HP and how far rubble spills), so changing them is a gameplay change. Say if wanted.
-- BRIEF.md does not cover the visual city layout (streets, sidewalks, furniture), the library or
-  team-shape badges; these were decided in chat on 4 Dec 2026 and may need recording there.
-- BRIEF.md has no art direction section; the "muted diorama" choice (4 Dec 2026, in chat) may
-  need recording there.
 - Codex was briefed for a reference board (muted world, saturated units, toy-city palettes,
   small-size vehicles, phone readability); waiting on a Codex session to pick it up.
 - The ground is now a fairly even mid grey; a warmer tint per district could help, once the
   owner has seen it in play.
-- BRIEF.md needs updating for the weapons and controls decided in chat (3 Dec 2026): the main
-  and alternate weapon per vehicle, ammo pips, drag-aim and release-to-fire, tap to auto-fire
-  (infantry first), the alternate weapon on its own button (a second stick), armour facing,
-  out-of-combat regeneration, and Wrench's passive changing to faster regeneration.
 - Weapon, armour, repair and the new HP values are my starting placeholders, as is the vehicle
   death cost (0.25 to 0.5, to keep rounds near 7 minutes with tougher vehicles).
 - Point repair (6% a second on a held point) came from my proposal; keep it, or rely on
   out-of-combat regeneration only?
 - Bots now split into roles (front, raider, defender) to stop a stalemate on the middle point.
   This was not asked for; it was needed for the longer lives to work.
-- BRIEF.md may need lines covering decisions made in chat for commanders (3 Dec 2026):
-  - Ghost's vision means a light fog on the minimap only (no fog in the 3D view).
-  - Flak's lock-on is a burst of homing shots at helis; Ace's flares break those locks.
-  - The ability is on E / Shift, plus a phone button.
-  - Free pick from the death screen and a commander screen, applied at the next deploy.
-- BRIEF.md may need updating to record the earlier step 3 answers given in chat:
-  - "more maps" means the same 8 districts improved, with destructible props;
-  - progression is XP and levels in the browser;
-  - perks are sidegrades with one slot per vehicle;
-  - alt skins are shape changes in team colours.
 - Should commanders unlock with XP, or stay a free pick? The brief says free pick, so they are free.
 - Extract the toon kit into a shared package (Chimera Reels and Warfield carry variants of it)?
 - Recorded sound packs (CC0, via R2) instead of synthesis?
