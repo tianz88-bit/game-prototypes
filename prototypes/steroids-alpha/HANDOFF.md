@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude/steroids-hit-polish
+DID: Mineral zone ring now draws on the ground (own layer at depth 2, under rocks, buildings and ships). Shots that run out of range break into a small fading puff in their own colour. Missile and mine blasts are bigger and longer: flash, layered fireball, shock ring, debris, embers, smoke, light shake when close. Shield hit sounds are quieter and stay silent when one tick's shield damage is under 10 (drone turrets, CIWS, base turrets).
+FILES: src/scenes/flight.ts, src/net/client.ts, src/render/combatEffects.ts.
+SEAM: New client-only Fx kind `fizzle` (bullet life ended). Client reads the existing `dmg` field on server hits for shield and landed Fx. No sim, server, protocol or tune change.
+CROSS: src/render/combatEffects.ts gains drawOrdnanceBlast and drawShotFizzle (death blasts still use drawCombatImpact).
+FOR codex: Feel free to repaint the two new effects; values live in combatEffects.ts and the blast push in flight.ts.
+
 ## 2026-12-17 claude evolution survivability
 DID: Owner 17 Dec (options 1 and 3). Battlecruiser hull 120, Missile Cruiser 100 (was the fighter's 50). Evolving keeps damage taken, adds the extra hull and refills the shield. 3 s with no hull damage of any kind (rams included) after evolving.
 FILES: tune.json (battlecruiser.hull, missileCruiser.hull, ship.evolveGraceSeconds), sim/{ship,shop,levels,world,liveConfig}.ts, scripts/test-steroids-alpha-sim.mjs.
@@ -97,10 +104,3 @@ FILES: sim/weapons.ts (new), sim/levels.ts, sim/world.ts, sim/ship.ts, sim/proto
 SEAM: weapon cards 20-23 (WEAPON_CARD + slot); evolutions 10-11 via isEvolveCard; ShipState.loadout bits; PROTOCOL_VERSION 38.
 CROSS: card colours, button glyphs, arc and well visuals are code-drawn (Codex's lane); owner request.
 FOR codex: lightning arc, well rings and the two button glyphs are placeholders; the four slot colours are in sim/weapons.ts.
-
-## 2026-12-13 claude end-of-run results screen
-DID: Owner 13 Dec (approved mockup; "go with your suggestions"). Every real run (not the tutorial or Arena) ends on a results screen drawn in the canvas (src/render/runResults.ts): EXTRACTED (gold) or DESTROYED (red, with the killer), the run time, five stat cards that count up one after another (minerals banked or lost with how many dropped and burned, pilots eliminated, level reached, peak rank of N pilots, time survived) with BEST badges against the saved run history, the banked credits rolling up with "+N", a bar toward the cheapest unlock not owned yet that flips to UNLOCK AVAILABLE once reached, then PLAY AGAIN / DROP IN AGAIN (Space or R; restarts in hyperspace) and HANGAR (Esc). Presses before the buttons show are ignored; touch controls hide. Run records now keep level and best rank. Note: PLAY AGAIN after extracting reverses the 16 November rule "after warping out, the menu only" (owner approved the mockup with it). Timing in client.tune.json render.resultsCardMs and resultsCreditsMs.
-FILES: src/render/runResults.ts (new), src/scenes/flight.ts, src/save.ts, sim/unlocks.ts (nextUnlock), client.tune.json.
-SEAM: deathButtonZones() returns the results buttons (ids respawn/menu unchanged for scripts).
-CROSS: end screen presentation is Codex's lane; owner request.
-FOR codex: card and banner styling are code-drawn placeholders matching the mockup.

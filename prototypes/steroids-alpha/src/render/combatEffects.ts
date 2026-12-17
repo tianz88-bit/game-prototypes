@@ -122,3 +122,61 @@ export function drawRamAttack(g:Phaser.GameObjects.Graphics,at:At,angle:number,r
   g.fillStyle(i%3===0?0xfff5d2:i%2?0xffbd6b:0xef7136,(1-t)*.85).fillPoints([point(f,l-half),point(f-length,l-half),point(f-length,l+half),point(f,l+half)],true);
  }
 }
+
+/**
+ * Missile and mine detonations (owner, 17 Dec 2026: "a more powerful looking explosion").
+ * White-hot flash, a layered fireball, a thick shock front, radial debris streaks, embers
+ * and lingering smoke. A mine is lower and wider, with a ground shock ring. Visual only.
+ */
+export function drawOrdnanceBlast(g:Phaser.GameObjects.Graphics,at:At,t:number,mine:boolean,radius:number,seed:number):void {
+  const {x,y}=at,k=at.scale,r=radius*k,fade=(1-t)**2,travel=1-(1-t)**3,flat=mine?.72:.9;
+  // Lingering smoke behind everything.
+  if(t>.18){const s=Math.min(1,(t-.18)*4)*(1-t);
+    cloud(g,x+4*k,y+5*k-r*.12*t,r*(.42+travel*.42),0x1d1f2a,s*.55,seed+t*2,flat);
+    cloud(g,x-3*k,y-r*.18*t,r*(.3+travel*.34),0x4c4452,s*.45,seed+1.7+t*2,flat);}
+  // Shock front: thick hot ring, then a faint outer pressure wave.
+  const ring=r*(.2+travel*1.15);
+  g.lineStyle(Math.max(1,7*k*(1-t)),mine?0xffd08a:0xffb070,fade*.85).strokeEllipse(x,y,ring*2,ring*2*flat);
+  g.lineStyle(Math.max(1,2.5*k*(1-t)),0xfff1d0,fade*.5).strokeEllipse(x,y,ring*2.5,ring*2.5*flat);
+  if(mine){g.lineStyle(Math.max(1,3*k*(1-t)),0xff8a3a,fade*.45);
+    for(let i=0;i<12;i++){const a=i*Math.PI/6+seed;g.beginPath();g.arc(x,y,Math.max(1,ring*1.12),a,a+.32);g.strokePath();}}
+  // Radial debris streaks thrown out of the core.
+  for(let i=0;i<16;i++){
+    const a=i*2.399+seed,c=Math.cos(a),s=Math.sin(a)*flat,reach=r*(.25+travel*(.9+(i%4)*.18));
+    const len=r*(.28+(i%3)*.1)*(1-t),w=Math.max(1,(i%3===0?2.6:1.6)*k*(1-t*.6));
+    g.lineStyle(w,i%3===0?0xfff3c4:i%2?0xffb45a:0xf0603a,fade).lineBetween(x+c*(reach-len),y+s*(reach-len),x+c*reach,y+s*reach);
+  }
+  // Layered fireball.
+  if(t<.62){
+    const hot=Math.min(1,(.62-t)*3.4),body=r*(.28+travel*.55);
+    cloud(g,x,y+3*k,body*1.12,0x5d2f38,hot,seed+t*2,flat);
+    cloud(g,x,y,body,0xe8562f,hot,seed+t*2,flat);
+    cloud(g,x-2*k,y-3*k,body*.78,0xff9840,hot,seed+t*2+.4,flat);
+    cloud(g,x-3*k,y-5*k,body*.52,0xffd26e,hot,seed+t*2+.9,flat);
+    cloud(g,x-3*k,y-5*k,body*.26,0xfff6cf,hot,seed+t*2+.3,flat);
+  }
+  // Embers that keep flying after the fireball.
+  for(let i=0;i<12;i++){const a=i*1.94+seed*1.3,d=r*(.3+travel*(1.2+(i%3)*.25)),size=Math.max(1,(2+i%2)*k*(1-t));
+    g.fillStyle(i%2?0xffd07a:0xff7a3c,fade).fillRect(x+Math.cos(a)*d-size/2,y+Math.sin(a)*d*flat-size/2,size,size);}
+  // White-hot flash with a short cross glint.
+  if(t<.14){const f=1-t/.14,fr=r*(.35+t*2);
+    g.fillStyle(0xfffbe8,f*.95).fillEllipse(x,y,fr*2,fr*2*flat);
+    const ray=r*1.1;g.lineStyle(Math.max(1,3.5*k),0xfff4d5,f).lineBetween(x-ray,y,x+ray,y).lineBetween(x,y-ray*.6,x,y+ray*.6);}
+}
+
+/**
+ * A shot reaching the end of its range (owner, 17 Dec 2026): the bolt breaks into a few
+ * fragments that keep drifting forward, fade and shrink, with a faint dissolving puff. Visual only.
+ */
+export function drawShotFizzle(g:Phaser.GameObjects.Graphics,at:At,t:number,angle:number,colour:number,small:boolean,seed:number):void {
+  const {x,y}=at,k=at.scale*(small?.65:1),fade=(1-t)**1.5,travel=1-(1-t)**2;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  g.fillStyle(colour,fade*.22).fillCircle(x+c*6*k*travel,y+s*6*k*travel,(3+7*travel)*k);
+  for(let i=0;i<7;i++){
+    const spread=(i-3)*.32+Math.sin(seed+i*5.1)*.18,a=angle+spread,d=(2+travel*(10+(i%3)*5))*k;
+    const size=Math.max(.8,(2.4-(i%3)*.5)*k*(1-t*.8));
+    const px=x+Math.cos(a)*d,py=y+Math.sin(a)*d;
+    g.fillStyle(i%2?0xffffff:colour,fade*(i%2?.8:1)).fillRect(px-size/2,py-size/2,size,size);
+  }
+  if(t<.35){const f=1-t/.35;g.lineStyle(Math.max(1,1.4*k),colour,f*.7).lineBetween(x-c*5*k,y-s*5*k,x+c*2*k,y+s*2*k);}
+}

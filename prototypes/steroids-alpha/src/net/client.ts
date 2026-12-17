@@ -133,12 +133,14 @@ export type NetFx =
   | { kind: 'zap'; owner: number; points: { x: number; y: number }[] }
   | { kind: 'well'; id: number; seconds: number }
   | { kind: 'mineral'; x: number; y: number }
-  | { kind: 'shield'; id: number; x: number; y: number }
+  | { kind: 'shield'; id: number; x: number; y: number; dmg?: number }
+  /** A drawn shot that reached the end of its range without hitting anything (visual only). */
+  | { kind: 'fizzle'; x: number; y: number; angle: number; mine: boolean; small: boolean; spread: boolean; tower: boolean; look: number }
   | { kind: 'shieldBreak'; id: number; x: number; y: number }
   | { kind: 'hull'; id: number; x: number; y: number }
   /** Sound only: one of our shots hit another ship / we picked something up. */
   /** One of our shots hit ship `id`; hull: it got through to the hull; broke: it broke the shield. */
-  | { kind: 'landed'; id: number; x: number; y: number; hull: boolean; broke: boolean }
+  | { kind: 'landed'; id: number; x: number; y: number; hull: boolean; broke: boolean; dmg?: number }
   | { kind: 'collected'; pickup?: PickupKind; value?: number; x?: number; y?: number };
 
 interface Timed {
@@ -158,6 +160,8 @@ const STEP_MS = stepSeconds(TUNE) * 1000;
  * Gun shot look (owner, 15 November 2026): both guns fire the standard bolt; from the
  * heavyShotGunTier-th GUNS upgrade on, both fire the heavy pulse (the "power wave").
  */
+/** Damage a server hit reports (absorbed + hull); undefined from servers that do not send it. */
+const hitDamage = (h: unknown): number | undefined => { const d = Number((h as { dmg?: unknown }).dmg); return Number.isFinite(d) ? d : undefined; };
 const shotLook = (damageTier: number): number => (damageTier >= clientTune.render.heavyShotGunTier ? 1 : 0);
 
 export class NetClient {
@@ -489,8 +493,8 @@ export class NetClient {
       }
     } else if (msg.type === 'hits' && Array.isArray(msg.hits)) {
       for (const h of msg.hits) {
-        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed', id: h.id, x: h.x, y: h.y, hull: h.hull === true || (h.hull === undefined && !h.shielded), broke: !!h.broke }); }
-        if (h.shielded) this.fx.push({ kind: 'shield', id: h.id, x: h.x, y: h.y });
+        if ((h as { by?: number }).by === this.myId && h.id !== this.myId) { this.engaged.set(h.id, performance.now()); this.fx.push({ kind: 'landed', id: h.id, x: h.x, y: h.y, hull: h.hull === true || (h.hull === undefined && !h.shielded), broke: !!h.broke, dmg: hitDamage(h) }); }
+        if (h.shielded) this.fx.push({ kind: 'shield', id: h.id, x: h.x, y: h.y, dmg: hitDamage(h) });
         if (h.broke) this.fx.push({ kind: 'shieldBreak', id: h.id, x: h.x, y: h.y });
         if (h.hull===true || (h.hull===undefined && !h.shielded)) this.fx.push({ kind: 'hull', id: h.id, x: h.x, y: h.y });
       }
@@ -778,7 +782,7 @@ export class NetClient {
       b.x = wrap(b.x + b.vx * dt, W);
       b.y = wrap(b.y + b.vy * dt, H);
       b.life -= deltaMs;
-      if (b.life <= 0) return false;
+      if (b.life <= 0) { this.fx.push({ kind: 'fizzle', x: b.x, y: b.y, angle: Math.atan2(b.vy, b.vx), mine: b.mine, small: !!b.small, spread: !!b.spread, tower: !!b.tower, look: b.look ?? 0 }); return false; }
       const near = (x: number, y: number, r: number): boolean => wrapDelta(b.x, x, W) ** 2 + wrapDelta(b.y, y, H) ** 2 <= r * r;
       const struck = this.nearbyRocks(b.x,b.y,radius,tick).some(a => {
         const pos = asteroidPos(a,tick,TUNE);
