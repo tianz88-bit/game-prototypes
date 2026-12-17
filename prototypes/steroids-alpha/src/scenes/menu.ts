@@ -128,8 +128,10 @@ export class MenuScene extends Phaser.Scene {
     this.layout();
     revealMenuScreen(this);
     this.game.events.on('dpr', this.layout, this);
+    this.game.events.on('inputdevice', this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off('dpr', this.layout, this);
+      this.game.events.off('inputdevice', this.layout, this);
       const f = nameField();
       f.blur();
       f.style.display = 'none';
@@ -338,7 +340,7 @@ export class MenuScene extends Phaser.Scene {
           this.soundButtons.push({channel,action:0,...button(right-36,y,72,muted?'UNMUTE':'MUTE',muted)});
         }
         this.soundButtons.push({channel:'master',action:0,...button(b.x,top+99+gap*2.5,b.w-32,
-          (isMuted()?'UNMUTE ALL':'MUTE ALL')+(intents.touch?'':'   [M]'),isMuted())});
+          (isMuted()?'UNMUTE ALL':'MUTE ALL')+intents.label('   [M]',''),isMuted())});
       }else if(this.settingsTab==='clan'){
         label(b.x,top+110,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+151,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));

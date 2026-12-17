@@ -29,7 +29,8 @@ export class LessonsScene extends Phaser.Scene {
     revealMenuScreen(this);
     this.build();
     this.game.events.on('dpr', this.build, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off('dpr', this.build, this));
+    this.game.events.on('inputdevice', this.build, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.game.events.off('dpr', this.build, this); this.game.events.off('inputdevice', this.build, this); });
     intents.drainTaps();
   }
 
@@ -74,7 +75,7 @@ export class LessonsScene extends Phaser.Scene {
     });
     const by = top + ph - (small ? 22 : 32), bh = small ? 32 : 40;
     metalPanel(g,left+16,by-bh/2,110,bh);
-    this.label(left + 71, by, intents.touch ? 'BACK' : 'BACK (Esc)', small ? 12 : 13, '#ffffff');
+    this.label(left + 71, by, 'BACK' + intents.label(' (Esc)', ' (B)'), small ? 12 : 13, '#ffffff');
     this.buttons.push({ id: 'back', x: left + 71, y: by, w: 110, h: bh });
     metalPanel(g,left+pw-156,by-bh/2,140,bh,'standard');
     g.fillStyle(0x00b583,.33).fillRect(left+pw-151,by-bh/2+4,130,bh-9);

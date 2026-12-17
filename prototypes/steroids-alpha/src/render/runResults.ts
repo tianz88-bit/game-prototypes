@@ -31,6 +31,8 @@ export interface RunSummary {
   next?: { name: string; price: number } | null;
   primary: string;
   primaryKey: string;
+  /** Key shown on the back button (keyboard Esc, gamepad B). */
+  backKey?: string;
 }
 
 export interface ResultsButton { id: 'respawn' | 'menu'; x: number; y: number; w: number; h: number }
@@ -150,7 +152,7 @@ export class RunResults {
       metalPanel(g,bx,by,b.w,b.h,primary?'primary':'standard');
       const label = this.t(i++, L.compact ? 13 : 16, primary ? '#e7fdff' : '#d5e4f1').setText(primary ? s.primary : 'HANGAR').setOrigin(.5, .5).setPosition(b.x, b.y - (touch ? 0 : L.compact ? 5 : 8));
       label.setLetterSpacing(1);
-      if (!touch) this.t(i++, L.compact ? 8 : 10, primary ? '#a2eaf9' : MUTED).setText(primary ? s.primaryKey : 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));
+      if (!touch) this.t(i++, L.compact ? 8 : 10, primary ? '#a2eaf9' : MUTED).setText(primary ? s.primaryKey : s.backKey ?? 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));
     }
     return L.buttons;
   }
