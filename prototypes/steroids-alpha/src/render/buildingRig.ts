@@ -8,6 +8,8 @@ import { BuildingDestruction } from './buildingDestruction';
 import { clanArtColours, colourCss, remapBuildingPixels } from './buildingMaterials';
 import { buildingPoint, buildingShadowPolygon, towerMuzzle, TOWER_BARREL_LIFT, TOWER_HEAD_LIFT } from './buildingGeometry';
 import type { BuildingRigPose } from './buildingGeometry';
+import { Buildings3D, buildings3dAvailable } from './buildings3d';
+import { threeFor } from './rocks3d';
 export type { BuildingAt, BuildingRigPose } from './buildingGeometry';
 
 const sourceKey=(name:string)=>`building-src-${name}`;
@@ -77,19 +79,30 @@ export class BuildingRigs {
   private views=new Map<string,BuildingView>();
   private flashes:Phaser.GameObjects.Graphics;
   private destruction:BuildingDestruction;
-  constructor(private scene:Phaser.Scene){this.flashes=scene.add.graphics().setDepth(19.8);this.destruction=new BuildingDestruction(scene,name=>buildingKey(name,0));}
+  /** Code-built 3D parts on WebGL2 (owner, 17 December 2026); null keeps the painted plates. */
+  private models:Buildings3D|null=null;
+  constructor(private scene:Phaser.Scene){
+    this.flashes=scene.add.graphics().setDepth(19.8);this.destruction=new BuildingDestruction(scene,name=>buildingKey(name,0));
+    if(buildings3dAvailable(scene)){
+      const r=scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+      this.models=new Buildings3D(scene,threeFor(r.gl as WebGL2RenderingContext,scene.game.canvas));
+    }
+  }
+  /** 'models' when the 3D buildings draw, else 'painted' (test hook). */
+  mode():'models'|'painted' {return this.models?'models':'painted';}
   destructionSnapshot():ReturnType<BuildingDestruction['snapshot']> {return this.destruction.snapshot();}
   clearDestruction():void {this.destruction.clear();}
-  begin():void {for(const view of this.views.values())view.used=false;this.flashes.clear();}
+  begin():void {for(const view of this.views.values())view.used=false;this.flashes.clear();this.models?.begin();}
   private view(p:BuildingRigPose,kind:'nexus'|'turret'):BuildingView|null {
     const names=kind==='nexus'?NEXUS:TOWER;
-    if(!p.at.visible||names.some(name=>!this.scene.textures.exists(buildingKey(name,p.clan))))return null;
+    if(!p.at.visible||(!this.models&&names.some(name=>!this.scene.textures.exists(buildingKey(name,p.clan)))))return null;
     let view=this.views.get(p.id);
-    if(view&&(view.kind!==kind||view.clan!==p.clan)){this.dispose(view);this.views.delete(p.id);view=undefined;}
+    if(view&&(view.kind!==kind||view.clan!==p.clan)){this.dispose(view,p.id);this.views.delete(p.id);view=undefined;}
     if(!view){
-      const parts=names.map((name,i)=>this.scene.add.image(0,0,buildingKey(name,p.clan),'body').setDepth(16+i*.65));
-      const columns=[0,1].map(i=>this.scene.add.image(0,0,columnTexture(this.scene,p.clan)).setDepth(16.3+i*.65));
-      view={kind,clan:p.clan,parts,columns,ffd:[0,1,2].map(()=>new BuildingFFD(this.scene)),lean:p.stackLean??{x:0,y:0},cast:this.scene.add.graphics().setDepth(12.5),shadow:this.scene.add.image(0,0,shadowTexture(this.scene)).setDepth(12.6),used:true,lastShot:-1e9,barrel:0,lastSeen:-1e9};
+      const painted=!this.models;
+      const parts=painted?names.map((name,i)=>this.scene.add.image(0,0,buildingKey(name,p.clan),'body').setDepth(16+i*.65)):[];
+      const columns=painted?[0,1].map(i=>this.scene.add.image(0,0,columnTexture(this.scene,p.clan)).setDepth(16.3+i*.65)):[];
+      view={kind,clan:p.clan,parts,columns,ffd:painted?[0,1,2].map(()=>new BuildingFFD(this.scene)):[],lean:p.stackLean??{x:0,y:0},cast:this.scene.add.graphics().setDepth(12.5),shadow:this.scene.add.image(0,0,shadowTexture(this.scene)).setDepth(12.6),used:true,lastShot:-1e9,barrel:0,lastSeen:-1e9};
       this.views.set(p.id,view);
     }
     view.lean=p.stackLean??{x:0,y:0};
@@ -147,6 +160,12 @@ export class BuildingRigs {
   drawTreasury(p:BuildingRigPose):BuildingRigBounds|null {
     const view=this.view(p,'nexus');if(!view)return null;
     const stage=damageStage(p.health),damaged=stage!=='healthy';
+    if(this.models){
+      const k=p.at.scale;this.models.nexus(p,stage);
+      if(stage==='destroyed'){this.shadow(view,p,265,190,8);return{top:p.at.y-130*k,bottom:p.at.y+130*k,left:p.at.x-130*k,right:p.at.x+130*k,labelY:p.at.y+150*k};}
+      this.shadow(view,p,265,190,100);this.condition(p,140,100);
+      return{top:p.at.y-205*k,bottom:p.at.y+140*k,left:p.at.x-130*k,right:p.at.x+130*k,labelY:p.at.y+158*k};
+    }
     this.skin(view.parts[0],stage==='destroyed'?'nexus-wreck':'nexus-plinth',p);
     if(stage==='destroyed'){
       this.shadow(view,p,265,190,8);this.part(view.parts[0],p,260,0,.88);
@@ -166,6 +185,7 @@ export class BuildingRigs {
   drawTurret(p:TurretRigPose):boolean {
     const view=this.view(p,'turret');if(!view)return false;
     const stage=damageStage(p.health);
+    if(this.models)return this.drawTurretModel(view,p,stage);
     this.skin(view.parts[0],stage==='destroyed'?'tower-wreck':'tower-foundation',p);
     this.skin(view.parts[2],stage==='healthy'?'tower-head':'tower-head-damaged',p);
     if(stage==='destroyed'){
@@ -197,12 +217,33 @@ export class BuildingRigs {
     }
     this.condition(p,46,TOWER_HEAD_LIFT);return true;
   }
+  /** Same recoil, muzzle flash, shadow and condition as the painted tower; only the parts are 3D. */
+  private drawTurretModel(view:BuildingView,p:TurretRigPose,stage:ReturnType<typeof damageStage>):boolean {
+    const models=this.models!;
+    if(stage==='destroyed'){this.shadow(view,p,63,46,8);models.turret(p,p.angle,stage,[0,0]);view.lastShot=p.firedAt;return true;}
+    this.shadow(view,p,63,46,TOWER_BARREL_LIFT);
+    if(p.firedAt>view.lastShot){view.lastShot=p.firedAt;view.barrel=p.barrel??1-view.barrel;}
+    if(p.barrel!==undefined)view.barrel=p.barrel;
+    const age=p.now-p.firedAt,recoil:[number,number]=[0,0];
+    for(let side=0;side<2;side++){
+      const active=side===view.barrel&&age>=0&&age<180,lateral=side===0?-8:8;
+      recoil[side]=active?6*Math.exp(-age/65):0;
+      if(active&&age<85){
+        const q=towerMuzzle(p,p.angle,lateral,recoil[side]),k=p.at.scale,c=Math.cos(p.angle),s=Math.sin(p.angle),g=this.flashes;
+        g.fillStyle(0xffa766,.7*(1-age/85));g.fillTriangle(q.x+c*13*k,q.y+s*13*k,q.x-s*5*k,q.y+c*5*k,q.x+s*5*k,q.y-c*5*k);
+        g.fillStyle(0xf1ffeb,1-age/85);g.fillCircle(q.x+c*3*k,q.y+s*3*k,3*k);
+      }
+    }
+    models.turret(p,p.angle,stage,recoil);
+    this.condition(p,46,TOWER_HEAD_LIFT);return true;
+  }
   end():void {
+    this.models?.end();
     const visible=new Set<string>();
     for(const [id,view] of this.views)if(view.used)visible.add(id);else{view.shadow.setVisible(false);view.cast.setVisible(false);view.parts.forEach(part=>part.setVisible(false));view.columns.forEach(part=>part.setVisible(false));}
     for(const view of this.views.values())view.ffd.forEach((ffd,i)=>{if(view.used)ffd.draw(view.parts[i],view.lean);else ffd.hide();});
     this.destruction.draw(this.scene.time.now,visible);
   }
-  private dispose(view:BuildingView):void {view.ffd.forEach(ffd=>ffd.destroy());view.shadow.destroy();view.cast.destroy();view.parts.forEach(part=>part.destroy());view.columns.forEach(part=>part.destroy());}
-  destroy():void {for(const view of this.views.values())this.dispose(view);this.views.clear();this.flashes.destroy();this.destruction.destroy();}
+  private dispose(view:BuildingView,id?:string):void {if(id)this.models?.remove(id);view.ffd.forEach(ffd=>ffd.destroy());view.shadow.destroy();view.cast.destroy();view.parts.forEach(part=>part.destroy());view.columns.forEach(part=>part.destroy());}
+  destroy():void {for(const view of this.views.values())this.dispose(view);this.views.clear();this.flashes.destroy();this.destruction.destroy();this.models?.destroy();this.models=null;}
 }
