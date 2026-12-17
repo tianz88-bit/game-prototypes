@@ -92,7 +92,8 @@ export class HangarScene extends Phaser.Scene {
     this.showRuns = false;
     this.layout();
     this.game.events.on('dpr', this.layout, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off('dpr', this.layout, this));
+    this.game.events.on('inputdevice', this.layout, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.game.events.off('dpr', this.layout, this); this.game.events.off('inputdevice', this.layout, this); });
     intents.drainTaps();
     void ensureAccount().then((a) => {
       if (!a || !this.scene.isActive() || revision!==this.accountRevision) return;

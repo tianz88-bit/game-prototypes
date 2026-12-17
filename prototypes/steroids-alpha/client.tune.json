@@ -30,6 +30,15 @@
   "mouse": {
     "deadZone": 40
   },
+  "pad": {
+    "deadZone": 0.25,
+    "triggerThreshold": 0.3,
+    "switchAxis": 0.5,
+    "cursorSpeed": 1100,
+    "cursorCurve": 2,
+    "dpadCursorSpeed": 520,
+    "mouseSwitchPx": 12
+  },
   "camera": {
     "lookAhead": 110,
     "lookAheadResponse": 2.5

@@ -387,6 +387,9 @@ export class FlightScene extends Phaser.Scene {
     const missile = intents.consume('missile') || (this.net.predicted?.chassis === MISSILE_CRUISER && intents.missileHeld);
     const mine = intents.consume('mine');
     const over = dead || !!this.net.extracted || this.net.status === 'extracted' || this.net.status === 'lost';
+    // A gamepad drives a cursor on the end-of-run screens and flies the ship otherwise (intents.ts).
+    // Also on the screens that stand in for the run: connection closed, room full, ship lost, stuck.
+    intents.padMenu = over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
     // R is Warp in flight and Respawn on the death screen, which reads it itself.
     const warpPressed=!over&&intents.consume('warp');
     const warp=warpPressed&&(this.planet!==TUTORIAL||guide.policy.warp);
@@ -997,7 +1000,7 @@ export class FlightScene extends Phaser.Scene {
     if(av.phase!=='over'){
       const lx=box.x+box.w/2-lw/2,ly=box.y+ph+6+lh/2;
       panel(g,lx-lw/2,ly-lh/2,lw,lh,armed?UI.uiDanger:UI.uiBorder,armed);
-      this.arenaLeaveText.setVisible(true).setPosition(lx,ly).setText(armed?'TAP AGAIN TO LEAVE':intents.touch?'LEAVE':'LEAVE (Esc)').setFontSize(intents.touch?11:10).setColor(armed?'#ffd0c8':'#dfe8ff');
+      this.arenaLeaveText.setVisible(true).setPosition(lx,ly).setText(armed?'TAP AGAIN TO LEAVE':'LEAVE'+intents.label(' (Esc)',' (MENU)')).setFontSize(intents.touch?11:10).setColor(armed?'#ffd0c8':'#dfe8ff');
       this.arenaLeave={x:lx,y:ly,w:lw,h:lh};
       intents.uiZones.push({x:lx,y:ly,hw:lw/2,hh:lh/2});
     }
@@ -1538,8 +1541,8 @@ export class FlightScene extends Phaser.Scene {
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
-    const lines=intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
-    this.keyHints.setText(full?lines.join('\n'):'1–3 level cards · TAB pilots · H controls').setPosition(12,h-12);
+    const lines=intents.pad?['LEFT STICK steer · RB faster · LB brake','RT fire · LT or X alt · A dash','B deploy · Y warp · MENU back','D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
+    this.keyHints.setText(full?lines.join('\n'):intents.label('1–3 level cards · TAB pilots · H controls','D-PAD level cards · VIEW pilots · L-STICK CLICK controls')).setPosition(12,h-12);
   }
 
   /**
@@ -1607,7 +1610,7 @@ export class FlightScene extends Phaser.Scene {
       g.fillStyle(0x7fe9ff, 0.35);
       g.fillRoundedRect(x - bw / 2 + 3, y - bh / 2 + 3, (bw - 6) * f, bh - 6, 4);
     }
-    const key = intents.touch ? '' : ' [R]';
+    const key = intents.label(' [R]', ' [Y]');
     const m = Math.floor(p.lockdown / 60);
     const sec = Math.ceil(p.lockdown % 60);
     const label = p.warping
@@ -1746,8 +1749,8 @@ export class FlightScene extends Phaser.Scene {
     const dr = clientTune.touch.dashButtonRadius;
     const fr = clientTune.touch.fireButtonRadius;
     const slots = [
-      { kind: 'missile' as const, tier: p.chassis===MISSILE_CRUISER?TUNE.missileCruiser.capacity:p.missileTier, charges: p.missileCharges, cd: p.missileCd, refill: missileRefillSeconds(p, TUNE), key: 'Q' },
-      { kind: 'mine' as const, tier: p.mineTier, charges: p.mineCharges, cd: p.mineCd, refill: mineRefillSeconds(p,TUNE), key: 'E' },
+      { kind: 'missile' as const, tier: p.chassis===MISSILE_CRUISER?TUNE.missileCruiser.capacity:p.missileTier, charges: p.missileCharges, cd: p.missileCd, refill: missileRefillSeconds(p, TUNE), key: intents.label('Q', 'LT') },
+      { kind: 'mine' as const, tier: p.mineTier, charges: p.mineCharges, cd: p.mineCd, refill: mineRefillSeconds(p,TUNE), key: intents.label('E', 'B') },
     ];
     slots.forEach((sl, i) => {
       if (sl.tier <= 0) return;
@@ -1837,7 +1840,7 @@ export class FlightScene extends Phaser.Scene {
           const keyX = face.x + face.w - 14, keyY = y + 14;
           g.fillStyle(0x101927, 1).fillRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
           g.lineStyle(1.5, 0x8299ad, .95).strokeRoundedRect(keyX - 10, keyY - 10, 20, 20, 3);
-          this.shopKeys[i].setColor('#f1f7ff').setVisible(true).setPosition(keyX, keyY).setText(String(i + 1));
+          this.shopKeys[i].setColor('#f1f7ff').setVisible(true).setPosition(keyX, keyY).setText(intents.pad ? ['◀', '▲', '▶'][i] : String(i + 1));
         }
         intents.shopZones.push({ item: i, zone: { x: face.x + face.w / 2, y: zoneY + face.h / 2, hw: face.w / 2, hh: face.h / 2 } });
       });
@@ -1853,7 +1856,7 @@ export class FlightScene extends Phaser.Scene {
     // Level cards replaced the upgrade drawer; only the scoreboard toggle remains.
     const rank=this.currentRank;
     const entries = [
-      {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?'TAB':(rank?'#'+rank+'  ·  ':'')+'STATS [TAB]'},
+      {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?intents.label('TAB','VIEW'):(rank?'#'+rank+'  ·  ':'')+'STATS ['+intents.label('TAB','VIEW')+']'},
     ];
     entries.forEach(({action,rect,label},i)=>{
       const open=this.mobilePanel===action;
@@ -1919,7 +1922,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawBase(p, w, h);
     this.buildingRigs.end();
     this.schemeLabel.setVisible(false);
-    if (!intents.touch && intents.scheme === 'marker' && intents.mouse && p && !this.net.death && !this.net.extracted) {
+    if (intents.device === 'kbm' && intents.scheme === 'marker' && intents.mouse && p && !this.net.death && !this.net.extracted) {
       // Mouse aim reticle (placeholder look): a ring at the cursor, a faint line from the ship while
       // it steers; dim when the cursor rests on the ship or a button (no steering then).
       const m = intents.mouse, o = intents.mouseOrigin, on = intents.mouseSteering;
@@ -2164,7 +2167,7 @@ export class FlightScene extends Phaser.Scene {
         const x = ids.length === 1 ? w / 2 : w / 2 + (i === 0 ? -1 : 1) * (bw / 2 + 10);
         const y = h * 0.3 + 56;
         // Keyboard shortcuts shown on the buttons (owner): R respawns, Esc goes to the menu. Not on touch.
-        const key = intents.touch ? '' : id === 'respawn' ? ' (R)' : ' (Esc)';
+        const key = id === 'respawn' ? intents.label(' (R)', ' (Y)') : intents.label(' (Esc)', ' (B)');
         return { id, x, y, w: bw, h: bh, label: text(this, x, y, (id === 'respawn' ? (extracted ? 'DROP IN' : 'RESPAWN') : 'MENU') + key, 16).setOrigin(0.5).setDepth(961) };
       });
     }
@@ -2244,7 +2247,7 @@ export class FlightScene extends Phaser.Scene {
         creditsNote: extracted ? 'Banking…' : 'Checking bank…',
         next: undefined,
         primary: extracted ? 'PLAY AGAIN' : 'DROP IN AGAIN',
-        primaryKey: `${planet} · Space`,
+        primaryKey: `${planet} · ${intents.label('Space', 'Y')}`, backKey: intents.label('Esc', 'B'),
       };
       this.results = new RunResults(this);
       const summary = this.summary;

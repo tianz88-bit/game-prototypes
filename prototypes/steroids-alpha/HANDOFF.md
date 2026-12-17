@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude/steroids-gamepad-auto-input (PR)
+DID: Gamepad support (standard mapping) and "last input wins": the most recent keyboard/mouse, touch or gamepad input picks the controls, layout and button prompts. Menus get a stick cursor (A = tap). Flight: stick aims, RT fire, LT/X missile, RB/LB throttle, A dash, B mine, Y warp, D-pad level cards. In menus A also opens the name field and copies the share link; end, lost and stuck screens get the cursor too.
+FILES: src/input/intents.ts, src/scenes/padCursor.ts (new), src/main.ts, src/scenes/{menu,hangar,lessons,arenaLobby,flight}.ts, src/tutorial/{guide,contextTips}.ts, src/render/runResults.ts, client.tune.json (new pad section), scripts/test-steroids-input-devices.mjs.
+SEAM: intents.touch is now a getter of intents.device ('kbm'|'touch'|'pad'). New intents.pad, label(kbm, pad, touch), onDeviceChange, padMenu, cursor. Game event 'inputdevice' (emitted in POST_STEP) rebuilds laid-out menus like 'dpr'. No sim, protocol or tune.json change.
+CROSS: src/render/runResults.ts gains optional RunSummary.backKey. Typecheck, build, sim, live-config, landing layout and the new input-device test pass. No browser run here (no Playwright browser).
+FOR codex: Cursor look in padCursor.ts is a placeholder with fixed colours. Please check the D-pad glyphs on level cards render in DeckText, and whether itch's iframe passes gamepad events in Firefox before release.
+
 ## 2026-12-13 claude/steroids-phone-webgl (branch)
 DID: Phones now start on WebGL2, so they get the 3D rocks and ship outlines again. The itch iframe starts at 0x0. WebGL could not build its render targets at that size ("Framebuffer status: Incomplete Attachment", 3 live mobile reports on 159), and the startup guard then reloaded every such phone in Canvas mode. main.ts now builds the game on the first real frame size. index.html falls back to Canvas only for graphics errors, and a script that fails to load offers Reload.
 FILES: src/main.ts, index.html.
@@ -97,10 +104,3 @@ FILES: src/audio/{score.ts,sfx.ts,machine.json,machine.sfx,hangar.mp3,combat.mp3
 SEAM: No wire, server, balance or config changes. Reuses collected.pickup, confirmed evolution, orbit and wreck phases. Engine gains follow local input. Ship burst sound follows pose.finished.
 CROSS: Minimal menu ignition and flight lifecycle hooks. Keep flightMusic(false) on shutdown so returning to menu releases engine voices.
 FOR claude: No Worker deploy required. Keep machine.json paired with machine.sfx and loop points paired with the MP3s. Check on physical mobile when convenient.
-
-## 2026-12-13 claude hangar launch sequence into hyperspace
-DID: Owner 13 Dec ("when warping to a planet, go back to the hangar view, rotate the ship towards the runway and launch it onto a fade to black, then the hyperspace transition, maintaining movement direction"; "launch sequence can skip; relaunch doesn't play it, start at hyperspace"). Warping from the title (planet map Warp, Warzone join, Warzone auto-join) now closes the map onto the hangar; the ship stops spinning and turns to the launch ramp (render.launchAngleDeg 318, up-right where the chevrons point) over launchTurnMs 650, lifts and accelerates out with an engine flame over launchRunMs 1150 above the gantry and crane, its ground shadow following and fading, and the screen fades to black over launchFadeMs 450. The flight scene receives that heading: hyperspace streaks flow the same way, the arriving ship faces it, and over the first launchBlendShare 0.6 of the arrival the view swings smoothly to the ship's real heading. Any tap or key skips straight to a short fade. Relaunches (play again, drop in again, respawn), the tutorial, Arena and ?planet= links never play it and start in hyperspace. Reduced motion skips the animation. Frame-stepped at 1280x720 and 848x344 with a local worker; skip checked.
-FILES: src/scenes/menu.ts, src/scenes/flight.ts, src/render/shipPreview.ts, src/render/menuLight.ts, client.tune.json.
-SEAM: flight init data launch (screen radians); shipPreview data 'angle' overrides the idle spin; menuLight names its shadow 'hero-shadow'.
-CROSS: title presentation and the orbital arrival are Codex's lane; owner request.
-FOR codex: the flame is a code-drawn placeholder; the ramp direction is a tune value if the hangar art changes.

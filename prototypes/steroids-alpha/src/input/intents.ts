@@ -15,12 +15,21 @@
 // Devices: keyboard is craft-relative (A/D or left/right rotate, W/S or up/down throttle,
 // Shift or K dash (with S for a 180, A or D for 90 degrees), Space or J fire, Q missile, E mine, 1-5 buy turret/shield/guns/missile/mine). Touch: floating stick on the left half, in the scheme
 // chosen with the on-screen STEER button (remembered per browser), plus fire and dash buttons.
+// Gamepad (owner, 17 December 2026): standard mapping. In flight the left (or right) stick points the
+// ship like the mouse does, RT fires, LT or X missile, A dash, B mine, Y warp, RB faster, LB brake,
+// D-pad left/up/right pick level cards 1-3, VIEW pilots, MENU back, left stick click shows controls.
+// In menus and on the end-of-run screens a cursor moves with either stick or the D-pad and A clicks
+// under it; B is back, MENU confirms, Y warps.
+// Last input wins (owner, 17 December 2026): the device used last (keyboard and mouse, touch, or a
+// gamepad) decides which controls work and which buttons and prompts the UI shows. Scenes that lay
+// out once listen for onDeviceChange.
 import { clientTune } from '../clientTune';
 import { TUNE } from '../../sim/tune';
 import { loadSave, writeSave } from '../save';
 import { logicalSize, toLogical } from '../base';
 
 export type SteerScheme = 'marker' | 'craft';
+export type InputDevice = 'kbm' | 'touch' | 'pad';
 
 function loadScheme(): SteerScheme {
   const saved = loadSave();
@@ -49,10 +58,43 @@ export interface Stick {
   dy: number;
 }
 
+/** Standard-mapping gamepad button indices. */
+const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 } as const;
+/** Keys that mean a person is at the keyboard (a gamepad on some browsers also sends odd key events). */
+const isTypingKey = (k: string): boolean => k.length === 1 || ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'shift', 'tab', 'escape', 'enter', 'backspace', 'control', 'alt'].includes(k);
+
 type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board' | 'mute';
 
 export class Intents {
-  get helpHeld():boolean{return this.held.has('h');}
+  get helpHeld():boolean{return this.held.has('h')||(this.pad&&this.padHelp);}
+  /** The device used last: it decides the controls and the prompts. */
+  device: InputDevice = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm';
+  /** Touch controls and touch layout (a touch device until a mouse, keyboard or gamepad is used). */
+  get touch(): boolean { return this.device === 'touch'; }
+  /** A gamepad was used last. */
+  get pad(): boolean { return this.device === 'pad'; }
+  /**
+   * A label for the device in use: the keyboard text, the gamepad text, or the touch text (blank by
+   * default, since touch shows on-screen buttons instead of keys).
+   */
+  label(kbm: string, pad: string, touch = ''): string { return this.device === 'pad' ? pad : this.device === 'touch' ? touch : kbm; }
+  private deviceListeners = new Set<() => void>();
+  /** Called after the device changes; returns the unsubscribe. */
+  onDeviceChange(fn: () => void): () => void { this.deviceListeners.add(fn); return () => this.deviceListeners.delete(fn); }
+  private setDevice(d: InputDevice): void {
+    const was = this.device;
+    if (d === was) return;
+    this.device = d;
+    // Phones steer with the marker only; a keyboard brings back the player's saved scheme.
+    if (d === 'touch') this.scheme = 'marker';
+    else if (was === 'touch') this.scheme = loadSave().steer === 'craft' ? 'craft' : 'marker';
+    // Nothing the old device was holding stays held.
+    if (was === 'pad') this.releasePad();
+    if (was === 'touch') { this.endStick(); this.firePointer = this.missilePointer = null; this.fireLatched = false; this.throttlePointers.clear(); }
+    if (was === 'kbm') { this.mouseFire = null; this.mouseButtons = 0; }
+    if (d === 'pad') this.cursor ??= this.mouse ? { ...this.mouse } : { x: logicalSize().w / 2, y: logicalSize().h / 2 };
+    for (const fn of this.deviceListeners) fn();
+  }
   /** Keyboard steering, -1 .. 1. */
   turn = 0;
   /** Keyboard throttle, -1 .. 1. */
@@ -61,8 +103,6 @@ export class Intents {
   scheme: SteerScheme = loadScheme();
   /** Active joystick, for drawing. */
   stick: Stick | null = null;
-  /** True on a touch device, or after the first touch. */
-  touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   /** Last tap or click, logical pixels (menu buttons read this). */
   taps: { x: number; y: number }[] = [];
   /** Hit areas for on-screen buttons, set by the flight scene. */
@@ -112,7 +152,7 @@ export class Intents {
 
   /** Mouse aim is steering right now: cursor known, away from the ship and off the buttons. */
   get mouseSteering(): boolean {
-    if (this.touch || this.scheme !== 'marker' || !this.mouse || !this.mouseOrigin) return false;
+    if (this.device !== 'kbm' || this.scheme !== 'marker' || !this.mouse || !this.mouseOrigin) return false;
     const m = this.mouse, o = this.mouseOrigin;
     if (Math.hypot(m.x - o.x, m.y - o.y) < clientTune.mouse.deadZone) return false;
     return !this.overButton(m.x, m.y);
@@ -137,7 +177,7 @@ export class Intents {
   private missilePointer: number | null = null;
 
   get missileHeld(): boolean {
-    return this.missilePointer !== null || this.held.has('q') || (!this.touch && this.scheme === 'marker' && !!(this.mouseButtons & 2));
+    return this.missilePointer !== null || this.held.has('q') || (this.pad && this.padMissile) || (this.device === 'kbm' && this.scheme === 'marker' && !!(this.mouseButtons & 2));
   }
 
   /** Fire is held (keyboard Space or J, or a finger on the fire button). */
@@ -154,7 +194,7 @@ export class Intents {
   }
   get fire(): boolean {
     const phone = this.touch && ((this.fireMode === 'toggle' && this.fireLatched) || (this.fireMode === 'auto' && this.autoFireReady));
-    return phone || this.firePointer !== null || this.mouseFire !== null || this.held.has(' ') || this.held.has('j');
+    return phone || this.firePointer !== null || this.mouseFire !== null || this.held.has(' ') || this.held.has('j') || (this.pad && this.padFire);
   }
 
   attach(canvas: HTMLElement): void {
@@ -173,7 +213,134 @@ export class Intents {
       this.mouseFire = null;
       this.missilePointer = null;
       this.mouseButtons = 0;
+      this.releasePad();
     });
+  }
+
+  // ---- Gamepad ----------------------------------------------------------------------------------
+  /** Menus and end-of-run screens: the gamepad drives a cursor (set each frame by main/flight). */
+  padMenu = true;
+  /** The gamepad cursor, logical pixels (shown while padMenu). */
+  cursor: { x: number; y: number } | null = null;
+  /** performance.now() of the last A click, for the cursor's press flash. */
+  cursorClickAt = -Infinity;
+  private padFire = false;
+  private padMissile = false;
+  private padHelp = false;
+  private padThrust = 0;
+  private padAim = NaN;
+  private padWas: boolean[] = [];
+  private padAxisWas: boolean[] = [];
+  private padIndex: number | null = null;
+  private mouseTravel = 0;
+
+  private releasePad(): void {
+    this.padFire = this.padMissile = this.padHelp = false;
+    this.padThrust = 0;
+    this.padAim = NaN;
+  }
+
+  /** Read the gamepads once per frame (main.ts, before the scenes update). dt in ms. */
+  pollPads(dt: number): void {
+    const list = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = [...list].filter((p): p is Gamepad => !!p && p.connected);
+    if (!pads.length) {
+      this.padIndex = null;
+      this.padWas = [];
+      this.padAxisWas = [];
+      // Unplugged: fall back to what this device has, so no gamepad prompts stay on screen.
+      if (this.pad) this.setDevice(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm');
+      return;
+    }
+    const t = clientTune.pad;
+    const on = (p: Gamepad, i: number): boolean => { const b = p.buttons[i]; return !!b && (b.pressed || b.value > t.triggerThreshold); };
+    const awake = (p: Gamepad): boolean => p.buttons.some((_, i) => on(p, i)) || p.axes.some((a) => Math.abs(a) > t.switchAxis);
+    // The pad in use: the last one touched; another pad takes over when it is the only one awake.
+    let pad = pads.find((p) => p.index === this.padIndex) ?? null;
+    if (!pad || !awake(pad)) {
+      const other = pads.find((p) => p !== pad && awake(p));
+      if (other) { pad = other; this.padIndex = other.index; this.padWas = []; this.padAxisWas = []; }
+    }
+    pad ??= pads[0];
+    this.padIndex = pad.index;
+    const now = pad.buttons.map((_, i) => on(pad!, i));
+    const was = this.padWas;
+    const edge = (i: number): boolean => !!now[i] && !was[i];
+    const axisNow = pad.axes.map((a) => Math.abs(a) > t.switchAxis);
+    // Only a fresh press or a fresh push counts as picking up the gamepad (a resting stick that drifts,
+    // or a trigger left half down, does not keep pulling the game away from the mouse).
+    const fresh = now.some((b, i) => b && !this.padWas[i]) || axisNow.some((a, i) => a && !this.padAxisWas[i]);
+    this.padWas = now;
+    this.padAxisWas = axisNow;
+    const picked = fresh && !this.pad;
+    if (fresh) this.setDevice('pad');
+    if (!this.pad) return;
+
+    const stick = (ix: number, iy: number): { x: number; y: number; m: number } => {
+      const x = pad!.axes[ix] ?? 0, y = pad!.axes[iy] ?? 0, m = Math.min(1, Math.hypot(x, y));
+      if (m < t.deadZone) return { x: 0, y: 0, m: 0 };
+      const k = (m - t.deadZone) / (1 - t.deadZone) / m;
+      return { x: x * k, y: y * k, m: m * k };
+    };
+    const left = stick(0, 1), right = stick(2, 3);
+    const help = !!now[PAD.l3];
+
+    if (this.padMenu) {
+      this.releasePad();
+      this.padHelp = help;
+      const { w, h } = logicalSize();
+      const c = (this.cursor ??= { x: w / 2, y: h / 2 });
+      const s = left.m >= right.m ? left : right;
+      const speed = t.cursorSpeed * Math.pow(s.m, t.cursorCurve) * dt / 1000;
+      if (s.m > 0) { c.x += (s.x / s.m) * speed; c.y += (s.y / s.m) * speed; }
+      const dx = (now[PAD.right] ? 1 : 0) - (now[PAD.left] ? 1 : 0), dy = (now[PAD.down] ? 1 : 0) - (now[PAD.up] ? 1 : 0);
+      c.x += dx * t.dpadCursorSpeed * dt / 1000;
+      c.y += dy * t.dpadCursorSpeed * dt / 1000;
+      c.x = Math.max(0, Math.min(w, c.x));
+      c.y = Math.max(0, Math.min(h, c.y));
+      // Hover effects read the mouse position.
+      this.mouse = { ...c };
+      // The press that picks up the gamepad only shows the cursor: it must not click whatever the mouse
+      // was last left over.
+      if (picked) return;
+      if (edge(PAD.a)) this.click(c.x, c.y);
+      if (edge(PAD.b)) this.presses.add('pause');
+      if (edge(PAD.menu)) this.presses.add('primary');
+      if (edge(PAD.y)) this.presses.add('warp');
+      if (edge(PAD.view)) this.presses.add('board');
+      return;
+    }
+
+    // Flight: point the ship like the mouse does; the stick pushed further wins.
+    const s = right.m > left.m ? right : left;
+    this.padAim = s.m > 0 ? Math.atan2(s.y, s.x) : NaN;
+    this.padThrust = (now[PAD.rb] ? 1 : 0) - (now[PAD.lb] ? 1 : 0);
+    this.padFire = !!now[PAD.rt];
+    this.padMissile = !!now[PAD.lt] || !!now[PAD.x];
+    this.padHelp = help;
+    if (edge(PAD.lt) || edge(PAD.x)) this.presses.add('missile');
+    if (edge(PAD.a)) this.presses.add('secondary');
+    if (edge(PAD.b)) this.presses.add('mine');
+    if (edge(PAD.y)) this.presses.add('warp');
+    if (edge(PAD.menu)) this.presses.add('pause');
+    if (edge(PAD.view)) this.presses.add('board');
+    if (edge(PAD.left)) this.buys.push(0);
+    if (edge(PAD.up)) this.buys.push(1);
+    if (edge(PAD.right)) this.buys.push(2);
+  }
+
+  /** A gamepad A press in a menu: a tap where the cursor is. */
+  private click(x: number, y: number): void {
+    this.cursorClickAt = performance.now();
+    const hit = (z: Zone | null): boolean => !!z && Math.abs(x - z.x) <= z.hw && Math.abs(y - z.y) <= z.hh;
+    // The name field and the copy-link box answer the pointer themselves, so A does their part here.
+    if (this.textBox) {
+      if (hit(this.textBox.zone)) this.textBox.field.focus();
+      else this.textBox.field.blur();
+    }
+    const c = this.copyZone;
+    if (c && hit(c.zone)) copyText(c.text).then((ok) => this.presses.add(ok ? 'copied' : 'copyFailed'));
+    this.taps.push({ x, y });
   }
 
   /** True once per press since the last call. */
@@ -193,6 +360,7 @@ export class Intents {
     // Typing into the pilot-name field is text, not flying.
     if (e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase();
+    if (down && isTypingKey(k)) this.setDevice('kbm');
     if (down && !this.held.has(k)) {
       if (k === ' ' || k === 'j') this.presses.add('primary');
       if (k === 'escape') this.presses.add('pause');
@@ -229,9 +397,11 @@ export class Intents {
   /** The move intent for one step, from whichever device is active. speed is the ship's current speed. */
   /** floor: the lowest speed allowed here (0 over one's own landing pad: hold Slower to land). */
   flight(_speed: number, _floor = TUNE.ship.minSpeed): { turn: number; aim: number; thrust: number } {
+    // Gamepad: the stick points the ship (as the mouse does), RB/LB faster/brake, else cruise.
+    if (this.pad) return { turn: 0, aim: this.padAim, thrust: this.padThrust };
     const st = this.stick;
     // Mouse aim (PC): steer toward the cursor; W/S throttle; neither eases back to cruise speed.
-    if (!st && !this.touch && this.scheme === 'marker') {
+    if (!st && this.device === 'kbm' && this.scheme === 'marker') {
       const rest = this.heldThrottle;
       if (this.turn === 0 && this.mouseSteering) {
         const m = this.mouse!, o = this.mouseOrigin!;
@@ -265,10 +435,8 @@ export class Intents {
   }
 
   private onDown(e: PointerEvent): void {
-    if (e.pointerType === 'touch') {
-      this.touch = true;
-      this.scheme = 'marker';
-    }
+    if (e.pointerType === 'touch') this.setDevice('touch');
+    else if (e.pointerType === 'mouse') this.setDevice('kbm');
     const { x, y } = toLogical(e.clientX, e.clientY);
     this.taps.push({ x, y });
     const hit = (z: Zone | null): boolean => !!z && Math.abs(x - z.x) <= z.hw && Math.abs(y - z.y) <= z.hh;
@@ -309,7 +477,7 @@ export class Intents {
       this.presses.add('scheme');
       return;
     }
-    if (!this.touch && e.pointerType === 'mouse' && this.scheme === 'marker') {
+    if (this.device === 'kbm' && e.pointerType === 'mouse' && this.scheme === 'marker') {
       this.mouse = { x, y };
       if (e.button === 0) this.mouseFire = e.pointerId;
       if (e.button === 2) this.presses.add('missile');
@@ -323,10 +491,17 @@ export class Intents {
   }
 
   private onMove(e: PointerEvent): void {
+    if (e.pointerType === 'mouse' && this.device !== 'kbm') {
+      // A nudged desk or a resting hand is not picking up the mouse: it must travel a little first.
+      this.mouseTravel += Math.hypot(e.movementX || 0, e.movementY || 0);
+      if (this.mouseTravel < clientTune.pad.mouseSwitchPx) return;
+      this.setDevice('kbm');
+    }
+    if (e.pointerType === 'mouse') this.mouseTravel = 0;
     if (e.pointerType === 'mouse') {
       this.mouse = toLogical(e.clientX, e.clientY);
       // Chorded presses arrive as moves: a right press while firing, or the left let go first.
-      if (!this.touch && this.scheme === 'marker') {
+      if (this.device === 'kbm' && this.scheme === 'marker') {
         if (e.buttons & 2 && !(this.mouseButtons & 2) && !this.overButton(this.mouse.x, this.mouse.y)) this.presses.add('missile');
         if (!(e.buttons & 1)) this.mouseFire = null;
       }
@@ -372,6 +547,7 @@ export class Intents {
     this.mouseButtons = 0;
     this.presses.clear();
     this.mouse = null;
+    if (this.cursor) { const { w, h } = logicalSize(); this.cursor = { x: Math.min(this.cursor.x, w), y: Math.min(this.cursor.y, h) }; }
     this.taps = [];
     this.buys = [];
     this.uiZones = [];

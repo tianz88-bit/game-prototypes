@@ -9,6 +9,7 @@ import { HangarScene } from './scenes/hangar';
 import { RigReviewScene } from './scenes/rigReview';
 import { ArenaLobbyScene } from './scenes/arenaLobby';
 import { LessonsScene } from './scenes/lessons';
+import { PadCursorScene } from './scenes/padCursor';
 import { installAudioUnlock } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
@@ -51,11 +52,28 @@ function start(): void {
     // Phaser input is off: all input goes through the intent layer.
     input: { mouse: false, touch: false, keyboard: false, gamepad: false },
     render: { antialias: true, roundPixels: false },
-    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene],
+    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, PadCursorScene],
   });
   lastLayout = { w, h, sideways: sideways() };
   game.events.once(Phaser.Core.Events.READY, () => {
     intents.attach(game.canvas);
+    // Last input wins: scenes that lay out once rebuild for the new device's buttons and prompts. The
+    // rebuild waits until the scenes have handled this frame, so the tap or click that switched the
+    // device still lands on the button it was aimed at in the old layout.
+    intents.onDeviceChange(() => { deviceChanged = true; });
+  });
+  let deviceChanged = false;
+  game.events.on(Phaser.Core.Events.POST_STEP, () => {
+    if (!deviceChanged) return;
+    deviceChanged = false;
+    game.events.emit('inputdevice');
+  });
+  // Gamepads are polled, not evented: read them once per frame before the scenes update. Flight says
+  // itself whether its end-of-run screen wants the cursor; every other scene is a menu.
+  game.events.on(Phaser.Core.Events.PRE_STEP, (_time: number, delta: number) => {
+    if (!game.scene.isActive('flight')) intents.padMenu = true;
+    intents.pollPads(Math.min(delta, 100));
+    if (intents.pad && !game.scene.isActive('pad-cursor')) game.scene.run('pad-cursor');
   });
   game.events.on(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);
 }
@@ -138,6 +156,8 @@ if (DEBUG) {
       /** Debug only: net smoothing settings, so a check can compare the old fixed delay with the adaptive one. */
       netTune: () => clientTune.net,
       scheme: () => intents.scheme,
+      /** Debug only: the input device in use, whether the gamepad drives the menu cursor, and the cursor. */
+      input: () => ({ device: intents.device, padMenu: intents.padMenu, cursor: intents.cursor, heading: flight()?.net.predicted?.heading ?? null }),
       light: () => flight()?.lighting() ?? null,
       arena: () => flight()?.net.arena ?? null,
       /** Debug only: add a kill feed line on this client, to review its look. */

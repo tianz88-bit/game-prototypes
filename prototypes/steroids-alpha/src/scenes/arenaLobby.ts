@@ -44,8 +44,10 @@ export class ArenaLobbyScene extends Phaser.Scene {
     this.closeNote = '';
     this.build();
     this.game.events.on('dpr', this.build, this);
+    this.game.events.on('inputdevice', this.build, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off('dpr', this.build, this);
+      this.game.events.off('inputdevice', this.build, this);
       this.disconnect();
     });
     this.connect();
