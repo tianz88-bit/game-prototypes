@@ -51,12 +51,12 @@ export function threeFor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement):
   return t;
 }
 
-const bands = new THREE.DataTexture(new Uint8Array([70, 120, 170, 215, 255]), 5, 1, THREE.RedFormat);
+export const bands = new THREE.DataTexture(new Uint8Array([70, 120, 170, 215, 255]), 5, 1, THREE.RedFormat);
 bands.minFilter = bands.magFilter = THREE.NearestFilter;
 bands.needsUpdate = true;
 
 /** Outline: a back-facing copy pushed out along smoothed normals by a fixed number of screen pixels. */
-function outlineMaterial(px: number): THREE.ShaderMaterial {
+export function outlineMaterial(px: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { px: { value: px }, ink: { value: NAVY } },
     vertexShader: 'uniform float px; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vec3 n = normalize(normalMatrix * normal); mv.xy += normalize(n.xy + 1e-5) * px; gl_Position = projectionMatrix * mv; }',

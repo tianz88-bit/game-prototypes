@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude proto/steroids-alpha/buildings-3d (PR)
+DID: Nexus and towers are now cel-shaded three.js models built in code (src/render/buildings3d.ts) on the rocks' renderer: clan colours, scorched damaged/critical stages, charcoal wrecks, a turning head with twin recoiling barrels whose tips stay on towerMuzzle. Painted rigs stay for Canvas/WebGL1, ?buildings3d=0 and the live switch render.buildings3d=0.
+FILES: src/render/{buildings3d,buildingRig,rocks3d}.ts, client.tune.json (render.buildings3d), sim/liveConfig.ts.
+SEAM: BuildingRigs API unchanged (mode() test hook added). Same pose, depth 16, ground shadows, health bar, flashes and debris. rocks3d exports bands and outlineMaterial. No sim, protocol or tune.json change.
+CROSS: Owner decision 17 Dec ("3D models you build them"): Claude builds these in Codex's render lane; recorded in COLLAB.md.
+FOR codex: Shapes and colours are a first pass from the painted kit's layout. Tune the look in buildings3d.ts; keep the lifts (TOWER_HEAD_LIFT/BARREL_LIFT) and the fallback.
+
 ## 2026-12-17 claude/steroids-hit-polish
 DID: Mineral zone ring now draws on the ground (own layer at depth 2, under rocks, buildings and ships). Shots that run out of range break into a small fading puff in their own colour. Missile and mine blasts are bigger and longer: flash, layered fireball, shock ring, debris, embers, smoke, light shake when close. Shield hit sounds are quieter and stay silent when one tick's shield damage is under 10 (drone turrets, CIWS, base turrets).
 FILES: src/scenes/flight.ts, src/net/client.ts, src/render/combatEffects.ts.
@@ -97,10 +104,3 @@ FILES: src/render/{slotArt,slotEffects,levelCardArt,hudLayout,hangarStats,runRes
 SEAM: No sim or protocol change. Spread flag is local presentation data.
 CROSS: Client bullet visuals and evolution regression test. Missile Cruiser with Lightning gets eight casts. Both cruisers replace Repair Drones with deck guns.
 FOR claude: Keep slot names in requirements. Local preview pending owner review.
-
-## 2026-12-13 claude slot-based upgrades: four coloured slots, one new weapon each
-DID: Owner 13 Dec ("introduce coloured or typed upgrades... for each part slot there can be many weapons... getting the part replaces the current control slot and raises the part level by 1"; evolutions still owned; went with Claude's suggestions: one new weapon per slot first, 3 cards a level with a weapon card every few levels). Slots (sim/weapons.ts) reuse the existing tiers as slot levels: Primary orange (damage: TWIN GUNS / SPREAD SHOT, 3 bullets fanned 9 deg at 0.5 damage each), Alt purple (missile: MISSILES / CHAIN LIGHTNING, uses missile charges; strikes the nearest enemy ship (else rock) within 420 and jumps 1 more time per level within 240, 0.8 of missile damage falling 0.7 per jump), Defense blue (turret: GUN DRONES / REPAIR DRONES, 0.5 hull per drone per second instead of shooting; capitals always keep deck guns and evolving resets it), Deploy green (mine: MINES / GRAVITY WELL, uses mine charges; the magnet reaches 320 further for minerals and salvage for 3 s + 1 s per level). Every shop.weaponCardEvery (3) levels one offered card is a weapon card (NEW WEAPON tag in the slot colour): it swaps the slot's weapon and still adds a slot level. Bots keep the original weapons (never offered weapon cards). Track cards name the weapon in the slot (e.g. CHAIN LIGHTNING 3/4). Cards carry slot colours; the Q/E buttons show a bolt or rings; missile lock brackets hide for lightning; tips describe the weapon in the slot. Evolution requirements unchanged (slot levels = the old tiers). Protocol 38 (full ship gains a loadout byte); new 'zaps' and 'wells' text frames draw arcs and well rings for every client.
-FILES: sim/weapons.ts (new), sim/levels.ts, sim/world.ts, sim/ship.ts, sim/protocol.ts, server/src/room.ts, src/net/client.ts, src/scenes/flight.ts, src/render/levelCardArt.ts, src/tutorial/contextTips.ts, tune.json (weapons group, shop.weaponCardEvery), client.tune.json (render.zapMs), scripts/test-steroids-alpha-sim.mjs.
-SEAM: weapon cards 20-23 (WEAPON_CARD + slot); evolutions 10-11 via isEvolveCard; ShipState.loadout bits; PROTOCOL_VERSION 38.
-CROSS: card colours, button glyphs, arc and well visuals are code-drawn (Codex's lane); owner request.
-FOR codex: lightning arc, well rings and the two button glyphs are placeholders; the four slot colours are in sim/weapons.ts.

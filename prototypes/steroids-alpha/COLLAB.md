@@ -13,6 +13,8 @@ Read this first, every session. Then read: newest 5 entries of HANDOFF.md, BUILD
 | Look-only tuning | codex | `client.tune.json` → `render.*` |
 | Shared hot file | both | `src/scenes/flight.ts` (logic + drawing mixed) |
 
+Owner decision 17 December 2026: Claude builds the three.js nexus and tower models (`src/render/buildings3d.ts`), though rendering is otherwise codex's lane.
+
 Crossing a lane is allowed. When you do: keep it minimal, and log it in HANDOFF.md with `CROSS:`.
 
 ## Seams (the contract between lanes)
