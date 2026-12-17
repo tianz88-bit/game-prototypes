@@ -4,7 +4,7 @@ import { classicLaser, drawLaserPulse, drawPulseContact } from '../render/laserA
 import { missileRefillSeconds, mineRefillSeconds } from '../../sim/ship';
 import {resourceGlyph,RESOURCE_ART} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
-import { drawCombatImpact, drawShieldShatter,drawRamAttack } from '../render/combatEffects';
+import { drawCombatImpact, drawShieldShatter,drawRamAttack,drawOrdnanceBlast,drawShotFizzle } from '../render/combatEffects';
 import { EnergyFx } from '../render/energyFx';
 import { CelFx } from '../render/celFx';
 import { shipDestructionPose,rollDeathCrash,SHIP_DESTRUCTION_MS } from '../render/shipDestruction';
@@ -86,6 +86,10 @@ const SPACE = 0x060b17;
 
 /** How long a target's health bar stays after your last hit on it. */
 const TARGET_BAR_MS = 5000;
+/** Shield hit sounds: one server tick's shield damage below this is silent (turrets 1.2, CIWS 2.5, base turrets 6). */
+const SHIELD_SFX_MIN_DAMAGE = 10;
+/** Shield hit sounds play at this share of their earlier volume (owner, 17 Dec 2026). */
+const SHIELD_SFX_VOLUME = 0.55;
 
 /** Placeholder clan planet skins (owner, Clan planets v0): the ground tinted in the clan's hue. */
 const PLANET_TINT: Record<number, [number, number, number]> = { 1: [1.35, 0.72, 0.74], 2: [0.55, 0.82, 1.55] };
@@ -106,6 +110,8 @@ export class FlightScene extends Phaser.Scene {
   private coords!: Phaser.GameObjects.Text;
   private schemeLabel!: Phaser.GameObjects.Text;
   private world!: Phaser.GameObjects.Graphics;
+  /** Ground-level layer for the mineral (hot) zone ring: above the planet surface, below rocks, buildings and ships. */
+  private zoneGround!: Phaser.GameObjects.Graphics;
   private ordnanceCues!: Phaser.GameObjects.Graphics;
   /** Native or software 3D, with painted and pixel art for the explicit 2D mode. */
   private rocks!: PixelRocks | PaintedRocks | Rocks3D | ProjectedRocks;
@@ -113,7 +119,7 @@ export class FlightScene extends Phaser.Scene {
   private hullHitAt=-1e9;
   private missileTrails = new Map<number, {x:number;y:number;at:number}[]>();
   private mineMotion = new Map<number,{x:number;y:number;movedAt:number}>();
-  private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; ownHullHit?:boolean; shatter?: boolean; combat?:CombatImpact; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
+  private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; ownHullHit?:boolean; shatter?: boolean; combat?:CombatImpact; heavy?:boolean; fizzle?:{angle:number;colour:number;small:boolean}; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
   private explosions: Explosion[] = [];
   private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number;x:number;y:number;vx:number;vy:number;crash:DeathCrash}>();
   private deathSeen=new Map<number,number>();
@@ -312,6 +318,7 @@ export class FlightScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
     this.world = this.add.graphics().setDepth(15);
+    this.zoneGround = this.add.graphics().setDepth(2);
     this.energyFx = new EnergyFx(this);
     this.celFx = new CelFx(this);
     this.ordnanceCues = this.add.graphics().setDepth(27);
@@ -540,6 +547,10 @@ export class FlightScene extends Phaser.Scene {
         const ship=this.shipAt.get(f.id);
         const angle=ship?Math.atan2(wrapDelta(f.y,ship.y,H),wrapDelta(f.x,ship.x,W)):0;
         this.effects.push({x:f.x,y:f.y,at:this.time.now,r:30,ms:220,colour:0xffd49c,sparkAngle:angle,ownHullHit:f.id===this.net.myId});
+      } else if(f.kind==='fizzle'){
+        // Shot out of range: a small disintegration in the bolt's own colour (owner, 17 Dec 2026).
+        const colour=f.spread?(f.mine?0xff992d:0xff475d):f.mine?(f.look===1?0xa7a0ff:0x54cdff):(f.tower?0xffae6d:0xff745d);
+        if(this.toScreen(f.x,f.y).visible)this.effects.push({x:f.x,y:f.y,at:this.time.now,r:8,ms:f.small?200:280,colour,fizzle:{angle:f.angle,colour,small:f.small}});
       } else if(f.kind==='spark')this.effects.push({x:f.x,y:f.y,at:this.time.now,r:24,ms:190,colour:0xffdfa3,sparkAngle:f.angle??0});
       else if (f.kind === 'explosion') {
         continue; // Staged collapse owns the small blasts and final explosion.
@@ -570,7 +581,12 @@ export class FlightScene extends Phaser.Scene {
         // Shot down: a small white pop. Went off: an orange ring the size of the blast.
         if (f.shot) this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: Math.min(24,f.r), ms: 240, colour: 0xffffff, combat:'shot' });
         else {
-          this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: f.r, ms: f.ordnance === 'mine' ? 480 : 320, colour: 0xff8a3a, combat:f.ordnance==='mine'?'mine':'missile' });
+          // Heavier detonation (owner, 17 Dec 2026): bigger, longer, and a light shake when it is close by.
+          const mine=f.ordnance==='mine';
+          this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: mine ? f.r * 1.1 : Math.max(40, f.r) * 1.6, ms: mine ? 700 : 560, colour: 0xff8a3a, combat:mine?'mine':'missile', heavy:true });
+          const own=this.net.predicted,rt=clientTune.render;
+          if(own&&Math.hypot(wrapDelta(f.x,own.x,W),wrapDelta(f.y,own.y,H))<rt.deathShakeRange*.45)
+            for(const cam of this.cameras.cameras)cam.shake(rt.deathShakeMs*.6,rt.deathShakeIntensity*(mine?.45:.3));
         }
       } else if (f.kind === 'ram') {
         this.ramCount++;
@@ -899,6 +915,10 @@ export class FlightScene extends Phaser.Scene {
     if (intents.consume('mute')) setMuted(!isMuted());
     const { w, h } = logicalSize(), me = this.net.myId;
     const at = (x: number, y: number) => { const s = this.toScreen(x, y); return spatial(s.x, s.y, w, h, s.visible); };
+    // Shield sounds (owner, 17 Dec 2026): quieter, and only when one server tick's shield damage reaches
+    // SHIELD_SFX_MIN_DAMAGE, so drone turret, CIWS and base turret chip damage stays silent while gun
+    // volleys, missiles, mines, rams and towers still ring. Servers without dmg keep the old behaviour.
+    let ownShield = 0, landedShield = 0;
     for (const f of fx) {
       if (f.kind === 'shot') { if (f.id === me) play(this.net.predicted && weaponIn(this.net.predicted,0)?'spread':'shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
       else if (f.kind === 'turret') {
@@ -909,9 +929,9 @@ export class FlightScene extends Phaser.Scene {
           play(isCapital(ship.chassis) ? 'ciws' : 'drone', pos);
         }
       }
-      else if (f.kind === 'landed') play(f.hull ? 'hitHull' : 'hitShield');
+      else if (f.kind === 'landed') { if (f.hull) play('hitHull'); else landedShield += f.dmg ?? Infinity; }
       else if (f.kind === 'hull') { if (f.id === me) play('hurt'); }
-      else if (f.kind === 'shield') { if (f.id === me) play('shieldDamage', { volume: 0.72 }); }
+      else if (f.kind === 'shield') { if (f.id === me) ownShield += f.dmg ?? Infinity; }
       else if (f.kind === 'shieldBreak') play('shieldBreak', f.id === me ? {} : at(f.x, f.y));
       else if (f.kind === 'explosion') { if (f.killer === me && f.id !== me) play('kill'); }
       else if (f.kind === 'burst') play('rock', at(f.x, f.y));
@@ -919,6 +939,8 @@ export class FlightScene extends Phaser.Scene {
       else if (f.kind === 'ram') play('ram', at(f.x, f.y));
       else if (f.kind === 'collected') play(f.pickup === 'salvage' || f.pickup === 'fuel' ? f.pickup : 'pickup');
     }
+    if (landedShield >= SHIELD_SFX_MIN_DAMAGE) play('hitShield', { volume: SHIELD_SFX_VOLUME });
+    if (ownShield >= SHIELD_SFX_MIN_DAMAGE) play('shieldDamage', { volume: SHIELD_SFX_VOLUME * 0.72 });
     const s = this.net.predicted, prev = this.soundPrev;
     if (s && s.hp > 0) {
       if (s.dashTime > 0 && prev.dash <= 0) play('dash');
@@ -1482,6 +1504,7 @@ export class FlightScene extends Phaser.Scene {
   private drawHotZone(p: ShipState | null, w: number, h: number): void {
     const z = this.net.hotZone;
     this.hotZoneText.setVisible(false);
+    this.zoneGround.clear();
     if (!p || !z || z.r <= 0 || this.net.status!=='open' || this.net.death || this.net.extracted || this.planet === TUTORIAL) return;
     const g = this.overlay;
     const now = performance.now();
@@ -1511,7 +1534,7 @@ export class FlightScene extends Phaser.Scene {
       this.hotZoneText.setPosition(x,y);
     };
     // Ground emitter retains the exact server radius and projection.
-    drawSalvageZoneRing(this.world,z,(x,y)=>this.toScreen(x,y),inside,now);
+    drawSalvageZoneRing(this.zoneGround,z,(x,y)=>this.toScreen(x,y),inside,now);
     if (intents.touch) {
       if(inside){this.hotZoneText.setVisible(true).setText(war?'MINERAL ZONE':'ZONE ×'+TUNE.hotZone.mineralMultiplier).setPosition(w<600?280:304,90);return;}
       if(centre.visible && centre.x>40 && centre.x<w-40 && centre.y>94 && centre.y<h-60)return;
@@ -2286,6 +2309,7 @@ export class FlightScene extends Phaser.Scene {
   private drawWorld(): void {
     const g = this.world;
     g.clear();
+    this.zoneGround.clear();
     this.ordnanceCues.clear();
     const now = performance.now();
     const light = this.objectLight();
@@ -2421,6 +2445,14 @@ export class FlightScene extends Phaser.Scene {
       const k = (this.time.now - e.at) / e.ms;
       if(e.progression==='evolve'){drawEvolve(g,at,k,e.r,e.palette);continue;}
       if(e.progression==='warp'){drawWarpLaunch(g,at,k,e.r,e.palette);continue;}
+      if(e.heavy&&(e.combat==='missile'||e.combat==='mine')){
+        this.energyFx.burst(at.x,at.y,e.r*at.scale*1.15,k,e.colour);
+        if(this.celFx.enabled){const ext=e.r*at.scale/60;
+          this.celFx.draw('smoke',at.x+8*ext,at.y+6*ext,150*ext,118*ext,.28,(k-.12)/.8);
+          this.celFx.draw('blast',at.x,at.y,170*ext,(e.combat==='mine'?120:140)*ext,-.25,k/.45);}
+        drawOrdnanceBlast(g,at,k,e.combat==='mine',e.r,(e.x*.013+e.y*.007)%6.283);continue;
+      }
+      if(e.fizzle){drawShotFizzle(g,at,k,e.fizzle.angle,e.fizzle.colour,e.fizzle.small,e.x+e.y);continue;}
       if(e.combat){
         if((!this.celFx.enabled||e.combat==='nova')&&(e.combat==='missile'||e.combat==='mine'||e.combat==='nova'||e.combat==='ram'))
           this.energyFx.burst(at.x,at.y,e.r*at.scale*.94,k,e.colour);
