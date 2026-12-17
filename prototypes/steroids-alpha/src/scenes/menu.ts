@@ -110,6 +110,13 @@ export class MenuScene extends Phaser.Scene {
   shareBox:{x:number;y:number;size:number}|null=null;
   private shareHint!:Phaser.GameObjects.Text;
   private shareHintUntil=0;
+  /** Why the last run ended (server or game update), shown over the hangar for a few seconds. */
+  private notice:{text:string;until:number}|null=null;
+  private noticeObjs:Phaser.GameObjects.GameObject[]=[];
+
+  init(data?:{notice?:string}):void{
+    this.notice=data?.notice?{text:data.notice,until:performance.now()+9000}:null;
+  }
 
   constructor() {
     super('menu');
@@ -207,6 +214,7 @@ export class MenuScene extends Phaser.Scene {
     {const {w,h}=logicalSize();if(w<16||h<16)return;}
     this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
+    this.noticeObjs=[];this.time.delayedCall(0,()=>this.drawNotice());
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
     this.buttons=[];this.clanButtons=[];this.settingsHits=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
@@ -449,7 +457,16 @@ export class MenuScene extends Phaser.Scene {
     return [this.hangarButton,this.tutorialButton,this.warpButton,...this.utilityButtons,this.nameBox.w>0?this.nameBox:null];
   }
 
+  private drawNotice():void{
+    this.noticeObjs.forEach(o=>o.destroy());this.noticeObjs=[];
+    if(!this.notice||performance.now()>this.notice.until||this.mapOpen)return;
+    const {w}=logicalSize(),size=Math.max(12,Math.min(16,w/28)),t=text(this,w/2,18,this.notice.text,size,css(metal.light)).setOrigin(.5,0).setDepth(1001).setWordWrapWidth(Math.min(520,w-40)).setAlign('center');
+    const bg=this.add.rectangle(w/2,18-8,t.width+28,t.height+16,0x1a0f14,.92).setOrigin(.5,0).setStrokeStyle(1,0xff6a6a,.8).setDepth(1000);
+    this.noticeObjs=[bg,t];
+  }
+
   update(time: number): void {
+    if(this.noticeObjs.length&&this.notice&&performance.now()>this.notice.until){this.noticeObjs.forEach(o=>o.destroy());this.noticeObjs=[];this.notice=null;}
     intents.consume('shop');intents.consume('board');
     // Nothing laid out yet (or a layout was interrupted): never touch destroyed text objects.
     if(!this.nameText?.active){intents.drainTaps();return;}

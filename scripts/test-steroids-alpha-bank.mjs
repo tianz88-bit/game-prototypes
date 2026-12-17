@@ -275,7 +275,7 @@ function d1() {
 // them, and leave when the planet has been empty for bots.lingerSeconds or a player disconnects.
 {
   const tune = JSON.parse(readFileSync(path.join(root, 'prototypes/steroids-alpha/tune.json'), 'utf8'));
-  class Sock extends EventTarget { sent = []; closed = 0; send(v) { this.sent.push(v); } close(c) { this.closed = c; this.dispatchEvent(new Event('close')); } }
+  class Sock extends EventTarget { sent = []; closed = 0; reason = ''; send(v) { this.sent.push(v); } close(c, r = '') { this.closed = c; this.reason = r; this.dispatchEvent(new Event('close')); } }
   const room = new B.Room(undefined, () => {}); // ships take damage here (no test shipHp)
   room.setBots(true);
   room.join(new Sock(), 'Solo');
@@ -322,6 +322,11 @@ function d1() {
   const stale = new Sock();
   room.join(stale, 'Stale', 'not-a-token');
   assert.equal(stale.closed, B.CLOSE.RESUME_LOST, 'unknown resume token: ship lost');
+  assert.equal(stale.reason, B.SERVER_RESTARTED, 'a token from another room instance: the server restarted');
+  const lost = new Sock();
+  room.join(lost, 'Lost', `${token.split('.')[0]}.not-a-ship`);
+  assert.equal(lost.closed, B.CLOSE.RESUME_LOST, 'this instance, ship gone: RESUME_LOST');
+  assert.equal(lost.reason, 'ship lost', 'and the reason says the ship was lost');
   // Dropped and never back: the ship goes when the grace runs out, and the bots with it.
   q.ws.close(1006);
   room.world.invulnerable = true;
