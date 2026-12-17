@@ -80,6 +80,8 @@ import { PixelRocks } from '../render/rockPixels';
 import { PaintedRocks, paintedRocksReady } from '../render/rockPainted';
 import { ProjectedRocks, Rocks3D, rocks3dAvailable } from '../render/rocks3d';
 import { asteroidRadius } from '../../sim/asteroids';
+import type { FlightMenuData } from './flightMenu';
+import { KillFeed } from '../render/killFeed';
 
 const W = TUNE.world.width;
 const H = TUNE.world.height;
@@ -136,6 +138,14 @@ export class FlightScene extends Phaser.Scene {
   private tags = new Map<number, Phaser.GameObjects.Text>();
   /** Leaderboard chips by ship id; each slides to its rank's position. */
   private board = new Map<number, BoardChip>();
+  /** Board peek on our kill (drawBoard): our kills last seen, the peek's window in time, and the order before it. */
+  private peekKills = -1;
+  private peekStart = -1e9;
+  private peekUntil = -1e9;
+  private peekFrom = 0;
+  private peekOld = new Map<number, number>();
+  private lastRanks = new Map<number, number>();
+  private killFeed: KillFeed | null = null;
   private boardTitle!: Phaser.GameObjects.Text;
   private combatHud!: CombatHud;
   private contextTips?:ContextTips;
@@ -164,7 +174,7 @@ export class FlightScene extends Phaser.Scene {
   private landingSparks:{x:number;y:number;heading:number;at:number}[]=[];
   private lastOwn:ShipState|null=null;
   private mobilePanel: 'shop' | 'board' | null = null;
-  private mobileButtons: { action: 'shop' | 'board'; x: number; y: number; w: number }[] = [];
+  private mobileButtons: { action: 'shop' | 'board' | 'menu'; x: number; y: number; w: number }[] = [];
   private mobileNavLabels: Phaser.GameObjects.Text[] = [];
   /** Charge counts on the missile and mine buttons. */
   private lastCast = [-Infinity, -Infinity];
@@ -277,8 +287,10 @@ export class FlightScene extends Phaser.Scene {
     this.build();
     if(this.launchHeading!==null)this.cameras.main.fadeIn(380,0,0,0);
     this.game.events.on('dpr', this.build, this);
+    this.menuOpen = false;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       flightMusic(false);
+      this.closeMenu();
       this.game.events.off('dpr', this.build, this);
       this.net.close();
       this.combatSprites?.destroy();
@@ -311,6 +323,7 @@ export class FlightScene extends Phaser.Scene {
     if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
     this.siegeTexts=[];
+    this.killFeed?.clear();this.killFeed=null;
     this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;
     this.orbitalUi.clear();
     this.ships.clear();
@@ -319,6 +332,7 @@ export class FlightScene extends Phaser.Scene {
     this.deathButtons = [];
     this.currentRank = 0; this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
     fitCamera(this);
+    this.killFeed = new KillFeed(this);
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
     this.world = this.add.graphics().setDepth(15);
@@ -399,23 +413,21 @@ export class FlightScene extends Phaser.Scene {
     const missile = intents.consume('missile') || (this.net.predicted?.chassis === MISSILE_CRUISER && intents.missileHeld);
     const mine = intents.consume('mine');
     const over = dead || !!this.net.extracted || this.net.status === 'extracted' || this.net.status === 'lost';
+    // The run ended (or the connection went) under the in-flight menu: its own screen takes over.
+    if (this.menuOpen && (over || this.stuck || this.net.status === 'closed' || this.net.status === 'full')) this.closeMenu();
+    const menuOpen = this.menuOpen;
     // A gamepad drives a cursor on the end-of-run screens and flies the ship otherwise (intents.ts).
     // Also on the screens that stand in for the run: connection closed, room full, ship lost, stuck.
-    intents.padMenu = over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
+    intents.padMenu = menuOpen || over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
     // R is Warp in flight and Respawn on the death screen, which reads it itself.
-    const warpPressed=!over&&intents.consume('warp');
+    const warpPressed=!over&&intents.consume('warp')&&!menuOpen;
     const warp=warpPressed&&(this.planet!==TUTORIAL||guide.policy.warp);
-    if (!over) {
+    // The in-flight menu reads Esc, Start and B itself while it shows (flightMenu.ts).
+    if (!over && !menuOpen) {
       intents.consume('primary');
-      // No menu exit mid-run: leave by warping out (lockdown, then Warp). The tutorial lets Esc leave.
-      const paused = intents.consume('pause');
-      if (paused && this.planet === TUTORIAL) {
-        this.net.close();
-        this.scene.start('lessons');
-        return;
-      }
-      // Arena (owner, 4 December 2026): Esc leaves the match, with a second press to confirm.
-      if (paused && isArenaPlanet(this.planet) && this.requestArenaLeave()) return;
+      // Esc or Start opens the menu (owner, 17 December 2026). Leaving a run is still by warping out;
+      // the menu offers Leave only in a lesson and in an Arena match.
+      if (intents.consume('pause')) this.openMenu();
     }
     if (intents.consume('scheme')) intents.toggleScheme();
     intents.consume('shop');
@@ -424,12 +436,12 @@ export class FlightScene extends Phaser.Scene {
     // The mouse marker steers from where our ship is on screen (last frame's projection).
     const shipAt = this.net.predicted && !over ? this.toScreen(this.net.predicted.x, this.net.predicted.y) : null;
     intents.mouseOrigin = shipAt && shipAt.visible ? { x: shipAt.x, y: shipAt.y } : null;
-    const move = intents.flight(this.net.predicted?.speed ?? TUNE.ship.cruiseSpeed, this.net.speedFloorNow);
-    const lessonFire=(this.planet!==TUTORIAL||guide.policy.fire)&&!this.shieldBlocksFire(this.net.predicted);
-    this.net.update({ ...move, dash, fire: lessonFire&&intents.fire, missile:lessonFire&&missile, mine:lessonFire&&mine, warp });
+    const move = menuOpen ? { turn: 0, aim: NaN, thrust: 0 } : intents.flight(this.net.predicted?.speed ?? TUNE.ship.cruiseSpeed, this.net.speedFloorNow);
+    const lessonFire=!menuOpen&&(this.planet!==TUTORIAL||guide.policy.fire)&&!this.shieldBlocksFire(this.net.predicted);
+    this.net.update({ ...move, dash: dash && !menuOpen, fire: lessonFire&&intents.fire, missile:lessonFire&&missile, mine:lessonFire&&mine, warp });
     // Level cards: a tap or 1/2/3 picks that card; the server checks it is still on offer.
     for (const i of intents.consumeBuys()) {
-      if(this.planet===TUTORIAL&&!guide.policy.shop)continue;
+      if((this.planet===TUTORIAL&&!guide.policy.shop)||menuOpen)continue;
       if (i >= 0 && i < 3) {
         const face = this.cardFaces[i], pilot = this.net.predicted;
         const card = this.net.shownCards[i];
@@ -627,6 +639,7 @@ export class FlightScene extends Phaser.Scene {
       const btns = [{ id: 'retry', x: w / 2 - bw / 2 - 8, label: 'RETRY' }, { id: 'menu', x: w / 2 + bw / 2 + 8, label: 'BACK TO MENU' }];
       if (!this.stuckLabels.length) this.stuckLabels = btns.map((b) => text(this, 0, 0, b.label, 14).setOrigin(0.5).setDepth(961));
       btns.forEach((b, i) => { panel(this.overlay, b.x - bw / 2, by - 20, bw, 40, i ? UI.uiBorder : UI.uiAccent, !i); this.stuckLabels[i].setVisible(true).setPosition(b.x, by); });
+      intents.setFocus(btns.map((b) => ({ x: b.x, y: by, w: bw, h: 40 })));
       for (const t of intents.drainTaps()) {
         const hit = btns.find((b) => Math.abs(t.x - b.x) <= bw / 2 && Math.abs(t.y - by) <= 20);
         if (!hit) continue;
@@ -661,13 +674,14 @@ export class FlightScene extends Phaser.Scene {
         this.scene.start('menu');
         return;
       }
-    } else {
+    } else if (!menuOpen) {
       for (const tap of intents.drainTaps()) {
         if (this.arenaLeave && Math.abs(tap.x - this.arenaLeave.x) <= this.arenaLeave.w / 2 && Math.abs(tap.y - this.arenaLeave.y) <= this.arenaLeave.h / 2) {
           if (this.requestArenaLeave()) return;
           continue;
         }
         const button = this.mobileButtons.find(b => Math.abs(tap.x-b.x)<=b.w/2 && Math.abs(tap.y-b.y)<=22);
+        if (button?.action === 'menu') { this.openMenu(); return; }
         if (button) this.mobilePanel = this.mobilePanel === button.action ? null : button.action;
       }
     }
@@ -966,6 +980,23 @@ export class FlightScene extends Phaser.Scene {
     }
   }
 
+  /** The in-flight menu (flightMenu.ts) is open over the run; the ship's input is held neutral. */
+  private menuOpen = false;
+  private openMenu(): void {
+    if (this.menuOpen) return;
+    this.menuOpen = true;
+    play('tap');
+    const leave = this.planet === TUTORIAL ? { label: 'LEAVE LESSON', confirm: false, run: () => { this.net.close(); this.scene.start('lessons'); } }
+      : isArenaPlanet(this.planet) ? { label: 'LEAVE MATCH', confirm: true, run: () => { this.net.close(); this.scene.start('arena-lobby'); } }
+      : undefined;
+    const data: FlightMenuData = { leave, onClose: () => { this.menuOpen = false; } };
+    this.scene.launch('flight-menu', data);
+  }
+  private closeMenu(): void {
+    if (this.scene.isActive('flight-menu')) this.scene.stop('flight-menu');
+    this.menuOpen = false;
+  }
+
   /** Arena Leave button (owner, 4 December 2026): the first press arms it, a second within 3 s leaves. */
   private arenaLeave: { x: number; y: number; w: number; h: number } | null = null;
   private arenaLeaveArmedAt = -1e9;
@@ -1030,16 +1061,11 @@ export class FlightScene extends Phaser.Scene {
     if(av.phase!=='over'){
       const lx=box.x+box.w/2-lw/2,ly=box.y+ph+tagH+6+lh/2;
       panel(g,lx-lw/2,ly-lh/2,lw,lh,armed?UI.uiDanger:UI.uiBorder,armed);
-      this.arenaLeaveText.setVisible(true).setPosition(lx,ly).setText(armed?'TAP AGAIN TO LEAVE':'LEAVE'+intents.label(' (Esc)',' (MENU)')).setFontSize(intents.touch?11:10).setColor(armed?'#ffd0c8':'#dfe8ff');
+      this.arenaLeaveText.setVisible(true).setPosition(lx,ly).setText(armed?'TAP AGAIN TO LEAVE':'LEAVE').setFontSize(intents.touch?11:10).setColor(armed?'#ffd0c8':'#dfe8ff');
       this.arenaLeave={x:lx,y:ly,w:lw,h:lh};
       intents.uiZones.push({x:lx,y:ly,hw:lw/2,hh:lh/2});
     }
-    const feed=this.net.killFeed.filter(k=>now-k.at<5000).slice(-3),fy=box.y+ph+tagH+12+lh;
-    this.killFeedTexts.forEach((t,i)=>{
-      const k=feed[i];if(!k){t.setVisible(false);return;}
-      const side=(c:number)=>c===1?'#ff9aa0':c===2?'#9fd2ff':'#dfe8ff';
-      t.setVisible(true).setPosition(box.x-box.w/2+6,fy+i*16).setText(k.killer?`${k.killer}  ✕  ${k.victim}`:`${k.victim} crashed`).setColor(k.killer?side(k.killerSide):side(k.victimSide)).setAlpha(Math.min(1,(5000-(now-k.at))/600));
-    });
+    // The kill feed is drawn for every planet now, top right (render/killFeed.ts).
     // Big, centred moments; small screens put the detail line above a smaller title.
     const small=w<700||h<500,cx=w/2,below=box.y+ph+tagH,cy=Math.max(h*(small?.24:.3),below+(small?34:44));
     const show=(title:string,colour:string,size:number,detail='',detailColour='#dfe8ff')=>{
@@ -1599,7 +1625,7 @@ export class FlightScene extends Phaser.Scene {
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
-    const lines=intents.pad?['LEFT STICK steer · RB faster · LB brake','RT fire · LT or X alt · A dash','B deploy · Y warp · MENU back','D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
+    const pn=intents.padNames,lines=intents.pad?[`${pn.name}: ${pn.steer} steer · ${pn.faster} faster · ${pn.brake} brake`,`${pn.fire} fire · ${pn.missile} alt · ${pn.dash} dash`,`${pn.mine} deploy · ${pn.warp} warp · MENU menu`,'D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
     this.keyHints.setText(full?lines.join('\n'):intents.label('1–3 level cards · TAB pilots · H controls','D-PAD level cards · VIEW pilots · L-STICK CLICK controls')).setPosition(12,h-12);
   }
 
@@ -1807,7 +1833,7 @@ export class FlightScene extends Phaser.Scene {
     const dr = clientTune.touch.dashButtonRadius;
     const fr = clientTune.touch.fireButtonRadius;
     const slots = [
-      { kind: 'missile' as const, tier: p.chassis===MISSILE_CRUISER?TUNE.missileCruiser.capacity:p.missileTier, charges: p.missileCharges, cd: p.missileCd, refill: missileRefillSeconds(p, TUNE), key: intents.label('Q', 'LT') },
+      { kind: 'missile' as const, tier: p.chassis===MISSILE_CRUISER?TUNE.missileCruiser.capacity:p.missileTier, charges: p.missileCharges, cd: p.missileCd, refill: missileRefillSeconds(p, TUNE), key: intents.label('Q', intents.padNames.missile) },
       { kind: 'mine' as const, tier: p.mineTier, charges: p.mineCharges, cd: p.mineCd, refill: mineRefillSeconds(p,TUNE), key: intents.label('E', 'B') },
     ];
     slots.forEach((sl, i) => {
@@ -1915,9 +1941,11 @@ export class FlightScene extends Phaser.Scene {
     const rank=this.currentRank;
     const entries = [
       {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?intents.label('TAB','VIEW'):(rank?'#'+rank+'  ·  ':'')+'STATS ['+intents.label('TAB','VIEW')+']'},
+      // In-flight menu (owner, 17 December 2026): settings during play.
+      {action:'menu' as const,rect:header.menu,label:intents.touch||header.tight?'MENU':'MENU ['+intents.label('ESC','START')+']'},
     ];
     entries.forEach(({action,rect,label},i)=>{
-      const open=this.mobilePanel===action;
+      const open=action!=='menu'&&this.mobilePanel===action;
       flightButton(this.overlay,rect.x-rect.w/2,rect.y-18,rect.w,36,open);
       this.mobileNavLabels[i].setFontStyle('bold').setVisible(true).setPosition(rect.x,rect.y).setFontSize(header.tight?10:11).setText(open?'CLOSE':label);
       this.mobileButtons.push({action,x:rect.x,y:rect.y,w:rect.w});
@@ -2090,22 +2118,53 @@ export class FlightScene extends Phaser.Scene {
    * kill, and one that climbed gets a brief glow while it moves.
    */
   private drawBoard(w: number): void {
-    if (this.mobilePanel!=='board'||this.net.death||this.net.extracted) {
-      this.boardTitle.setVisible(false);for(const chip of this.board.values())chip.box.setVisible(false);return;
+    const ranked = rankPilots(this.net.roster.values()), nowMs = performance.now();
+    const meAt = ranked.findIndex(r=>r.id===this.net.myId), meRow = meAt >= 0 ? ranked[meAt] : undefined;
+    // Board peek (owner, 17 December 2026): with the board closed, our kill opens it around our row for
+    // a few seconds, shows the old order, slides our row up to its new place, then fades out.
+    const oldRanks = this.lastRanks;
+    this.lastRanks = new Map(ranked.map((r, i) => [r.id, i]));
+    if (meRow) {
+      if (this.peekKills >= 0 && meRow.kills > this.peekKills && this.mobilePanel !== 'board') {
+        if (nowMs >= this.peekUntil) {
+          this.peekStart = nowMs;
+          this.peekFrom = oldRanks.get(meRow.id) ?? meAt;
+          this.peekOld = oldRanks;
+          for (const chip of this.board.values()) chip.box.destroy();
+          this.board.clear();
+        }
+        this.peekUntil = nowMs + BOARD_PEEK_MS;
+      }
+      this.peekKills = meRow.kills;
     }
-    const ranked = rankPilots(this.net.roster.values());
-
+    const open = this.mobilePanel === 'board', peeking = !open && !!meRow && nowMs < this.peekUntil;
     const viewport=logicalSize(),ct=clientTune.touch,ctrl=flightControls(w,viewport.h,ct.dashButtonMargin,ct.dashButtonRadius,ct.fireButtonRadius),boardTop=flightHeader(w,intents.touch).drawer.y-22;
-    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):9;
-    const rows=ranked.slice(0,cap-1);
-    const own = ranked.find(r=>r.id===this.net.myId);
-    if(own&&!rows.includes(own))rows.push(own);
-    const cw = Math.min(BOARD_CHIP_W, w * 0.34);
     const right = w - 10;
     const top = !intents.touch&&this.net.siege&&w<1100?110:boardTop;
+    const cw = Math.min(BOARD_CHIP_W, w * 0.34);
+    const gone = !!this.net.death || !!this.net.extracted;
+    // Kill feed, top right; beside the board while it shows.
+    if (gone) this.killFeed?.clear();
+    else this.killFeed?.draw(this.net.killFeed, this.net.myId, (open || peeking) ? right - cw - 8 : right, w < 600 ? top + 60 : top + 2, nowMs, w < 600 ? 3 : 4);
+    if ((!open && !peeking) || gone) {
+      this.boardTitle.setVisible(false);for(const chip of this.board.values())chip.box.setVisible(false);return;
+    }
+    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):9;
+    let rows=ranked.slice(0,cap-1);
+    const own = meRow;
+    if(own&&!rows.includes(own))rows.push(own);
+    // Peeking: a window of about four rows around our row, from one above where we ended up.
+    let start = 0;
+    if (peeking) {
+      const size = Math.min(intents.touch ? cap : 5, ranked.length);
+      start = Math.max(0, meAt - 1);
+      start = Math.max(0, Math.min(start, ranked.length - size));
+      rows = ranked.slice(start, start + size);
+    }
     const ch=intents.touch?17:BOARD_CHIP_H;
     const now = this.time.now;
-    this.boardTitle.setPosition(right, top).setText('LEVEL · KO · MINERALS').setVisible(rows.length > 0);
+    const fade = peeking ? Math.max(0, Math.min(1, (nowMs - this.peekStart) / 200, (this.peekUntil - nowMs) / 600)) : 1;
+    this.boardTitle.setPosition(right, top).setText('LEVEL · KO · MINERALS').setVisible(rows.length > 0).setAlpha(fade);
     const keep = new Set(rows.map((r) => r.id));
     for (const [id, chip] of this.board) {
       if (!keep.has(id)) {
@@ -2116,7 +2175,8 @@ export class FlightScene extends Phaser.Scene {
     if(intents.touch && rows.length)intents.uiZones.push({x:right-cw/2,y:top+15+rows.length*19/2,hw:cw/2,hh:15+rows.length*19/2});
     rows.forEach((r, row) => {
       const rank=ranked.indexOf(r);
-      const target = top + 15 + ch / 2 + row * (ch + (intents.touch?2:4));
+      const slot = (i: number): number => top + 15 + ch / 2 + i * (ch + (intents.touch?2:4));
+      const target = slot(row);
       let chip = this.board.get(r.id);
       if (!chip) {
         const g = this.add.graphics();
@@ -2127,14 +2187,22 @@ export class FlightScene extends Phaser.Scene {
         const levelT = text(this, 0, 0, '', 9, '#9faec1').setOrigin(1, .5);
         const box = this.add.container(right - cw / 2, target, [g, rankT, nameT, levelT, fragsT, killsT]).setDepth(950);
         chip = { box, g, rankT, nameT, killsT, fragsT, levelT, y: target, kills: r.kills, rank, poppedAt: -1e9, climbedAt: -1e9, width: 0 };
+        // A peek starts each chip at its place before the kill (or just below the window), so the climb shows.
+        const was = peeking && nowMs - this.peekStart < 100 ? (r.id === this.net.myId ? this.peekFrom : this.peekOld.get(r.id)) : undefined;
+        if (was !== undefined && was !== rank) {
+          chip.y = slot(Math.max(-1, Math.min(rows.length, was - start)));
+          chip.holdUntil = now + BOARD_PEEK_HOLD_MS;
+          chip.rank = was;
+          if (r.id === this.net.myId) chip.kills = r.kills - 1;
+        }
         this.board.set(r.id, chip);
       }
       if (r.kills > chip.kills) chip.poppedAt = now;
       if (rank < chip.rank) chip.climbedAt = now;
       chip.kills = r.kills;
       chip.rank = rank;
-      chip.box.setVisible(true);
-      chip.y += (target - chip.y) * (intents.touch ? 1 : .18);
+      chip.box.setVisible(true).setAlpha(fade);
+      if (now >= (chip.holdUntil ?? 0)) chip.y += (target - chip.y) * (intents.touch && !peeking ? 1 : .18);
       if (Math.abs(target - chip.y) < 0.3) chip.y = target;
 
       const mine = r.id === this.net.myId;
@@ -2249,6 +2317,7 @@ export class FlightScene extends Phaser.Scene {
       panel(g,b.x-b.w/2,b.y-b.h/2,b.w,b.h,b.id==='respawn'?UI.uiAccent:UI.uiBorder,b.id==='respawn');
     }
     let choice: 'respawn' | 'menu' | null = null;
+    if (ready) intents.setFocus(this.deathButtons);
     for (const t of intents.drainTaps()) {
       const b = ready && this.deathButtons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       if (b) choice = b.id;
@@ -2329,6 +2398,7 @@ export class FlightScene extends Phaser.Scene {
     this.resultButtons = this.results!.draw(this.overlay, s, w, h, intents.touch, now);
     const ready = this.resultButtons.length > 0;
     let choice: 'respawn' | 'menu' | null = null;
+    if (ready) intents.setFocus(this.resultButtons);
     for (const t of intents.drainTaps()) {
       const b = ready && this.resultButtons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       if (b) choice = b.id;
@@ -2673,9 +2743,14 @@ export class FlightScene extends Phaser.Scene {
 }
 
 const BOARD_CHIP_W = 224;
+/** Board peek on our kill: how long it shows, and how long the old order holds before our row climbs. */
+const BOARD_PEEK_MS = 4200;
+const BOARD_PEEK_HOLD_MS = 450;
 const BOARD_CHIP_H = 22;
 
 interface BoardChip {
+  /** Scene time until which the chip stays at its first place (the board peek shows the old order first). */
+  holdUntil?: number;
   box: Phaser.GameObjects.Container;
   g: Phaser.GameObjects.Graphics;
   rankT: Phaser.GameObjects.Text;

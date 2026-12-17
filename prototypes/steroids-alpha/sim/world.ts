@@ -15,6 +15,7 @@ import { applyCard, drawCards, pendingPicks } from './levels';
 import { weaponIn, muzzleVolley, primaryShotFactor, isEvolveCard } from './weapons';
 import {MISSILE_CRUISER,isCapital,upgradeTotal} from './chassis';
 import { missileLock,missileStructureLock } from './ordnance';
+import type { KillWeapon } from './killWeapons';
 import { BASE_OWNER, BASE_TURRET_SIDE, baseLayout, insideDome, isDocked, speedFloor, freeHomeWarp } from './clanBase';
 import type { BaseLayout } from './clanBase';
 import { isWarPlanet } from './planets';
@@ -98,6 +99,8 @@ export interface DeathEvent {
   y: number;
   /** The ship whose bullet did it, or 0 (an asteroid). */
   killer: number;
+  /** What did it, for the kill feed (owner, 17 December 2026). Older servers send none. */
+  by?: KillWeapon;
 }
 
 /**
@@ -689,8 +692,8 @@ export class World {
         // The target takes it straight to the hull; the rammer takes the same amount on its shield
         // (no overflow), or on its hull only if its shield is already down (owner, 16 November 2026).
         const ram = Math.max(t.ship.dashRamDamage * damageScale(s, t), t.ship.dashRamHullFraction * hullCapacity(o,t));
-        this.damageShip(oid, o, ram, id, wrap(o.x - dx * or, W), wrap(o.y - dy * or, H), 'hull');
-        this.damageShip(id, s, ram, oid, wrap(s.x + dx * sr, W), wrap(s.y + dy * sr, H), 'shield');
+        this.damageShip(oid, o, ram, id, wrap(o.x - dx * or, W), wrap(o.y - dy * or, H), 'hull', 'ram');
+        this.damageShip(id, s, ram, oid, wrap(s.x + dx * sr, W), wrap(s.y + dy * sr, H), 'shield', 'ram');
         this.events.rams.push({ id, target: oid, x: wrap(s.x + dx * sr, W), y: wrap(s.y + dy * sr, H) });
         break;
       }
@@ -724,8 +727,8 @@ export class World {
           b.ky = dy * k;
           const cx = wrap(a.x + dx * ra, W);
           const cy = wrap(a.y + dy * ra, H);
-          this.damageShip(idb, b, t.ship.bumpDamage, ida, cx, cy);
-          this.damageShip(ida, a, t.ship.bumpDamage, idb, cx, cy);
+          this.damageShip(idb, b, t.ship.bumpDamage, ida, cx, cy, 'normal', 'ram');
+          this.damageShip(ida, a, t.ship.bumpDamage, idb, cx, cy, 'normal', 'ram');
         }
       }
       if (this.bumpUntil.size > 256) for (const [k, until] of this.bumpUntil) if (until <= this.tick) this.bumpUntil.delete(k);
@@ -1057,7 +1060,7 @@ export class World {
       hit.add(best.key);
       points.push({ x: best.x, y: best.y });
       const dx = wrapDelta(best.x, from.x, W), dy = wrapDelta(best.y, from.y, H), len = Math.hypot(dx, dy) || 1;
-      if (best.ship !== undefined) { const o = this.ships.get(best.ship)!; this.damageShip(best.ship, o, damage, id, best.x, best.y); }
+      if (best.ship !== undefined) { const o = this.ships.get(best.ship)!; this.damageShip(best.ship, o, damage, id, best.x, best.y, 'normal', 'chain'); }
       else if (best.rock) { const pos = new Map([[best.rock.id, { x: best.x, y: best.y }]]); this.damageAsteroid(best.rock, { x: best.x, y: best.y }, damage, dx / len, dy / len, pos, false, id); }
       from = { x: best.x, y: best.y };
       damage *= w.chainFalloff;
@@ -1155,7 +1158,7 @@ export class World {
           const k = len2 > 0 ? Math.max(0, Math.min(1, (tx * ex + ty * ey) / len2)) : 0;
           const rr = shipRadius(s.hullMax, t, s.chassis) + t.missile.radius*(o.heavy?t.missileCruiser.radiusFactor:1);
           if ((tx - ex * k) ** 2 + (ty - ey * k) ** 2 > rr * rr) continue;
-          this.damageShip(sid, s, o.damage, o.owner, o.x, o.y);
+          this.damageShip(sid, s, o.damage, o.owner, o.x, o.y, 'normal', 'missile');
           hit = true;
           break;
         }
@@ -1191,7 +1194,7 @@ export class World {
           if (sid === o.owner || s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(o.owner, sid)) continue;
           const d = rel(o, s.x, s.y).d - shipRadius(s.hullMax, t, s.chassis);
           if (d > o.blast) continue;
-          this.damageShip(sid, s, o.damage * (1 - 0.5 * Math.max(0, d) / o.blast), o.owner, o.x, o.y);
+          this.damageShip(sid, s, o.damage * (1 - 0.5 * Math.max(0, d) / o.blast), o.owner, o.x, o.y, 'normal', 'mine');
         }
         continue;
       }
@@ -1209,7 +1212,7 @@ export class World {
           if (sid === o.owner || s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(o.owner, sid)) continue;
           const d = rel(o, s.x, s.y).d - shipRadius(s.hullMax, t, s.chassis);
           if (d > o.blast) continue;
-          this.damageShip(sid, s, o.damage * (1 - 0.5 * Math.max(0, d) / o.blast), o.owner, o.x, o.y);
+          this.damageShip(sid, s, o.damage * (1 - 0.5 * Math.max(0, d) / o.blast), o.owner, o.x, o.y, 'normal', 'mine');
         }
         continue;
       }
@@ -1327,7 +1330,7 @@ export class World {
    * rammed ship); 'shield' is taken by the shield with nothing spilling over to the hull, or by the
    * hull only when the shield is already down and recharging (the rammer).
    */
-  private damageShip(id: number, s: ShipState, damage: number, attacker: number, atX: number, atY: number, mode: 'normal' | 'hull' | 'shield' = 'normal'): void {
+  private damageShip(id: number, s: ShipState, damage: number, attacker: number, atX: number, atY: number, mode: 'normal' | 'hull' | 'shield' = 'normal', weapon: KillWeapon = 'gun'): void {
     if (s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(attacker, id)) return;
     // Docked on its clan's pad: safe (owner, Clan planets v0).
     if (this.docked(id)) return;
@@ -1375,7 +1378,7 @@ export class World {
       if (!this.layout) this.dropGold(s.x, s.y, s.salvage + payout, id);
       s.fuel = 0;
       s.salvage = 0;
-      this.events.deaths.push({ id, x: s.x, y: s.y, killer: attacker });
+      this.events.deaths.push({ id, x: s.x, y: s.y, killer: attacker, by: attacker === 0 ? 'rock' : attacker === BASE_OWNER ? 'turret' : weapon });
       // Siege: every attacker death costs a ticket; none left and the defenders win.
       const sg = this.siege;
       if (sg && sg.phase === 'war' && (this.clanOf.get(id) ?? 0) !== this.layout!.clan) {

@@ -23,12 +23,14 @@ import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
-import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuTabs, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
+import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
 import { wallet } from '../render/credits';
 import { rocks3dAvailable } from '../render/rocks3d';
 import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
-import { changeChannel, channelState, type Channel, isMuted, play, setMuted } from '../audio/sfx';
+import { play } from '../audio/sfx';
+import { controlsTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
+import type { Hit, PanelKit } from './settingsPanel';
 import type { WarStatus } from '../render/stellarMap';
 
 export interface MenuButton {
@@ -81,14 +83,6 @@ export class MenuScene extends Phaser.Scene {
   buttons: MenuButton[] = [];
   nameBox = { x: 0, y: 0, w: 0, h: 0 };
   clanButtons: { id: number; x: number; y: number; w: number; h: number }[] = [];
-  /** PC controls setting (owner, 16 November 2026): mouse marker (default) or keyboard steering. */
-  controlButtons: { id: 'marker' | 'craft'; x: number; y: number; w: number; h: number }[] = [];
-  /** KEY HINTS on/off (PC only). */
-  hintButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
-  /** Objective tags in flight on or off (owner, 17 December 2026). */
-  objectiveButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
-  soundButtons: { channel: Channel | "master"; action: -1 | 0 | 1; x: number; y: number; w: number; h: number }[] = [];
-  fireModeButtons: { mode: 'hold' | 'toggle' | 'auto'; x: number; y: number; w: number; h: number }[] = [];
   private nameText!: Phaser.GameObjects.Text;
   private nameFrame!: Phaser.GameObjects.Rectangle;
   warpButton: { x: number; y: number; w: number; h: number } | null = null;
@@ -101,7 +95,8 @@ export class MenuScene extends Phaser.Scene {
   utilityButtons:{id:string;x:number;y:number;w:number;h:number}[]=[];
   panelClose:{x:number;y:number;w:number;h:number}|null=null;
   restoreButton:{x:number;y:number;w:number;h:number}|null=null;
-  settingsTabs:{id:'clan'|'controls'|'sound';x:number;y:number;w:number;h:number}[]=[];
+  /** Settings tabs and the Controls and Sound tabs' controls (settingsPanel.ts). */
+  settingsHits:Hit[]=[];
   private retry3D:MenuRect|null=null;
   settingsTab:'clan'|'controls'|'sound'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
@@ -213,7 +208,7 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
-    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.objectiveButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
+    this.buttons=[];this.clanButtons=[];this.settingsHits=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
 
@@ -297,7 +292,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private drawUtility(w:number,h:number):void{
-    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,this.settingsTab==='sound'?260:this.settingsTab==='controls'?(intents.touch?268:282):208);const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
+    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,settingsHeight(this.settingsTab));const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
     if(this.utility!=='account'){nameField().blur();nameField().style.display='none';intents.textBox=null;}
     g.fillStyle(0x080b10,.88).fillRect(0,0,w,h);metalPanel(g,left,top,b.w,b.h,'recess');
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
@@ -324,53 +319,14 @@ export class MenuScene extends Phaser.Scene {
         label(left+b.w-60,top+32,'RETRY 3D ↻',11,'#94e5ff').setOrigin(1,.5);
         this.retry3D={x:left+b.w-116,y:top+24,w:120,h:44};
       }
-      // Objective tags in flight (owner, 17 December 2026): on by default, switched off here.
-      const objectiveRow=(y:number)=>{
-        label(left+24,y,'Objective tags',12,'#dfe8ff').setOrigin(0,.5);
-        this.objectiveButtons=[true,false].map((on,i)=>({on,...button(left+b.w-24-74*(1.5-i)-4*(1-i),y,70,on?'ON':'OFF',(loadSave().objectiveTags!==false)===on)}));
-      };
-      // Real tabs (owner, 17 December 2026): one rail, the active tab opens into the panel below.
-      const tabIds=['clan','controls','sound'] as const,tabX=left+16,tabW=(b.w-32)/tabIds.length;
-      menuTabs(g,tabX,top+56,b.w-32,36,tabIds.length,tabIds.indexOf(this.settingsTab),top+b.h-12);
-      this.settingsTabs=tabIds.map((id,i)=>{
-        const on=this.settingsTab===id,x=tabX+tabW*(i+.5);
-        label(x,top+75,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',13,on?'#ffffff':'#8fa2b4').setFontStyle('bold');
-        return{id,x,y:top+74,w:tabW,h:44};
-      });
-      if(this.settingsTab==='sound'){
-        const gap = Math.min(52, (b.h - 102) / 3);
-        const right = left + b.w - 16;
-        for (const [i, channel] of (['music','sfx'] as const).entries()) {
-          const { level, muted } = channelState(channel);
-          const y = top + 99 + gap * (i + .5);
-          const center = left + (b.w - 78) * .58;
-          label(left+16,y,channel === 'music' ? 'Music' : 'SFX',13).setOrigin(0,.5);
-          label(center,y-5,level+'%',13,muted ? '#9fb5c7' : '#94e5ff');
-          g.fillStyle(0x344151).fillRect(center-24,y+9,48,4);
-          g.fillStyle(muted ? 0x8794a1 : 0x65daf9).fillRect(center-24,y+9,48*level/100,4);
-          for (const action of [-1,1] as const) {
-            this.soundButtons.push({channel,action,...button(center+action*53,y,44,action<0?'−':'+')});
-          }
-          this.soundButtons.push({channel,action:0,...button(right-36,y,72,muted?'UNMUTE':'MUTE',muted)});
-        }
-        this.soundButtons.push({channel:'master',action:0,...button(b.x,top+99+gap*2.5,b.w-32,
-          (isMuted()?'UNMUTE ALL':'MUTE ALL')+intents.label('   [M]',''),isMuted())});
-      }else if(this.settingsTab==='clan'){
+      // Controls and Sound are shared with the in-flight menu (settingsPanel.ts).
+      const kit:PanelKit={g,label,button,x:b.x,left,top,w:b.w,h:b.h};
+      this.settingsHits=settingsTabs(kit,['clan','controls','sound'] as const,this.settingsTab,(id)=>{this.settingsTab=id;});
+      if(this.settingsTab==='sound')this.settingsHits.push(...soundTab(kit));
+      else if(this.settingsTab==='clan'){
         label(b.x,top+110,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+151,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
-      }else if(intents.touch){
-        // Phone FIRE button (owner, 6 December 2026): hold, toggle on/off, or auto-fire on a target.
-        label(b.x,top+107,'Drag to steer. Choose how to fire.',11,'#9fb5c7');const fw=(b.w-40)/3;
-        this.fireModeButtons=(['hold','toggle','auto'] as const).map((mode,i)=>({mode,...button(left+20+fw*(i+.5),top+146,fw-6,mode.toUpperCase(),intents.fireMode===mode)}));
-        objectiveRow(top+228);
-        label(b.x,top+185,intents.fireMode==='hold'?'Hold Fire to shoot. Hold the rocket for Boosters.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
-      }
-      else{
-        label(b.x,top+107,'Steering',10,'#9fb5c7');
-        this.controlButtons=(['marker','craft'] as const).map((id,i)=>({id,...button(b.x+(i?1:-1)*b.w*.22,top+135,b.w*.4,id==='marker'?'MOUSE':'KEYBOARD',intents.scheme===id)}));
-        label(b.x,top+166,'Key hints',10,'#9fb5c7');this.hintButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+194,b.w*.4,on?'ON':'OFF',(loadSave().keyHints!==false)===on)}));
-        objectiveRow(top+242);
-      }
+      }else this.settingsHits.push(...controlsTab(kit));
     }else if(this.utility==='account'){
       if(this.codeMode){
         label(b.x,top+56,'Enter your recovery code.',11,'#9fb5c7');this.drawName(b.x,top+107,b.w-40,'RECOVERY CODE',101);
@@ -482,6 +438,17 @@ export class MenuScene extends Phaser.Scene {
     if(age>=t.launchTurnMs+t.launchRunMs-t.launchFadeMs)fade(t.launchFadeMs);
   }
 
+  /** What the gamepad cursor snaps between on the screen showing now (padFocus.ts). */
+  private focusTargets():(MenuRect|null|undefined)[]{
+    if(this.mapOpen&&this.stellarMap)return this.stellarMap.focusTargets();
+    if(this.utility){
+      const copy=intents.copyZone?.zone;
+      return [this.panelClose,this.retry3D,...this.settingsHits,...this.clanButtons,this.restoreButton,
+        this.nameBox.w>0?this.nameBox:null,copy?{x:copy.x,y:copy.y,w:copy.hw*2,h:copy.hh*2}:null];
+    }
+    return [this.hangarButton,this.tutorialButton,this.warpButton,...this.utilityButtons,this.nameBox.w>0?this.nameBox:null];
+  }
+
   update(time: number): void {
     intents.consume('shop');intents.consume('board');
     // Nothing laid out yet (or a layout was interrupted): never touch destroyed text objects.
@@ -500,6 +467,7 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     this.stellarMap?.update(time);
+    intents.setFocus(this.focusTargets());
     if (!this.mapOpen && !this.utility && this.warpButton) {
       const b = this.warpButton, pulse = .5 + .5 * Math.sin(time / 330);
       const x=b.x-b.w/2,y=b.y-b.h/2;
@@ -578,19 +546,8 @@ export class MenuScene extends Phaser.Scene {
           location.replace(url.href);
           return;
         }
-        const tab=this.settingsTabs.find(hit);if(tab){this.settingsTab=tab.id;this.layout();return;}
+        const setting=this.settingsHits.find(hit);if(setting){setting.act();this.layout();return;}
         const clan=this.clanButtons.find(hit);if(clan){writeSave({clan:clan.id});this.layout();return;}
-        const controls=this.controlButtons.find(hit);if(controls){intents.setScheme(controls.id);this.layout();return;}
-        const hints=this.hintButtons.find(hit);if(hints){writeSave({keyHints:hints.on});this.layout();return;}
-        const objective=this.objectiveButtons.find(hit);if(objective){writeSave({objectiveTags:objective.on});play('tap');this.layout();return;}
-        const sound=this.soundButtons.find(hit);
-        if(sound){
-          if(sound.channel==='master') setMuted(!isMuted());
-          else changeChannel(sound.channel,sound.action);
-          if(sound.channel!=='music') play('tap');
-          this.layout();return;
-        }
-        const fire=this.fireModeButtons.find(hit);if(fire){intents.setFireMode(fire.mode);play('tap');this.layout();return;}
         if(hit(this.restoreButton)){if(this.codeMode)void this.submitCode();else{writeSave({name});this.codeMode=true;this.accountNote='';input.value='';this.layout();}return;}
         continue;
       }

@@ -10,6 +10,7 @@ import { RigReviewScene } from './scenes/rigReview';
 import { ArenaLobbyScene } from './scenes/arenaLobby';
 import { LessonsScene } from './scenes/lessons';
 import { PadCursorScene } from './scenes/padCursor';
+import { FlightMenuScene } from './scenes/flightMenu';
 import { installAudioUnlock } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
@@ -52,7 +53,7 @@ function start(): void {
     // Phaser input is off: all input goes through the intent layer.
     input: { mouse: false, touch: false, keyboard: false, gamepad: false },
     render: { antialias: true, roundPixels: false },
-    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, PadCursorScene],
+    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, FlightMenuScene, PadCursorScene],
   });
   lastLayout = { w, h, sideways: sideways() };
   game.events.once(Phaser.Core.Events.READY, () => {
@@ -161,7 +162,7 @@ if (DEBUG) {
       light: () => flight()?.lighting() ?? null,
       arena: () => flight()?.net.arena ?? null,
       /** Debug only: add a kill feed line on this client, to review its look. */
-      fakeKillFeed: (killer: string, victim: string, killerSide: number, victimSide: number) => { const n = flight()?.net; if (n) n.killFeed = [...n.killFeed, { killer, killerSide, victim, victimSide, at: performance.now() }].slice(-5); },
+      fakeKillFeed: (killer: string, victim: string, killerSide: number, victimSide: number, weapon: 'gun' | 'missile' | 'mine' | 'chain' | 'ram' | 'rock' | 'turret' = 'gun') => { const n = flight()?.net; if (n) n.killFeed = [...n.killFeed, { killerId: -1, killer, killerSide, victimId: -1, victim, victimSide, weapon, at: performance.now() }].slice(-5); },
       /** Debug only: pin a staged Arena state on this client, to review the summary without a full round. */
       stageArena: (v: unknown) => { const n = flight()?.net; if (n) Object.defineProperty(n, 'arena', { get: () => v, set: () => {}, configurable: true }); },
       rocks: () => flight()?.rockMode() ?? null,

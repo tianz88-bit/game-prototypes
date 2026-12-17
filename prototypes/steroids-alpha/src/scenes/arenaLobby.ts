@@ -193,6 +193,7 @@ export class ArenaLobbyScene extends Phaser.Scene {
 
   private handleInput(): void {
     if (intents.consume('pause')) return this.leave();
+    intents.setFocus(this.buttons);
     for (const t of intents.drainTaps()) {
       const b = this.buttons.find((b) => Math.abs(t.x - b.x) <= b.w / 2 && Math.abs(t.y - b.y) <= b.h / 2);
       if (!b) continue;

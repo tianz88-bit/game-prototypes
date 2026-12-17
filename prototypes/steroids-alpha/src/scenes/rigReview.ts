@@ -208,6 +208,7 @@ export class RigReviewScene extends Phaser.Scene {
   }
 
   update(now: number, delta: number): void {
+    intents.setFocus(this.buttons.map(b => ({ x: b.x, y: b.y, w: b.hw * 2, h: b.hh * 2 })));
     for (const tap of intents.drainTaps()) {
       const b = this.buttons.find(b => Math.abs(tap.x - b.x) <= b.hw && Math.abs(tap.y - b.y) <= b.hh);
       if (b) this.act(b.id);
