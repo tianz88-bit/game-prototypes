@@ -333,7 +333,13 @@ export class Intents {
   private click(x: number, y: number): void {
     this.cursorClickAt = performance.now();
     const hit = (z: Zone | null): boolean => !!z && Math.abs(x - z.x) <= z.hw && Math.abs(y - z.y) <= z.hh;
-    if (this.textBox && !hit(this.textBox.zone)) this.textBox.field.blur();
+    // The name field and the copy-link box answer the pointer themselves, so A does their part here.
+    if (this.textBox) {
+      if (hit(this.textBox.zone)) this.textBox.field.focus();
+      else this.textBox.field.blur();
+    }
+    const c = this.copyZone;
+    if (c && hit(c.zone)) copyText(c.text).then((ok) => this.presses.add(ok ? 'copied' : 'copyFailed'));
     this.taps.push({ x, y });
   }
 

@@ -1,7 +1,7 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
 ## 2026-12-17 claude/steroids-gamepad-auto-input (PR)
-DID: Gamepad support (standard mapping) and "last input wins": the most recent keyboard/mouse, touch or gamepad input picks the controls, layout and button prompts. Menus get a stick cursor (A = tap). Flight: stick aims, RT fire, LT/X missile, RB/LB throttle, A dash, B mine, Y warp, D-pad level cards. No hardware pad tested.
+DID: Gamepad support (standard mapping) and "last input wins": the most recent keyboard/mouse, touch or gamepad input picks the controls, layout and button prompts. Menus get a stick cursor (A = tap). Flight: stick aims, RT fire, LT/X missile, RB/LB throttle, A dash, B mine, Y warp, D-pad level cards. In menus A also opens the name field and copies the share link; end, lost and stuck screens get the cursor too.
 FILES: src/input/intents.ts, src/scenes/padCursor.ts (new), src/main.ts, src/scenes/{menu,hangar,lessons,arenaLobby,flight}.ts, src/tutorial/{guide,contextTips}.ts, src/render/runResults.ts, client.tune.json (new pad section), scripts/test-steroids-input-devices.mjs.
 SEAM: intents.touch is now a getter of intents.device ('kbm'|'touch'|'pad'). New intents.pad, label(kbm, pad, touch), onDeviceChange, padMenu, cursor. Game event 'inputdevice' (emitted in POST_STEP) rebuilds laid-out menus like 'dpr'. No sim, protocol or tune.json change.
 CROSS: src/render/runResults.ts gains optional RunSummary.backKey. Typecheck, build, sim, live-config, landing layout and the new input-device test pass. No browser run here (no Playwright browser).

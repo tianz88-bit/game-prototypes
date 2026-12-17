@@ -388,7 +388,8 @@ export class FlightScene extends Phaser.Scene {
     const mine = intents.consume('mine');
     const over = dead || !!this.net.extracted || this.net.status === 'extracted' || this.net.status === 'lost';
     // A gamepad drives a cursor on the end-of-run screens and flies the ship otherwise (intents.ts).
-    intents.padMenu = over;
+    // Also on the screens that stand in for the run: connection closed, room full, ship lost, stuck.
+    intents.padMenu = over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
     // R is Warp in flight and Respawn on the death screen, which reads it itself.
     const warpPressed=!over&&intents.consume('warp');
     const warp=warpPressed&&(this.planet!==TUTORIAL||guide.policy.warp);
