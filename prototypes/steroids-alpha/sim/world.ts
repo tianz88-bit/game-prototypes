@@ -260,6 +260,8 @@ export class World {
   private graceUntil = new Map<number, number>();
   /** The shield can save its ship (absorb the breaking hit, then grace) once per recharge cycle. */
   private graceSpent = new Set<number>();
+  /** Hull safety after evolving (owner, 17 December 2026): ship id to the tick it ends, any damage mode. */
+  private evolveGraceUntil = new Map<number, number>();
   private events: WorldEvents = noEvents();
   private readonly dt: number;
   /** Test servers only (TEST_SHIP_HP): ships take no damage, so a browser check can fly freely. */
@@ -488,7 +490,7 @@ export class World {
   buy(id: number, item: number, tier: number): boolean {
     if (this.tune.shop.levelUp) return false;
     const s = this.ships.get(id);
-    if (s && item === EVOLVE_ITEM) return evolve(s, this.tune,tier);
+    if (s && item === EVOLVE_ITEM) { const ok = evolve(s, this.tune,tier); if (ok) this.startEvolveGrace(id); return ok; }
     const name = SHOP_ITEMS[item];
     if (!s || !name) return false;
     return buy(s, name, tier, this.tune);
@@ -503,10 +505,16 @@ export class World {
   pick(id: number, card: number): boolean {
     const s = this.ships.get(id), offer = this.cards.get(id);
     if (!s || !offer || !offer.includes(card) || pendingPicks(s, this.tune) <= 0 || s.hp <= 0) return false;
+    const wasCapital = isCapital(s.chassis);
     if (!applyCard(s, card, this.tune)) return false;
+    if (!wasCapital && isCapital(s.chassis)) this.startEvolveGrace(id);
     s.picks++;
     this.cards.delete(id);
     return true;
+  }
+
+  private startEvolveGrace(id: number): void {
+    this.evolveGraceUntil.set(id, this.tick + Math.round(this.tune.ship.evolveGraceSeconds * this.tune.net.tickHz));
   }
 
   /** Draw cards for ships with a level-up waiting; bots pick at once (an evolution if offered). */
@@ -538,6 +546,7 @@ export class World {
     this.lastHit.delete(id);
     this.graceUntil.delete(id);
     this.graceSpent.delete(id);
+    this.evolveGraceUntil.delete(id);
     this.clanOf.delete(id);
     this.turrets.delete(id);
     this.rammed.delete(id);
@@ -1331,11 +1340,12 @@ export class World {
     // then the hull is safe for shieldBreakGraceSeconds, so a burst breaks the shield and leaves the
     // pilot a moment to get away. Once per recharge cycle: it is ready again only after the shield
     // recharges past shieldGraceRechargeFraction of its maximum.
-    const inGrace = this.tick < (this.graceUntil.get(id) ?? -1);
+    const evolving = this.tick < (this.evolveGraceUntil.get(id) ?? -1);
+    const inGrace = evolving || this.tick < (this.graceUntil.get(id) ?? -1);
     const saves = mode === 'normal' && s.shield > 0 && !this.graceSpent.has(id);
     const breaks = saves && damage >= s.shield;
     const absorbed = mode === 'hull' ? 0 : saves ? damage : Math.min(s.shield, damage);
-    const toHull = mode === 'hull' ? damage : mode === 'shield' ? (s.shield > 0 ? 0 : damage) : inGrace ? 0 : damage - absorbed;
+    const toHull = evolving ? 0 : mode === 'hull' ? damage : mode === 'shield' ? (s.shield > 0 ? 0 : damage) : inGrace ? 0 : damage - absorbed;
     this.events.hits.push({ id, x: atX, y: atY, shielded: s.shield > 0 || inGrace, hull: !this.invulnerable && toHull > 0, broke: breaks, by: attacker, dmg: this.invulnerable ? 0 : absorbed + Math.min(Math.max(0, s.hp), toHull) });
     if (this.invulnerable) return;
     s.shield = Math.max(0, s.shield - absorbed);

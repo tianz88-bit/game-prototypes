@@ -5,9 +5,9 @@
 // the cards).
 import type { Tune } from './tune';
 import type { ShipState } from './ship';
-import { maxShield, hullCapacity, levelsFromXp } from './ship';
+import { hullCapacity, levelsFromXp } from './ship';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, upgradeTotal } from './chassis';
-import { SHOP_ITEMS, SHOP_TIERS, shopTier } from './shop';
+import { SHOP_ITEMS, SHOP_TIERS, shopTier, evolvedHealth } from './shop';
 import { SLOTS, WEAPON_CARD, isWeaponCard, isEvolveCard, weaponIn, slotOfTrack, canSwap, swapWeapon } from './weapons';
 
 /** Perk cards: 0-4 the upgrade tracks (SHOP_ITEMS order), EVOLVE_CARD + build an evolution. */
@@ -108,11 +108,10 @@ export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
     // Preserve earned slot levels, replace all four fighter variants.
     s.loadout = 0;
     s.missileFireCd = 0;
-    const shieldShare = s.shield / Math.max(1, maxShield(s, tune));
+    const hullBefore = hullCapacity(s, tune);
     s.chassis = build === 1 ? MISSILE_CRUISER : BATTLECRUISER;
     if (build === 1) s.missileCharges = tune.missileCruiser.capacity;
-    s.shield = shieldShare * maxShield(s, tune);
-    s.hp = Math.min(s.hp, hullCapacity(s, tune));
+    evolvedHealth(s, hullBefore, tune);
     s.heat = 0;
     s.overheated = false;
     s.fireCd = 0;

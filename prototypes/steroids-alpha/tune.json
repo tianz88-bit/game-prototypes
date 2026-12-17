@@ -60,7 +60,8 @@
     "bumpDamage": 20,
     "bumpKnockbackSpeed": 380,
     "shieldRegenCapPerSecond": 25,
-    "fighterShieldBonus": 25
+    "fighterShieldBonus": 25,
+    "evolveGraceSeconds": 3
   },
   "weapon": {
     "fireIntervalSteps": 4,
@@ -345,6 +346,7 @@
   },
   "battlecruiser": {
     "radius": 60,
+    "hull": 120,
     "minSpeed": 140,
     "cruiseSpeed": 187,
     "maxSpeed": 252,
@@ -440,6 +442,7 @@
   },
   "missileCruiser": {
     "radius": 57,
+    "hull": 100,
     "minSpeed": 90,
     "cruiseSpeed": 170,
     "maxSpeed": 225,

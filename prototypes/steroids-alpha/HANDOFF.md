@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude evolution survivability
+DID: Owner 17 Dec (options 1 and 3). Battlecruiser hull 120, Missile Cruiser 100 (was the fighter's 50). Evolving keeps damage taken, adds the extra hull and refills the shield. 3 s with no hull damage of any kind (rams included) after evolving.
+FILES: tune.json (battlecruiser.hull, missileCruiser.hull, ship.evolveGraceSeconds), sim/{ship,shop,levels,world,liveConfig}.ts, scripts/test-steroids-alpha-sim.mjs.
+SEAM: hullCapacity() now depends on chassis. No protocol change. Old live records get the bundled defaults.
+CROSS: none
+FOR codex: HUD hull arc already reads hullCapacity, nothing to do.
+
 ## 2026-12-17 claude/steroids-gamepad-auto-input (PR)
 DID: Gamepad support (standard mapping) and "last input wins": the most recent keyboard/mouse, touch or gamepad input picks the controls, layout and button prompts. Menus get a stick cursor (A = tap). Flight: stick aims, RT fire, LT/X missile, RB/LB throttle, A dash, B mine, Y warp, D-pad level cards. In menus A also opens the name field and copies the share link; end, lost and stuck screens get the cursor too.
 FILES: src/input/intents.ts, src/scenes/padCursor.ts (new), src/main.ts, src/scenes/{menu,hangar,lessons,arenaLobby,flight}.ts, src/tutorial/{guide,contextTips}.ts, src/render/runResults.ts, client.tune.json (new pad section), scripts/test-steroids-input-devices.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/runResults.ts (new), src/scenes/flight.ts, src/save.ts, sim/un
 SEAM: deathButtonZones() returns the results buttons (ids respawn/menu unchanged for scripts).
 CROSS: end screen presentation is Codex's lane; owner request.
 FOR codex: card and banner styling are code-drawn placeholders matching the mockup.
-
-## 2026-12-13 codex mechanical SFX and looping music
-DID: Owner-approved 37-cue stereo-panned Web Audio bank with procedural fallback. Hangar uses Dockside Shift A, flight uses Break Orbit A, each with a one-time intro and sample-timed loop. Generated with owner's Suno, no Artlist. Audio loads on interaction, never blocks Boot. M/settings mute both.
-FILES: src/audio/{score.ts,sfx.ts,machine.json,machine.sfx,hangar.mp3,combat.mp3}, src/scenes/{menu,flight}.ts.
-SEAM: No wire, server, balance or config changes. Reuses collected.pickup, confirmed evolution, orbit and wreck phases. Engine gains follow local input. Ship burst sound follows pose.finished.
-CROSS: Minimal menu ignition and flight lifecycle hooks. Keep flightMusic(false) on shutdown so returning to menu releases engine voices.
-FOR claude: No Worker deploy required. Keep machine.json paired with machine.sfx and loop points paired with the MP3s. Check on physical mobile when convenient.

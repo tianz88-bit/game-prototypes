@@ -2369,7 +2369,7 @@ assert.equal(S.cleanName(null), '');
   assert.equal(firstGap, tb.fireIntervalSteps, 'battlecruiser fire interval');
   assert.equal(S.turretCount(ship(2), tune), tb.baseTurrets, 'battlecruiser escort turrets');
   assert.equal(S.turretCount(ship(0), tune), 0, 'fighters start without turrets');
-  // Evolve: needs upgrades + floor + cost; keeps upgrades; shield share kept; not twice.
+  // Evolve: needs upgrades + floor + cost; keeps upgrades; shield refills, hull gains the capital's extra; not twice.
   const w = emptyWorld();
   const a = placeShip(w, 1, 1000, 1000, 0);
   a.hullMax = a.hp = tb.powerFloor + 50;
@@ -2390,10 +2390,38 @@ assert.equal(S.cleanName(null), '');
   assert.equal(a.hullMax, tb.powerFloor + 50 - tb.cost, 'paid from power');
   assert.equal(S.upgradeTotal(a), upgrades, 'upgrades kept');
   assert.equal(a.salvage, 33, 'salvage kept');
-  near(a.shield / S.maxShield(a, tune), 0.5, 1e-9, 'shield share kept on the bigger maximum');
+  near(a.shield, S.maxShield(a, tune), 1e-9, 'shield refills on evolving');
+  assert.equal(S.hullCapacity(a, tune), tb.hull, 'the Battlecruiser has its own hull');
   assert.equal(w.buy(1, S.EVOLVE_ITEM, 0), false, 'cannot evolve twice');
   assert.equal(a.hullMax, tb.powerFloor + 50 - tb.cost, 'a repeat tap costs nothing');
   assert.equal(w.buy(1, S.EVOLVE_ITEM, 1), false, 'wrong tier refused');
+  // Evolving keeps the damage already taken but adds the extra hull (owner, 17 December 2026).
+  {
+    const s = S.newShip(0, 0, 0);
+    Object.assign(s, { hp: tune.ship.maxHp - 20, turrets: 4, damageTier: 4, missileTier: 2, mineTier: 2 });
+    assert(S.levels.applyCard(s, 10, tune));
+    assert.equal(s.hp, tb.hull - 20, 'Battlecruiser hull keeps the 20 damage taken');
+    const m = S.newShip(0, 0, 0);
+    Object.assign(m, { hp: tune.ship.maxHp, missileTier: 4, mineTier: 2, turrets: 1 });
+    assert(S.levels.applyCard(m, 11, tune));
+    assert.equal(m.hp, tune.missileCruiser.hull, 'Missile Cruiser starts on its own full hull');
+    near(m.shield, S.maxShield(m, tune), 1e-9, 'and a full shield');
+  }
+  // Evolve grace: no hull damage of any kind for ship.evolveGraceSeconds after evolving.
+  {
+    const g = emptyWorld();
+    const e = placeShip(g, 1, 1000, 1000, 0);
+    e.hullMax = e.hp = tb.powerFloor + 50;
+    Object.assign(e, { turrets: 2, shieldTier: 2, damageTier: 4, missileTier: 1 });
+    assert(g.buy(1, S.EVOLVE_ITEM, 0));
+    const full = e.hp;
+    e.shield = 0;
+    g.damageShip(1, e, 40, 0, e.x, e.y, 'hull');
+    assert.equal(e.hp, full, 'a ram right after evolving leaves the hull alone');
+    for (let i = 0; i < tune.ship.evolveGraceSeconds * tune.net.tickHz + 1; i++) g.step();
+    g.damageShip(1, e, 40, 0, e.x, e.y, 'hull');
+    near(full - e.hp, 40, 1e-9, 'after the grace, hull damage lands again');
+  }
   // The snapshot carries the ship type.
   const back = S.decodeServer(S.encodeSnapshot(1, 0, [{ id: 1, ...S.copyShip(a) }]));
   assert.equal(back.ships[0].chassis, 2, 'chassis on the wire');
