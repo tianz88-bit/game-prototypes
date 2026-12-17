@@ -36,7 +36,10 @@ const ahead = (s: ShipState, d: number, turn = 0): Point => ({ x: wrap(s.x + Mat
 const dist = (a: Point, b: Point) => Math.hypot(wrapDelta(a.x, b.x, W), wrapDelta(a.y, b.y, H));
 function controls() {
  if (intents.touch) return { steer: 'Drag the stick to steer', brake: 'pull the stick back to brake', fire: 'Hold FIRE', dash: 'tap DASH', mine: 'tap MINE', buy: 'Tap a level card', warp: 'Tap WARP' };
- if (intents.pad) return { steer: 'Point the left stick to steer', brake: 'hold LB to brake', fire: 'Hold RT', dash: 'A to dash', mine: 'B drops a mine', buy: 'Pick a level card with the D-pad', warp: 'Press Y' };
+ if (intents.pad) {
+  const n = intents.padNames, tank = intents.padLayout === 'tank';
+  return { steer: tank ? 'Push the left stick left or right to turn' : intents.padLayout === 'racing' ? 'Steer with the left stick, LT for speed' : 'Point the left stick to steer', brake: tank ? 'pull the left stick back to brake' : `hold ${n.brake} to brake`, fire: `Hold ${n.fire}`, dash: `${n.dash} to dash`, mine: `${n.mine} drops a mine`, buy: 'Pick a level card with the D-pad', warp: `Press ${n.warp}` };
+ }
  const marker = intents.scheme === 'marker';
  return { steer: marker ? 'Point the mouse to steer' : 'Use A/D to steer', brake: 'hold S to brake', fire: 'Hold SPACE or left click', dash: 'SHIFT to dash', mine: 'E drops a mine', buy: 'Click a level card, or press 1–3', warp: 'Press R' };
 }

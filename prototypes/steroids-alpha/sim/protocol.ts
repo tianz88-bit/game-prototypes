@@ -2,7 +2,7 @@ import type { Look } from './unlocks';
 // Protocol v33: binary game frames are little-endian. The server also sends JSON text frames:
 //   {type:'config',record:ConfigRecord}            before welcome/cutover snapshots
 //   {type:'roster',players:[{id,name,kills,power}]} on join/leave, and when anyone's power changes (2 Hz max)
-//   {type:'deaths',deaths:[{id,x,y,killer}]}       ships destroyed (killer 0 = an asteroid)
+//   {type:'deaths',deaths:[{id,x,y,killer,by?}]}   ships destroyed (killer 0 = an asteroid; by = weapon)
 //   {type:'rams',rams:[{id,target,x,y}]}            dash rams (rammer, rammed, where)
 //   {type:'hits',hits:[{id,x,y,shielded}]}         where ships were hit, and whether the shield took it
 //   {type:'pickups',add:[{id,x,y,kind,value}],remove:[{id,by}]} health boosts and minerals dropped, taken (by = ship id) or expired (by 0)

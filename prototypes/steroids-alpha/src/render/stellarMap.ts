@@ -174,6 +174,11 @@ export class StellarMap {
     if(this.selected==='warzone'&&!this.short)add(left+16,top+56+rules.height,'No banked rewards. Auto-join waits here until it opens.',11).setWordWrapWidth(w-32);
     this.infoClose={x:left+w/2,y:top+h-28,w:Math.min(180,w-32),h:44};metalPanel(g,this.infoClose.x-this.infoClose.w/2,this.infoClose.y-22,this.infoClose.w,44);add(this.infoClose.x,this.infoClose.y,'Back to map',12).setOrigin(.5);
   }
+  /** What a gamepad cursor snaps between (padFocus.ts): the open info card's button, else the map's controls and planets. */
+  focusTargets():Rect[]{
+    if(this.infoOpen)return this.infoClose?[this.infoClose]:[];
+    return [this.closeButton,this.infoButton,...this.buttons,...this.planets.map(p=>({x:p.x,y:p.y,w:p.w,h:p.radius*2}))];
+  }
   tap(x:number,y:number):MapAction|null{
     const hit=(r:Rect)=>Math.abs(x-r.x)<=r.w/2&&Math.abs(y-r.y)<=r.h/2;
     if(hit(this.closeButton)||!hit(this.bounds))return{kind:'close'};

@@ -15,11 +15,12 @@
 // Devices: keyboard is craft-relative (A/D or left/right rotate, W/S or up/down throttle,
 // Shift or K dash (with S for a 180, A or D for 90 degrees), Space or J fire, Q missile, E mine, 1-5 buy turret/shield/guns/missile/mine). Touch: floating stick on the left half, in the scheme
 // chosen with the on-screen STEER button (remembered per browser), plus fire and dash buttons.
-// Gamepad (owner, 17 December 2026): standard mapping. In flight the left (or right) stick points the
-// ship like the mouse does, RT fires, LT or X missile, A dash, B mine, Y warp, RB faster, LB brake,
-// D-pad left/up/right pick level cards 1-3, VIEW pilots, MENU back, left stick click shows controls.
-// In menus and on the end-of-run screens a cursor moves with either stick or the D-pad and A clicks
-// under it; B is back, MENU confirms, Y warps.
+// Gamepad (owner, 17 December 2026): standard mapping. In flight the layout picked in Settings >
+// Controls (padLayouts.ts): Tank by default (left stick turns and throttles), Racing or Twin-stick. RT
+// fires, RB (or X) missile, A dash, B mine, Y warp, D-pad left/up/right pick level cards 1-3, VIEW
+// pilots, MENU opens the in-flight menu, left stick click shows controls.
+// In menus and on the end-of-run screens a cursor snaps between the buttons with either stick or the
+// D-pad (scenes list them with setFocus) and A clicks under it; B is back, MENU confirms, Y warps.
 // Last input wins (owner, 17 December 2026): the device used last (keyboard and mouse, touch, or a
 // gamepad) decides which controls work and which buttons and prompts the UI shows. Scenes that lay
 // out once listen for onDeviceChange.
@@ -27,6 +28,10 @@ import { clientTune } from '../clientTune';
 import { TUNE } from '../../sim/tune';
 import { loadSave, writeSave } from '../save';
 import { logicalSize, toLogical } from '../base';
+import { PAD_NAMES, padFlight, padLayoutOf } from './padLayouts';
+import { FocusRepeat, nearestFocus, stepFocus } from './padFocus';
+import type { FocusBox } from './padFocus';
+import type { PadLayout, PadNames } from './padLayouts';
 
 export type SteerScheme = 'marker' | 'craft';
 export type InputDevice = 'kbm' | 'touch' | 'pad';
@@ -222,13 +227,37 @@ export class Intents {
   padMenu = true;
   /** The gamepad cursor, logical pixels (shown while padMenu). */
   cursor: { x: number; y: number } | null = null;
+  /** Buttons the cursor snaps to on this screen, listed each frame by the scene (setFocus). */
+  private focusBoxes: FocusBox[] = [];
+  private focusAt = -Infinity;
+  private focusRepeat = new FocusRepeat();
+  /** The button the snapped cursor is on, for the cursor scene to outline. */
+  focused: FocusBox | null = null;
+  /**
+   * The buttons on screen now, for the gamepad cursor to snap between. Call every frame while they
+   * show (a list older than a few frames is dropped, so a scene that stops listing gets the free cursor).
+   */
+  setFocus(boxes: readonly (FocusBox | null | undefined | false)[]): void {
+    const { w, h } = logicalSize();
+    this.focusBoxes = boxes.filter((b): b is FocusBox => !!b && b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 && b.x <= w && b.y <= h);
+    this.focusAt = performance.now();
+  }
   /** performance.now() of the last A click, for the cursor's press flash. */
   cursorClickAt = -Infinity;
   private padFire = false;
   private padMissile = false;
   private padHelp = false;
   private padThrust = 0;
+  private padTurn = 0;
   private padAim = NaN;
+  /** Gamepad layout in flight (Settings > Controls), saved per browser. */
+  padLayout: PadLayout = padLayoutOf(loadSave().padLayout);
+  setPadLayout(layout: PadLayout): void {
+    this.padLayout = layout;
+    writeSave({ padLayout: layout });
+  }
+  /** Button names for the gamepad layout in use. */
+  get padNames(): PadNames { return PAD_NAMES[this.padLayout]; }
   private padWas: boolean[] = [];
   private padAxisWas: boolean[] = [];
   private padIndex: number | null = null;
@@ -236,7 +265,7 @@ export class Intents {
 
   private releasePad(): void {
     this.padFire = this.padMissile = this.padHelp = false;
-    this.padThrust = 0;
+    this.padThrust = this.padTurn = 0;
     this.padAim = NaN;
   }
 
@@ -291,11 +320,26 @@ export class Intents {
       const { w, h } = logicalSize();
       const c = (this.cursor ??= { x: w / 2, y: h / 2 });
       const s = left.m >= right.m ? left : right;
-      const speed = t.cursorSpeed * Math.pow(s.m, t.cursorCurve) * dt / 1000;
-      if (s.m > 0) { c.x += (s.x / s.m) * speed; c.y += (s.y / s.m) * speed; }
-      const dx = (now[PAD.right] ? 1 : 0) - (now[PAD.left] ? 1 : 0), dy = (now[PAD.down] ? 1 : 0) - (now[PAD.up] ? 1 : 0);
-      c.x += dx * t.dpadCursorSpeed * dt / 1000;
-      c.y += dy * t.dpadCursorSpeed * dt / 1000;
+      let dx = (now[PAD.right] ? 1 : 0) - (now[PAD.left] ? 1 : 0), dy = (now[PAD.down] ? 1 : 0) - (now[PAD.up] ? 1 : 0);
+      const boxes = performance.now() - this.focusAt < 250 ? this.focusBoxes : [];
+      if (boxes.length) {
+        // Snap (owner, 17 December 2026): the cursor sits on a button and steps to the next one.
+        if (dx && dy) dy = 0;
+        if (!dx && !dy && s.m > 0.5) { if (Math.abs(s.x) > Math.abs(s.y)) dx = Math.sign(s.x); else dy = Math.sign(s.y); }
+        let i = nearestFocus(boxes, c.x, c.y);
+        if (this.focusRepeat.tick(dx, dy, performance.now())) { const j = stepFocus(boxes, i, dx, dy); if (j >= 0) i = j; }
+        c.x = boxes[i].x;
+        c.y = boxes[i].y;
+        this.focused = boxes[i];
+      } else {
+        // A screen that lists no buttons keeps the free cursor.
+        this.focusRepeat.reset();
+        this.focused = null;
+        const speed = t.cursorSpeed * Math.pow(s.m, t.cursorCurve) * dt / 1000;
+        if (s.m > 0) { c.x += (s.x / s.m) * speed; c.y += (s.y / s.m) * speed; }
+        c.x += dx * t.dpadCursorSpeed * dt / 1000;
+        c.y += dy * t.dpadCursorSpeed * dt / 1000;
+      }
       c.x = Math.max(0, Math.min(w, c.x));
       c.y = Math.max(0, Math.min(h, c.y));
       // Hover effects read the mouse position.
@@ -311,14 +355,17 @@ export class Intents {
       return;
     }
 
-    // Flight: point the ship like the mouse does; the stick pushed further wins.
-    const s = right.m > left.m ? right : left;
-    this.padAim = s.m > 0 ? Math.atan2(s.y, s.x) : NaN;
-    this.padThrust = (now[PAD.rb] ? 1 : 0) - (now[PAD.lb] ? 1 : 0);
-    this.padFire = !!now[PAD.rt];
-    this.padMissile = !!now[PAD.lt] || !!now[PAD.x];
+    // Flight: the chosen layout (padLayouts.ts; owner, 17 December 2026: Tank by default, right hand only shoots).
+    const val = (i: number): number => pad!.buttons[i]?.value ?? 0;
+    const fly = padFlight(this.padLayout, { lx: pad.axes[0] ?? 0, ly: pad.axes[1] ?? 0, rx: pad.axes[2] ?? 0, ry: pad.axes[3] ?? 0, lt: Math.max(val(PAD.lt), now[PAD.lt] ? 1 : 0), rt: Math.max(val(PAD.rt), now[PAD.rt] ? 1 : 0), lb: !!now[PAD.lb], rb: !!now[PAD.rb], x: !!now[PAD.x] }, t.deadZone, t.triggerThreshold);
+    this.padTurn = fly.turn;
+    this.padAim = fly.aim;
+    this.padThrust = fly.thrust;
+    this.padFire = fly.fire;
+    const missileWas = this.padMissile;
+    this.padMissile = fly.missile;
     this.padHelp = help;
-    if (edge(PAD.lt) || edge(PAD.x)) this.presses.add('missile');
+    if (fly.missile && !missileWas) this.presses.add('missile');
     if (edge(PAD.a)) this.presses.add('secondary');
     if (edge(PAD.b)) this.presses.add('mine');
     if (edge(PAD.y)) this.presses.add('warp');
@@ -398,7 +445,7 @@ export class Intents {
   /** floor: the lowest speed allowed here (0 over one's own landing pad: hold Slower to land). */
   flight(_speed: number, _floor = TUNE.ship.minSpeed): { turn: number; aim: number; thrust: number } {
     // Gamepad: the stick points the ship (as the mouse does), RB/LB faster/brake, else cruise.
-    if (this.pad) return { turn: 0, aim: this.padAim, thrust: this.padThrust };
+    if (this.pad) return { turn: this.padTurn, aim: this.padAim, thrust: this.padThrust };
     const st = this.stick;
     // Mouse aim (PC): steer toward the cursor; W/S throttle; neither eases back to cruise speed.
     if (!st && this.device === 'kbm' && this.scheme === 'marker') {

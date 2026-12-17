@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude proto/steroids-alpha/pad-presets-flight-menu (PR)
+DID: Own ship drawn every frame (carried on along its last 30 Hz step), fixing the HUD lag on its position. Gamepad layouts Tank (default), Racing and Twin-stick in Settings > Controls. In-flight menu (Esc, Start or header MENU) with Controls, Sound, Resume and Leave in lessons and Arena. Gamepad cursor snaps between buttons on every screen. Kill feed (killer, weapon icon, victim) on every planet. Closed board peeks open around our row on our kill and shows the climb.
+FILES: src/net/client.ts, src/input/{intents,padLayouts,padFocus}.ts, src/scenes/{flight,flightMenu,settingsPanel,menu,hangar,lessons,arenaLobby,rigReview,padCursor}.ts, src/render/{killFeed,stellarMap,hudLayout}.ts, src/main.ts, src/save.ts (padLayout), sim/{world,killWeapons,protocol}.ts, scripts/test-steroids-input-devices.mjs.
+SEAM: Deaths carry optional `by` (weapon); older clients ignore it, older servers send none. ownRender extrapolates by stepShare. Scenes list buttons each frame with intents.setFocus; none listed keeps the free cursor. Esc in the Arena opens the menu (its Leave asks twice). No tune change.
+CROSS: src/render/{killFeed,hudLayout,stellarMap}.ts are in the render lane (owner asked for the feed in this PR).
+FOR codex: Kill feed icons and row look are a first pass in killFeed.ts; restyle freely, keep the row height and the right-edge anchor.
+
 ## 2026-12-17 claude/steroids-settings-tabs-objectives
 DID: Settings shows Clan, Controls and Sound as real tabs on one rail (active tab lit and joined to its panel). New objective tag during flight on every planet and mode (Lawless, Satellite, home, enemy territory, Warzone attack/defend steps, Arena), on by default; Settings > Controls > Objective tags turns it off.
 FILES: src/scenes/{menu,flight}.ts, src/render/menuArt.ts (menuTabs), src/tutorial/objectiveTags.ts, src/save.ts (objectiveTags), scripts/test-steroids-objective-tags.mjs.
@@ -97,10 +104,3 @@ FILES: src/scenes/{flight,hangar,lessons,menu}, src/render/{combatHud,landingLay
 SEAM: Client presentation only. No new asset dependency.
 CROSS: TypeScript, Vite, rig and landing layout checks passed. Staged headless Brave previews, no physical handset.
 FOR claude: Keep slot colour in icons and feedback, gold for evolution. Local only, same branch as the fixed cruiser changes.
-
-## 2026-12-13 codex fixed cruisers and independent equip switches (local review)
-DID: Supersedes previous entry. Cruisers reset all fighter variants while retaining tiers. No swap cards for capitals. All owned builds enabled by default. Hangar switches opt out per browser. Icon-only controls, projected mineral field and home landing lights.
-FILES: sim/{levels,shop,unlocks,weapons}, server/src/room, src/{save,net/client,scenes/{flight,hangar,menu},render/{slotArt,flightIndicators,clanBaseArt}}, scripts/test-steroids-alpha-sim.mjs.
-SEAM: Optional disabledEvolutions string IDs on auth. Room filters confirmed unlocks. Binary protocol unchanged. Release server and client together.
-CROSS: Owner requested gameplay and UI. Simulation, rig, tsc, Vite and local staged Brave 640/848/1366 tests pass.
-FOR claude: Keep both ready builds in the level-up draw, fighter swaps only. Local review, no deployment yet.

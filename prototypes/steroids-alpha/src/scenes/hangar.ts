@@ -427,6 +427,8 @@ export class HangarScene extends Phaser.Scene {
       leaveMenuScreen(this,()=>this.scene.start('menu'));
       return;
     }
+    if(this.dialog){const d=this.dialog,dx=d.w/2+11;intents.setFocus([{x:d.x-dx,y:d.y,w:d.w,h:44},d.canBuy?{x:d.x+dx,y:d.y,w:d.w,h:44}:null]);}
+    else if(!this.showRuns)intents.setFocus([this.backButton,...this.tabs,...this.subTabs,...this.builds,...this.cards]);
     for (const t of intents.drainTaps()) {
       if(this.dialog){
         const d=this.dialog;

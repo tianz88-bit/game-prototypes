@@ -101,25 +101,63 @@ poll(pad([3])); assert(intents.consume('warp'), 'Y warps');
 poll(pad());
 assert.equal(intents.fire, false, 'nothing fires in a menu');
 
-// Flight: the stick points the ship like the mouse, RT fires, the face buttons do their jobs.
+// Snap (owner, 17 December 2026): with buttons listed, the cursor sits on one and steps between them.
+const boxes = [{ x: 200, y: 200, w: 120, h: 44 }, { x: 400, y: 200, w: 120, h: 44 }, { x: 200, y: 300, w: 120, h: 44 }];
+intents.setFocus(boxes); poll(pad());
+assert.deepEqual([intents.cursor.x, intents.cursor.y], [400, 200], 'listed buttons: the cursor snaps to the nearest');
+intents.setFocus(boxes); poll(pad([14]));
+assert.deepEqual([intents.cursor.x, intents.cursor.y], [200, 200], 'D-pad left steps to the button beside it');
+intents.setFocus(boxes); poll(pad([14]));
+assert.deepEqual([intents.cursor.x, intents.cursor.y], [200, 200], 'held, it waits before repeating');
+intents.setFocus(boxes); poll(pad());
+intents.setFocus(boxes); poll(pad([], [0, 1, 0, 0]));
+assert.deepEqual([intents.cursor.x, intents.cursor.y], [200, 300], 'the stick steps down');
+assert.deepEqual(intents.focused, boxes[2], 'the cursor scene outlines the button');
+intents.setFocus(boxes); poll(pad([], [1, 0, 0, 0]));
+intents.setFocus(boxes); poll(pad([0]));
+assert.equal(intents.drainTaps().length, 1, 'A presses the snapped button');
+intents.setFocus([]); poll(pad());
+
+// Flight, Tank layout by default (owner, 17 December 2026): left stick steers and sets the speed,
+// RT fires, RB fires missiles, so the right hand only shoots.
 intents.padMenu = false;
+assert.equal(intents.padLayout, 'tank');
 poll(pad([], [0, -1, 0, 0]));
 let move = intents.flight(300);
 assert.equal(move.turn, 0);
-assert(Math.abs(move.aim - -Math.PI / 2) < 1e-6, 'stick up aims up the screen');
-assert.equal(move.thrust, 0, 'no shoulder button: cruise');
+assert(Number.isNaN(move.aim), 'tank never aims');
+assert.equal(move.thrust, 1, 'stick up speeds up');
+poll(pad([], [0, 1, 0, 0])); assert.equal(intents.flight(300).thrust, -1, 'stick down brakes');
+poll(pad([], [-1, 0, 0, 0])); assert.equal(intents.flight(300).turn, -1, 'stick left turns left');
+poll(pad([], [0, 0, 0, 0])); move = intents.flight(300);
+assert.equal(move.turn, 0); assert.equal(move.thrust, 0, 'released: cruise straight on');
+poll(pad([5])); assert(intents.consume('missile'), 'RB missile');
+poll(pad());
+// Racing: LT speeds up (analog), LB brakes.
+intents.setPadLayout('racing');
+poll(pad([], [0, 0, 0, 0], { 6: 1 })); assert.equal(intents.flight(300).thrust, 1, 'racing: LT speeds up');
+poll(pad([4])); assert.equal(intents.flight(300).thrust, -1, 'racing: LB brakes');
+poll(pad([], [1, 0, 0, 0])); assert.equal(intents.flight(300).turn, 1, 'racing: left stick steers');
+// Twin-stick: the ship points where the stick points; the right stick aims; LT boosts.
+intents.setPadLayout('twin');
+poll(pad([], [0, -1, 0, 0]));
+move = intents.flight(300);
+assert(Math.abs(move.aim - -Math.PI / 2) < 1e-6, 'twin: stick up aims up the screen');
+assert.equal(move.thrust, 0, 'twin: no trigger, cruise');
 poll(pad([], [0, 0, 0, 0]));
 assert(Number.isNaN(intents.flight(300).aim), 'a released stick holds the heading');
 poll(pad([], [0.3, 0, 0, 1]));
-assert(Math.abs(intents.flight(300).aim - Math.PI / 2) < 1e-6, 'the stick pushed further wins');
-poll(pad([5])); assert.equal(intents.flight(300).thrust, 1, 'RB faster');
-poll(pad([4])); assert.equal(intents.flight(300).thrust, -1, 'LB brakes');
+assert(Math.abs(intents.flight(300).aim - Math.PI / 2) < 1e-6, 'twin: the right stick aims');
+poll(pad([], [0, 0, 0, 0], { 6: 1 })); assert.equal(intents.flight(300).thrust, 1, 'twin: LT boosts');
+poll(pad([4])); assert.equal(intents.flight(300).thrust, -1, 'twin: LB brakes');
+assert.equal(JSON.parse(store.get('steroids-alpha:save:v1')).padLayout, 'twin', 'the layout is saved');
+intents.setPadLayout('tank');
 poll(pad([], [0, 0, 0, 0], { 7: 0.2 })); assert.equal(intents.fire, false, 'a light trigger touch does not fire');
 poll(pad([7])); assert.equal(intents.fire, true, 'RT fires');
 poll(pad([0])); assert(intents.consume('secondary'), 'A dashes');
 poll(pad([0])); assert(!intents.consume('secondary'), 'a held button presses once');
 poll(pad([1])); assert(intents.consume('mine'), 'B mines');
-poll(pad([6])); assert(intents.consume('missile') && intents.missileHeld, 'LT missile');
+poll(pad([6])); assert(intents.consume('missile') && intents.missileHeld, 'tank: LT missile too'); poll(pad());
 poll(pad([2])); assert(intents.consume('missile'), 'X missile');
 poll(pad([3])); assert(intents.consume('warp'), 'Y warps');
 poll(pad([9])); assert(intents.consume('pause'), 'MENU is back');
@@ -180,4 +218,4 @@ poll(null);
 assert.equal(intents.device, 'kbm', 'unplugged: keyboard and mouse again');
 assert.equal(intents.fire, false);
 
-console.log('PASS input devices: gamepad menu cursor and flight mapping, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, unplug fallback');
+console.log('PASS input devices: gamepad menu cursor, button snap, Tank, Racing and Twin-stick layouts, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, unplug fallback');

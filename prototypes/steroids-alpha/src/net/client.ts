@@ -26,6 +26,8 @@ import { NetStats } from './netStats';
 import { TUTORIAL } from '../../sim/planets';
 import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../../sim/protocol';
 import { angleDelta, wrap, wrapDelta } from '../../sim/wrap';
+import { KILL_WEAPONS } from '../../sim/killWeapons';
+import type { KillWeapon } from '../../sim/killWeapons';
 import { TURRET_SIDE } from '../../sim/turrets';
 import type { PlanetId } from '../../sim/planets';
 import { clientTune } from '../clientTune';
@@ -156,6 +158,8 @@ interface Remote {
 const W = TUNE.world.width;
 const H = TUNE.world.height;
 const STEP_MS = stepSeconds(TUNE) * 1000;
+/** A step longer than this (px) is a jump (warp, respawn, docking snap), not flight: no carry-on. */
+const RENDER_AHEAD_MAX_STEP = 80;
 /**
  * Gun shot look (owner, 15 November 2026): both guns fire the standard bolt; from the
  * heavyShotGunTier-th GUNS upgrade on, both fire the heavy pulse (the "power wave").
@@ -222,7 +226,7 @@ export class NetClient {
   /** Arena match state (null elsewhere), and the result line when the match closed. */
   arena: ArenaView | null = null;
   /** Recent kills for the kill feed (killer '' when a rock or crash did it). */
-  killFeed: { killer: string; killerSide: number; victim: string; victimSide: number; at: number }[] = [];
+  killFeed: { killerId: number; killer: string; killerSide: number; victimId: number; victim: string; victimSide: number; weapon: KillWeapon; at: number }[] = [];
   arenaResult: string | null = null;
   /** Warzone: destroyed at war; back at our side's spawn at this time (performance.now ms). */
   warDown: { until: number } | null = null;
@@ -335,6 +339,7 @@ export class NetClient {
         this.pending = [];
         this.accumulator = 0;
         this.visualError = { x: 0, y: 0, heading: 0 };
+        this.lastStep = { x: 0, y: 0, heading: 0, travel: 0 };
         this.resuming = true;
       } else {
         // Name our bank account first, so the room can credit an extraction to it.
@@ -349,7 +354,7 @@ export class NetClient {
       const data=e.data;
       const receive=():void=>{
         if(typeof data==='string'){
-          try{const msg=JSON.parse(data);if(msg.type==='config')this.serverLagComp=msg.lagComp===1;if(msg.type==='config'&&applyServerConfig(msg.record)){this.pending=[];this.accumulator=0;this.visualError={x:0,y:0,heading:0};}else this.handleText(msg);}
+          try{const msg=JSON.parse(data);if(msg.type==='config')this.serverLagComp=msg.lagComp===1;if(msg.type==='config'&&applyServerConfig(msg.record)){this.pending=[];this.accumulator=0;this.visualError={x:0,y:0,heading:0};this.lastStep={x:0,y:0,heading:0,travel:0};}else this.handleText(msg);}
           catch{ws.close(CLOSE.BAD_PROTOCOL,'invalid server settings');}return;
         }
         if(data instanceof ArrayBuffer)this.receive(data);
@@ -423,7 +428,7 @@ export class NetClient {
     return{x:wrap((k.fromX??k.x)+wrapDelta(k.x,k.fromX??k.x,TUNE.world.width)*f,TUNE.world.width),y:wrap((k.fromY??k.y)+wrapDelta(k.y,k.fromY??k.y,TUNE.world.height)*f,TUNE.world.height)};
   }
 
-  private handleText(msg: { type?: string; id?: number; power?: number; kills?: number; ships?: { id: number; x: number; y: number }[]; x?: number; y?: number; blasts?: { x: number; y: number; r: number; kind: 'missile' | 'mine'; shot: boolean }[]; zaps?: { owner: number; points: { x: number; y: number }[] }[]; wells?: { id: number; seconds: number }[]; rams?: { id: number; target: number; x: number; y: number }[]; hits?: { id: number; x: number; y: number; shielded: boolean; hull?: boolean; broke?: boolean }[]; players?: RosterEntry[]; deaths?: { id: number; x: number; y: number; killer: number }[]; add?: { id: number; x: number; y: number; kind: PickupKind; value: number;mined?:boolean }[];move?:{id:number;x:number;y:number;value:number}[]; r?: number; seconds?: number; salvage?: number; amount?: number; balance?: number | null; error?: string; remove?: { id: number; by: number }[] }): void {
+  private handleText(msg: { type?: string; id?: number; power?: number; kills?: number; ships?: { id: number; x: number; y: number }[]; x?: number; y?: number; blasts?: { x: number; y: number; r: number; kind: 'missile' | 'mine'; shot: boolean }[]; zaps?: { owner: number; points: { x: number; y: number }[] }[]; wells?: { id: number; seconds: number }[]; rams?: { id: number; target: number; x: number; y: number }[]; hits?: { id: number; x: number; y: number; shielded: boolean; hull?: boolean; broke?: boolean }[]; players?: RosterEntry[]; deaths?: { id: number; x: number; y: number; killer: number; by?: string }[]; add?: { id: number; x: number; y: number; kind: PickupKind; value: number;mined?:boolean }[];move?:{id:number;x:number;y:number;value:number}[]; r?: number; seconds?: number; salvage?: number; amount?: number; balance?: number | null; error?: string; remove?: { id: number; by: number }[] }): void {
     if (msg.type === 'siege') {
       this.siege = msg as unknown as SiegeView;
       return;
@@ -446,6 +451,7 @@ export class NetClient {
       this.pending = [];
       this.accumulator = 0;
       this.visualError = { x: 0, y: 0, heading: 0 };
+      this.lastStep = { x: 0, y: 0, heading: 0, travel: 0 };
       this.resuming = true;
       return;
     }
@@ -480,7 +486,9 @@ export class NetClient {
       for (const d of msg.deaths) {
         // Kill feed (owner, 4 December 2026): who destroyed whom, newest last, a few seconds each.
         const victim = this.roster.get(d.id), killer = d.killer ? this.roster.get(d.killer) : undefined;
-        if (victim) this.killFeed = [...this.killFeed, { killer: killer?.name ?? '', killerSide: killer?.clan ?? 0, victim: victim.name, victimSide: victim.clan ?? 0, at: performance.now() }].slice(-5);
+        // The weapon (owner, 17 December 2026: who killed who with what); older servers send none.
+        const weapon = KILL_WEAPONS.includes(d.by as KillWeapon) ? d.by as KillWeapon : d.killer ? 'gun' : 'rock';
+        if (victim) this.killFeed = [...this.killFeed, { killerId: d.killer, killer: killer?.name ?? '', killerSide: killer?.clan ?? 0, victimId: d.id, victim: victim.name, victimSide: victim.clan ?? 0, weapon, at: performance.now() }].slice(-5);
         this.recentlyDead.set(d.id, performance.now());
         const buf=this.remotes.get(d.id)?.buf;
         const state=d.id===this.myId?this.predicted:buf?.[buf.length-1]?.s;
@@ -630,6 +638,7 @@ export class NetClient {
     this.corrections.max = Math.max(this.corrections.max, this.lastCorrection);
     if (this.lastCorrection > clientTune.net.snapCorrectionAbove) {
       this.visualError = { x: 0, y: 0, heading: 0 };
+      this.lastStep = { x: 0, y: 0, heading: 0, travel: 0 };
     } else {
       this.visualError.x += ex;
       this.visualError.y += ey;
@@ -712,7 +721,9 @@ export class NetClient {
         if (this.pending.length > 120) this.pending.shift();
         this.send(encodeInput(cmd));
         const shots = this.predicted.shots;
+        const was = { x: this.predicted.x, y: this.predicted.y, heading: this.predicted.heading, travel: this.predicted.travelHeading ?? this.predicted.heading };
         this.predictStep(this.predicted,cmd);
+        this.noteStep(was, this.predicted);
         if (this.predicted.shots !== shots) {
           // Our own bullet appears at once; the server fires its real one when this input arrives.
           // Same aim assist as the server, against where this client sees the targets.
@@ -823,15 +834,37 @@ export class NetClient {
     return out;
   }
 
-  /** Own ship as it should be drawn: prediction plus the decaying correction. */
+  /**
+   * How far the last fixed step moved our ship. Prediction runs at the 30 Hz tick, so the ship only
+   * changed position every 33 ms and the view (centred on it) stepped on 60 Hz and faster screens while
+   * rocks and other ships moved every frame (owner, 17 December 2026: delays to the ship's position).
+   * ownRender carries the ship on along this step for the time since it, so it moves every frame without
+   * drawing it in the past. Cleared on a snap, a respawn or a jump (warp, docking).
+   */
+  private lastStep = { x: 0, y: 0, heading: 0, travel: 0 };
+  private noteStep(was: { x: number; y: number; heading: number; travel: number }, now: ShipState): void {
+    const x = wrapDelta(now.x, was.x, W), y = wrapDelta(now.y, was.y, H);
+    const far = Math.hypot(x, y) > RENDER_AHEAD_MAX_STEP;
+    this.lastStep = far ? { x: 0, y: 0, heading: 0, travel: 0 } : { x, y, heading: angleDelta(now.heading, was.heading), travel: angleDelta(now.travelHeading ?? now.heading, was.travel) };
+  }
+
+  /** Share of a fixed step since the last one (0 just after a step, nearly 1 just before the next). */
+  private stepShare(): number {
+    if (!this.predicted || this.status !== 'open' || this.death || this.extracted) return 0;
+    return Math.max(0, Math.min(1, this.accumulator / STEP_MS));
+  }
+
+  /** Own ship as it should be drawn: prediction, carried on into the current step, plus the decaying correction. */
   ownRender(): ShipState | null {
     const p = this.predicted;
     if (!p || this.death) return null;
+    const k = this.stepShare(), d = this.lastStep;
     return {
       ...p,
-      x: wrap(p.x + this.visualError.x, W),
-      y: wrap(p.y + this.visualError.y, H),
-      heading: p.heading + this.visualError.heading,
+      x: wrap(p.x + d.x * k + this.visualError.x, W),
+      y: wrap(p.y + d.y * k + this.visualError.y, H),
+      heading: p.heading + d.heading * k + this.visualError.heading,
+      ...(p.travelHeading !== undefined ? { travelHeading: p.travelHeading + d.travel * k } : {}),
     };
   }
 

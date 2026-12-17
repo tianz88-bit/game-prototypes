@@ -28,6 +28,15 @@ export class PadCursorScene extends Phaser.Scene {
     const c = intents.cursor;
     if (!intents.pad || !intents.padMenu || !c) return;
     const press = Math.max(0, 1 - (performance.now() - intents.cursorClickAt) / 160);
+    // Snapped to a button: outline it, and keep the dot small in its middle.
+    const f = intents.focused;
+    if (f) {
+      const pad = 4 - press * 2;
+      g.lineStyle(5, 0x05070d, 0.6).strokeRoundedRect(f.x - f.w / 2 - pad, f.y - f.h / 2 - pad, f.w + pad * 2, f.h + pad * 2, 6);
+      g.lineStyle(2, 0x7fe9ff, 0.95).strokeRoundedRect(f.x - f.w / 2 - pad, f.y - f.h / 2 - pad, f.w + pad * 2, f.h + pad * 2, 6);
+      g.fillStyle(0xffffff, 0.9).fillCircle(c.x, c.y, 2.5);
+      return;
+    }
     const r = 11 - press * 3;
     g.lineStyle(5, 0x05070d, 0.7).strokeCircle(c.x, c.y, r);
     g.lineStyle(2, 0xffffff, 0.95).strokeCircle(c.x, c.y, r);
