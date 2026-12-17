@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude claude/steroids-freeze-fix
+DID: Fixed the warp freeze: objective tag texts were kept across build() and setText on a destroyed Text threw, which stops Phaser's loop. FlightScene.update now catches and reports a throw. A server update (room restarted) or an outdated client now ends the run and shows a notice over the hangar. /health sends CORS and no-store.
+FILES: src/scenes/{flight,menu}.ts, src/net/{client,errorReport}.ts, server/src/{room,index}.ts, sim/protocol.ts (SERVER_RESTARTED), scripts/test-steroids-alpha-bank.mjs.
+SEAM: Resume token is `<instance>.<uuid>`; an unknown token from another instance closes RESUME_LOST with reason 'server restarted' (old clients still read it as lost). NetStatus adds 'restarted' and 'outdated' (after a failed connect, /health protocol differs). menu init({notice}). No tune change; protocol stays 38.
+CROSS: flight.ts (shared).
+FOR codex: The hangar notice is a plain banner at the top centre (drawNotice in menu.ts); restyle freely.
+
 ## 2026-12-17 claude proto/steroids-alpha/pad-presets-flight-menu (PR)
 DID: Own ship drawn every frame (carried on along its last 30 Hz step), fixing the HUD lag on its position. Gamepad layouts Tank (default), Racing and Twin-stick in Settings > Controls. In-flight menu (Esc, Start or header MENU) with Controls, Sound, Resume and Leave in lessons and Arena. Gamepad cursor snaps between buttons on every screen. Kill feed (killer, weapon icon, victim) on every planet. Closed board peeks open around our row on our kill and shows the climb.
 FILES: src/net/client.ts, src/input/{intents,padLayouts,padFocus}.ts, src/scenes/{flight,flightMenu,settingsPanel,menu,hangar,lessons,arenaLobby,rigReview,padCursor}.ts, src/render/{killFeed,stellarMap,hudLayout}.ts, src/main.ts, src/save.ts (padLayout), sim/{world,killWeapons,protocol}.ts, scripts/test-steroids-input-devices.mjs.
@@ -97,10 +104,3 @@ FILES: package.json and lock, src/render/{fonts,menuArt,stellarMap,ui}, src/scen
 SEAM: Client only. Include Vite's hashed WOFF2s under assets as usual. Font licenses included with client.
 CROSS: Vite relative build, tsc, rig and responsive layout checks. Local Brave startup with all three font files blocked and allowed passed. No external font service.
 FOR claude: Local review only. Use titleType sparingly on major headings and the shared text helper for body labels.
-
-## 2026-12-13 codex quieter HUD and metal menus (local review)
-DID: Rank in desktop Stats, standings on demand, compact cargo, restrained weapon controls and level cards. Grouped launch panel, engraved hangar displays, utility dock and map spacing. Reworked shared frames and icons, lessons and results buttons.
-FILES: src/scenes/{flight,hangar,lessons,menu}, src/render/{combatHud,landingLayout,levelCardArt,menuArt,runResults,slotArt,stellarMap,ui}.
-SEAM: Client presentation only. No new asset dependency.
-CROSS: TypeScript, Vite, rig and landing layout checks passed. Staged headless Brave previews, no physical handset.
-FOR claude: Keep slot colour in icons and feedback, gold for evolution. Local only, same branch as the fixed cruiser changes.

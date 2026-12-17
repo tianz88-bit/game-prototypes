@@ -14,18 +14,29 @@ function platform(): string {
   return `${kind} ${browser}`;
 }
 
+let sceneName: () => string = () => 'boot';
+const sent = new Set<string>();
+function report(message: string, stack: string): void {
+  const key = message.slice(0, 160);
+  if (!message || sent.size >= 8 || sent.has(key) || /ResizeObserver loop/.test(message)) return;
+  sent.add(key);
+  try {
+    void fetch(`${httpOrigin()}/errors`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ message: message.slice(0, 300), stack: stack.slice(0, 1500), version: VERSION_STAMP, scene: sceneName(), platform: platform() }) }).catch(() => {});
+  } catch {
+    // Reporting never gets in the way of play.
+  }
+}
+
+/** Report an error that was caught (so the game could go on); logged to the console once per message. */
+export function reportError(e: unknown): void {
+  const r = e as { message?: unknown; stack?: unknown } | undefined;
+  const message = String(r?.message ?? e ?? 'error');
+  if (!sent.has(message.slice(0, 160))) console.error(e);
+  report(message, String(r?.stack ?? ''));
+}
+
 export function installErrorReporting(scene: () => string): void {
-  const sent = new Set<string>();
-  const report = (message: string, stack: string): void => {
-    const key = message.slice(0, 160);
-    if (!message || sent.size >= 8 || sent.has(key) || /ResizeObserver loop/.test(message)) return;
-    sent.add(key);
-    try {
-      void fetch(`${httpOrigin()}/errors`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ message: message.slice(0, 300), stack: stack.slice(0, 1500), version: VERSION_STAMP, scene: scene(), platform: platform() }) }).catch(() => {});
-    } catch {
-      // Reporting never gets in the way of play.
-    }
-  };
+  sceneName = scene;
   addEventListener('error', (e) => report(e.message || String(e.error ?? 'error'), String(e.error?.stack ?? `${e.filename}:${e.lineno}:${e.colno}`)));
   addEventListener('unhandledrejection', (e) => {
     const r = e.reason as { message?: unknown; stack?: unknown } | undefined;

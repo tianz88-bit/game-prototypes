@@ -55,6 +55,7 @@ import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
 import { clientTune } from '../clientTune';
 import { intents } from '../input/intents';
 import { NetClient, closeReason } from '../net/client';
+import { reportError } from '../net/errorReport';
 import type { NetFx } from '../net/client';
 import { CLANS, clanName, planetClan, isWarPlanet, isArenaPlanet, isTeamPlanet } from '../../sim/planets';
 import { isDocked, padUnder, insideDome } from '../../sim/clanBase';
@@ -322,7 +323,9 @@ export class FlightScene extends Phaser.Scene {
     for(const ship of this.ships.values())ship.destroy();
     if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
     this.children.getAll().forEach(child=>child.destroy());
-    this.siegeTexts=[];
+    // Every text made on demand goes with the children above: a kept reference would be a destroyed
+    // Text, and setText on one throws (WebGL texture gone), which stops the game loop (freeze, 17 Dec).
+    this.siegeTexts=[];this.objectiveTexts=[];this.stuckLabels=[];
     this.killFeed?.clear();this.killFeed=null;
     this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;
     this.orbitalUi.clear();
@@ -405,7 +408,21 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private lastConfigVersion='';
+  /**
+   * Phaser stops its frame loop for good when a scene's update throws: the screen freezes while the
+   * music plays on (owner report, 17 December 2026). One failing piece must not end the run, so the
+   * error is reported like an uncaught one and the next frame carries on.
+   */
   update(): void {
+    try { this.updateFrame(); } catch (e) { reportError(e); }
+  }
+
+  private updateFrame(): void {
+    // The server was updated under this run (or the game is out of date): back to the hangar with why.
+    if (this.net.status === 'restarted' || this.net.status === 'outdated') {
+      this.scene.start('menu', { notice: this.net.status === 'outdated' ? 'The game was updated. Reload the page to keep playing.' : 'The server was updated, so this run ended. Warp in again to keep playing.' });
+      return;
+    }
     if(this.planet===TUTORIAL&&!guide.policy.shop&&this.mobilePanel==='shop')this.mobilePanel=null;
     if(this.lastConfigVersion!==configVersion){for(const ship of this.ships.values())ship.destroy();this.ships.clear();if(shipArtStatus==='ready')buildShadow(this);this.lastConfigVersion=configVersion;}
     const dead = !!this.net.death || this.net.status === 'destroyed';

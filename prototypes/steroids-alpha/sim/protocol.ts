@@ -50,6 +50,12 @@ export const MSG = {
 } as const;
 
 /** WebSocket close codes the room uses. */
+/**
+ * RESUME_LOST reason when the room was restarted (a server update) since the token was issued, so the
+ * client can say why and go back to the hangar. Older clients still read RESUME_LOST as a lost ship.
+ */
+export const SERVER_RESTARTED = 'server restarted';
+
 export const CLOSE = {
   ROOM_FULL: 4001,
   BAD_PROTOCOL: 4002,

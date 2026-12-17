@@ -20,7 +20,7 @@ import { BOT_NAMES, botThink, newBrain, tutorialBotThink } from '../../sim/bots'
 import type { TutorialBotKind } from '../../sim/bots';
 import type { BotBrain } from '../../sim/bots';
 import { levelsEarned } from '../../sim/levels';
-import { BUY_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
+import { BUY_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, SERVER_RESTARTED, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
 import type { OrdnanceView } from '../../sim/protocol';
 import type { SnapshotShip } from '../../sim/protocol';
 import { wrapDist2 } from '../../sim/wrap';
@@ -162,6 +162,8 @@ export class Room {
   private get tick(): number {
     return this.world.tick;
   }
+  /** This run of the room: resume tokens carry it, so one from before a restart is recognised. */
+  private readonly instance = crypto.randomUUID().slice(0, 8);
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastStepAt = 0;
   private readonly dt = stepSeconds(TUNE);
@@ -748,8 +750,9 @@ export class Room {
     if (resume) {
       const back = [...this.players.values()].find((p) => p.resume === resume);
       if (!back) {
-        // Lost while away, or the planet restarted (a server update): the client offers Respawn.
-        ws.close(CLOSE.RESUME_LOST, 'ship lost');
+        // Lost while away (the client offers Respawn), or issued by an earlier run of this room: the
+        // planet restarted for a server update, and the client goes back to the hangar saying so.
+        ws.close(CLOSE.RESUME_LOST, resume.startsWith(`${this.instance}.`) ? 'ship lost' : SERVER_RESTARTED);
         return false;
       }
       this.reattach(back, ws);
@@ -797,7 +800,7 @@ export class Room {
     // Warzone arrivals start where they fight from (owner, 28 November 2026): a pad, or the gate.
     const spawn = seat ? this.arenaSpawn(id, clan) : !base ? this.world.addShip(id) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
     this.world.clanOf.set(id, clan);
-    const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: crypto.randomUUID(), awayUntil: -1, clan, down: -1 };
+    const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: `${this.instance}.${crypto.randomUUID()}`, awayUntil: -1, clan, down: -1 };
     this.players.set(id, player);
     if (seat) {
       this.arenaRecord(id, player.name, clan, false);

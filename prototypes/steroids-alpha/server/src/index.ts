@@ -156,7 +156,7 @@ export default {
     if (url.pathname === '/errors') return errorsRoute(request, env.STASH);
     if (url.pathname === '/arena/results') return arenaResultsRoute(request, env.STASH);
     if (url.pathname === '/health') {
-      return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION });
+      return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION }, { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
     }
 
     const arenaLobby = url.pathname === '/arena/lobby';

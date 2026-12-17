@@ -21,7 +21,7 @@ import type { Asteroid } from '../../sim/asteroids';
 import type { ShipInput, ShipState } from '../../sim/ship';
 
 import { loadSave } from '../save';
-import { CLOSE, MSG, PROTOCOL_VERSION, decodeServer, encodeBuy, encodeInput, encodePing } from '../../sim/protocol';
+import { CLOSE, MSG, PROTOCOL_VERSION, SERVER_RESTARTED, decodeServer, encodeBuy, encodeInput, encodePing } from '../../sim/protocol';
 import { NetStats } from './netStats';
 import { TUTORIAL } from '../../sim/planets';
 import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../../sim/protocol';
@@ -70,7 +70,11 @@ export interface ArenaView {
   pilots: ArenaPilotView[];
 }
 
-export type NetStatus = 'connecting' | 'open' | 'reconnecting' | 'lost' | 'full' | 'closed' | 'destroyed' | 'extracted';
+/**
+ * restarted: the planet came back from a server update without our ship (the room says so on resume).
+ * outdated: the server now speaks a newer protocol than this page; it has to be reloaded.
+ */
+export type NetStatus = 'connecting' | 'open' | 'reconnecting' | 'lost' | 'full' | 'closed' | 'destroyed' | 'extracted' | 'restarted' | 'outdated';
 
 /** Why a connection closed, in words for the Disconnected screen (owner: show the reason). */
 export function closeReason(code: number, reason: string): string {
@@ -331,8 +335,10 @@ export class NetClient {
     const ws = this.transport(url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
+    let opened = false;
     ws.addEventListener('open', () => {
       if (this.ws !== ws) return;
+      opened = true;
       this.status = 'open';
       if (resume) {
         // Same ship: whatever was predicted while away is stale; the next snapshot is the truth.
@@ -369,6 +375,15 @@ export class NetClient {
       this.closeInfo = { code: e.code, reason: e.reason };
       const final: Partial<Record<number, NetStatus>> = { [CLOSE.ROOM_FULL]: 'full', [CLOSE.DESTROYED]: 'destroyed', [CLOSE.EXTRACTED]: 'extracted', [CLOSE.RESUME_LOST]: 'lost', [CLOSE.BAD_PROTOCOL]: 'closed', 1008: 'closed' , [CLOSE.WAR_LOCKED]: 'closed', [CLOSE.NEED_CLAN]: 'closed', [CLOSE.ROUND_OVER]: 'closed', [CLOSE.WAR_RESETTING]: 'closed', [CLOSE.ARENA_OVER]: 'closed', [CLOSE.ARENA_TICKET]: 'closed', [CLOSE.SUPERSEDED]: 'closed' };
       const now = performance.now();
+      // A server update restarts the room: our ship is gone and the room says why (server/src/room.ts).
+      if (e.code === CLOSE.RESUME_LOST && e.reason === SERVER_RESTARTED) {
+        endRun(this.resumeToken);
+        this.status = 'restarted';
+        this.reportStats(true);
+        return;
+      }
+      // Refused before it opened: the server may have moved to a newer protocol (it answers 409).
+      if (!opened && !this.leaving && this.planet !== TUTORIAL) void this.checkOutdated();
       if (final[e.code] || this.leaving || !this.resumeToken) {
         endRun(this.resumeToken);
         this.status = final[e.code] ?? 'closed';
@@ -386,6 +401,27 @@ export class NetClient {
       this.status = 'reconnecting';
       setTimeout(() => { if (!this.leaving && this.status === 'reconnecting') this.connect(true); }, 1000);
     });
+  }
+
+  /** Ask the server which protocol it speaks; a different one means this page is out of date. */
+  private checkingOutdated = false;
+  private async checkOutdated(): Promise<void> {
+    if (this.checkingOutdated || this.status === 'outdated') return;
+    this.checkingOutdated = true;
+    try {
+      const r = await fetch(`${serverOrigin().replace(/^ws/, 'http')}/health`, { cache: 'no-store' });
+      const protocol = Number(((await r.json()) as { protocol?: unknown }).protocol);
+      if (Number.isFinite(protocol) && protocol !== PROTOCOL_VERSION && !this.leaving && this.status !== 'open') {
+        endRun(this.resumeToken);
+        this.leaving = true;
+        this.status = 'outdated';
+        this.ws?.close();
+      }
+    } catch {
+      // Unreachable or an older server without CORS on /health: keep the usual reconnect.
+    } finally {
+      this.checkingOutdated = false;
+    }
   }
 
   /** Seconds left to take the ship back while reconnecting. */
