@@ -2,7 +2,7 @@
 // ship and the server runs it as the authority, so both must call it the same way.
 import type { Tune } from './tune';
 import { angleDelta, wrap, wrapDelta } from './wrap';
-import { GUNS, MISSILE_CRUISER_GUN, SCRAPPY, SPARROW, MISSILE_CRUISER, chassisStats, isCapital, shipMotion } from './chassis';
+import { GUNS, MISSILE_CRUISER_GUN, SCRAPPY, SPARROW, MISSILE_CRUISER, BATTLECRUISER, chassisStats, isCapital, shipMotion } from './chassis';
 
 export interface ShipState {
   /** Server-authoritative arrival time remaining. Absent only in older local visual fixtures. */
@@ -210,8 +210,13 @@ export function haulBonusNext(seconds:number,tune:Tune):number{
 }
 /** Credits banked by warping out with this wallet: whole minerals times the planet's bank rate and the haul bonus. */
 export function bankedMinerals(s:Pick<ShipState,'hullMax'>,tune:Tune,home:boolean,seconds=0):number{return Math.floor(mineralBalance(s,tune)*(home?tune.salvage.homeBankRate:tune.salvage.bankRate)*(1+haulBonus(seconds,tune))+1e-8);}
-/** Actual hull capacity is independent of the carried wallet. */
-export function hullCapacity(_s:Pick<ShipState,'chassis'>,tune:Tune):number{return tune.ship.maxHp;}
+/**
+ * Actual hull capacity is independent of the carried wallet. Evolutions carry their own hull
+ * (owner, 17 December 2026: evolutions were too fragile on the fighter's ship.maxHp).
+ */
+export function hullCapacity(s:Pick<ShipState,'chassis'>,tune:Tune):number{
+  return s.chassis===BATTLECRUISER?tune.battlecruiser.hull:s.chassis===MISSILE_CRUISER?tune.missileCruiser.hull:tune.ship.maxHp;
+}
 
 export function maxShield(s: ShipState, tune: Tune): number {
   const chassis = s.chassis ?? SCRAPPY;

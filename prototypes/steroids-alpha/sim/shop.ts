@@ -53,6 +53,17 @@ export function buy(s: ShipState, item: ShopItem, tier: number, tune: Tune): boo
  */
 export const EVOLVE_ITEM = 5;
 
+/**
+ * Health on evolving (owner, 17 December 2026): the hull keeps the damage already taken but gains
+ * the capital's extra capacity, and the shield refills to the new maximum. Call after the chassis
+ * changes, with the hull capacity from before.
+ */
+export function evolvedHealth(s: ShipState, hullBefore: number, tune: Tune): void {
+  const cap = hullCapacity(s, tune);
+  s.hp = Math.max(0, Math.min(cap, s.hp + cap - hullBefore));
+  s.shield = maxShield(s, tune);
+}
+
 export function canEvolve(s: ShipState, tune: Tune, build=0): boolean {
   if(build!==0&&build!==1)return false;
   const b = build===1?tune.missileCruiser:tune.battlecruiser;
@@ -61,18 +72,17 @@ export function canEvolve(s: ShipState, tune: Tune, build=0): boolean {
 
 /**
  * Evolve if allowed. Repeats are harmless: once evolved, canEvolve is false. Keeps every upgrade,
- * charge and the salvage carried; actual hull health is retained and the shield keeps its share
- * of the larger maximum; gun heat resets.
+ * charge and the salvage carried; hull keeps the damage taken and gains the capital's extra hull,
+ * the shield refills (evolvedHealth); gun heat resets.
  */
 export function evolve(s: ShipState, tune: Tune, build=0): boolean {
   if (!canEvolve(s, tune,build)) return false;
-  const shieldShare = s.shield / Math.max(1, maxShield(s, tune));
+  const hullBefore = hullCapacity(s,tune);
   s.hullMax -= (build===1?tune.missileCruiser:tune.battlecruiser).cost;
-  s.hp = Math.min(s.hp, hullCapacity(s,tune));
   s.loadout = 0;
   s.chassis = build===1?MISSILE_CRUISER:BATTLECRUISER;
   if(build===1)s.missileCharges=tune.missileCruiser.capacity;
-  s.shield = shieldShare * maxShield(s, tune);
+  evolvedHealth(s, hullBefore, tune);
   s.heat = 0;
   s.overheated = false;
   s.fireCd = 0;
