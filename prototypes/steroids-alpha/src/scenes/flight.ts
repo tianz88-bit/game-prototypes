@@ -68,6 +68,7 @@ import { buildingStackLean, towerMuzzle, towerLaunchWeight } from '../render/bui
 import { drawClanBase, styleClanBanner } from '../render/clanBaseArt';
 import { Explosion } from '../render/explosion';
 import { loadSave, recordRun, pilotName } from '../save';
+import { objectiveTag } from '../tutorial/objectiveTags';
 import { findRun } from '../net/tabRun';
 import type { ShipPlacement } from '../render/shipView';
 import { missileLock,missileStructureLock } from '../../sim/ordnance';
@@ -179,6 +180,9 @@ export class FlightScene extends Phaser.Scene {
   /** PC key hints, bottom left (owner, 16 November 2026; menu setting KEY HINTS). */
   private keyHints!: Phaser.GameObjects.Text;
   private keyHintsOn = true;
+  /** Objective tags (owner, 17 December 2026): Settings > Controls, on unless switched off. */
+  private objectiveTagsOn = true;
+  private objectiveTexts: Phaser.GameObjects.Text[] = [];
   private shopHeader!:Phaser.GameObjects.Text;
   private combatState!:Phaser.GameObjects.Text;
   private urgentMessage=false;
@@ -353,6 +357,7 @@ export class FlightScene extends Phaser.Scene {
 
     this.hotZoneText = text(this, 0, 0, '', 11, '#7dffc4').setOrigin(0.5).setDepth(953).setVisible(false);
     this.keyHintsOn = loadSave().keyHints !== false;
+    this.objectiveTagsOn = loadSave().objectiveTags !== false;
     this.keyHints = text(this, 0, 0, '', 10, '#8fa2c8').setOrigin(0, 1).setDepth(950).setAlpha(0.75).setVisible(false);
     this.baseMarkerTexts = [0, 1].map(() => text(this, 0, 0, '', 10, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false));
     this.warpText = text(this, 0, 0, '', 12, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false);
@@ -744,7 +749,8 @@ export class FlightScene extends Phaser.Scene {
       line(t2,box.y+21,active?`NX ${Math.round(100*sg.treasury/Math.max(1,TUNE.siege.treasuryHp))}% · ${sg.tickets} TIX`:`C ${sg.crimson} · A ${sg.azure}`,10);
     }
     if(this.net.warDown){const secs=Math.max(0,Math.ceil((this.net.warDown.until-performance.now())/1000));line(t3,h*.42,secs?`RESPAWNING IN ${secs}`:'RESPAWNING…',16);}
-    this.drawWarMoments(sg,w,h,box.y+ph);
+    const tagH=sg.phase==='over'?0:this.drawObjectiveTag(box.x,box.y+ph+6,box.w);
+    this.drawWarMoments(sg,w,h,box.y+ph+tagH);
     // The outcome summary replaces the status box.
     if(sg.phase==='over')this.siegeTexts.forEach(t=>t.setVisible(false));
   }
@@ -1016,24 +1022,26 @@ export class FlightScene extends Phaser.Scene {
       line(t2,box.y+(box.compact?21:28),`${box.w<260?'C':'CRIMSON'} ${k[0]}  –  ${k[1]} ${box.w<260?'A':'AZURE'}${av.mvp===this.net.myId?' · ♛ YOU':''}`,box.compact?10:12);
     }
     if(this.net.warDown){const secs=Math.max(0,Math.ceil((this.net.warDown.until-now)/1000));line(t3,h*.42,secs?`RESPAWNING IN ${secs}`:'RESPAWNING…',16);}
+    // The objective tag sits right under the status box; Leave and the kill feed move down for it.
+    const tagH=av.phase==='over'?0:this.drawObjectiveTag(box.x,box.y+ph+6,box.w);
     // Leave (a two-press confirm) just under the status box, and the kill feed below it.
     this.arenaLeave=null;
     const armed=now-this.arenaLeaveArmedAt<3000,lw=armed?150:84,lh=intents.touch?30:26;
     if(av.phase!=='over'){
-      const lx=box.x+box.w/2-lw/2,ly=box.y+ph+6+lh/2;
+      const lx=box.x+box.w/2-lw/2,ly=box.y+ph+tagH+6+lh/2;
       panel(g,lx-lw/2,ly-lh/2,lw,lh,armed?UI.uiDanger:UI.uiBorder,armed);
       this.arenaLeaveText.setVisible(true).setPosition(lx,ly).setText(armed?'TAP AGAIN TO LEAVE':'LEAVE'+intents.label(' (Esc)',' (MENU)')).setFontSize(intents.touch?11:10).setColor(armed?'#ffd0c8':'#dfe8ff');
       this.arenaLeave={x:lx,y:ly,w:lw,h:lh};
       intents.uiZones.push({x:lx,y:ly,hw:lw/2,hh:lh/2});
     }
-    const feed=this.net.killFeed.filter(k=>now-k.at<5000).slice(-3),fy=box.y+ph+12+lh;
+    const feed=this.net.killFeed.filter(k=>now-k.at<5000).slice(-3),fy=box.y+ph+tagH+12+lh;
     this.killFeedTexts.forEach((t,i)=>{
       const k=feed[i];if(!k){t.setVisible(false);return;}
       const side=(c:number)=>c===1?'#ff9aa0':c===2?'#9fd2ff':'#dfe8ff';
       t.setVisible(true).setPosition(box.x-box.w/2+6,fy+i*16).setText(k.killer?`${k.killer}  ✕  ${k.victim}`:`${k.victim} crashed`).setColor(k.killer?side(k.killerSide):side(k.victimSide)).setAlpha(Math.min(1,(5000-(now-k.at))/600));
     });
     // Big, centred moments; small screens put the detail line above a smaller title.
-    const small=w<700||h<500,cx=w/2,below=box.y+ph,cy=Math.max(h*(small?.24:.3),below+(small?34:44));
+    const small=w<700||h<500,cx=w/2,below=box.y+ph+tagH,cy=Math.max(h*(small?.24:.3),below+(small?34:44));
     const show=(title:string,colour:string,size:number,detail='',detailColour='#dfe8ff')=>{
       big.setVisible(true).setText(title).setColor(colour).setFontSize(small?size*.6:size).setPosition(cx,cy);
       if(!detail)return;
@@ -1560,6 +1568,33 @@ export class FlightScene extends Phaser.Scene {
     badge(x-c*70,y-s*34,`${label}  ${Math.round(Math.max(0, Math.hypot(dx, dy) - z.r) / 100) * 100}m`);
   }
 
+  /**
+   * Objective tag (owner, 17 December 2026): one short line, centred at x with its top at y, saying
+   * what to do on this planet or in this mode right now. Returns the height it took (0 when hidden).
+   */
+  private drawObjectiveTag(x:number,y:number,maxW:number):number{
+    const p=this.net.predicted;
+    if(!this.objectiveTagsOn||!p||this.net.status!=='open'||this.net.death||this.net.extracted||this.summary)return 0;
+    const tag=objectiveTag({planet:this.planet,clan:this.net.clan,minerals:mineralBalance(p,TUNE),fuel:p.fuel,lockdown:p.lockdown,
+      warping:p.warping,docked:!!this.net.docked,siege:this.net.siege,arena:this.net.arena});
+    if(!tag)return 0;
+    if(!this.objectiveTexts.length){
+      this.objectiveTexts=[text(this,0,0,'',11,'#94e5ff').setOrigin(0,.5).setDepth(955).setFontStyle('bold'),text(this,0,0,'',11,'#dfe8ff').setOrigin(0,.5).setDepth(955)];
+    }
+    const [mode,goal]=this.objectiveTexts,size=(intents.touch||maxW<300?10:11)+'px',bh=intents.touch?20:22,pad=10,gap=8;
+    for(const t of this.objectiveTexts)if(t.style.fontSize!==size)t.setFontSize(size);
+    mode.setText(tag.mode);goal.setText(maxW<300?tag.short:tag.goal);
+    if(mode.width+gap+goal.width+pad*2>maxW)goal.setText(tag.short);
+    const bw=Math.min(maxW,mode.width+gap+goal.width+pad*2),left=x-bw/2,g=this.overlay;
+    goal.setScale(Math.min(1,(bw-pad*2-gap-mode.width)/Math.max(1,goal.width)));
+    g.fillStyle(0x0b1016,.84).fillRect(left,y,bw,bh);
+    g.lineStyle(1,0x56616c,.75).strokeRect(left+.5,y+.5,bw-1,bh-1);
+    g.fillStyle(0x68ecff,.95).fillRect(left,y,3,bh);
+    mode.setVisible(true).setPosition(left+pad,y+bh/2);
+    goal.setVisible(true).setPosition(left+pad+mode.width+gap,y+bh/2);
+    return bh+6;
+  }
+
   /** Key hints for the PC control scheme in use, bottom left; off in the menu (KEY HINTS). */
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
@@ -1924,6 +1959,8 @@ export class FlightScene extends Phaser.Scene {
     this.drawWarp(p, w, h);
     this.drawHotZone(p, w, h);
     this.drawBaseMarkers(p, w, h);
+    this.objectiveTexts.forEach((t) => t.setVisible(false));
+    if (!isTeamPlanet(this.planet)) { const box = objectiveBox(w, intents.touch, this.mobilePanel); this.drawObjectiveTag(box.x, box.y, box.w); }
     this.drawSiege(w, h);
     this.drawArena(w, h);
     this.drawDogfightAids(w, h);

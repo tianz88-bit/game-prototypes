@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-17 claude/steroids-settings-tabs-objectives
+DID: Settings shows Clan, Controls and Sound as real tabs on one rail (active tab lit and joined to its panel). New objective tag during flight on every planet and mode (Lawless, Satellite, home, enemy territory, Warzone attack/defend steps, Arena), on by default; Settings > Controls > Objective tags turns it off.
+FILES: src/scenes/{menu,flight}.ts, src/render/menuArt.ts (menuTabs), src/tutorial/objectiveTags.ts, src/save.ts (objectiveTags), scripts/test-steroids-objective-tags.mjs.
+SEAM: Client only. Tag sits at objectiveBox top on open planets and under the status box on team planets; Warzone moments and Arena Leave/kill feed move down by its height. No sim, protocol or tune change.
+CROSS: src/render/menuArt.ts (new menuTabs only).
+FOR codex: Tab and tag looks are placeholders in the menu metal style; restyle freely, keep the hit boxes (44 high) and the tag's returned height.
+
 ## 2026-12-17 claude proto/steroids-alpha/buildings-3d (PR)
 DID: Nexus and towers are now cel-shaded three.js models built in code (src/render/buildings3d.ts) on the rocks' renderer: clan colours, scorched damaged/critical stages, charcoal wrecks, a turning head with twin recoiling barrels whose tips stay on towerMuzzle. Painted rigs stay for Canvas/WebGL1, ?buildings3d=0 and the live switch render.buildings3d=0.
 FILES: src/render/{buildings3d,buildingRig,rocks3d}.ts, client.tune.json (render.buildings3d), sim/liveConfig.ts.
@@ -97,10 +104,3 @@ FILES: sim/{levels,shop,unlocks,weapons}, server/src/room, src/{save,net/client,
 SEAM: Optional disabledEvolutions string IDs on auth. Room filters confirmed unlocks. Binary protocol unchanged. Release server and client together.
 CROSS: Owner requested gameplay and UI. Simulation, rig, tsc, Vite and local staged Brave 640/848/1366 tests pass.
 FOR claude: Keep both ready builds in the level-up draw, fighter swaps only. Local review, no deployment yet.
-
-## 2026-12-13 codex slot art and controls (local review)
-DID: Shared weapon icons, press and refill feedback, compact upgrade cards, four weapon effects, results styling and slot-based evolution copy. Built and tested sim, rig, typecheck and staged headless Brave layouts at 1366x768, 848x344 and 640x320.
-FILES: src/render/{slotArt,slotEffects,levelCardArt,hudLayout,hangarStats,runResults,ui}.ts, src/scenes/{flight,hangar}.ts, src/net/client.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: No sim or protocol change. Spread flag is local presentation data.
-CROSS: Client bullet visuals and evolution regression test. Missile Cruiser with Lightning gets eight casts. Both cruisers replace Repair Drones with deck guns.
-FOR claude: Keep slot names in requirements. Local preview pending owner review.

@@ -25,6 +25,8 @@ export interface Save {
   fireMode?: 'hold' | 'toggle' | 'auto';
   /** PC key hints in the bottom-left corner during flight (default on). */
   keyHints?: boolean;
+  /** Objective tags during flight (owner, 17 December 2026): what to do on this planet or mode. Default on. */
+  objectiveTags?: boolean;
   name?: string;
   /** Stand-in name for a pilot who never typed one, made once so it stays the same across respawns. */
   autoName?: string;

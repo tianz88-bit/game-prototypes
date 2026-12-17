@@ -198,3 +198,28 @@ export function utilityIcon(g:Phaser.GameObjects.Graphics,id:string,x:number,y:n
     poly(white,-10,-1,10,-9,-5,0);
   }
 }
+
+/**
+ * Settings tab strip (owner, 17 December 2026): tabs, not buttons. The tabs share one rail; the
+ * active tab is lit, carries the accent bar and opens into the content well below it, while the
+ * others sit flat and dim on the rail. Returns nothing: the caller keeps the hit boxes.
+ */
+export function menuTabs(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,h:number,count:number,active:number,bottom:number):void{
+  const tw=w/count,rail=y+h,well=0x111a24,edge=0x74c8ff;
+  // The well every tab opens into.
+  g.fillStyle(well,.94).fillRect(x,rail,w,Math.max(0,bottom-rail));
+  g.lineStyle(1,edge,.32).lineBetween(x,rail,x,bottom).lineBetween(x+w,rail,x+w,bottom).lineBetween(x,bottom,x+w,bottom);
+  for(let i=0;i<count;i++){
+    const tx=x+i*tw;
+    if(i===active)continue;
+    g.fillStyle(0x0b1016,.9).fillRect(tx+2,y+6,tw-4,h-6);
+    g.lineStyle(1,0x869099,.35).strokeRect(tx+2.5,y+6.5,tw-5,h-6);
+  }
+  // The rail, broken under the active tab so it reads as one piece with the well.
+  const ax=x+active*tw;
+  g.lineStyle(1,edge,.6).lineBetween(x,rail,ax,rail).lineBetween(ax+tw,rail,x+w,rail);
+  g.fillStyle(well,1).fillRect(ax,y,tw,h+1);
+  g.fillStyle(0x1b2d42,.85).fillRect(ax+1,y+1,tw-2,h*.45);
+  g.lineStyle(1,edge,.9).lineBetween(ax,rail,ax,y).lineBetween(ax,y,ax+tw,y).lineBetween(ax+tw,y,ax+tw,rail);
+  g.fillStyle(0x68ecff,1).fillRect(ax+8,y,tw-16,3);
+}

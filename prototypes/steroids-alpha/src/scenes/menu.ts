@@ -23,7 +23,7 @@ import { css, metal, metalPanel } from '../render/ui';
 import { ensureAccount, recoverAccount } from '../net/account';
 import {landingLayout,menuDialog} from '../render/landingLayout';
 import type { MenuRect } from '../render/landingLayout';
-import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
+import { actionBadge, actionTint, drawMenuStage, menuButtonFace, menuTabs, menuHangar, menuIce, menuPressFace, utilityIcon, warpFace } from '../render/menuArt';
 import { StellarMap, warLabel } from '../render/stellarMap';
 import { wallet } from '../render/credits';
 import { rocks3dAvailable } from '../render/rocks3d';
@@ -85,6 +85,8 @@ export class MenuScene extends Phaser.Scene {
   controlButtons: { id: 'marker' | 'craft'; x: number; y: number; w: number; h: number }[] = [];
   /** KEY HINTS on/off (PC only). */
   hintButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
+  /** Objective tags in flight on or off (owner, 17 December 2026). */
+  objectiveButtons: { on: boolean; x: number; y: number; w: number; h: number }[] = [];
   soundButtons: { channel: Channel | "master"; action: -1 | 0 | 1; x: number; y: number; w: number; h: number }[] = [];
   fireModeButtons: { mode: 'hold' | 'toggle' | 'auto'; x: number; y: number; w: number; h: number }[] = [];
   private nameText!: Phaser.GameObjects.Text;
@@ -211,7 +213,7 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
-    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
+    this.buttons=[];this.clanButtons=[];this.controlButtons=[];this.hintButtons=[];this.objectiveButtons=[];this.soundButtons=[];this.fireModeButtons=[];this.settingsTabs=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
 
@@ -295,7 +297,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private drawUtility(w:number,h:number):void{
-    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,this.settingsTab==='sound'?260:this.settingsTab==='controls'?248:208);const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
+    const b=menuDialog(w,h);if(this.utility==='settings')b.h=Math.min(b.h,this.settingsTab==='sound'?260:this.settingsTab==='controls'?(intents.touch?268:282):208);const left=b.x-b.w/2,top=b.y-b.h/2,g=this.add.graphics().setDepth(100);
     if(this.utility!=='account'){nameField().blur();nameField().style.display='none';intents.textBox=null;}
     g.fillStyle(0x080b10,.88).fillRect(0,0,w,h);metalPanel(g,left,top,b.w,b.h,'recess');
     this.panelClose={x:left+b.w-26,y:top+24,w:44,h:40};metalPanel(g,this.panelClose.x-22,top+4,44,40);text(this,this.panelClose.x,top+24,'×',23).setOrigin(.5).setDepth(102);
@@ -322,7 +324,19 @@ export class MenuScene extends Phaser.Scene {
         label(left+b.w-60,top+32,'RETRY 3D ↻',11,'#94e5ff').setOrigin(1,.5);
         this.retry3D={x:left+b.w-116,y:top+24,w:120,h:44};
       }
-      this.settingsTabs=(['clan','controls','sound'] as const).map((id,i)=>({id,...button(b.x+(i-1)*b.w*.31,top+74,b.w*.29,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',this.settingsTab===id)}));
+      // Objective tags in flight (owner, 17 December 2026): on by default, switched off here.
+      const objectiveRow=(y:number)=>{
+        label(left+24,y,'Objective tags',12,'#dfe8ff').setOrigin(0,.5);
+        this.objectiveButtons=[true,false].map((on,i)=>({on,...button(left+b.w-24-74*(1.5-i)-4*(1-i),y,70,on?'ON':'OFF',(loadSave().objectiveTags!==false)===on)}));
+      };
+      // Real tabs (owner, 17 December 2026): one rail, the active tab opens into the panel below.
+      const tabIds=['clan','controls','sound'] as const,tabX=left+16,tabW=(b.w-32)/tabIds.length;
+      menuTabs(g,tabX,top+56,b.w-32,36,tabIds.length,tabIds.indexOf(this.settingsTab),top+b.h-12);
+      this.settingsTabs=tabIds.map((id,i)=>{
+        const on=this.settingsTab===id,x=tabX+tabW*(i+.5);
+        label(x,top+75,id==='clan'?'CLAN':id==='controls'?'CONTROLS':'SOUND',13,on?'#ffffff':'#8fa2b4').setFontStyle('bold');
+        return{id,x,y:top+74,w:tabW,h:44};
+      });
       if(this.settingsTab==='sound'){
         const gap = Math.min(52, (b.h - 102) / 3);
         const right = left + b.w - 16;
@@ -348,12 +362,14 @@ export class MenuScene extends Phaser.Scene {
         // Phone FIRE button (owner, 6 December 2026): hold, toggle on/off, or auto-fire on a target.
         label(b.x,top+107,'Drag to steer. Choose how to fire.',11,'#9fb5c7');const fw=(b.w-40)/3;
         this.fireModeButtons=(['hold','toggle','auto'] as const).map((mode,i)=>({mode,...button(left+20+fw*(i+.5),top+146,fw-6,mode.toUpperCase(),intents.fireMode===mode)}));
+        objectiveRow(top+228);
         label(b.x,top+185,intents.fireMode==='hold'?'Hold Fire to shoot. Hold the rocket for Boosters.':intents.fireMode==='toggle'?'Tap once to start shooting, again to stop.':'Shoots when your aim help has a target; hold to force.',10,'#9fb5c7').setWordWrapWidth(b.w-32);
       }
       else{
         label(b.x,top+107,'Steering',10,'#9fb5c7');
         this.controlButtons=(['marker','craft'] as const).map((id,i)=>({id,...button(b.x+(i?1:-1)*b.w*.22,top+135,b.w*.4,id==='marker'?'MOUSE':'KEYBOARD',intents.scheme===id)}));
         label(b.x,top+166,'Key hints',10,'#9fb5c7');this.hintButtons=[true,false].map((on,i)=>({on,...button(b.x+(i?1:-1)*b.w*.22,top+194,b.w*.4,on?'ON':'OFF',(loadSave().keyHints!==false)===on)}));
+        objectiveRow(top+242);
       }
     }else if(this.utility==='account'){
       if(this.codeMode){
@@ -566,6 +582,7 @@ export class MenuScene extends Phaser.Scene {
         const clan=this.clanButtons.find(hit);if(clan){writeSave({clan:clan.id});this.layout();return;}
         const controls=this.controlButtons.find(hit);if(controls){intents.setScheme(controls.id);this.layout();return;}
         const hints=this.hintButtons.find(hit);if(hints){writeSave({keyHints:hints.on});this.layout();return;}
+        const objective=this.objectiveButtons.find(hit);if(objective){writeSave({objectiveTags:objective.on});play('tap');this.layout();return;}
         const sound=this.soundButtons.find(hit);
         if(sound){
           if(sound.channel==='master') setMuted(!isMuted());
