@@ -648,7 +648,9 @@ Default (confirm):
   device's secret stops working (it starts a fresh account on its next visit).
   The client sends the secret once per planet connection, as its first
   message, never in a URL.
-- No email, passwords or third-party login in v1.
+- No email or passwords. Optional Google sign-in is added on top of the
+  anonymous account (owner, 18 December 2026; see Social, sign-in, bosses,
+  raids and feedback).
 
 ## Netcode
 
@@ -697,6 +699,75 @@ Tweakpane panel via `?debug=1` with copy-to-clipboard, per repo rules.
 - Intent layer for all input.
 - `BUILD_STATUS.md` maintained per session.
 
+## Social, sign-in, bosses, raids and feedback (owner, 18 December 2026)
+
+The owner brought these into scope on 18 December 2026. The full plan is the
+Claude Doc "Steroids-Alpha plans: Google sign-in, social hub, bosses and
+raids". Items marked "Default (confirm)" are Claude's recommended choices
+and stand until the owner changes them. Every number is a first value in
+tune.json for the owner to set by playing.
+
+### Player feedback (built 18 December 2026)
+
+- Settings and the in-flight menu have a Feedback tab. A pilot picks Bug,
+  Idea or Other and writes up to 1000 characters.
+- Notes are stored in the Worker's D1 database with the version, scene,
+  planet, device, screen and frame rate. No account id or address is
+  stored. The owner reads them at /manage/feedback behind Cloudflare Access.
+
+### Google sign-in
+
+- Anonymous play stays the default; nobody is asked to sign in to play.
+- LINK GOOGLE in the Account panel adds Google as a second key to the same
+  account. SIGN IN WITH GOOGLE on another device opens that account there.
+  The recovery code stays as a backup.
+- The server stores only Google's user id, never the email, name or photo.
+- One account can be signed in on several devices at once.
+- Default (confirm): a Google id already linked to another account signs in
+  to that account; accounts are never merged automatically.
+- Unlinking is allowed only while the pilot still holds a recovery code.
+
+### Chat and social hub
+
+Built in phases, each shippable on its own:
+
+1. Quick chat: about 12 preset lines and 6 emotes, shown as a bubble over
+   the ship and in a small feed. A radial wheel works one-handed on phones.
+2. Social hub: a no-combat space station room where pilots meet and show
+   cosmetics. Squads of up to 4 form there and warp to a planet together.
+   Friends list (needs Google sign-in).
+3. Text chat, opt-in from Settings and off by default: up to 120
+   characters, a word filter, rate limits, mute, block and report, and an
+   owner moderation page. Default (confirm): it ships only after the
+   moderation page exists.
+
+Chat never blocks play: the feed fades and ignores taps.
+
+### Rare world boss
+
+- The Dreadnought appears on Lawless A only (Planet B stays players-only),
+  at a random time every 45 to 90 minutes when at least 3 pilots are there.
+  A planet-wide banner and an edge tracker announce it 30 seconds ahead.
+- Three phases: turrets and missiles; escort drones from 50% hull; enrage
+  under 20%. It warps away with no drop if not killed within 6 minutes.
+- Loot: a large salvage field anyone can collect, plus a personal share for
+  each pilot by damage dealt (at least 5% of its hull). Both are carried
+  and lost on death until warp-out. A rare cosmetic cache (about 10%) goes
+  to one qualifying pilot and is banked at once.
+- The server runs the boss like the existing bots. Placeholder shapes first.
+
+### Raid: Fortress Nexus
+
+- A scheduled event shown in the menu a day ahead, on a Warzone map with a
+  fortified Nexus, extra towers and defence drones.
+- Destroy the Nexus within 15 minutes. Every pilot who took part earns
+  credits by contribution, banked at the end, plus a raid-only cosmetic set.
+
+### Limits that still apply
+
+- Boss and raid drops are cosmetic or credits only; nothing adds raw power.
+- No trading, markets or gifting between pilots.
+
 ## Cost
 
 - Development on the Cloudflare Workers Free plan.
@@ -729,11 +800,13 @@ Tweakpane panel via `?debug=1` with copy-to-clipboard, per repo rules.
 - Bots / AI enemy ships on Planet B (owner, 12 November: Planet A has bots,
   Planet B stays players-only PvP).
 - Clouds over the map during play.
-- Shared space (other players in the space hub).
+- Shared space in the solo space hub. The social hub station (owner, 18
+  December 2026) is its own no-combat room, not the space hub.
 - A true-sphere gameplay model (wrapping map rendered as a sphere instead).
 - Trading, markets, crafting, quests, skill trees.
-- Squads, parties, friends, chat, voice.
-- Email/password accounts or third-party login.
+- Voice chat.
+- Email/password accounts, and any third-party login other than Google
+  (owner, 18 December 2026: Google sign-in is in scope).
 - Monetisation of any kind (including buying currency).
 - Persistent progression that adds raw power (owner, 13 November 2026).
 - Moving off Cloudflare (Colyseus, Nakama, WebTransport) unless playtests
@@ -811,6 +884,9 @@ Tweakpane panel via `?debug=1` with copy-to-clipboard, per repo rules.
 8. BRIEF.md was drafted by Claude from the design chat, not written by the
    owner as the repo rules expect. The owner should review and take
    ownership of it.
+10. Raid schedule: which days and times? (owner, 18 December 2026)
+11. Privacy policy page for Google's consent screen: where is it hosted?
+12. Feedback is stored in D1; the owner first asked for R2. Keep D1?
 
 
 ## Owner-approved calibration and live settings lab (11 November 2026)

@@ -151,7 +151,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 ## Open questions
 
 - Feedback storage: the owner asked for R2; D1 was used (reasons under Key technical decisions). Owner to confirm, or ask for an R2 export.
-- Google sign-in, chat, squads, friends and a shared hub are out of scope in BRIEF.md ("Email/password accounts or third-party login", "Squads, parties, friends, chat, voice", "Shared space"); BRIEF.md needs updating before any is built. Bosses touch "Bots / AI enemy ships on Planet B" and "Persistent progression that adds raw power".
+- BRIEF.md now brings Google sign-in, chat, the social hub, squads, friends, the world boss and the raid into scope (owner asked, 18 December 2026; written by Claude). Choices marked "Default (confirm)" there are Claude's suggestions for the owner to confirm, and the owner should review the new section.
 - Ground light colours, radii and the quality thresholds (client.tune.json render) are first guesses for the owner to tune.
 
 
@@ -232,4 +232,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner reviews the ground lights and the feedback dialog on a real phone, then merges and deploys the Worker so migration 0005 applies. Then Tian answers the decisions in the plans doc; quick chat and the world boss can start first once BRIEF.md covers them.
+Owner reviews the ground lights and the feedback dialog on a real phone, then merges and deploys the Worker so migration 0005 applies. Then Tian reviews the new BRIEF.md section; quick chat and the world boss can start first, as neither needs Google setup.
