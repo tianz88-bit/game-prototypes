@@ -28,10 +28,10 @@ export class OrbitalTransition {
     const phase=this.phase,active=phase==='entry'||phase==='exit';
     // Reversing the approach produces the departure: pull away, accelerate, disappear into hyperspace.
     const p=phase==='exit'?1-progress:progress;
-    const zoom=.2+.8*smooth((p-.4)/.55),spaceAlpha=1-smooth((p-.18)/.22);
+    const zoom=.2+.8*smooth((p-.25)/.75),spaceAlpha=1-smooth((p-.12)/.42);
     return{phase,progress,zoom:active?zoom:phase==='waiting'||phase==='complete'?.2:1,lift:0,
       groundAlpha:active?smooth((p-.72)/.28):phase==='complete'?0:1,arrivalPulse:-1,
-      spaceAlpha:active?spaceAlpha:phase==='waiting'||phase==='complete'?1:0,speedlines:active?1-smooth((p-.18)/.22):phase==='waiting'?1:0,
+      spaceAlpha:active?spaceAlpha:phase==='waiting'||phase==='complete'?1:0,speedlines:active?(1-smooth((p-.08)/.67))*(phase==='exit'?smooth(p/.16):1):phase==='waiting'?1:0,
       travel:active?(phase==='entry'?-1:1)*2400*Math.pow(1-p,3):0};
   }
 }
