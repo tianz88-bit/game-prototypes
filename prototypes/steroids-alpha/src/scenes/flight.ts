@@ -1336,13 +1336,14 @@ export class FlightScene extends Phaser.Scene {
    */
   private drawStation(w:number,h:number):void{
     if(!this.station&&!this.stationFlat)return;
-    const cam=this.frame.camera,from=this.stationFrom;
+    // Only real flying turns it: the warp-in and warp-out camera sweep (orbit travel) would tumble it.
+    const cam=this.frame.camera,flying=this.orbit.phase==='flight',from=flying?this.stationFrom:null;
     if(from){
       const dx=wrapDelta(cam.x,from.x,W),dy=wrapDelta(cam.y,from.y,H),d=Math.hypot(dx,dy);
       // The surface facing the pilot moves opposite to their travel; a jump (respawn) does not spin it.
       if(d<TUNE.ship.maxSpeed)this.station?.roll(-dx,-dy,d/clientTune.render.planetRadius);
     }
-    this.stationFrom={x:cam.x,y:cam.y};
+    this.stationFrom=flying?{x:cam.x,y:cam.y}:null;
     const k=clientTune.render.planetRadius*this.view.k*clientTune.render.stationScale/STATION_REACH;
     if(this.station)this.station.draw({at:{x:w/2,y:h/2,scale:k,visible:true},spin:0,rolled:true,sun:this.frame.sun,daylight:this.frame.daylight,brightness:this.objectLight()});
     else if(this.stationFlat){
