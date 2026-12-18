@@ -16,6 +16,7 @@ on:
       - "scripts/test-steroids-alpha-bank.mjs"
       - "scripts/test-steroids-feedback.mjs"
       - "scripts/test-steroids-quick-chat.mjs"
+      - "scripts/test-steroids-chat.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-steroids-alpha-worker.yml"
@@ -62,6 +63,9 @@ jobs:
 
       - name: Quick chat test (preset entries only, relayed, rate limited)
         run: node --no-warnings scripts/test-steroids-quick-chat.mjs
+
+      - name: Text chat and Space Tavern test (filtered, rate limited, reports, no combat)
+        run: node --no-warnings scripts/test-steroids-chat.mjs
 
       - name: Check Cloudflare deployment secrets
         id: cloudflare

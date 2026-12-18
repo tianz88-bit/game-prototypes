@@ -68,7 +68,7 @@ const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu:
 /** Keys that mean a person is at the keyboard (a gamepad on some browsers also sends odd key events). */
 const isTypingKey = (k: string): boolean => k.length === 1 || ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'shift', 'tab', 'escape', 'enter', 'backspace', 'control', 'alt'].includes(k);
 
-type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board' | 'mute' | 'chat';
+type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board' | 'mute' | 'chat' | 'say';
 
 export class Intents {
   get helpHeld():boolean{return this.held.has('h')||(this.pad&&this.padHelp);}
@@ -225,6 +225,12 @@ export class Intents {
       this.mouseButtons = 0;
       this.releasePad();
     });
+  }
+
+  /** Let go of every held key (a text field took the keyboard, so its key-ups never reach onKey). */
+  releaseKeys(): void {
+    this.held.clear();
+    this.refreshTurn();
   }
 
   // ---- Gamepad ----------------------------------------------------------------------------------
@@ -426,6 +432,7 @@ export class Intents {
       if (k === 'tab') this.presses.add('board');
       if (k === 'm') this.presses.add('mute');
       if (k === 'c') this.presses.add('chat'); // quick chat panel
+      if (k === 'enter') this.presses.add('say'); // chat panel with the typing box focused
     }
     if (down) this.held.add(k);
     else this.held.delete(k);

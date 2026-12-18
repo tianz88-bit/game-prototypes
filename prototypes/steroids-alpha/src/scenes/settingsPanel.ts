@@ -11,7 +11,7 @@ import { menuTabs } from '../render/menuArt';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Hit extends Box { act: () => void }
-export type SettingsTab = 'clan' | 'controls' | 'sound' | 'feedback';
+export type SettingsTab = 'clan' | 'controls' | 'sound' | 'chat' | 'feedback';
 
 /** Drawing helpers from the scene that owns the dialog, and the dialog's frame. */
 export interface PanelKit {
@@ -30,6 +30,7 @@ export interface PanelKit {
 export function settingsHeight(tab: SettingsTab): number {
   if (tab === 'sound') return 260;
   if (tab === 'clan' || tab === 'feedback') return 208;
+  if (tab === 'chat') return 250;
   return intents.touch ? 268 : 282;
 }
 
@@ -78,6 +79,19 @@ export function controlsTab(k: PanelKit): Hit[] {
       hits.push({ ...k.button(x + (i ? 1 : -1) * w * 0.22, top + 194, w * 0.4, on ? 'ON' : 'OFF', (loadSave().keyHints !== false) === on), act: () => writeSave({ keyHints: on }) });
     objectiveRow(top + 242);
   }
+  return hits;
+}
+
+/** Chat (owner, 18 December 2026): text chat on or off, and muted pilots. */
+export function chatTab(k: PanelKit): Hit[] {
+  const { x, left, top, w } = k, hits: Hit[] = [], save = loadSave();
+  k.label(left + 24, top + 116, 'Text chat', 12, '#dfe8ff').setOrigin(0, 0.5);
+  for (const [i, on] of [true, false].entries())
+    hits.push({ ...k.button(left + w - 24 - 74 * (1.5 - i) - 4 * (1 - i), top + 116, 70, on ? 'ON' : 'OFF', (save.chat !== false) === on), act: () => { writeSave({ chat: on }); play('tap'); } });
+  const muted = save.mutedPilots?.length ?? 0;
+  k.label(left + 24, top + 164, muted ? `Muted pilots: ${muted}` : 'No muted pilots', 12, '#dfe8ff').setOrigin(0, 0.5);
+  if (muted) hits.push({ ...k.button(left + w - 24 - 72, top + 164, 144, 'UNMUTE ALL'), act: () => { writeSave({ mutedPilots: [] }); play('tap'); } });
+  k.label(x, top + 210, 'Text chat works in the Space Tavern and on clan home planets.\nTap a line to mute or report a pilot.', 10, '#9fb5c7').setAlign('center').setWordWrapWidth(w - 40);
   return hits;
 }
 

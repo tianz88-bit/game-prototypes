@@ -28,6 +28,7 @@ export interface ObjectiveTag {
 
 export function objectiveTag(o: ObjectiveInput): ObjectiveTag | null {
   if (o.planet === TUTORIAL) return null; // the lesson guide already says what to do
+  if (o.planet === 'tavern') return { mode: 'SPACE TAVERN', goal: 'No weapons here. Chat with pilots: Enter or CHAT', short: 'No weapons · CHAT to talk' };
   if (isArenaPlanet(o.planet)) {
     const phase = o.arena?.phase;
     if (phase === 'over' || phase === 'closed') return null;

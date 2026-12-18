@@ -6,7 +6,7 @@ import { menuDialog } from '../render/landingLayout';
 import { menuButtonFace } from '../render/menuArt';
 import { metalPanel } from '../render/ui';
 import { fitCamera, text, titleType } from './common';
-import { controlsTab, feedbackTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
+import { chatTab, controlsTab, feedbackTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
 import type { Box, Hit, PanelKit } from './settingsPanel';
 
 /** What flight hands the menu: an optional way out of the run, and what to do when it closes. */
@@ -26,7 +26,7 @@ export interface FlightMenuData {
  */
 export class FlightMenuScene extends Phaser.Scene {
   private data_!: FlightMenuData;
-  private tab: 'controls' | 'sound' | 'feedback' = 'controls';
+  private tab: 'controls' | 'sound' | 'chat' | 'feedback' = 'controls';
   private hits: Hit[] = [];
   private frame: Box = { x: 0, y: 0, w: 0, h: 0 };
   private leaveArmedAt = -1e9;
@@ -76,8 +76,8 @@ export class FlightMenuScene extends Phaser.Scene {
     label(close.x, close.y, '×', 23);
     const kit: PanelKit = { g, label, button, x: b.x, left, top, w: b.w, h: b.h - 62 };
     this.hits = [{ ...close, act: () => this.close() }];
-    this.hits.push(...settingsTabs(kit, ['controls', 'sound', 'feedback'] as const, this.tab, (id) => { this.tab = id; play('tap'); }));
-    this.hits.push(...(this.tab === 'sound' ? soundTab(kit) : this.tab === 'feedback' ? feedbackTab(kit, () => this.openFeedback()) : controlsTab(kit)));
+    this.hits.push(...settingsTabs(kit, ['controls', 'sound', 'chat', 'feedback'] as const, this.tab, (id) => { this.tab = id; play('tap'); }));
+    this.hits.push(...(this.tab === 'sound' ? soundTab(kit) : this.tab === 'chat' ? chatTab(kit) : this.tab === 'feedback' ? feedbackTab(kit, () => this.openFeedback()) : controlsTab(kit)));
     // The way back to the run, and out of it where a run allows that (lessons and Arena matches).
     const rowY = top + b.h - 36, half = (b.w - 40) / 2;
     const armed = performance.now() - this.leaveArmedAt < 3000;

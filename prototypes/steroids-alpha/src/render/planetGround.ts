@@ -82,7 +82,7 @@ void main() {
     if (t >= 1.) { gl_FragColor = vec4(0.); return; }
     float lit = .18 + .82 * smoothstep(-.35, .65, dot(normalize(d), sun.xy));
     float a = .28 * pow(1. - t, 2.) * lit;
-    vec3 atmosphere = clanSkin > 2.5 ? vec3(.66,.57,.36) : clanSkin > .5 && clanSkin < 1.5 ? vec3(.94, .47, .35) : vec3(.37, .67, .90);
+    vec3 atmosphere = clanSkin > 3.5 ? vec3(.42,.78,1.) : clanSkin > 2.5 ? vec3(.66,.57,.36) : clanSkin > .5 && clanSkin < 1.5 ? vec3(.94, .47, .35) : vec3(.37, .67, .90);
     gl_FragColor = vec4(atmosphere * a, a);
     return;
   }
@@ -136,7 +136,7 @@ void main() {
       colour = mix(colour, vec3(.24, .44, .51), sand * .34);
       float vein = 1. - smoothstep(.015, .04, abs(mineral - .54));
       colour += vec3(.025, .055, .06) * vein * .55;
-    } else {
+    } else if (clanSkin < 3.5) {
       // Warzone: scorched charcoal plates, ash/ochre channels and sparse cooling ember fissures.
       colour=mix(vec3(.115,.135,.17),vec3(.35,.32,.28),clamp(terrainValue*.55+continent*.55,0.,1.));
       colour=mix(colour,vec3(.48,.39,.24),sand*.36);
@@ -144,11 +144,37 @@ void main() {
       colour*=1.-fracture*.28;
       colour+=vec3(.18,.065,.018)*fracture*smoothstep(.59,.82,continent);
       colour=mix(colour,vec3(.19,.20,.23),smoothstep(.61,.77,reliefValue)*.35);
+    } else {
+      // Space Tavern station deck (owner, 18 December 2026): placeholder until Codex's station art.
+      // Hull plates on a 64-cell grid, warm light corridors every eighth, glowing docking pads where
+      // corridors cross. All periodic in the wrapping map, so no seams.
+      vec2 cell = world / mapSize * 64.;
+      vec2 f = fract(cell);
+      float tone = groundHash(mod(floor(cell), 64.));
+      colour = mix(vec3(.21, .23, .27), vec3(.29, .31, .35), tone);
+      float edgeDist = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y));
+      colour *= 1. - (1. - smoothstep(0., .035, edgeDist)) * .42;
+      colour += vec3(.025) * smoothstep(.06, .0, abs(f.x - f.y)) * step(.5, tone);
+      vec2 big = fract(world / mapSize * 8.);
+      vec2 off = abs(big - .5);
+      float corridor = min(off.x, off.y);
+      colour = mix(colour, vec3(.14, .15, .18), 1. - smoothstep(.022, .026, corridor));
+      float strip = 1. - smoothstep(.0025, .0055, corridor);
+      colour = mix(colour, vec3(1., .80, .46), strip * .9);
+      colour += vec3(.16, .10, .04) * (1. - smoothstep(.0, .045, corridor));
+      float pad = length(min(big, 1. - big));
+      colour = mix(colour, vec3(.12, .14, .17), 1. - smoothstep(.088, .092, pad));
+      float padRing = 1. - smoothstep(.0, .006, abs(pad - .1));
+      colour = mix(colour, vec3(.45, .9, 1.), padRing * .9);
+      colour += vec3(.04, .10, .12) * (1. - smoothstep(.06, .1, pad)) * .6;
+      colour *= .94 + .1 * grain.r;
     }
-    colour *= 1. + (reliefValue-.44)*.84;
+    if (clanSkin < 3.5) colour *= 1. + (reliefValue-.44)*.84;
   } else colour *= tint;
   float facing = dot(normal, sun);
   float lighting = .20 + .84 * max(0., facing);
+  // The station is lit from inside: its night side stays readable.
+  if (clanSkin > 3.5) lighting = max(lighting, .62);
   vec3 night = vec3(.50, .62, .94);
   vec3 day = vec3(1.07, 1.01, .95);
   colour *= lighting * mix(night, day, smoothstep(-.16, .24, facing));
@@ -167,7 +193,7 @@ void main() {
   colour = mix(vec3(.39, .35, .48) * lighting, colour, smoothstep(0., .17, depth));
   float rim = 1. - smoothstep(0., .48, depth);
   float lit = .28 + .72 * smoothstep(-.35, .65, dot(normal, sun));
-  vec3 rimColour = clanSkin > 2.5 ? vec3(.72,.65,.43) : clanSkin > .5 && clanSkin < 1.5 ? vec3(.92, .57, .40) : vec3(.40, .72, .86);
+  vec3 rimColour = clanSkin > 3.5 ? vec3(.62,.74,.86) : clanSkin > 2.5 ? vec3(.72,.65,.43) : clanSkin > .5 && clanSkin < 1.5 ? vec3(.92, .57, .40) : vec3(.40, .72, .86);
   colour = mix(colour, softLight(colour, rimColour), rim * .72 * lit);
   // Soften the very edge so the limb is not a hard pixel stair.
   float edge = smoothstep(0., 1.5 / radiusPx, 1. - r);
@@ -204,9 +230,9 @@ export class PlanetGround {
     private scene: Phaser.Scene,
     depth: number,
     private tint: [number, number, number] = [1, 1, 1],
-    style?:'warzone',
+    style?:'warzone'|'station',
   ) {
-    this.clanSkin = style==='warzone'?3:tint[0]>1.1 ? 1 : tint[2]>1.1 ? 2 : 0;
+    this.clanSkin = style==='station'?4:style==='warzone'?3:tint[0]>1.1 ? 1 : tint[2]>1.1 ? 2 : 0;
     if (scene.game.renderer.type === Phaser.WEBGL && scene.textures.exists(GROUND_TILE) && scene.textures.exists(SURFACE_MAP)) {
       const base = new Phaser.Display.BaseShader('planet-ground', FRAGMENT, undefined, {
         camera: { type: '2f', value: { x: 0, y: 0 } },
@@ -290,7 +316,7 @@ export class PlanetGround {
     this.lastPaint=now;
     this.surface!.setDisplaySize(w,h);
     const out=this.pixels.data, sun=frame.sun, camera=frame.camera;
-    const tint=[[1,1,1],[1.14,.68,.68],[.58,.95,1.25],[.66,.66,.65]][this.clanSkin];
+    const tint=[[1,1,1],[1.14,.68,.68],[.58,.95,1.25],[.66,.66,.65],[.62,.68,.78]][this.clanSkin];
     const units=clientTune.render.planetRadius, texels=1024/TUNE.world.width;
     for(let j=0,i=0;j<height;j++){
       const y=((j+.5)/height-.5)*h/r;
@@ -327,7 +353,7 @@ export class PlanetGround {
       const k = Math.round(0x88 * frame.brightness);
       this.disc.clear();
       const [r, gr, b] = this.tint;
-      const base=this.clanSkin===3?[65,63,59]:this.clanSkin===1?[137,70,67]:this.clanSkin===2?[61,94,111]:null;
+      const base=this.clanSkin===4?[62,67,76]:this.clanSkin===3?[65,63,59]:this.clanSkin===1?[137,70,67]:this.clanSkin===2?[61,94,111]:null;
       const colour=base?((Math.round(base[0]*frame.brightness)<<16)|(Math.round(base[1]*frame.brightness)<<8)|Math.round(base[2]*frame.brightness)):
         ((Math.min(255,Math.round(k*r))<<16)|(Math.min(255,Math.round(0x65*frame.brightness*gr))<<8)|Math.min(255,Math.round(0x78*frame.brightness*b)));
       if(this.surface && radiusPx>0) this.paintSurface(w,h,radiusPx,frame);

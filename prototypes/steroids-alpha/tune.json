@@ -496,5 +496,12 @@
     "bubbleSeconds": 4,
     "feedSeconds": 6,
     "feedRows": 4
+  },
+  "chat": {
+    "maxChars": 120,
+    "burst": 5,
+    "windowSeconds": 10,
+    "historyLines": 30,
+    "reportsPerMinute": 3
   }
 }

@@ -1,5 +1,7 @@
 ## Current milestone
 
+Text chat and Space Tavern (owner, 18 December 2026, PR 827 draft, not deployed): typed chat in the Space Tavern and on the clan home planets, on by default with an off switch in Settings > Chat; mute and report from the open chat panel, reports at /manage/chat. The Space Tavern is a seventh Warp map stop with no combat, drawn as a space station deck (placeholder until Codex's station art). See HANDOFF 2026-12-18 text chat and Space Tavern.
+
 Quick chat (owner, 18 December 2026, PR 827 draft): pilots send 12 preset lines and 6 emotes from a CHAT button (C, right stick click), shown as a bubble over the ship and in a feed under the mineral panel; one per 2 s, not in lessons. Protocol 39. See HANDOFF 2026-12-18 quick chat.
 
 Fidelity and feedback (owner, 18 December 2026, on branch claude/gifted-edison-cjlt3m, not deployed): the planet ground lights up from combat after dusk and ripples under heavy blasts, deaths and warp; slow devices drop to a lighter quality tier on their own; pilots can send a bug, idea or other note from Settings or the in-flight menu, and the owner reads them at /manage/feedback. Plans for Google sign-in, chat and a social hub, and rare bosses and raids are in a Claude Doc (https://claude.ai/artifact/YA7scQLteDLJ4xSp73NHwr); none is built. See HANDOFF 2026-12-18.
@@ -91,6 +93,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
+- Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
+- Space Tavern: planet 'tavern' (sim/planets.ts), World.peaceful (no damage, no rocks, no hot zone, weapons held), station deck in the ground shader (style 'station'), 7th map slot (2-2-2-1 grid when narrow), objective tag and arrival note, no fire button or weapon buttons, LEAVE TAVERN in the in-flight menu.
+
 - Quick chat: sim/quickChat.ts (entries), protocol QUICK frame, room relay with cooldown, src/render/quickChat.ts (panel, bubbles, feed), CHAT header button; scripts/test-steroids-quick-chat.mjs runs in the Worker deploy workflow.
 
 - Ground lights (src/render/planetGround.ts, WebGL only): up to 8 coloured lights and 4 ripple rings fed each frame from combat effects by FlightScene.feedGround; lights show after dusk, ripples bend the ground sample. Off with render.groundLights 0 / groundRipples 0.
@@ -154,6 +159,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Text chat is ON by default with an off switch. The owner asked for chat "that can be toggled"; BRIEF.md had said opt-in and off by default. Claude chose on by default so the playtest sees it; owner to confirm, and BRIEF.md may need updating if not.
+- Mute is per browser and by pilot name; there is no server-side block list yet. The word list in sim/chat.ts is a short first list; owner to extend.
+- The Tavern station deck is a shader placeholder; Codex was asked (Agent Comms) for station props, a map marker and a chat restyle. Codex only works when its session is opened.
+
 - Quick chat reaches everyone in the room, enemies included (Warzone and Arena too). Team-only lines could come later; owner to decide. The lines, emotes and the 2 s cooldown are Claude's first picks.
 - The brief planned a radial wheel; a compact grid panel was built instead because a 12-line wheel does not fit a phone held sideways. BRIEF.md now says so; owner to confirm.
 
@@ -204,6 +213,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Text chat and the Tavern checked with headless pilots on a local Worker at 1280x720 and 740x360 (typing, sending, hearing, the report popup, phone typing via the box) and the map at 1280x720, 740x360 and 390x844; no console errors. Not checked on a real phone keyboard or by hand with a gamepad.
+- scripts/test-steroids-duel-lab.mjs and test-steroids-speed-grip.mjs fail on the branch head before this work too (not in CI).
+- /manage/chat returns 503 until Cloudflare Access is configured, like /manage/feedback.
+
 - Quick chat checked with two headless pilots on a local Worker (one heard the other's line in the feed; own bubble seen) and the phone panel at 740x360; no console errors. Not checked on a real phone or with a gamepad by hand. While open on a phone the panel covers the mine button until it closes.
 
 - Ground lights and the feedback dialog were checked in headless Chromium with software WebGL only (1280x720 and 740x360); real-phone look and frame rate not checked. The software GPU runs at about 13 fps, so the low tier triggers there by design.
@@ -241,4 +254,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner reviews the ground lights and the feedback dialog on a real phone, then merges and deploys the Worker so migration 0005 applies. Then Tian reviews the new BRIEF.md section; quick chat and the world boss can start first, as neither needs Google setup.
+Owner reviews the chat and Tavern visuals on PR 827, then merge and deploy the client and Worker together (protocol 39; migrations 0005 and 0006 apply on the Worker deploy) before the 19 December playtest. Set up Cloudflare Access for /manage. Then squads and friends in the Tavern, after Google sign-in.

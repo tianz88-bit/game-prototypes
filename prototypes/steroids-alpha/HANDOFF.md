@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) text chat and Space Tavern
+DID: Text chat in the Space Tavern and on the clan home planets, on by default with Settings > Chat to turn it off. Typing box and SEND on top of the CHAT panel (Enter opens it ready to type); feed under the mineral panel merges quick and typed lines; with the panel open a tap on a line offers MUTE / REPORT. Server cleans and filters lines, rate-limits, keeps history for joiners, stores reports in D1 (owner page /manage/chat). New Space Tavern destination (7th on the Warp map): no combat, no rocks, no mining, drawn as a station deck by the ground shader (placeholder). LEAVE TAVERN in the in-flight menu.
+FILES: sim/{chat,planets,world,liveConfig}.ts, tune.json (chat), server/src/{room,chatReports,admin,index}.ts, server/migrations/0006_chat_reports.sql, src/net/client.ts, src/input/intents.ts (say, releaseKeys), src/render/{quickChat,planetGround,stellarMap}.ts, src/scenes/{flight,menu,flightMenu,settingsPanel}.ts, src/tutorial/objectiveTags.ts, src/save.ts (chat, mutedPilots), src/main.ts (__steroids.chat), scripts/test-steroids-chat.mjs, worker workflow, BRIEF.md.
+SEAM: Planet id 'tavern' (PLANETS[6]; WARZONE stays PLANETS[4]); isTavern, chatPlanet in sim/planets.ts; World.peaceful. Text frames {type:'say', text} and {type:'report', mid, reason} from client; server sends chat {line}, chatlog {lines}, chatSlow, reported {mid}. ChatLine {mid,id,name,text,at}. PlanetGround style 'station' (clanSkin 4). New tune.json chat {maxChars 120, burst 5, windowSeconds 10, historyLines 30, reportsPerMinute 3}. Migration 0006 on Worker deploy. Protocol stays 39.
+CROSS: quickChat.ts, planetGround.ts, stellarMap.ts are in the render lane (owner asked for full chat and a station-looking tavern).
+FOR codex: Agent Comms brief asks for tavern station art (src/render/tavern3d.ts, shaped like BuildingRigs), a map marker and a chat restyle. Keep the hit boxes in render/quickChat.ts (PanelLayout input/send/picks, FeedHit, PopupButton) and the see-through input placed over layout.input.
+
 ## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) quick chat
 DID: Quick chat (BRIEF.md phase 1): 12 preset lines and 6 emotes. CHAT button left of MENU in the flight header, C key, gamepad right stick click; a pick panel under the header (gamepad cursor snaps across it, B or Esc closes). Lines show as a bubble over the speaker's ship and in a feed under the mineral panel. Server relays only valid entries, one per tune.json quickChat.cooldownSeconds per pilot. Also fixed the input-devices test (the feedback change assumed HTMLTextAreaElement exists).
 FILES: sim/{quickChat,protocol,liveConfig}.ts, tune.json (quickChat), server/src/room.ts, src/net/client.ts, src/input/intents.ts, src/render/{quickChat,hudLayout}.ts, src/scenes/flight.ts, scripts/test-steroids-quick-chat.mjs, .github/workflows/deploy-steroids-alpha-worker.yml, BRIEF.md.
@@ -97,10 +104,3 @@ FILES: src/render/{hangarCrane3d,menuLight,levelCardArt}.ts, src/scenes/{menu,fl
 SEAM: Same WebGL2 scene. Canvas and WebGL1 use flat projected solids at up to 20 fps. No sim or wire changes.
 CROSS: Local build, layout, rig, typecheck, headless Brave WebGL2 desktop and forced Canvas phone tests.
 FOR claude: Keep the fallback alongside any new hangar models. Canvas omits the long tinted ship shadow. Physical device renderer remains unknown.
-
-## 2026-12-13 codex/steroids-slot-art approved release
-DID: Owner approved the six local passes below together. Supersedes their local-only notes and the first pass's variable cruiser weapons. New HUD, menus, card art, slot VFX, zone lighting, fixed cruiser kits and independent equip switches.
-FILES: src, sim, server/src/room.ts, root font dependencies, sim regression tests.
-SEAM: Optional disabledEvolutions on auth removes owned builds from the draw. Protocol 38 unchanged. Ship Worker and itch together.
-CROSS: Rebased on aa516728. Typecheck, sim, bank, live config, rig, layout, build and staged Brave checks passed.
-FOR claude: Fighters only swap weapons. Both owned cruisers default on. Account purchases persist, opt-outs are per device. Physical handset feel still needs owner feedback.

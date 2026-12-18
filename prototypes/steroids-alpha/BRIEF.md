@@ -736,13 +736,23 @@ Built in phases, each shippable on its own:
    panel. A CHAT button in the flight header (C on a keyboard, right stick
    click on a gamepad) opens a small pick panel; play goes on underneath.
    One line per 2 seconds per pilot. Not in lessons.
-2. Social hub: a no-combat space station room where pilots meet and show
-   cosmetics. Squads of up to 4 form there and warp to a planet together.
-   Friends list (needs Google sign-in).
-3. Text chat, opt-in from Settings and off by default: up to 120
-   characters, a word filter, rate limits, mute, block and report, and an
-   owner moderation page. Default (confirm): it ships only after the
-   moderation page exists.
+2. Space Tavern (built 18 December 2026): a seventh Warp map destination,
+   drawn as a space station (metal deck, light corridors, docking hatches)
+   rather than a planet. No combat: weapons are offline, nothing takes
+   damage, no rocks, no mining, no hot zone and no bounty. Leave by warping
+   out or with LEAVE TAVERN in the in-flight menu. Placeholder look until the
+   station art is done. Still to come: showing cosmetics, squads of up to 4
+   that warp to a planet together, and a friends list (needs Google sign-in).
+3. Text chat (built 18 December 2026): in the Space Tavern and on the two
+   clan home planets only. On by default; Settings > Chat turns it off for
+   this browser (quick chat stays). Enter on a keyboard, or the typing box
+   at the top of the CHAT panel, sends up to 120 characters. The server
+   cleans every line, masks blocked words, allows 5 lines per 10 seconds
+   and keeps the last 30 lines, sent to pilots as they arrive. With the
+   panel open, a tap on another pilot's line offers MUTE (hidden on this
+   browser; Settings > Chat unmutes) or REPORT (the room stores the line it
+   relayed; 3 reports a minute). The owner reads reports at /manage/chat
+   behind Cloudflare Access.
 
 Chat never blocks play: the feed fades and ignores taps.
 

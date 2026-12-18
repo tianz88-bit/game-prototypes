@@ -30,6 +30,8 @@ export function planetIntel(id: PlanetId, clan: number): { relation: string; col
   const p = PLANETS.find(p => p.id === id)!;
   if (p.id === 'arena') return { relation: 'TEAM DEATHMATCH', colour: 0xc9a0ff, resources: 'Minerals level you up · nothing banks',
     note: '5v5: Crimson vs Azure. Pick a side in the lobby; most kills when the timer ends wins.' };
+  if (p.id === 'tavern') return { relation: 'SOCIAL STATION', colour: 0xffc46b, resources: 'No combat · no mining',
+    note: 'Weapons are offline here. Meet other pilots, chat and take a break between runs.' };
   if (p.id === 'warzone') return { relation: 'CLAN WAR', colour: 0xff9a6a, resources: 'Temporary minerals · no banked rewards',
     note: 'Crimson attacks; Azure defends the Nexus. Destroy towers and shields to reach the Nexus. The map locks during battle.' };
   if (p.clan) {
@@ -94,18 +96,19 @@ export class StellarMap {
     this.orbit = scene.add.graphics().setDepth(201);
     this.selection = scene.add.graphics().setDepth(203);
     const bodyTop = top + 56, bodyHeight = height - 56 - detailHeight;
-    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?8:3.2),width/15));
+    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?10:3.2),width/17));
     this.orbit.lineStyle(1, metal.steel, .13);
     this.orbit.strokeEllipse(w / 2, bodyTop + bodyHeight * .48, width * .85, bodyHeight * .55);
     PLANETS.forEach((p, i) => {
-      // Six destinations (Arena added 29 November 2026): a row of six, or a 2-2-2 grid when narrow.
-      const x = narrow ? left + width * (i % 2 ? .73 : .27) : left + width * [.09, .25, .42, .58, .75, .91][i];
-      const y = narrow ? bodyTop + bodyHeight * [.1,.1,.42,.42,.74,.74][i] : bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3][i]);
+      // Seven destinations (Arena 29 November, Space Tavern 18 December 2026): a row of seven, or a
+      // 2-2-2-1 grid when narrow (the Tavern alone in the middle of the last row).
+      const x = narrow ? left + width * (i === 6 ? .5 : i % 2 ? .73 : .27) : left + width * [.08, .22, .36, .5, .64, .78, .92][i];
+      const y = narrow ? bodyTop + bodyHeight * [.08,.08,.33,.33,.58,.58,.83][i] : bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3,.52][i]);
       const tint: [number, number, number] = p.id === 'arena' ? [1.15, .8, 1.45] : p.id === 'warzone' ? [1.4, .78, .5] : p.clan === 1 ? [1.35, .72, .74] : p.clan === 2 ? [.55, .82, 1.55] : p.id === 'alpha' ? [.8, .95, 1.08] : [1, .84, 1];
-      const ground = new PlanetGround(scene, 202, tint, p.id==='warzone'?'warzone':undefined);
+      const ground = new PlanetGround(scene, 202, tint, p.id==='tavern'?'station':p.id==='warzone'?'warzone':undefined);
       const globe = { id: p.id, x, y, w: radius * 2 + 22, h: radius * 2 + 42, radius, ground };
       this.planets.push(globe);
-      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.label).toUpperCase(), short?11:compact?12:14, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
+      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.id==='tavern'&&width<760?'Tavern':p.label).toUpperCase(), short?11:compact?12:14, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
       this.populations.set(p.id, text(scene, x, y + radius + (compact?26:30), '', 10, '#a5bdcf').setOrigin(.5, 0).setDepth(204).setVisible(bodyHeight>128));
     });
     const dy=this.detailTop=top+height-detailHeight;

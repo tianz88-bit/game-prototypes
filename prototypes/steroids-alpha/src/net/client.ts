@@ -23,6 +23,8 @@ import type { ShipInput, ShipState } from '../../sim/ship';
 import { loadSave } from '../save';
 import { CLOSE, MSG, PROTOCOL_VERSION, SERVER_RESTARTED, decodeServer, encodeBuy, encodeInput, encodePing, encodeQuick } from '../../sim/protocol';
 import { quickText } from '../../sim/quickChat';
+import { cleanChat } from '../../sim/chat';
+import type { ChatLine } from '../../sim/chat';
 import { NetStats } from './netStats';
 import { TUTORIAL } from '../../sim/planets';
 import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../../sim/protocol';
@@ -235,6 +237,12 @@ export class NetClient {
   arenaResult: string | null = null;
   /** Quick-chat lines heard in this room, oldest first (bubbles and the feed read these). */
   quickChats: { id: number; name: string; entry: number; at: number }[] = [];
+  /** Text chat (Space Tavern and clan home planets): lines heard, oldest first, with performance.now() arrival. */
+  chatLines: (ChatLine & { heard: number })[] = [];
+  /** performance.now() when the server last said we are typing too fast. */
+  chatSlowAt = -Infinity;
+  /** Lines we reported (by mid), so the popup can say so. */
+  reportedLines = new Set<number>();
   /** performance.now() of our last quick-chat send, for the local cooldown. */
   quickSentAt = -Infinity;
   /** Warzone: destroyed at war; back at our side's spawn at this time (performance.now ms). */
@@ -449,7 +457,7 @@ export class NetClient {
     this.connect(true);
   }
 
-  private send(buf: ArrayBuffer): void {
+  private send(buf: ArrayBuffer | string): void {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (SIM_LAG_MS > 0) setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(buf), SIM_LAG_MS);
@@ -553,6 +561,20 @@ export class NetClient {
       for (const w of msg.wells) this.fx.push({ kind: 'well', id: Number(w.id) || 0, seconds: Math.min(30, Number(w.seconds) || 0) });
     } else if (msg.type === 'blasts' && Array.isArray(msg.blasts)) {
       for (const b of msg.blasts) this.fx.push({ kind: 'blast', x: b.x, y: b.y, r: b.r, ordnance: b.kind, shot: b.shot });
+    } else if (msg.type === 'chat' || msg.type === 'chatlog') {
+      const raw = msg as { line?: ChatLine; lines?: ChatLine[] };
+      const add = (msg.type === 'chat' ? [raw.line] : raw.lines ?? []).filter((l): l is ChatLine => !!l && typeof l.mid === 'number' && typeof l.text === 'string');
+      const heard = performance.now();
+      // History sent on joining counts as already old, so it shows in the open log but does not pop up.
+      const lines = add.map((l) => ({ ...l, name: cleanChat(l.name, 16), text: cleanChat(l.text, 300), heard: msg.type === 'chat' ? heard : -Infinity }));
+      // A rejoin sends the history again: keep each line once.
+      const have = new Set(this.chatLines.map((l) => l.mid));
+      this.chatLines = [...this.chatLines, ...lines.filter((l) => !have.has(l.mid))].slice(-60);
+    } else if (msg.type === 'chatSlow') {
+      this.chatSlowAt = performance.now();
+    } else if (msg.type === 'reported') {
+      const mid = (msg as { mid?: unknown }).mid;
+      if (typeof mid === 'number') this.reportedLines.add(mid);
     } else if (msg.type === 'quick') {
       const q = msg as { id?: unknown; entry?: unknown };
       if (typeof q.id === 'number' && typeof q.entry === 'number' && quickText(q.entry) !== null) {
@@ -835,6 +857,19 @@ export class NetClient {
     this.quickSentAt = now;
     this.send(encodeQuick(entry));
     return true;
+  }
+
+  /** Send a text chat line (the server cleans, filters and rate-limits it). */
+  sendChat(text: string): boolean {
+    const clean = cleanChat(text, TUNE.chat.maxChars);
+    if (!clean || this.status !== 'open') return false;
+    this.send(JSON.stringify({ type: 'say', text: clean }));
+    return true;
+  }
+
+  /** Report a chat line to the owner (the room stores the line it relayed). */
+  reportChat(mid: number, reason = ''): void {
+    if (this.status === 'open') this.send(JSON.stringify({ type: 'report', mid, reason }));
   }
 
   /** Ask the server for a shop purchase (it decides); tier is the one on offer, so a double tap buys once. */
