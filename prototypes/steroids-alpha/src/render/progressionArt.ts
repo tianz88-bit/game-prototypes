@@ -45,21 +45,31 @@ export function drawEvolve(g:Phaser.GameObjects.Graphics,at:ProgressionPlacement
   }
 }
 
-/** Segmented aperture stays on the ship; progress changes light only, never the gameplay pose. */
-export function drawWarpCharge(g:Phaser.GameObjects.Graphics,at:ProgressionPlacement,radius:number,progress:number,now:number,palette=0):void {
-  const p=paletteAt(palette),f=clamp(progress),r=radius,k=at.scale,rot=now/1800;
-  g.lineStyle(Math.max(1,3*k),0x0a1b2c,.8);g.strokeEllipse(at.x,at.y,r*2,r*1.45);
-  for(let i=0;i<12;i++){
-    const a=i*TAU/12+rot,b=a+.32,on=i<Math.ceil(f*12);
-    g.lineStyle(Math.max(1,(on?3:1.2)*k),on?p.glow:0x548097,on?.92:.34);
-    g.lineBetween(at.x+Math.cos(a)*r,at.y+Math.sin(a)*r*.725,at.x+Math.cos(b)*r,at.y+Math.sin(b)*r*.725);
-    if(on){const x=at.x+Math.cos(a+.16)*(r+5*k),y=at.y+Math.sin(a+.16)*(r+5*k)*.725;
-      g.fillStyle(i%3?p.glow:0xffedc7,.72);g.fillRect(x-1.5*k,y-1.5*k,3*k,3*k);}
-  }
+/** Draw ions inward as the warp bar fills. The last orbit opens out on extraction. */
+export function drawWarpCharge(g:Phaser.GameObjects.Graphics,at:ProgressionPlacement,radius:number,progress:number,now:number,release=0):void {
+  const f=clamp(progress),k=at.scale,r=radius*(1.5-.42*f+release*2);
+  const power=(.32+.68*f)*(1-release),spin=now*.002+f*f*5;
+  g.save();g.translateCanvas(at.x,at.y);g.scaleCanvas(1,.79);
+  g.lineStyle(18*k,0x217cff,.2*power);
+  g.strokeCircle(0,0,r);
   for(let i=0;i<3;i++){
-    const phase=(now/650+i/3)%1,y=at.y-r*.2-phase*r*.72;
-    g.fillStyle(p.glow,.22*f*(1-phase));g.fillRect(at.x+(i-1)*r*.2-1.5*k,y,3*k,8*k);
+    const a=spin+i*TAU/3,b=a+1.16+.78*f;
+    g.lineStyle(Math.max(2,10*k),0x246aff,.32*power);
+    g.beginPath();g.arc(0,0,r,a,b);g.strokePath();
+    g.lineStyle(Math.max(1,2.6*k),0x76efff,power);
+    g.beginPath();g.arc(0,0,r,a,b);g.strokePath();
+    const x=Math.cos(b)*r,y=Math.sin(b)*r;
+    g.fillStyle(0x51dfff,.37*power);g.fillCircle(x,y,9*k);
+    g.fillStyle(0xeeffff,power);g.fillEllipse(x,y,19*k,4*k);g.fillEllipse(x,y,4*k,13*k);
   }
+  for(let i=0;i<24;i++){
+    const u=(now*.0014+f*f+i*.618034)%1,a=i*2.4+u*.58-spin*.38;
+    const d=r*(1+1.45*(1-u)**2),tail=d+r*(.08+.25*f)*(1-u);
+    const x=Math.cos(a)*d,y=Math.sin(a)*d;
+    g.lineStyle(Math.max(1,k*(i%3?2:4)),i%4?0x59cfff:0xffffff,power*4*u*(1-u));
+    g.lineBetween(x,y,Math.cos(a-.09)*tail,Math.sin(a-.09)*tail);
+  }
+  g.restore();
 }
 
 /** A low ground aperture opens and thin bright streaks rise into space; no opaque blast disk. */
