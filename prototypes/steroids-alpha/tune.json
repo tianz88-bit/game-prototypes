@@ -101,7 +101,7 @@
     "aimTolerance": 0.12,
     "fireIntervalSteps": 12,
     "damage": 1.2,
-    "bulletSpeed": 750,
+    "bulletSpeed": 1100,
     "ordnanceDamage": 12
   },
   "shop": {

@@ -209,6 +209,26 @@ assert.equal(intents.device, 'kbm');
 assert.equal(intents.scheme, 'craft', 'the saved PC scheme comes back with the mouse');
 pointer('pointerup', { pointerType: 'mouse', pointerId: 2 });
 
+// A pad held on a phone: tapping the screen (a level card) while the stick and trigger stay held must
+// not leave the ship unable to turn or shoot until they are let go (owner, 18 December 2026).
+intents.padMenu = false;
+poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
+assert.equal(intents.device, 'pad');
+pointer('pointerdown', { pointerType: 'touch', pointerId: 3, clientX: 640, clientY: 650 });
+pointer('pointerup', { pointerType: 'touch', pointerId: 3 });
+poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
+assert.equal(intents.device, 'pad', 'a held stick takes the ship back after a screen tap');
+assert.equal(intents.flight(187, 140).turn, -1, 'the held stick still turns');
+assert.equal(intents.fire, true, 'the held trigger still fires');
+poll(pad());
+pointer('pointerdown', { pointerType: 'touch', pointerId: 3, clientX: 640, clientY: 650 });
+pointer('pointerup', { pointerType: 'touch', pointerId: 3 });
+poll(pad());
+assert.equal(intents.device, 'touch', 'an idle pad leaves the phone to touch');
+pointer('pointerdown', { pointerType: 'mouse', pointerId: 2 });
+pointer('pointerup', { pointerType: 'mouse', pointerId: 2 });
+intents.padMenu = true;
+
 // Unplugging the gamepad while it is in use drops back to this device's own input.
 poll(pad());
 assert.equal(intents.device, 'kbm', 'letting go of a button is not picking up the pad');
@@ -218,4 +238,4 @@ poll(null);
 assert.equal(intents.device, 'kbm', 'unplugged: keyboard and mouse again');
 assert.equal(intents.fire, false);
 
-console.log('PASS input devices: gamepad menu cursor, button snap, Tank, Racing and Twin-stick layouts, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, unplug fallback');
+console.log('PASS input devices: gamepad menu cursor, button snap, Tank, Racing and Twin-stick layouts, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, held pad after a screen tap, unplug fallback');

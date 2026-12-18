@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-18 claude proto/steroids-alpha/battlecruiser-turn-barrels (PR 826)
+DID: A held gamepad on a phone keeps flying after a screen tap (an evolved Battlecruiser could not turn). Save status: results show Saving, then Progress saved (or Saves on warp out after a defeat); the EXTRACTED line says Saved; purchases say Saved. Account panel explains what the account holds, shows credits and unlocks, puts the recovery code in a tap-to-copy box, and recovery has its own explained step with red errors. Drone turret bulletSpeed 750 to 1100 (owner asked for more hits). Hangar layout uses coarse pointer, not last input (foldable relayout after gamepad play). Defeat results light the Hangar button. Kill feed drawn above the leaderboard; the board eases below it.
+FILES: src/input/intents.ts, src/render/{runResults,killFeed}.ts, src/scenes/{flight,menu,hangar}.ts, tune.json (turret.bulletSpeed), scripts/test-steroids-input-devices.mjs.
+SEAM: RunSummary.saved {text, ok}. killFeed.height(). FlightScene.boardShift eases the board top. landingLayout gets touchScreen() (pointer: coarse). tune.json change redeploys the Worker; a published live config would still hold 750.
+CROSS: killFeed.ts and runResults.ts are in the render lane (owner asked).
+FOR codex: nothing.
+
 ## 2026-12-17 claude claude/steroids-freeze-fix
 DID: Fixed the warp freeze: objective tag texts were kept across build() and setText on a destroyed Text threw, which stops Phaser's loop. FlightScene.update now catches and reports a throw. A server update (room restarted) or an outdated client now ends the run and shows a notice over the hangar. /health sends CORS and no-store.
 FILES: src/scenes/{flight,menu}.ts, src/net/{client,errorReport}.ts, server/src/{room,index}.ts, sim/protocol.ts (SERVER_RESTARTED), scripts/test-steroids-alpha-bank.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/{menuArt,slotArt,ui}, src/scenes/{hangar,lessons,menu}.
 SEAM: Client presentation only. No external assets, input or gameplay changes.
 CROSS: Relative Vite build, rig, responsive layouts and TypeScript passed.
 FOR claude: Preserve gold for evolution. Keep colour on badges and state indicators so the metal housing stays neutral. Pending local review.
-
-## 2026-12-13 codex menu typography and tactile controls (local review)
-DID: Tomorrow ExtraBold Italic for key titles, Barlow Semi Condensed for UI, bundled Latin fonts with system fallback. Enamel Warp key, steel button facets, hover feedback, editable pilot strip, clearer ship and map typography.
-FILES: package.json and lock, src/render/{fonts,menuArt,stellarMap,ui}, src/scenes/{boot,common,hangar,menu}.
-SEAM: Client only. Include Vite's hashed WOFF2s under assets as usual. Font licenses included with client.
-CROSS: Vite relative build, tsc, rig and responsive layout checks. Local Brave startup with all three font files blocked and allowed passed. No external font service.
-FOR claude: Local review only. Use titleType sparingly on major headings and the shared text helper for body labels.

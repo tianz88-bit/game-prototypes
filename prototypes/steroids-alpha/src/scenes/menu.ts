@@ -79,6 +79,9 @@ const NEWS: [string, string][] = [
   ['ARENA', '5v5 team deathmatch on the Warp map. Most kills in 5:00 wins. Nothing banks.'],
 ];
 
+/** A phone or tablet screen (coarse primary pointer), whichever device was used last. */
+const touchScreen=():boolean=>typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
+
 export class MenuScene extends Phaser.Scene {
   buttons: MenuButton[] = [];
   nameBox = { x: 0, y: 0, w: 0, h: 0 };
@@ -110,6 +113,7 @@ export class MenuScene extends Phaser.Scene {
   shareBox:{x:number;y:number;size:number}|null=null;
   private shareHint!:Phaser.GameObjects.Text;
   private shareHintUntil=0;
+  private shareHintText={idle:'Copy link',copied:'Link copied!',failed:''};
   /** Why the last run ended (server or game update), shown over the hangar for a few seconds. */
   private notice:{text:string;until:number}|null=null;
   private noticeObjs:Phaser.GameObjects.GameObject[]=[];
@@ -179,7 +183,7 @@ export class MenuScene extends Phaser.Scene {
     else {
       this.credits = r.balance;
       this.unlocks = r.unlocks;
-      this.accountNote = 'Account restored';
+      this.accountNote = 'Account restored on this device';
       this.codeMode = false;
       nameField().value = loadSave().name ?? '';
     }
@@ -215,7 +219,9 @@ export class MenuScene extends Phaser.Scene {
     this.stellarMap?.destroy();this.stellarMap=null;this.crane?.destroy();this.crane=null;
     this.children.getAll().forEach(child=>child.destroy());fitCamera(this);
     this.noticeObjs=[];this.time.delayedCall(0,()=>this.drawNotice());
-    const {w,h}=logicalSize(),l=landingLayout(w,h,intents.touch),g=this.add.graphics();
+    // Lay out by the kind of screen, not by the last input (owner, 18 December 2026: on a foldable the
+    // hangar changed layout after a run played with a gamepad, because the last input stopped being touch).
+    const {w,h}=logicalSize(),l=landingLayout(w,h,touchScreen()),g=this.add.graphics();
     this.buttons=[];this.clanButtons=[];this.settingsHits=[];this.retry3D=null;this.panelClose=null;this.restoreButton=null;this.shareBox=null;this.accountButton=null;this.hangarButton=null;this.evolutionButton=null;this.heroPreview=null;
     intents.copyZone=null;intents.textBox=null;
     if(document.activeElement!==nameField()||this.mapOpen||this.utility==='settings'||this.utility==='share'||this.utility==='news')nameField().style.display='none';
@@ -336,21 +342,34 @@ export class MenuScene extends Phaser.Scene {
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+151,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
       }else this.settingsHits.push(...controlsTab(kit));
     }else if(this.utility==='account'){
+      // Clearer account and recovery (owner, 18 December 2026): say what the account holds, show the
+      // code in its own copyable box with what it is for, and give recovery its own explained step.
+      const small=b.h<330,note=this.accountNote,bad=/not|unavailable|error|try again/i.test(note);
       if(this.codeMode){
-        label(b.x,top+56,'Enter your recovery code.',11,'#9fb5c7');this.drawName(b.x,top+107,b.w-40,'RECOVERY CODE',101);
-        this.nameText.setDepth(102);this.nameFrame.setDepth(101);this.restoreButton=button(b.x,top+158,b.w-40,this.recoveryPending?'CHECKING…':'RECOVER');
-        if(this.accountNote)label(b.x,top+194,this.accountNote,11,'#e7ebee').setWordWrapWidth(b.w-32);
+        label(b.x,top+56,'Enter the recovery code from your other device.',11,'#dfe8ff').setWordWrapWidth(b.w-40);
+        label(b.x,top+74,'This device then uses that account. Save this device\'s code first if you need it.',10,'#9fb5c7').setWordWrapWidth(b.w-40);
+        this.drawName(b.x,top+(small?126:132),b.w-40,'RECOVERY CODE',101);
+        this.nameText.setDepth(102);this.nameFrame.setDepth(101);this.restoreButton=button(b.x,top+(small?178:186),b.w-40,this.recoveryPending?'CHECKING…':'RECOVER');
+        if(note)label(b.x,top+(small?214:226),note,11,bad?'#ff9a8a':'#e7ebee').setWordWrapWidth(b.w-32);
       }else{
-        this.drawName(b.x,top+88,b.w-40,'PILOT',101);this.nameText.setDepth(102);this.nameFrame.setDepth(101);
-        label(b.x,top+126,this.accountNote||'Recovery code',10,'#9fb5c7');label(b.x,top+148,loadSave().account?.recovery??'Unavailable',12);
-        this.restoreButton=button(b.x,top+190,b.w-40,'RECOVER ACCOUNT');
+        const d=small?-14:0;
+        if(!small)label(b.x,top+56,'Name, credits and unlocks live in this account.',10,'#9fb5c7').setWordWrapWidth(b.w-40);
+        this.drawName(b.x,top+104+d,b.w-40,'PILOT',101);this.nameText.setDepth(102);this.nameFrame.setDepth(101);
+        label(b.x,top+140+d,`Credits ${this.credits===null?'…':this.credits.toLocaleString('en-US')}  ·  ${this.unlocks.length} unlock${this.unlocks.length===1?'':'s'}`,12,'#e7ebee');
+        const code=loadSave().account?.recovery,cy=top+(small?174:186)+d,bw=b.w-40;
+        metalPanel(g,b.x-bw/2,cy-24,bw,48,'recess');
+        this.shareHint=label(b.x,cy-12,code?'RECOVERY CODE · TAP TO COPY':'RECOVERY CODE',10,'#8fa2c8');this.shareHintText={idle:this.shareHint.text,copied:'Code copied!',failed:'Copy failed · write the code down'};
+        label(b.x,cy+8,code??'Not ready yet · the bank is unreachable',code?15:11,'#e8f0ff').setFontStyle(code?'bold':'normal');
+        if(code)intents.copyZone={zone:{x:b.x,y:cy,hw:bw/2,hh:24},text:code};
+        label(b.x,cy+(small?36:40),note||'Keep it private. Enter it on another device to move this account there.',10,note?(bad?'#ff9a8a':'#7dff9a'):'#9fb5c7').setWordWrapWidth(b.w-40);
+        this.restoreButton=button(b.x,Math.min(top+b.h-30,cy+(small?80:92)),b.w-40,'USE A RECOVERY CODE');
       }
     }else{
       const size=Math.floor(Math.min(150,b.h-116)),x=b.x,y=top+44+size/2,qr=QRCode.create(SHARE_URL,{errorCorrectionLevel:'M'}),n=qr.modules.size+8,cell=size/n;
       g.fillStyle(0xffffff,1).fillRoundedRect(x-size/2,y-size/2,size,size,4);g.fillStyle(0x05070d,1);
       for(let row=0;row<qr.modules.size;row++)for(let col=0;col<qr.modules.size;col++)if(qr.modules.get(row,col))g.fillRect(x-size/2+(col+4)*cell,y-size/2+(row+4)*cell,Math.ceil(cell),Math.ceil(cell));
       label(x,y+size/2+8,'Scan to join',11,'#9fb5c7');const copy=button(b.x,top+b.h-34,b.w-40,'');
-      this.shareHint=label(copy.x,copy.y,'Copy link',12);this.shareBox={x,y,size};intents.copyZone={zone:{x:b.x,y:top+44+(b.h-56)/2,hw:(b.w-40)/2,hh:(b.h-56)/2},text:SHARE_URL};
+      this.shareHint=label(copy.x,copy.y,'Copy link',12);this.shareHintText={idle:'Copy link',copied:'Link copied!',failed:SHARE_URL.replace('https://', '')};this.shareBox={x,y,size};intents.copyZone={zone:{x:b.x,y:top+44+(b.h-56)/2,hw:(b.w-40)/2,hh:(b.h-56)/2},text:SHARE_URL};
     }
   }
 
@@ -507,11 +526,11 @@ export class MenuScene extends Phaser.Scene {
     const copied = intents.consume('copied');
     const failed = intents.consume('copyFailed');
     if (this.shareHint?.active && (copied || failed)) {
-      this.shareHint.setText(copied ? 'Link copied!' : SHARE_URL.replace('https://', '')).setColor(copied ? '#7dff9a' : '#e7ebee');
+      this.shareHint.setText(copied ? this.shareHintText.copied : this.shareHintText.failed).setColor(copied ? '#7dff9a' : '#e7ebee');
       this.shareHintUntil = time + (copied ? 1800 : 6000);
     }
     if (this.shareHint?.active && this.shareHintUntil && time > this.shareHintUntil) {
-      this.shareHint.setText('Copy link').setColor('#8fa2c8');
+      this.shareHint.setText(this.shareHintText.idle).setColor('#8fa2c8');
       this.shareHintUntil = 0;
     }
     if (time - this.countsAt > clientTune.net.planetCountRefreshMs) {

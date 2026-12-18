@@ -33,6 +33,8 @@ export interface RunSummary {
   primaryKey: string;
   /** Key shown on the back button (keyboard Esc, gamepad B). */
   backKey?: string;
+  /** Save status beside the banked credits (owner, 18 December 2026: show when the game is saved). */
+  saved?: { text: string; ok: boolean };
 }
 
 export interface ResultsButton { id: 'respawn' | 'menu'; x: number; y: number; w: number; h: number }
@@ -111,7 +113,8 @@ export class RunResults {
     g.fillStyle(0x101823, .95).fillRoundedRect(L.x, ry, rowW, L.rowH, 5);
     g.lineStyle(1, EDGE, 1).strokeRoundedRect(L.x, ry, rowW, L.rowH, 5);
     creditMark(g,L.x+(L.compact?17:22),ry+(L.compact?14:23),L.compact?16:23);
-    this.t(i++, L.compact ? 8 : 11, '#92e9db').setText(L.compact?'BANKED':'BANKED CREDITS').setPosition(L.x + (L.compact?28:38), ry + (L.compact ? 8 : 16));
+    const bankLabel = this.t(i++, L.compact ? 8 : 11, '#92e9db').setText(L.compact?'BANKED':'BANKED CREDITS').setPosition(L.x + (L.compact?28:38), ry + (L.compact ? 8 : 16));
+    if (s.saved) this.t(i++, L.compact ? 8 : 11, s.saved.ok ? '#7dff9a' : MUTED).setText(s.saved.text).setPosition(bankLabel.x + bankLabel.width + 8, bankLabel.y);
     if (s.credits && age >= cardsDone && this.creditsAt < 0) this.creditsAt = now;
     const roll = this.creditsAt < 0 ? 0 : Math.min(1, (now - this.creditsAt) / r.resultsCreditsMs), rollE = 1 - Math.pow(1 - roll, 3);
     const shown = s.credits ? Math.round(s.credits.from + (s.credits.to - s.credits.from) * rollE) : null;
@@ -148,11 +151,13 @@ export class RunResults {
     const btnReady = age >= Math.min(cardsDone, 1400);
     if (!btnReady) return [];
     for (const b of L.buttons) {
-      const primary = b.id === 'respawn', bx = b.x - b.w / 2, by = b.y - b.h / 2;
-      metalPanel(g,bx,by,b.w,b.h,primary?'primary':'standard');
-      const label = this.t(i++, L.compact ? 13 : 16, primary ? '#e7fdff' : '#d5e4f1').setText(primary ? s.primary : 'HANGAR').setOrigin(.5, .5).setPosition(b.x, b.y - (touch ? 0 : L.compact ? 5 : 8));
+      // After a defeat the Hangar is a real choice too (owner, 18 December 2026): a grey button read as
+      // disabled and sent pilots straight back in, so it is lit like an active button.
+      const primary = b.id === 'respawn', lit = !primary && !s.extracted, bx = b.x - b.w / 2, by = b.y - b.h / 2;
+      metalPanel(g,bx,by,b.w,b.h,primary?'primary':lit?'selected':'standard');
+      const label = this.t(i++, L.compact ? 13 : 16, primary || lit ? '#e7fdff' : '#d5e4f1').setText(primary ? s.primary : 'HANGAR').setOrigin(.5, .5).setPosition(b.x, b.y - (touch ? 0 : L.compact ? 5 : 8));
       label.setLetterSpacing(1);
-      if (!touch) this.t(i++, L.compact ? 8 : 10, primary ? '#a2eaf9' : MUTED).setText(primary ? s.primaryKey : s.backKey ?? 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));
+      if (!touch) this.t(i++, L.compact ? 8 : 10, primary || lit ? '#a2eaf9' : MUTED).setText(primary ? s.primaryKey : s.backKey ?? 'Esc').setOrigin(.5, .5).setPosition(b.x, b.y + (L.compact ? 9 : 13));
     }
     return L.buttons;
   }

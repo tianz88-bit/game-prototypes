@@ -147,6 +147,8 @@ export class FlightScene extends Phaser.Scene {
   private peekOld = new Map<number, number>();
   private lastRanks = new Map<number, number>();
   private killFeed: KillFeed | null = null;
+  /** How far the board sits below its own top while kill feed rows show above it (eased). */
+  private boardShift = 0;
   private boardTitle!: Phaser.GameObjects.Text;
   private combatHud!: CombatHud;
   private contextTips?:ContextTips;
@@ -2157,16 +2159,23 @@ export class FlightScene extends Phaser.Scene {
     const open = this.mobilePanel === 'board', peeking = !open && !!meRow && nowMs < this.peekUntil;
     const viewport=logicalSize(),ct=clientTune.touch,ctrl=flightControls(w,viewport.h,ct.dashButtonMargin,ct.dashButtonRadius,ct.fireButtonRadius),boardTop=flightHeader(w,intents.touch).drawer.y-22;
     const right = w - 10;
-    const top = !intents.touch&&this.net.siege&&w<1100?110:boardTop;
+    const columnTop = !intents.touch&&this.net.siege&&w<1100?110:boardTop;
     const cw = Math.min(BOARD_CHIP_W, w * 0.34);
     const gone = !!this.net.death || !!this.net.extracted;
-    // Kill feed, top right; beside the board while it shows.
+    // Kill feed and board share the top-right column (owner, 18 December 2026): the feed sits on top and
+    // the board slides down under it while kills show, then back up, both easing to their places.
+    const feedTop = w < 600 ? columnTop + 60 : columnTop + 2, feedRows = w < 600 ? 3 : 4;
     if (gone) this.killFeed?.clear();
-    else this.killFeed?.draw(this.net.killFeed, this.net.myId, (open || peeking) ? right - cw - 8 : right, w < 600 ? top + 60 : top + 2, nowMs, w < 600 ? 3 : 4);
+    else this.killFeed?.draw(this.net.killFeed, this.net.myId, right, feedTop, nowMs, feedRows);
+    const feedH = gone ? 0 : this.killFeed?.height(this.net.killFeed, nowMs, feedRows) ?? 0;
+    const boardWant = feedH ? Math.max(columnTop, feedTop + feedH + 8) : columnTop;
+    this.boardShift += (boardWant - columnTop - this.boardShift) * Math.min(1, this.game.loop.delta / 120);
+    if (Math.abs(boardWant - columnTop - this.boardShift) < 0.3) this.boardShift = boardWant - columnTop;
+    const top = columnTop + this.boardShift;
     if ((!open && !peeking) || gone) {
       this.boardTitle.setVisible(false);for(const chip of this.board.values())chip.box.setVisible(false);return;
     }
-    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-boardTop-15)/19))):9;
+    const cap=intents.touch?Math.max(1,Math.min(4,Math.floor((Math.min(ctrl.mine.y-ctrl.mine.hh,ctrl.missile.y-ctrl.missile.hh)-8-top-15)/19))):9;
     let rows=ranked.slice(0,cap-1);
     const own = meRow;
     if(own&&!rows.includes(own))rows.push(own);
@@ -2320,7 +2329,7 @@ export class FlightScene extends Phaser.Scene {
     if (extracted && this.planet !== TUTORIAL) {
       const x = this.net.extracted;
       const b = this.net.banked;
-      const line = !b ? `Minerals ${x?.salvage ?? 0}  ·  banking…` : b.error ? `Minerals ${x?.salvage ?? 0} not banked (${b.error})` : `Banked +${b.amount}  ·  Credits ${b.balance}`;
+      const line = !b ? `Minerals ${x?.salvage ?? 0}  ·  saving…` : b.error ? `Minerals ${x?.salvage ?? 0} not saved (${b.error})` : `✓ Saved  ·  Banked +${b.amount}  ·  Credits ${b.balance}`;
       const want = `EXTRACTED\n${line}`;
       if (this.message.text !== want) this.message.setText(want);
     }
@@ -2394,6 +2403,8 @@ export class FlightScene extends Phaser.Scene {
         next: undefined,
         primary: extracted ? 'PLAY AGAIN' : 'DROP IN AGAIN',
         primaryKey: `${planet} · ${intents.label('Space', 'Y')}`, backKey: intents.label('Esc', 'B'),
+        // Credits and progress are saved to the bank only when you warp out; a defeat saves nothing.
+        saved: extracted ? { text: 'Saving…', ok: false } : { text: 'Saves on warp out', ok: false },
       };
       this.results = new RunResults(this);
       const summary = this.summary;
@@ -2406,6 +2417,10 @@ export class FlightScene extends Phaser.Scene {
       });
     }
     const s = this.summary!;
+    if (extracted) {
+      const b = this.net.banked;
+      if (b) s.saved = b.error ? { text: 'Not saved', ok: false } : { text: '✓ Progress saved', ok: true };
+    }
     if (extracted && !s.credits) {
       const b = this.net.banked;
       if (b && !b.error && b.balance !== null) s.credits = { from: b.balance - b.amount, to: b.balance };
