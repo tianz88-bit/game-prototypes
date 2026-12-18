@@ -96,6 +96,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 ## What was implemented
 
 - Tavern art (Codex): src/render/quickChat.ts restyle (CHAT_FACE, CHAT_GOLD, chatButtonFace shared with the Settings Chat tab), src/render/tavernMapMarker.ts (flat Warp map marker), approach lights in stationModel(), flight.ts suppresses local fire/missile/mine in the Tavern and fits the feed under the objective on narrow screens, Enter ignored while an IME is composing.
+- Phone CHAT pad (Codex, PR #832, 19 December 2026): on touch, CHAT at the left edge, mid-height, is a round pad drawn like Dash and Boost (pad(), slotArt 'chat' speech-bubble symbol), with an amber unread lamp and a highlighted open state; 48 x 44 tap zone kept clear of the joystick. Desktop keeps the header button. Codex also proposed a new non-ring station; the owner preferred the ring, so that commit was not taken.
 - Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
 - Tavern station: src/render/station3d.ts (code-built three.js model, cel bands and ink like the buildings, flat 2D fallback), in flight it replaces the planet: ground hidden, centred at planet size (client.tune.json render.stationScale), rolled like a globe by the pilot's movement (Station3D.roll); still and floating on the Warp map. Arrivals still spawn facing the map centre (now only cosmetic).
 - Space Tavern: planet 'tavern' (sim/planets.ts), World.peaceful (no damage, no rocks, no hot zone, weapons held), ground hidden in flight (the station deck style in the ground shader stays for fallbacks), 7th map slot (2-2-2-1 grid when narrow), objective tag and arrival note, no fire button or weapon buttons, LEAVE TAVERN in the in-flight menu.
@@ -263,4 +264,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner reviews the Tavern art and chat restyle on its draft PR before the 19 December playtest, then merge (client only; no server, protocol or tune change). Set up Cloudflare Access for /manage. Then squads and friends in the Tavern, after Google sign-in.
+Playtest on 19 December 2026 with the ring station, Tavern art, chat restyle and phone CHAT pad (merged, client only). Set up Cloudflare Access for /manage. Then squads and friends in the Tavern, after Google sign-in.
