@@ -1,4 +1,5 @@
 import type { Look } from './unlocks';
+import { quickText } from './quickChat';
 // Protocol v33: binary game frames are little-endian. The server also sends JSON text frames:
 //   {type:'config',record:ConfigRecord}            before welcome/cutover snapshots
 //   {type:'roster',players:[{id,name,kills,power}]} on join/leave, and when anyone's power changes (2 Hz max)
@@ -14,6 +15,9 @@ import type { Look } from './unlocks';
 //             0-4 an upgrade track, 10 + build an evolution) and tier is the pick count it answers, so a repeated tap cannot pick twice.
 //             Text frame {type:'cards', cards:number[], picks:number} tells the pilot its current card offer.
 //   PING      u8 type, f64 clientTimeMs [, u16 viewLagMs: how far behind other ships are drawn]
+//   QUICK     u8 type, u8 entry (v39): a quick-chat line or emote (sim/quickChat.ts). The server relays
+//             it as text frame {type:'quick', id, entry} to everyone in the room, at most one per
+//             tune.json quickChat.cooldownSeconds per pilot.
 // Server -> client
 //   WELCOME   u8 type, u16 yourId, u32 tick
 //   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, one full SHIP (the receiver's own), then count-1 compact
@@ -34,12 +38,13 @@ import type { ShipInput, ShipState } from './ship';
 import type { Asteroid } from './asteroids';
 import type { ShotEvent } from './world';
 
-export const PROTOCOL_VERSION = 38;
+export const PROTOCOL_VERSION = 39;
 
 export const MSG = {
   INPUT: 1,
   PING: 2,
   BUY: 3,
+  QUICK: 4,
   WELCOME: 10,
   SNAPSHOT: 11,
   PONG: 12,
@@ -139,7 +144,8 @@ export interface OrdnanceView {
 export type ClientMessage =
   | { type: typeof MSG.INPUT; input: ShipInput }
   | { type: typeof MSG.PING; clientTime: number; viewLagMs?: number }
-  | { type: typeof MSG.BUY; item: number; tier: number };
+  | { type: typeof MSG.BUY; item: number; tier: number }
+  | { type: typeof MSG.QUICK; entry: number };
 
 
 export function encodeBuy(item: number, tier: number): ArrayBuffer {
@@ -157,6 +163,15 @@ export const PING_BYTES = 9;
 /** A PING that also carries the pilot's view lag (servers that announce lagComp in the config message). */
 export const PING_LAG_BYTES = 11;
 export const BUY_BYTES = 3;
+export const QUICK_BYTES = 2;
+
+export function encodeQuick(entry: number): ArrayBuffer {
+  const b = new ArrayBuffer(QUICK_BYTES);
+  const v = new DataView(b);
+  v.setUint8(0, MSG.QUICK);
+  v.setUint8(1, entry);
+  return b;
+}
 const SHIP_BYTES = 2 + 2 + 4 * 10 + 1 + 2 + 4 + 1 + 3 + 8 + 4 + 8 + 4 + 9 + 4 + 1 + 4 + 4 + 4 + 4 + 5 + 1;
 const ASTEROID_BYTES = 2 + 1 + 4 * 4 + 4 + 4 + 1;
 const GONE_BYTES = 2 + 4 * 2;
@@ -400,6 +415,7 @@ export function decodeClient(buf: ArrayBuffer): ClientMessage | null {
     };
   }
   if (type === MSG.BUY && v.byteLength === 3) return { type, item: v.getUint8(1), tier: v.getUint8(2) };
+  if (type === MSG.QUICK && v.byteLength === QUICK_BYTES) { const entry = v.getUint8(1); return quickText(entry) === null ? null : { type, entry }; }
   if (type === MSG.PING && v.byteLength === 9) return { type, clientTime: v.getFloat64(1, true) };
   // Clients since 7 December 2026 add their view lag; older ones send the short form.
   if (type === MSG.PING && v.byteLength === 11) return { type, clientTime: v.getFloat64(1, true), viewLagMs: v.getUint16(9, true) };

@@ -13,12 +13,12 @@
 // to cruise speed. A/D still turn while pressed. The keyboard-only scheme ('craft') is the
 // alternative, chosen in the menu.
 // Devices: keyboard is craft-relative (A/D or left/right rotate, W/S or up/down throttle,
-// Shift or K dash (with S for a 180, A or D for 90 degrees), Space or J fire, Q missile, E mine, 1-5 buy turret/shield/guns/missile/mine). Touch: floating stick on the left half, in the scheme
+// Shift or K dash (with S for a 180, A or D for 90 degrees), Space or J fire, Q missile, E mine, C quick chat, 1-5 buy turret/shield/guns/missile/mine). Touch: floating stick on the left half, in the scheme
 // chosen with the on-screen STEER button (remembered per browser), plus fire and dash buttons.
 // Gamepad (owner, 17 December 2026): standard mapping. In flight the layout picked in Settings >
 // Controls (padLayouts.ts): Tank by default (left stick turns and throttles), Racing or Twin-stick. RT
 // fires, RB (or X) missile, A dash, B mine, Y warp, D-pad left/up/right pick level cards 1-3, VIEW
-// pilots, MENU opens the in-flight menu, left stick click shows controls.
+// pilots, MENU opens the in-flight menu, left stick click shows controls, right stick click quick chat.
 // In menus and on the end-of-run screens a cursor snaps between the buttons with either stick or the
 // D-pad (scenes list them with setFocus) and A clicks under it; B is back, MENU confirms, Y warps.
 // Last input wins (owner, 17 December 2026): the device used last (keyboard and mouse, touch, or a
@@ -68,7 +68,7 @@ const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu:
 /** Keys that mean a person is at the keyboard (a gamepad on some browsers also sends odd key events). */
 const isTypingKey = (k: string): boolean => k.length === 1 || ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'shift', 'tab', 'escape', 'enter', 'backspace', 'control', 'alt'].includes(k);
 
-type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board' | 'mute';
+type Press = 'primary' | 'secondary' | 'pause' | 'scheme' | 'copied' | 'copyFailed' | 'missile' | 'mine' | 'warp' | 'shop' | 'board' | 'mute' | 'chat';
 
 export class Intents {
   get helpHeld():boolean{return this.held.has('h')||(this.pad&&this.padHelp);}
@@ -376,6 +376,7 @@ export class Intents {
     if (edge(PAD.y)) this.presses.add('warp');
     if (edge(PAD.menu)) this.presses.add('pause');
     if (edge(PAD.view)) this.presses.add('board');
+    if (edge(PAD.r3)) this.presses.add('chat');
     if (edge(PAD.left)) this.buys.push(0);
     if (edge(PAD.up)) this.buys.push(1);
     if (edge(PAD.right)) this.buys.push(2);
@@ -410,7 +411,7 @@ export class Intents {
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     // Typing into the pilot-name field or the feedback box is text, not flying.
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.target instanceof HTMLInputElement || (typeof HTMLTextAreaElement !== 'undefined' && e.target instanceof HTMLTextAreaElement)) return;
     const k = e.key.toLowerCase();
     if (down && isTypingKey(k)) this.setDevice('kbm');
     if (down && !this.held.has(k)) {
@@ -424,6 +425,7 @@ export class Intents {
       if (k === 'b') this.presses.add('shop');
       if (k === 'tab') this.presses.add('board');
       if (k === 'm') this.presses.add('mute');
+      if (k === 'c') this.presses.add('chat'); // quick chat panel
     }
     if (down) this.held.add(k);
     else this.held.delete(k);

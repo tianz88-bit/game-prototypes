@@ -1,8 +1,10 @@
 /** Shared screen-space HUD geometry; independent of world projection and input. */
 export function flightHeader(w:number,touch:boolean){
- const compact=touch||w<700,gap=8,right=w-12,warpW=compact?90:124,shopW=compact?88:148,boardW=compact?58:148,menuW=compact?58:130,y=w<520?66:30;
+ const compact=touch||w<700,gap=8,right=w-12,warpW=compact?90:124,shopW=compact?88:148,boardW=compact?58:148,menuW=compact?58:130,chatW=compact?52:100,y=w<520?66:30;
  // The menu button takes the old shop slot (owner, 17 December 2026: the menu opens during play).
- return{tight:w<700,warp:{x:right-warpW/2,y,w:warpW,h:36},shop:{x:right-warpW-gap-boardW-gap-shopW/2,y,w:shopW,h:36},menu:{x:right-warpW-gap-boardW-gap-menuW/2,y,w:menuW,h:36},board:{x:right-warpW-gap-boardW/2,y,w:boardW,h:36},drawer:{x:w-12-Math.min(330,w-24),y:y+46,w:Math.min(330,w-24)}};
+ return{tight:w<700,warp:{x:right-warpW/2,y,w:warpW,h:36},shop:{x:right-warpW-gap-boardW-gap-shopW/2,y,w:shopW,h:36},menu:{x:right-warpW-gap-boardW-gap-menuW/2,y,w:menuW,h:36},
+  // Quick chat (owner, 18 December 2026) sits left of the menu button.
+  chat:{x:right-warpW-gap-boardW-gap-menuW-gap-chatW/2,y,w:chatW,h:36},board:{x:right-warpW-gap-boardW/2,y,w:boardW,h:36},drawer:{x:w-12-Math.min(330,w-24),y:y+46,w:Math.min(330,w-24)}};
 }
 export function objectiveBox(w:number,touch:boolean,open:'shop'|'board'|null){
  const drawer=flightHeader(w,touch).drawer,leftShop=Math.min(330,w*.5-32);

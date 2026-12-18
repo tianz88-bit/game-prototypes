@@ -1,5 +1,7 @@
 ## Current milestone
 
+Quick chat (owner, 18 December 2026, PR 827 draft): pilots send 12 preset lines and 6 emotes from a CHAT button (C, right stick click), shown as a bubble over the ship and in a feed under the mineral panel; one per 2 s, not in lessons. Protocol 39. See HANDOFF 2026-12-18 quick chat.
+
 Fidelity and feedback (owner, 18 December 2026, on branch claude/gifted-edison-cjlt3m, not deployed): the planet ground lights up from combat after dusk and ripples under heavy blasts, deaths and warp; slow devices drop to a lighter quality tier on their own; pilots can send a bug, idea or other note from Settings or the in-flight menu, and the owner reads them at /manage/feedback. Plans for Google sign-in, chat and a social hub, and rare bosses and raids are in a Claude Doc (https://claude.ai/artifact/YA7scQLteDLJ4xSp73NHwr); none is built. See HANDOFF 2026-12-18.
 
 
@@ -89,6 +91,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
+- Quick chat: sim/quickChat.ts (entries), protocol QUICK frame, room relay with cooldown, src/render/quickChat.ts (panel, bubbles, feed), CHAT header button; scripts/test-steroids-quick-chat.mjs runs in the Worker deploy workflow.
+
 - Ground lights (src/render/planetGround.ts, WebGL only): up to 8 coloured lights and 4 ripple rings fed each frame from combat effects by FlightScene.feedGround; lights show after dusk, ripples bend the ground sample. Off with render.groundLights 0 / groundRipples 0.
 - Quality tiers (src/render/quality.ts): high or low from measured frame times; low keeps 3 ground lights and no ripples. ?quality=low|high pins it; stats() reports fps, p95 frame time and drops.
 - Feedback: FeedbackScene (canvas dialog, see-through textarea so phone keyboards open), POST /feedback on the Worker into D1 table feedback (migration 0005), owner page /manage/feedback with filters and Copy as text, behind Cloudflare Access.
@@ -150,6 +154,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Quick chat reaches everyone in the room, enemies included (Warzone and Arena too). Team-only lines could come later; owner to decide. The lines, emotes and the 2 s cooldown are Claude's first picks.
+- The brief planned a radial wheel; a compact grid panel was built instead because a 12-line wheel does not fit a phone held sideways. BRIEF.md now says so; owner to confirm.
+
 - Feedback storage: the owner asked for R2; D1 was used (reasons under Key technical decisions). Owner to confirm, or ask for an R2 export.
 - BRIEF.md now brings Google sign-in, chat, the social hub, squads, friends, the world boss and the raid into scope (owner asked, 18 December 2026; written by Claude). Choices marked "Default (confirm)" there are Claude's suggestions for the owner to confirm, and the owner should review the new section.
 - Ground light colours, radii and the quality thresholds (client.tune.json render) are first guesses for the owner to tune.
@@ -196,6 +203,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+
+- Quick chat checked with two headless pilots on a local Worker (one heard the other's line in the feed; own bubble seen) and the phone panel at 740x360; no console errors. Not checked on a real phone or with a gamepad by hand. While open on a phone the panel covers the mine button until it closes.
 
 - Ground lights and the feedback dialog were checked in headless Chromium with software WebGL only (1280x720 and 740x360); real-phone look and frame rate not checked. The software GPU runs at about 13 fps, so the low tier triggers there by design.
 - /manage/feedback returns 503 until Cloudflare Access is configured for the Worker.

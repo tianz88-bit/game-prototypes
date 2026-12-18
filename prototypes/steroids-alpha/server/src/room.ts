@@ -20,7 +20,7 @@ import { BOT_NAMES, botThink, newBrain, tutorialBotThink } from '../../sim/bots'
 import type { TutorialBotKind } from '../../sim/bots';
 import type { BotBrain } from '../../sim/bots';
 import { levelsEarned } from '../../sim/levels';
-import { BUY_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, SERVER_RESTARTED, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
+import { BUY_BYTES, QUICK_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, SERVER_RESTARTED, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
 import type { OrdnanceView } from '../../sim/protocol';
 import type { SnapshotShip } from '../../sim/protocol';
 import { wrapDist2 } from '../../sim/wrap';
@@ -65,6 +65,8 @@ interface Player {
   /** Ticks since this pilot's last real input; past net.silentInputIdleSeconds the ship goes hands-off. */
   silentTicks?: number;
   budgetAt:number;
+  /** Tick of this pilot's last quick-chat line (tune.json quickChat.cooldownSeconds apart). */
+  quickAt?: number;
   packets:number;
   /** Shown under the ship and on the leaderboard. */
   name: string;
@@ -945,7 +947,7 @@ export class Room {
     }
     player.loadoutOpen=false;
     const bytes=data instanceof ArrayBuffer?data.byteLength:data instanceof Blob?data.size:0;
-    if(bytes!==PING_BYTES&&bytes!==PING_LAG_BYTES&&bytes!==INPUT_BYTES&&bytes!==BUY_BYTES){player.ws.close(CLOSE.BAD_PROTOCOL,'invalid input size');return;}
+    if(bytes!==PING_BYTES&&bytes!==PING_LAG_BYTES&&bytes!==INPUT_BYTES&&bytes!==BUY_BYTES&&bytes!==QUICK_BYTES){player.ws.close(CLOSE.BAD_PROTOCOL,'invalid input size');return;}
     if (typeof data === 'string' || data === null || typeof data !== 'object') {
       player.ws.close(CLOSE.BAD_PROTOCOL, 'binary only');
       return;
@@ -971,6 +973,15 @@ export class Room {
     if (msg.type === MSG.PING) {
       if (msg.viewLagMs !== undefined) this.world.viewLagTicks.set(player.id, Math.round(Math.min(msg.viewLagMs, this.tune.net.lagCompMaxMs) / 1000 * this.tune.net.tickHz));
       this.send(player, encodePing(MSG.PONG, msg.clientTime));
+      return;
+    }
+    // Quick chat (owner, 18 December 2026): preset entries only, one per cooldown, relayed to the room.
+    if (msg.type === MSG.QUICK) {
+      // A little slack under the client's own cooldown, so network jitter never drops an honest line.
+      const gap = Math.floor(this.tune.quickChat.cooldownSeconds * this.tune.net.tickHz * 0.8);
+      if (player.quickAt !== undefined && this.tick - player.quickAt < gap) return;
+      player.quickAt = this.tick;
+      this.broadcast(JSON.stringify({ type: 'quick', id: player.id, entry: msg.entry }));
       return;
     }
     // Shop purchases wait for the next tick, so they land between whole steps like everything else.

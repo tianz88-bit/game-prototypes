@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) quick chat
+DID: Quick chat (BRIEF.md phase 1): 12 preset lines and 6 emotes. CHAT button left of MENU in the flight header, C key, gamepad right stick click; a pick panel under the header (gamepad cursor snaps across it, B or Esc closes). Lines show as a bubble over the speaker's ship and in a feed under the mineral panel. Server relays only valid entries, one per tune.json quickChat.cooldownSeconds per pilot. Also fixed the input-devices test (the feedback change assumed HTMLTextAreaElement exists).
+FILES: sim/{quickChat,protocol,liveConfig}.ts, tune.json (quickChat), server/src/room.ts, src/net/client.ts, src/input/intents.ts, src/render/{quickChat,hudLayout}.ts, src/scenes/flight.ts, scripts/test-steroids-quick-chat.mjs, .github/workflows/deploy-steroids-alpha-worker.yml, BRIEF.md.
+SEAM: Protocol 39: client QUICK frame (u8 type 4, u8 entry); server text frame {type:'quick', id, entry}. Old servers close a 2-byte frame, so client and Worker must deploy together (the protocol bump makes an old client show outdated). flightHeader().chat. net.quickChats, net.sendQuick(entry). New tune.json quickChat {cooldownSeconds 2, bubbleSeconds 4, feedSeconds 6, feedRows 4}, validated in liveConfig.
+CROSS: src/render/quickChat.ts and hudLayout.ts are in the render lane (owner asked).
+FOR codex: Panel, bubble and feed looks are placeholders; restyle freely, keep the pick hit boxes and the header slot.
+
 ## 2026-12-18 claude claude/gifted-edison-cjlt3m
 DID: Planet ground lights up from combat after dusk: blasts, warp, missiles, rams, deaths, heals, sparks, muzzle flashes and bullets; heavy blasts, deaths and warp also send a ripple through the ground. Automatic quality tiers: after about 3 s of slow frames the game drops to a low tier (3 ground lights, no ripples) and climbs back after a healthy stretch. In-game feedback: Settings and the in-flight menu have a Feedback tab; pilots write a bug, idea or other note and it is stored in D1 with version, scene, planet, device and fps. Owner reads them at /manage/feedback (Cloudflare Access).
 FILES: src/render/{quality,planetGround}.ts, src/scenes/{flight,flightMenu,menu,settingsPanel,feedback}.ts, src/net/{feedback,errorReport}.ts, src/input/intents.ts, src/main.ts, client.tune.json (render), sim/liveConfig.ts, server/src/{feedback,admin,index}.ts, server/migrations/0005_feedback.sql, scripts/test-steroids-feedback.mjs, .github/workflows/deploy-steroids-alpha-worker.yml.
@@ -97,10 +104,3 @@ FILES: src, sim, server/src/room.ts, root font dependencies, sim regression test
 SEAM: Optional disabledEvolutions on auth removes owned builds from the draw. Protocol 38 unchanged. Ship Worker and itch together.
 CROSS: Rebased on aa516728. Typecheck, sim, bank, live config, rig, layout, build and staged Brave checks passed.
 FOR claude: Fighters only swap weapons. Both owned cruisers default on. Account purchases persist, opt-outs are per device. Physical handset feel still needs owner feedback.
-
-## 2026-12-13 codex cruiser ability cards (local review)
-DID: Hangar now pairs rotating cruiser art and build requirements with its signature weapon, role and trade-offs. Short combat offers draw from the same trait helper.
-FILES: src/render/evolutionCard.ts, src/scenes/{flight,hangar}.ts.
-SEAM: UI only. Uses the configured missile factors, capacity, refill timing, gun mounts, turret minimum and burst size.
-CROSS: Staged Brave desktop, folded and small phone previews, rig, layout, build and type checks.
-FOR claude: Four alternating barrels, not a damage multiplier. Damage and lock range compare cruiser missiles to normal missiles of the same tier. Local only.

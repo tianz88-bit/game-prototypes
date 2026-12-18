@@ -21,7 +21,8 @@ import type { Asteroid } from '../../sim/asteroids';
 import type { ShipInput, ShipState } from '../../sim/ship';
 
 import { loadSave } from '../save';
-import { CLOSE, MSG, PROTOCOL_VERSION, SERVER_RESTARTED, decodeServer, encodeBuy, encodeInput, encodePing } from '../../sim/protocol';
+import { CLOSE, MSG, PROTOCOL_VERSION, SERVER_RESTARTED, decodeServer, encodeBuy, encodeInput, encodePing, encodeQuick } from '../../sim/protocol';
+import { quickText } from '../../sim/quickChat';
 import { NetStats } from './netStats';
 import { TUTORIAL } from '../../sim/planets';
 import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../../sim/protocol';
@@ -232,6 +233,10 @@ export class NetClient {
   /** Recent kills for the kill feed (killer '' when a rock or crash did it). */
   killFeed: { killerId: number; killer: string; killerSide: number; victimId: number; victim: string; victimSide: number; weapon: KillWeapon; at: number }[] = [];
   arenaResult: string | null = null;
+  /** Quick-chat lines heard in this room, oldest first (bubbles and the feed read these). */
+  quickChats: { id: number; name: string; entry: number; at: number }[] = [];
+  /** performance.now() of our last quick-chat send, for the local cooldown. */
+  quickSentAt = -Infinity;
   /** Warzone: destroyed at war; back at our side's spawn at this time (performance.now ms). */
   warDown: { until: number } | null = null;
   /** Set when our warp run completed and we left the planet: what we carried out. */
@@ -548,6 +553,12 @@ export class NetClient {
       for (const w of msg.wells) this.fx.push({ kind: 'well', id: Number(w.id) || 0, seconds: Math.min(30, Number(w.seconds) || 0) });
     } else if (msg.type === 'blasts' && Array.isArray(msg.blasts)) {
       for (const b of msg.blasts) this.fx.push({ kind: 'blast', x: b.x, y: b.y, r: b.r, ordnance: b.kind, shot: b.shot });
+    } else if (msg.type === 'quick') {
+      const q = msg as { id?: unknown; entry?: unknown };
+      if (typeof q.id === 'number' && typeof q.entry === 'number' && quickText(q.entry) !== null) {
+        const name = this.roster.get(q.id)?.name ?? '';
+        this.quickChats = [...this.quickChats, { id: q.id, name, entry: q.entry, at: performance.now() }].slice(-12);
+      }
     } else if (msg.type === 'rams' && Array.isArray(msg.rams)) {
       for (const r of msg.rams) this.fx.push({ kind: 'ram', x: r.x, y: r.y });
     } else if (msg.type === 'pickups') {
@@ -811,6 +822,19 @@ export class NetClient {
     this.buy(card, this.cardPicks);
     this.pickedFor = this.cardPicks;
     this.pickedAt = performance.now();
+  }
+
+  /**
+   * Send a quick-chat line or emote (sim/quickChat.ts). The server relays it to the room, at most one
+   * per tune.json quickChat.cooldownSeconds; returns false while that cooldown runs here.
+   */
+  sendQuick(entry: number): boolean {
+    if (quickText(entry) === null || this.status !== 'open' || this.death) return false;
+    const now = performance.now();
+    if (now - this.quickSentAt < TUNE.quickChat.cooldownSeconds * 1000) return false;
+    this.quickSentAt = now;
+    this.send(encodeQuick(entry));
+    return true;
   }
 
   /** Ask the server for a shop purchase (it decides); tier is the one on offer, so a double tap buys once. */

@@ -84,6 +84,8 @@ import { ProjectedRocks, Rocks3D, rocks3dAvailable } from '../render/rocks3d';
 import { asteroidRadius } from '../../sim/asteroids';
 import type { FlightMenuData } from './flightMenu';
 import { KillFeed } from '../render/killFeed';
+import { QuickChatView } from '../render/quickChat';
+import type { QuickPick } from '../render/quickChat';
 
 const W = TUNE.world.width;
 const H = TUNE.world.height;
@@ -153,6 +155,12 @@ export class FlightScene extends Phaser.Scene {
   private peekOld = new Map<number, number>();
   private lastRanks = new Map<number, number>();
   private killFeed: KillFeed | null = null;
+  /** Quick chat (owner, 18 December 2026): the pick panel is open, its picks, and the view. */
+  private quickChat: QuickChatView | null = null;
+  private chatOpen = false;
+  private chatPicks: QuickPick[] = [];
+  /** Where each ship is on screen this frame (just above it), for quick-chat bubbles. */
+  private shipScreen = new Map<number, { x: number; y: number; visible: boolean }>();
   /** How far the board sits below its own top while kill feed rows show above it (eased). */
   private boardShift = 0;
   private boardTitle!: Phaser.GameObjects.Text;
@@ -183,7 +191,7 @@ export class FlightScene extends Phaser.Scene {
   private landingSparks:{x:number;y:number;heading:number;at:number}[]=[];
   private lastOwn:ShipState|null=null;
   private mobilePanel: 'shop' | 'board' | null = null;
-  private mobileButtons: { action: 'shop' | 'board' | 'menu'; x: number; y: number; w: number }[] = [];
+  private mobileButtons: { action: 'shop' | 'board' | 'menu' | 'chat'; x: number; y: number; w: number }[] = [];
   private mobileNavLabels: Phaser.GameObjects.Text[] = [];
   /** Charge counts on the missile and mine buttons. */
   private lastCast = [-Infinity, -Infinity];
@@ -335,6 +343,7 @@ export class FlightScene extends Phaser.Scene {
     // Text, and setText on one throws (WebGL texture gone), which stops the game loop (freeze, 17 Dec).
     this.siegeTexts=[];this.objectiveTexts=[];this.stuckLabels=[];
     this.killFeed?.clear();this.killFeed=null;
+    this.quickChat=null;this.chatOpen=false;this.chatPicks=[];this.shipScreen.clear();
     this.arenaLeaveText=null;this.killFeedTexts=[];this.warBig=null;this.warSub=null;this.killText=null;
     this.orbitalUi.clear();
     this.ships.clear();
@@ -344,6 +353,7 @@ export class FlightScene extends Phaser.Scene {
     this.currentRank = 0; this.peakRank = Infinity; this.peakPilots = 0; this.peakLevel = 0; this.results?.destroy(); this.results = null; this.summary = null; this.resultButtons = [];
     fitCamera(this);
     this.killFeed = new KillFeed(this);
+    this.quickChat = new QuickChatView(this);
     this.cameras.main.setBackgroundColor(SPACE);
     this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isWarPlanet(this.planet)?'warzone':undefined);
     this.world = this.add.graphics().setDepth(15);
@@ -396,7 +406,7 @@ export class FlightScene extends Phaser.Scene {
     this.combatSprites = new CombatSprites(this);
     this.crystalChips=new CrystalChips(this);
     this.buildingRigs=new BuildingRigs(this);
-    this.mobileNavLabels = [0,1].map(() => text(this,0,0,'',11).setOrigin(.5).setDepth(954).setVisible(false));
+    this.mobileNavLabels = [0,1,2].map(() => text(this,0,0,'',11).setOrigin(.5).setDepth(954).setVisible(false));
     this.levelCardGraphics = this.add.graphics().setDepth(953.5);
     this.levelCardArt = new LevelCardArt(this);
     this.shopKeys = Array.from({ length: 3 }, () => text(this, 0, 0, '', 13, '#f6dfa8').setOrigin(.5).setDepth(954));
@@ -444,7 +454,7 @@ export class FlightScene extends Phaser.Scene {
     const menuOpen = this.menuOpen;
     // A gamepad drives a cursor on the end-of-run screens and flies the ship otherwise (intents.ts).
     // Also on the screens that stand in for the run: connection closed, room full, ship lost, stuck.
-    intents.padMenu = menuOpen || over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
+    intents.padMenu = menuOpen || this.chatOpen || over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
     // R is Warp in flight and Respawn on the death screen, which reads it itself.
     const warpPressed=!over&&intents.consume('warp')&&!menuOpen;
     const warp=warpPressed&&(this.planet!==TUTORIAL||guide.policy.warp);
@@ -453,8 +463,12 @@ export class FlightScene extends Phaser.Scene {
       intents.consume('primary');
       // Esc or Start opens the menu (owner, 17 December 2026). Leaving a run is still by warping out;
       // the menu offers Leave only in a lesson and in an Arena match.
+      if (this.chatOpen && intents.consume('pause')) this.chatOpen = false;
       if (intents.consume('pause')) this.openMenu();
     }
+    // Quick chat: C, the right stick click or the CHAT button opens the pick panel; play goes on.
+    if (intents.consume('chat') && !over && !menuOpen && this.quickChatAllowed()) this.chatOpen = !this.chatOpen;
+    if (over || menuOpen || !this.quickChatAllowed()) this.chatOpen = false;
     if (intents.consume('scheme')) intents.toggleScheme();
     intents.consume('shop');
     if(intents.consume('board'))this.mobilePanel=this.mobilePanel==='board'?null:'board';
@@ -711,8 +725,13 @@ export class FlightScene extends Phaser.Scene {
           if (this.requestArenaLeave()) return;
           continue;
         }
+        if (this.chatOpen) {
+          const pick = this.chatPicks.find((b) => Math.abs(tap.x - b.x) <= b.w / 2 && Math.abs(tap.y - b.y) <= b.h / 2);
+          if (pick) { if (this.net.sendQuick(pick.entry)) { play('tap'); this.chatOpen = false; } continue; }
+        }
         const button = this.mobileButtons.find(b => Math.abs(tap.x-b.x)<=b.w/2 && Math.abs(tap.y-b.y)<=22);
         if (button?.action === 'menu') { this.openMenu(); return; }
+        if (button?.action === 'chat') { this.chatOpen = !this.chatOpen; continue; }
         if (button) this.mobilePanel = this.mobilePanel === button.action ? null : button.action;
       }
     }
@@ -2049,14 +2068,39 @@ export class FlightScene extends Phaser.Scene {
       {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?intents.label('TAB','VIEW'):(rank?'#'+rank+'  ·  ':'')+'STATS ['+intents.label('TAB','VIEW')+']'},
       // In-flight menu (owner, 17 December 2026): settings during play.
       {action:'menu' as const,rect:header.menu,label:intents.touch||header.tight?'MENU':'MENU ['+intents.label('ESC','START')+']'},
+      ...(this.quickChatAllowed()?[{action:'chat' as const,rect:header.chat,label:intents.touch||header.tight?'CHAT':'CHAT ['+intents.label('C','R3')+']'}]:[]),
     ];
     entries.forEach(({action,rect,label},i)=>{
-      const open=action!=='menu'&&this.mobilePanel===action;
+      const open=action==='chat'?this.chatOpen:action!=='menu'&&this.mobilePanel===action;
       flightButton(this.overlay,rect.x-rect.w/2,rect.y-18,rect.w,36,open);
       this.mobileNavLabels[i].setFontStyle('bold').setVisible(true).setPosition(rect.x,rect.y).setFontSize(header.tight?10:11).setText(open?'CLOSE':label);
       this.mobileButtons.push({action,x:rect.x,y:rect.y,w:rect.w});
       intents.uiZones.push({x:rect.x,y:rect.y,hw:rect.w/2,hh:22});
     });
+  }
+
+  /** Quick chat needs other pilots: not in lessons. */
+  private quickChatAllowed(): boolean { return this.planet !== TUTORIAL; }
+
+  /** Quick-chat panel, bubbles over ships and the feed (render/quickChat.ts). */
+  private drawQuickChat(p: ShipState | null, w: number, h: number): void {
+    const q = this.quickChat;
+    if (!q) return;
+    const now = performance.now(), t = TUNE.quickChat;
+    const gone = !p || !!this.net.death || !!this.net.extracted;
+    if (this.chatOpen && !gone) {
+      const cooling = now - this.net.quickSentAt < t.cooldownSeconds * 1000;
+      const lay = q.drawPanel(this.overlay, w, h, intents.touch, flightHeader(w, intents.touch).chat, cooling);
+      this.chatPicks = lay.picks;
+      intents.uiZones.push({ x: lay.x + lay.w / 2, y: lay.y + lay.h / 2, hw: lay.w / 2, hh: lay.h / 2 });
+      if (intents.pad) intents.setFocus(lay.picks);
+    } else {
+      this.chatPicks = [];
+      q.hidePanel();
+    }
+    const lines = this.net.quickChats;
+    q.drawBubbles(lines, (id) => this.shipScreen.get(id) ?? null, now, t.bubbleSeconds * 1000);
+    q.drawFeed(gone ? [] : lines, this.net.myId, 12, w < 520 ? 96 : 52, now, t.feedSeconds * 1000, t.feedRows);
   }
 
   private shieldBlocksFire(p:ShipState|null):boolean{
@@ -2085,6 +2129,7 @@ export class FlightScene extends Phaser.Scene {
     const p = this.net.predicted;
     this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
     this.drawMobileNav(p,w);
+    this.drawQuickChat(p, w, h);
     this.drawShop(p);
     this.drawKeyHints(p, w, h);
     this.drawWeapons(p, w, h);
@@ -2169,6 +2214,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private placeTag(id: number, at: { x: number; y: number; scale: number; visible: boolean }, mine: boolean, size = 1): void {
+    this.shipScreen.set(id, { x: at.x, y: at.y - (Math.max(clientTune.render.shipRingRadius * clientTune.render.shipScale * size, shipTagClearance(size)) + 4) * at.scale, visible: at.visible });
     const entry=this.net.roster.get(id);
     const name=entry?.name;
     const bot=entry?.bot===true;

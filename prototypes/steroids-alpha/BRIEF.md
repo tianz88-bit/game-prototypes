@@ -731,8 +731,11 @@ tune.json for the owner to set by playing.
 
 Built in phases, each shippable on its own:
 
-1. Quick chat: about 12 preset lines and 6 emotes, shown as a bubble over
-   the ship and in a small feed. A radial wheel works one-handed on phones.
+1. Quick chat (built 18 December 2026): 12 preset lines and 6 emotes,
+   shown as a bubble over the ship and in a small feed under the mineral
+   panel. A CHAT button in the flight header (C on a keyboard, right stick
+   click on a gamepad) opens a small pick panel; play goes on underneath.
+   One line per 2 seconds per pilot. Not in lessons.
 2. Social hub: a no-combat space station room where pilots meet and show
    cosmetics. Squads of up to 4 form there and warp to a planet together.
    Friends list (needs Google sign-in).
