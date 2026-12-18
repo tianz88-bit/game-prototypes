@@ -94,7 +94,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 ## What was implemented
 
 - Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
-- Tavern station: src/render/station3d.ts (code-built three.js model, cel bands and ink like the buildings, flat 2D fallback), turning in flight (client.tune.json render.stationSpinSeconds, stationScale), still and floating on the Warp map; arrivals spawn facing it; edge arrow when off screen.
+- Tavern station: src/render/station3d.ts (code-built three.js model, cel bands and ink like the buildings, flat 2D fallback), turning in flight (client.tune.json render.stationSpinSeconds, stationScale), still and floating on the Warp map; arrivals spawn facing it, about 880 units out so the warp arrival flight ends over it; edge arrow when off screen.
 - Space Tavern: planet 'tavern' (sim/planets.ts), World.peaceful (no damage, no rocks, no hot zone, weapons held), station deck in the ground shader (style 'station'), 7th map slot (2-2-2-1 grid when narrow), objective tag and arrival note, no fire button or weapon buttons, LEAVE TAVERN in the in-flight menu.
 
 - Quick chat: sim/quickChat.ts (entries), protocol QUICK frame, room relay with cooldown, src/render/quickChat.ts (panel, bubbles, feed), CHAT header button; scripts/test-steroids-quick-chat.mjs runs in the Worker deploy workflow.

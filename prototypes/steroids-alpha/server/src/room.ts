@@ -242,11 +242,11 @@ export class Room {
   }
 
   /**
-   * Space Tavern arrivals (owner, 18 December 2026): a little way out from the station at the map's
-   * centre, facing it, so the arrival flight passes over the station rather than away from it.
+   * Space Tavern arrivals (owner, 18 December 2026): out from the station at the map's centre,
+   * facing it, so the arrival flight (about warp.arrivalSeconds at top speed) ends over the station.
    */
   private tavernSpawn(id: number) {
-    const a = Math.random() * Math.PI * 2, d = 560, W = this.tune.world.width, H = this.tune.world.height;
+    const t = this.tune, a = Math.random() * Math.PI * 2, d = Math.min(1400, t.warp.arrivalSeconds * (t.ship.maxSpeed + t.ship.cruiseSpeed) / 2 * 0.9), W = this.tune.world.width, H = this.tune.world.height;
     const ship = this.world.addShipNear(id, W / 2 + Math.cos(a) * d, H / 2 + Math.sin(a) * d, 60);
     ship.heading = ship.travelHeading = Math.atan2(H / 2 - ship.y, W / 2 - ship.x);
     return ship;

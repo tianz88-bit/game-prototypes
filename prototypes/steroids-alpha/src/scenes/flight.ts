@@ -1344,11 +1344,11 @@ export class FlightScene extends Phaser.Scene {
     const away=!onScreen&&!!this.net.predicted&&!this.net.death&&!this.net.extracted;
     label.setVisible(away);if(!away)return;
     const me=this.net.predicted!,dx=wrapDelta(STATION_AT.x,me.x,W),dy=wrapDelta(STATION_AT.y,me.y,H),a=Math.atan2(dy,dx)+basis;
-    const top=w<520?110:70,cx=w/2,cy=h/2,rx=w/2-40,ry=h/2-Math.max(50,top);
+    const top=w<520?130:104,bottom=intents.touch?70:40,cx=w/2,cy=(top+h-bottom)/2,rx=w/2-48,ry=(h-bottom-top)/2;
     const t=Math.min(rx/Math.max(1e-3,Math.abs(Math.cos(a))),ry/Math.max(1e-3,Math.abs(Math.sin(a))));
     const x=cx+Math.cos(a)*t,y=cy+Math.sin(a)*t;
     g.fillStyle(0xffa940,.9).fillTriangle(x+Math.cos(a)*10,y+Math.sin(a)*10,x+Math.cos(a+2.5)*8,y+Math.sin(a+2.5)*8,x+Math.cos(a-2.5)*8,y+Math.sin(a-2.5)*8);
-    label.setPosition(x-Math.cos(a)*18,y-Math.sin(a)*14);
+    label.setPosition(x-Math.cos(a)*(label.width/2+16),y-Math.sin(a)*16);
   }
   /** The Tavern station is on screen this frame (test hook). */
   stationShown():boolean{return !!this.station?.visible();}

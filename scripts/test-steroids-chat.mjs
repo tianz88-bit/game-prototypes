@@ -60,7 +60,8 @@ const say = (text) => JSON.stringify({ type: 'say', text });
   for (const pl of [pa, pb]) {
     const ship = room.world.ships.get(pl.id), cx = tune.world.width / 2, cy = tune.world.height / 2;
     const d = Math.hypot(ship.x - cx, ship.y - cy);
-    assert.ok(d > 450 && d < 680, 'spawn distance ' + d);
+    const want = Math.min(1400, tune.warp.arrivalSeconds * (tune.ship.maxSpeed + tune.ship.cruiseSpeed) / 2 * 0.9);
+    assert.ok(Math.abs(d - want) < 70, 'spawn distance ' + d);
     const toward = Math.atan2(cy - ship.y, cx - ship.x), off = Math.abs(Math.atan2(Math.sin(ship.heading - toward), Math.cos(ship.heading - toward)));
     assert.ok(off < 0.01, 'spawn faces the station');
   }
