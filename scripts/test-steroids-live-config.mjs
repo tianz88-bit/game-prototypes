@@ -117,7 +117,13 @@ console.log('PASS: config validation, atomic stale-write rejection/history, real
   await assert.rejects(S.authorizeAdmin(request('/manage/',{headers:{'Cf-Access-Jwt-Assertion':await sign({}, {alg:'none',kid:'test-key'})}}),env));
   const forged=token.slice(0,token.lastIndexOf('.')+1)+Buffer.alloc(256).toString('base64url');await assert.rejects(S.authorizeAdmin(request('/manage/',{headers:{'Cf-Access-Jwt-Assertion':forged}}),env));
   const html=await S.adminResponse(request(),env);assert.equal(html.status,200);assert.match(await html.text(),/Publish settings/);assert.match(html.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);
-  assert.equal((await S.adminResponse(request('/manage/app.js'),env)).status,200);
+  // Parse the actual JS served to the browser. A broken embedded script can still return 200.
+  for (const path of ['/manage/app.js','/manage/feedback.js','/manage/chat.js']) {
+    const script=await S.adminResponse(request(path),env);
+    assert.equal(script.status,200);
+    const source=await script.text();
+    assert.doesNotThrow(()=>new Function(source),path);
+  }
   const headers={Origin:origin,'Content-Type':'application/json','X-Steroids-Admin':'1','Sec-Fetch-Site':'same-origin'};
   const payload={expectedVersion:'bundled',data:edited};const post=(extra={},body=payload)=>S.adminResponse(request('/manage/api/publish',{method:'POST',headers:{...headers,...extra},body:JSON.stringify(body)}),env);
   for(const patch of [{Origin:'https://evil.example'},{'X-Steroids-Admin':'0'},{'Sec-Fetch-Site':'cross-site'},{'Content-Type':'text/plain'}])assert.equal((await post(patch)).status,403);
