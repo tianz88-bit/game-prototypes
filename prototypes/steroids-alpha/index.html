@@ -42,13 +42,13 @@
       #startup { isolation:isolate; overflow:hidden; background:#070f1b; }
       #startup::before, #startup::after { content:""; position:absolute; pointer-events:none; z-index:-1; }
       #startup::before {
-        inset:calc(-15vw - 180px) -15vh;
+        inset:calc(-15vw - 224px) calc(-15vh - 60px);
         background:url('./src/render/fighterTiles.svg') repeat;
         transform:rotate(-14deg);
-        animation:formation 14s linear infinite;
+        animation:formation 18.667s linear infinite;
       }
       @keyframes formation {
-        to { transform:rotate(-14deg) translate(0,-168px); }
+        to { transform:rotate(-14deg) translate(0,-224px); }
       }
       #startup::after {
         inset:0;
