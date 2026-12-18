@@ -95,6 +95,11 @@ export class Intents {
     else if (was === 'touch') this.scheme = loadSave().steer === 'craft' ? 'craft' : 'marker';
     // Nothing the old device was holding stays held.
     if (was === 'pad') this.releasePad();
+    // A tap on the phone's screen (a level card, a button) must not leave a pad held stick and trigger
+    // dead until they are let go and pressed again (owner, 18 December 2026: a Battlecruiser that would
+    // not turn after its evolve card was tapped). Anything the pad still holds counts as fresh, so it
+    // takes the ship back on the next poll.
+    if (was === 'pad' && d === 'touch') { this.padWas = []; this.padAxisWas = []; }
     if (was === 'touch') { this.endStick(); this.firePointer = this.missilePointer = null; this.fireLatched = false; this.throttlePointers.clear(); }
     if (was === 'kbm') { this.mouseFire = null; this.mouseButtons = 0; }
     if (d === 'pad') this.cursor ??= this.mouse ? { ...this.mouse } : { x: logicalSize().w / 2, y: logicalSize().h / 2 };
