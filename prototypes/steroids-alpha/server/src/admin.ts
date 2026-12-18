@@ -3,6 +3,22 @@ import type {AdminEnv} from './adminAuth';
 import {readBounded} from './configAuth';
 import {validateConfig} from '../../sim/liveConfig';
 import {checkCalibration} from '../../src/render/shipRig';
+import {listFeedback} from './feedback';
+import type {D1Like} from './bank';
+// Player feedback (owner, 18 December 2026): the notes players send from the game, newest first.
+const FEEDBACK_HTML=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Steroids-Alpha · Player feedback</title><style>body{margin:0;background:#0e1720;color:#e7e8e3;font:16px system-ui}main{max-width:860px;margin:32px auto;padding:20px}h1{margin:6px 0 14px}select,button{font:inherit;padding:8px 12px;margin:0 8px 8px 0;border:1px solid #49606c;border-radius:6px;background:#1e303c;color:#e7e8e3}button{background:#e3ad67;color:#15222c;cursor:pointer}article{background:#1e303c;border-radius:8px;padding:14px 16px;margin:10px 0}article p{margin:6px 0 0;white-space:pre-wrap;line-height:1.5}.meta{color:#9ab6c0;font-size:13px}.kind{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:700;margin-right:8px;color:#15222c}.bug{background:#ff8f7a}.idea{background:#8fe9d4}.other{background:#c9c3ff}a{color:#e3ad67}</style><main><small>STEROIDS–ALPHA / OWNER TOOLS</small><h1>Player feedback</h1><label>Show <select id="kind"><option value="">All</option><option value="bug">Bugs</option><option value="idea">Ideas</option><option value="other">Other</option></select></label><label>from the last <select id="days"><option>1</option><option selected>7</option><option>30</option><option>365</option></select> days</label><button id="copy">Copy as text</button><p id="status" role="status">Loading…</p><div id="list"></div><p><a href="/manage">Publish settings</a> · <a href="/cdn-cgi/access/logout">Sign out</a></p></main><script src="/manage/feedback.js" defer></script></html>`;
+const FEEDBACK_SCRIPT=String.raw`
+const $=s=>document.querySelector(s);let rows=[];
+const when=t=>new Date(t).toLocaleString();
+function draw(){const list=$('#list');list.replaceChildren();for(const r of rows){const a=document.createElement('article');const k=document.createElement('span');k.className='kind '+r.kind;k.textContent=r.kind.toUpperCase();const m=document.createElement('span');m.className='meta';m.textContent=when(r.at)+' · '+(r.pilot||'unnamed')+' · '+r.version+' · '+r.scene+(r.planet?' / '+r.planet:'')+' · '+r.device+' '+r.platform+' · '+r.screen+' · '+r.fps+' fps';const p=document.createElement('p');p.textContent=r.message;a.append(k,m,p);list.append(a);}}
+async function load(){$('#status').textContent='Loading…';try{const r=await fetch('/manage/api/feedback?days='+$('#days').value+'&kind='+$('#kind').value,{cache:'no-store'});if(!r.ok||!r.headers.get('Content-Type')?.includes('application/json'))throw Error('Sign-in expired. Reload this page to sign in again.');rows=(await r.json()).feedback;$('#status').textContent=rows.length?rows.length+' notes':'No notes yet.';draw();}catch(e){$('#status').textContent=e.message;}}
+$('#kind').onchange=load;$('#days').onchange=load;
+$('#copy').onclick=async()=>{const text=rows.map(r=>'['+r.kind+'] '+when(r.at)+' '+(r.pilot||'unnamed')+' ('+r.version+', '+r.scene+(r.planet?'/'+r.planet:'')+', '+r.device+' '+r.platform+', '+r.screen+', '+r.fps+' fps)
+'+r.message).join('
+
+');try{await navigator.clipboard.writeText(text);$('#status').textContent='Copied '+rows.length+' notes.';}catch{$('#status').textContent='Copy failed.';}};
+load();
+`;
 const HTML=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Steroids-Alpha · Publish settings</title><style>body{margin:0;background:#0e1720;color:#e7e8e3;font:16px system-ui}main{max-width:760px;margin:48px auto;padding:24px}h1{margin:8px 0}p{line-height:1.6}button,a{font:inherit}button{padding:12px 18px;margin:8px 8px 8px 0;border:1px solid #49606c;border-radius:6px;background:#e3ad67;color:#15222c;cursor:pointer}button:disabled{opacity:.45;cursor:default}pre{background:#1e303c;padding:18px;white-space:pre-wrap;border-radius:8px}a{color:#e3ad67}.muted{color:#9ab6c0}</style><main><small>STEROIDS–ALPHA / OWNER TOOLS</small><h1>Publish settings</h1><p>Review this draft, then apply it to the live game. Connected players receive the update shortly.</p><p id="status" role="status">Loading live settings…</p><pre id="summary">Waiting for a draft from the calibration lab.</pre><button id="publish" disabled>Publish to live</button><button id="load">Use current live settings</button><p><label>Import calibration or full settings <input id="file" type="file" accept="application/json,.json"></label></p><p class="muted">Signing in does not publish anything. Publishing checks that live settings have not changed since your draft.</p><a href="https://tianz88-bit.github.io/game-prototypes/prototypes/steroids-alpha-lab/">Back to calibration lab</a> · <a href="/cdn-cgi/access/logout">Sign out</a></main><script src="/manage/app.js" defer></script></html>`;
 const SCRIPT=String.raw`
 const LAB='https://tianz88-bit.github.io',$=s=>document.querySelector(s);let live,draft,baseVersion;
@@ -17,7 +33,7 @@ $('#publish').onclick=async()=>{if(!draft)return;$('#publish').disabled=true;try
 (async()=>{try{live=await current();say('Signed in. Waiting for your lab draft.');if(location.hash.startsWith('#draft=')){try{incoming(JSON.parse(decodeURIComponent(location.hash.slice(7))));}finally{history.replaceState(null,'',location.pathname);}}render();if(window.opener)window.opener.postMessage({type:'steroids-publisher-ready'},LAB);}catch(error){say(error.message);}})();
 `;
 interface ConfigNamespace{ idFromName(name:string):unknown; get(id:unknown):{fetch(request:Request):Promise<Response>} }
-export async function adminResponse(request:Request,env:AdminEnv&{PLANET_CONFIG:ConfigNamespace}):Promise<Response>{
+export async function adminResponse(request:Request,env:AdminEnv&{PLANET_CONFIG:ConfigNamespace;STASH?:D1Like}):Promise<Response>{
  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
  const json=(value:unknown,status=200)=>Response.json(value,{status,headers});
  if(!adminConfigured(env))return json({error:'Hosted owner sign-in is not configured yet.'},503);
@@ -26,6 +42,9 @@ export async function adminResponse(request:Request,env:AdminEnv&{PLANET_CONFIG:
  if(request.method==='GET'){
   if(url.pathname==='/manage'||url.pathname==='/manage/')return new Response(HTML,{headers:{...headers,'Content-Type':'text/html;charset=utf-8'}});
   if(url.pathname==='/manage/app.js')return new Response(SCRIPT,{headers:{...headers,'Content-Type':'text/javascript;charset=utf-8'}});
+  if(url.pathname==='/manage/feedback')return new Response(FEEDBACK_HTML,{headers:{...headers,'Content-Type':'text/html;charset=utf-8'}});
+  if(url.pathname==='/manage/feedback.js')return new Response(FEEDBACK_SCRIPT,{headers:{...headers,'Content-Type':'text/javascript;charset=utf-8'}});
+  if(url.pathname==='/manage/api/feedback'){if(!env.STASH)return json({error:'no database'},503);return json({feedback:await listFeedback(env.STASH,Number(url.searchParams.get('days'))||7,url.searchParams.get('kind')??undefined)});}
   if(url.pathname==='/manage/api/live'){const r=await stub.fetch(new Request('https://internal/config'));return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});}
  }
  if(url.pathname==='/manage/api/publish'&&request.method==='POST'){

@@ -11,7 +11,7 @@ import { menuTabs } from '../render/menuArt';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Hit extends Box { act: () => void }
-export type SettingsTab = 'clan' | 'controls' | 'sound';
+export type SettingsTab = 'clan' | 'controls' | 'sound' | 'feedback';
 
 /** Drawing helpers from the scene that owns the dialog, and the dialog's frame. */
 export interface PanelKit {
@@ -29,7 +29,7 @@ export interface PanelKit {
 /** Height of the dialog for a tab (the menu's clan tab is 208). */
 export function settingsHeight(tab: SettingsTab): number {
   if (tab === 'sound') return 260;
-  if (tab === 'clan') return 208;
+  if (tab === 'clan' || tab === 'feedback') return 208;
   return intents.touch ? 268 : 282;
 }
 
@@ -79,6 +79,12 @@ export function controlsTab(k: PanelKit): Hit[] {
     objectiveRow(top + 242);
   }
   return hits;
+}
+
+/** Feedback (owner, 18 December 2026): a word on what the note is for and the button that opens the form. */
+export function feedbackTab(k: PanelKit, open: () => void): Hit[] {
+  k.label(k.x, k.top + 112, 'Found a bug or have an idea? Tell us here.\nNotes go straight to the team.', 11, '#9fb5c7').setAlign('center').setWordWrapWidth(k.w - 40);
+  return [{ ...k.button(k.x, k.top + 162, k.w - 40, 'WRITE FEEDBACK', true), act: open }];
 }
 
 /** Sound: music and effects levels and mutes, and mute all. */

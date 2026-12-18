@@ -55,6 +55,9 @@ jobs:
       - name: Verify live settings and publisher boundaries
         run: node scripts/test-steroids-live-config.mjs
 
+      - name: Feedback test (stored bounded, limited per connection, owner-only list)
+        run: node --no-warnings scripts/test-steroids-feedback.mjs
+
       - name: Check Cloudflare deployment secrets
         id: cloudflare
         shell: bash

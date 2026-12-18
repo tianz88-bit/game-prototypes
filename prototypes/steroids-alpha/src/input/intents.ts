@@ -120,7 +120,7 @@ export class Intents {
    * A canvas-drawn text box and the hidden input that takes its typing. Focus must happen inside the
    * tap event itself, or phones do not open their keyboard.
    */
-  textBox: { zone: Zone; field: HTMLInputElement } | null = null;
+  textBox: { zone: Zone; field: HTMLInputElement | HTMLTextAreaElement } | null = null;
   /**
    * A tap here copies text to the clipboard. Phones only allow the clipboard during a finger lift,
    * so the copy happens on pointerup (pressed and released inside the zone); the scene reads the
@@ -409,8 +409,8 @@ export class Intents {
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {
-    // Typing into the pilot-name field is text, not flying.
-    if (e.target instanceof HTMLInputElement) return;
+    // Typing into the pilot-name field or the feedback box is text, not flying.
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const k = e.key.toLowerCase();
     if (down && isTypingKey(k)) this.setDevice('kbm');
     if (down && !this.held.has(k)) {

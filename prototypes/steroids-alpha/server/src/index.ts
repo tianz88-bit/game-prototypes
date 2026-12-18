@@ -1,5 +1,6 @@
 import { netstatsRoute } from './netstats';
 import { arenaResultsRoute, errorsRoute, saveArenaResult } from './reports';
+import { feedbackRoute } from './feedback';
 import { authorizePublisher, readBounded } from './configAuth';
 import { parseRecord } from '../../sim/liveConfig';
 import {adminResponse} from './admin';
@@ -154,6 +155,7 @@ export default {
     if (url.pathname === '/account' || url.pathname === '/account/recover' || url.pathname === '/account/buy') return accountRoute(request, env, url.pathname);
     if (url.pathname === '/netstats') return netstatsRoute(request, env.STASH, PLANETS.map((p) => p.id));
     if (url.pathname === '/errors') return errorsRoute(request, env.STASH);
+    if (url.pathname === '/feedback') return feedbackRoute(request, env.STASH);
     if (url.pathname === '/arena/results') return arenaResultsRoute(request, env.STASH);
     if (url.pathname === '/health') {
       return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION }, { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });

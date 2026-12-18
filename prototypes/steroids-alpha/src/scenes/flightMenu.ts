@@ -6,11 +6,13 @@ import { menuDialog } from '../render/landingLayout';
 import { menuButtonFace } from '../render/menuArt';
 import { metalPanel } from '../render/ui';
 import { fitCamera, text, titleType } from './common';
-import { controlsTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
+import { controlsTab, feedbackTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
 import type { Box, Hit, PanelKit } from './settingsPanel';
 
 /** What flight hands the menu: an optional way out of the run, and what to do when it closes. */
 export interface FlightMenuData {
+  /** The planet being flown, sent with feedback. */
+  planet?: string;
   /** Leave the lesson or the Arena match; asks for a second press first when confirm is set. */
   leave?: { label: string; confirm: boolean; run: () => void };
   onClose: () => void;
@@ -24,7 +26,7 @@ export interface FlightMenuData {
  */
 export class FlightMenuScene extends Phaser.Scene {
   private data_!: FlightMenuData;
-  private tab: 'controls' | 'sound' = 'controls';
+  private tab: 'controls' | 'sound' | 'feedback' = 'controls';
   private hits: Hit[] = [];
   private frame: Box = { x: 0, y: 0, w: 0, h: 0 };
   private leaveArmedAt = -1e9;
@@ -47,6 +49,8 @@ export class FlightMenuScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off('dpr', this.layout, this);
       this.game.events.off('inputdevice', this.layout, this);
+      // The run ended or the menu closed: a feedback form opened from here goes with it.
+      if (this.scene.isActive('feedback')) this.scene.stop('feedback');
       if (!this.closed) { this.closed = true; this.data_.onClose(); }
     });
     // Presses from the frame that opened the menu are not answers to it.
@@ -72,8 +76,8 @@ export class FlightMenuScene extends Phaser.Scene {
     label(close.x, close.y, '×', 23);
     const kit: PanelKit = { g, label, button, x: b.x, left, top, w: b.w, h: b.h - 62 };
     this.hits = [{ ...close, act: () => this.close() }];
-    this.hits.push(...settingsTabs(kit, ['controls', 'sound'] as const, this.tab, (id) => { this.tab = id; play('tap'); }));
-    this.hits.push(...(this.tab === 'sound' ? soundTab(kit) : controlsTab(kit)));
+    this.hits.push(...settingsTabs(kit, ['controls', 'sound', 'feedback'] as const, this.tab, (id) => { this.tab = id; play('tap'); }));
+    this.hits.push(...(this.tab === 'sound' ? soundTab(kit) : this.tab === 'feedback' ? feedbackTab(kit, () => this.openFeedback()) : controlsTab(kit)));
     // The way back to the run, and out of it where a run allows that (lessons and Arena matches).
     const rowY = top + b.h - 36, half = (b.w - 40) / 2;
     const armed = performance.now() - this.leaveArmedAt < 3000;
@@ -83,6 +87,13 @@ export class FlightMenuScene extends Phaser.Scene {
     } else {
       this.hits.push({ ...button(b.x, rowY, b.w - 40, 'RESUME' + intents.label(' [ESC]', ' [B]'), true), act: () => this.close() });
     }
+  }
+
+  /** The feedback form opens over this menu; this menu waits under it and takes input again after. */
+  private openFeedback(): void {
+    play('tap');
+    this.scene.launch('feedback', { scene: 'flight', planet: this.data_.planet, onClose: () => { intents.drainTaps(); intents.consume('pause'); } });
+    this.scene.bringToTop('feedback');
   }
 
   private leave(): void {
@@ -104,6 +115,7 @@ export class FlightMenuScene extends Phaser.Scene {
 
   update(): void {
     if (this.closed) return;
+    if (this.scene.isActive('feedback')) return; // the feedback form has the input
     intents.padMenu = true;
     intents.setFocus(this.hits);
     if (intents.consume('pause') || intents.consume('primary')) { this.close(); return; }

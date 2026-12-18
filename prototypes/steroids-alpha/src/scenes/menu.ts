@@ -29,7 +29,7 @@ import { wallet } from '../render/credits';
 import { rocks3dAvailable } from '../render/rocks3d';
 import { HangarCrane3D, hangarCraneAvailable } from '../render/hangarCrane3d';
 import { play } from '../audio/sfx';
-import { controlsTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
+import { controlsTab, feedbackTab, settingsHeight, settingsTabs, soundTab } from './settingsPanel';
 import type { Hit, PanelKit } from './settingsPanel';
 import type { WarStatus } from '../render/stellarMap';
 
@@ -101,7 +101,7 @@ export class MenuScene extends Phaser.Scene {
   /** Settings tabs and the Controls and Sound tabs' controls (settingsPanel.ts). */
   settingsHits:Hit[]=[];
   private retry3D:MenuRect|null=null;
-  settingsTab:'clan'|'controls'|'sound'='clan';
+  settingsTab:'clan'|'controls'|'sound'|'feedback'='clan';
   heroPreview:Phaser.GameObjects.Container|null=null;
   /** Shared hangar animation for the GPU and compatibility renderers. */
   crane:HangarCrane3D|null=null;
@@ -335,8 +335,9 @@ export class MenuScene extends Phaser.Scene {
       }
       // Controls and Sound are shared with the in-flight menu (settingsPanel.ts).
       const kit:PanelKit={g,label,button,x:b.x,left,top,w:b.w,h:b.h};
-      this.settingsHits=settingsTabs(kit,['clan','controls','sound'] as const,this.settingsTab,(id)=>{this.settingsTab=id;});
+      this.settingsHits=settingsTabs(kit,['clan','controls','sound','feedback'] as const,this.settingsTab,(id)=>{this.settingsTab=id;});
       if(this.settingsTab==='sound')this.settingsHits.push(...soundTab(kit));
+      else if(this.settingsTab==='feedback')this.settingsHits.push(...feedbackTab(kit,()=>{play('tap');this.scene.launch('feedback',{scene:'menu',onClose:()=>{intents.drainTaps();intents.consume('pause');}});this.scene.bringToTop('feedback');}));
       else if(this.settingsTab==='clan'){
         label(b.x,top+110,'Clan is optional outside Warzone.',11,'#9fb5c7');const bw=(b.w-40)/3;
         this.clanButtons=[{id:0,name:'NONE'},...CLANS].map((c,i)=>({id:c.id,...button(left+20+bw*(i+.5),top+151,bw-6,c.name.toUpperCase(),(loadSave().clan??0)===c.id)}));
@@ -487,6 +488,7 @@ export class MenuScene extends Phaser.Scene {
   update(time: number): void {
     if(this.noticeObjs.length&&this.notice&&performance.now()>this.notice.until){this.noticeObjs.forEach(o=>o.destroy());this.noticeObjs=[];this.notice=null;}
     intents.consume('shop');intents.consume('board');
+    if(this.scene.isActive('feedback'))return; // the feedback form has the input
     // Nothing laid out yet (or a layout was interrupted): never touch destroyed text objects.
     if(!this.nameText?.active){intents.drainTaps();return;}
     if(menuScreenLeaving(this)){intents.drainTaps();return;}

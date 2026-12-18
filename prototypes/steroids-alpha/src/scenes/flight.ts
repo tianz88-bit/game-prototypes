@@ -1020,7 +1020,7 @@ export class FlightScene extends Phaser.Scene {
     const leave = this.planet === TUTORIAL ? { label: 'LEAVE LESSON', confirm: false, run: () => { this.net.close(); this.scene.start('lessons'); } }
       : isArenaPlanet(this.planet) ? { label: 'LEAVE MATCH', confirm: true, run: () => { this.net.close(); this.scene.start('arena-lobby'); } }
       : undefined;
-    const data: FlightMenuData = { leave, onClose: () => { this.menuOpen = false; } };
+    const data: FlightMenuData = { leave, planet: this.planet, onClose: () => { this.menuOpen = false; } };
     this.scene.launch('flight-menu', data);
   }
   private closeMenu(): void {

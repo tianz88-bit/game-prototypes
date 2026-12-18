@@ -11,6 +11,7 @@ import { ArenaLobbyScene } from './scenes/arenaLobby';
 import { LessonsScene } from './scenes/lessons';
 import { PadCursorScene } from './scenes/padCursor';
 import { FlightMenuScene } from './scenes/flightMenu';
+import { FeedbackScene } from './scenes/feedback';
 import { installAudioUnlock } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
@@ -54,7 +55,7 @@ function start(): void {
     // Phaser input is off: all input goes through the intent layer.
     input: { mouse: false, touch: false, keyboard: false, gamepad: false },
     render: { antialias: true, roundPixels: false },
-    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, FlightMenuScene, PadCursorScene],
+    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, FlightMenuScene, FeedbackScene, PadCursorScene],
   });
   lastLayout = { w, h, sideways: sideways() };
   game.events.once(Phaser.Core.Events.READY, () => {
