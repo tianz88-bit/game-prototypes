@@ -4,6 +4,8 @@ import { PAD_LAYOUTS, PAD_NAMES } from '../input/padLayouts';
 import { loadSave, writeSave } from '../save';
 import { changeChannel, channelState, isMuted, play, setMuted } from '../audio/sfx';
 import { menuTabs } from '../render/menuArt';
+import { CHAT_FACE, CHAT_GOLD, chatButtonFace } from '../render/quickChat';
+import { css, metal } from '../render/ui';
 
 // The Controls and Sound tabs of Settings, shared by the main menu and the in-flight menu (owner,
 // 17 December 2026: the menu opens during play). Each control is a hit box with what it does; the
@@ -85,13 +87,20 @@ export function controlsTab(k: PanelKit): Hit[] {
 /** Chat (owner, 18 December 2026): text chat on or off, and muted pilots. */
 export function chatTab(k: PanelKit): Hit[] {
   const { x, left, top, w } = k, hits: Hit[] = [], save = loadSave();
-  k.label(left + 24, top + 116, 'Text chat', 12, '#dfe8ff').setOrigin(0, 0.5);
-  for (const [i, on] of [true, false].entries())
-    hits.push({ ...k.button(left + w - 24 - 74 * (1.5 - i) - 4 * (1 - i), top + 116, 70, on ? 'ON' : 'OFF', (save.chat !== false) === on), act: () => { writeSave({ chat: on }); play('tap'); } });
+  const y = top + 120, enabled = save.chat !== false;
+  k.g.fillStyle(CHAT_FACE).fillRoundedRect(left + 16, y - 22, w - 32, 44, 4);
+  k.label(left + 27, y, 'Text chat', 13, css(metal.light)).setOrigin(0, .5);
+  const toggleW = Math.min(70, (w - 122) / 2);
+  for (const [i, on] of [true, false].entries()) {
+    const cx = left + w - 24 - toggleW * (1.5 - i) - 4 * (1 - i), active = enabled === on;
+    chatButtonFace(k.g, cx - toggleW / 2, y - 17, toggleW, 34, active ? CHAT_GOLD : metal.steel, active);
+    k.label(cx, y + 1, on ? 'ON' : 'OFF', 12, active ? css(CHAT_GOLD) : metal.muted).setFontStyle('bold');
+    hits.push({ x: cx, y, w: toggleW, h: 44, act: () => { writeSave({ chat: on }); play('tap'); } });
+  }
   const muted = save.mutedPilots?.length ?? 0;
   k.label(left + 24, top + 164, muted ? `Muted pilots: ${muted}` : 'No muted pilots', 12, '#dfe8ff').setOrigin(0, 0.5);
   if (muted) hits.push({ ...k.button(left + w - 24 - 72, top + 164, 144, 'UNMUTE ALL'), act: () => { writeSave({ mutedPilots: [] }); play('tap'); } });
-  k.label(x, top + 210, 'Text chat works in the Space Tavern and on clan home planets.\nTap a line to mute or report a pilot.', 10, '#9fb5c7').setAlign('center').setWordWrapWidth(w - 40);
+  k.label(x, top + 210, 'Text chat works in the Space Tavern and on clan home planets.\nQuick chat stays available. Open CHAT to mute or report a pilot.', 10, '#9fb5c7').setAlign('center').setWordWrapWidth(w - 40);
   return hits;
 }
 

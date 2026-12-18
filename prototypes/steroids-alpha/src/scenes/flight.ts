@@ -453,6 +453,7 @@ export class FlightScene extends Phaser.Scene {
     this.objectiveTagsOn = loadSave().objectiveTags !== false;
     this.readChatSettings();
     chatKeys = (e) => {
+      if (e.isComposing) return;
       if (e.key === 'Enter') { e.preventDefault(); this.sendTyped(); }
       else if (e.key === 'Escape') { e.preventDefault(); this.closeChat(); }
     };
@@ -548,8 +549,9 @@ export class FlightScene extends Phaser.Scene {
     const shipAt = this.net.predicted && !over ? this.toScreen(this.net.predicted.x, this.net.predicted.y) : null;
     intents.mouseOrigin = shipAt && shipAt.visible ? { x: shipAt.x, y: shipAt.y } : null;
     const move = menuOpen ? { turn: 0, aim: NaN, thrust: 0 } : intents.flight(this.net.predicted?.speed ?? TUNE.ship.cruiseSpeed, this.net.speedFloorNow);
-    const lessonFire=!menuOpen&&(this.planet!==TUTORIAL||guide.policy.fire)&&!this.shieldBlocksFire(this.net.predicted);
-    this.net.update({ ...move, dash: dash && !menuOpen, fire: lessonFire&&intents.fire, missile:lessonFire&&missile, mine:lessonFire&&mine, warp });
+    const weaponsOnline = !menuOpen && !isTavern(this.planet)
+      && (this.planet !== TUTORIAL || guide.policy.fire) && !this.shieldBlocksFire(this.net.predicted);
+    this.net.update({ ...move, dash: dash && !menuOpen, fire: weaponsOnline && intents.fire, missile: weaponsOnline && missile, mine: weaponsOnline && mine, warp });
     // Level cards: a tap or 1/2/3 picks that card; the server checks it is still on offer.
     for (const i of intents.consumeBuys()) {
       if((this.planet===TUTORIAL&&!guide.policy.shop)||menuOpen)continue;
@@ -2264,11 +2266,13 @@ export class FlightScene extends Phaser.Scene {
     const shown = lines.filter((l) => l.id === this.net.myId || !this.mutedPilots.has(l.name)).sort((a, b) => a.at - b.at);
     q.drawBubbles(shown, (id) => this.shipScreen.get(id) ?? null, now, t.bubbleSeconds * 1000);
     const open = this.chatOpen && !gone, short = h < 500;
-    const feedTop = w < 520 ? 96 : 52, feedW = Math.min(340, Math.round(w * 0.42));
+    // On phones the wider closed feed sits below the centered objective.
+    const feedTop = w < 520 ? 112 : !open && w < 900 ? 80 : 52;
+    const feedW = Math.min(340, Math.round(w * 0.42));
     // The open log must stay clear of the panel on narrow screens.
     const panelLeft = open ? quickPanelLeft(this.chatPicks) : w;
-    const width = Math.max(160, Math.min(feedW, panelLeft - 24));
-    this.chatHits = q.drawFeed(gone ? [] : shown, this.net.myId, 12, feedTop, width, now, t.feedSeconds * 1000, open ? (short ? 4 : 8) : t.feedRows, open);
+    const width = Math.max(116, Math.min(feedW, panelLeft - 24));
+    this.chatHits = q.drawFeed(gone ? [] : shown, this.net.myId, 12, feedTop, width, now, t.feedSeconds * 1000, open ? (short ? 4 : 8) : t.feedRows, open, h - feedTop - (short ? 112 : 90));
     if (open) {
       for (const b of this.chatHits) intents.uiZones.push({ x: b.x, y: b.y, hw: b.w / 2, hh: b.h / 2 });
       focus.push(...this.chatHits);
@@ -2351,7 +2355,7 @@ export class FlightScene extends Phaser.Scene {
       if (on && o) { g.lineStyle(1, 0xffffff, 0.12); g.lineBetween(o.x, o.y, m.x, m.y); }
       g.lineStyle(2, UI.uiAccent, on ? 0.8 : 0.3);
       g.strokeCircle(m.x, m.y, 10);
-      if (intents.fire) { g.fillStyle(UI.uiDanger, 0.6); g.fillCircle(m.x, m.y, 4); }
+      if (intents.fire && !isTavern(this.planet)) { g.fillStyle(UI.uiDanger, 0.6); g.fillCircle(m.x, m.y, 4); }
     }
     // No flight controls without a keyboard, or once the run's results are up.
     if (!intents.touch || this.summary) {
