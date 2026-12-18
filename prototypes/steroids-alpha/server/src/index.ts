@@ -1,5 +1,6 @@
 import { netstatsRoute } from './netstats';
 import { arenaResultsRoute, errorsRoute, saveArenaResult } from './reports';
+import { feedbackRoute } from './feedback';
 import { authorizePublisher, readBounded } from './configAuth';
 import { parseRecord } from '../../sim/liveConfig';
 import {adminResponse} from './admin';
@@ -8,6 +9,7 @@ export { PlanetConfig } from './configStore';
 // Steroids-Alpha server: a Worker that routes /ws/<planet> to that planet's room.
 // v1 runs one room per planet; the matchmaker (more rooms when full) comes later.
 import { PROTOCOL_VERSION } from '../../sim/protocol';
+import { storeChatReport } from './chatReports';
 import { ARENA, PLANETS, isPlanetId } from '../../sim/planets';
 
 /** Arena rooms: one lobby, and one room per match named by a random match id. */
@@ -154,6 +156,7 @@ export default {
     if (url.pathname === '/account' || url.pathname === '/account/recover' || url.pathname === '/account/buy') return accountRoute(request, env, url.pathname);
     if (url.pathname === '/netstats') return netstatsRoute(request, env.STASH, PLANETS.map((p) => p.id));
     if (url.pathname === '/errors') return errorsRoute(request, env.STASH);
+    if (url.pathname === '/feedback') return feedbackRoute(request, env.STASH);
     if (url.pathname === '/arena/results') return arenaResultsRoute(request, env.STASH);
     if (url.pathname === '/health') {
       return Response.json({ ok: true, service: 'steroids-alpha-server', protocol: PROTOCOL_VERSION }, { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
@@ -205,6 +208,8 @@ export class PlanetRoom {
     const hp = Number(env.TEST_SHIP_HP);
     const db = env.STASH;
     this.room = new Room(Number.isFinite(hp) && hp > 0 ? hp : undefined,()=>void this.refreshConfig(), db ? (secret, amount, runId) => creditExtraction(db, secret, amount, runId) : undefined, db ? async (secret) => { const a = await accountFor(db, secret); return a ? ownedUnlocks(db, a) : null; } : undefined);
+    // Chat reports (owner, 18 December 2026) go to D1 for the owner page /manage/chat.
+    if (db) this.room.onReport = (r) => { storeChatReport(db, r).catch(() => { /* a lost report is not worth a crash */ }); };
   }
 
   /** The Arena lobby, when this object is it (created by its first visitor). */

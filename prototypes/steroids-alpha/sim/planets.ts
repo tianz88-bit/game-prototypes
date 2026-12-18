@@ -11,6 +11,8 @@ export const PLANETS = [
   { id: 'warzone', label: 'Warzone', colour: 0x6a3a1c, bots: false, clan: 2 },
   // Arena (owner, 29 November 2026): 5v5 team deathmatch. A lobby, then a fresh room per match.
   { id: 'arena', label: 'Arena', colour: 0x4a2e66, bots: false, clan: 0 },
+  // Space Tavern (owner, 18 December 2026): a no-combat social station with text chat.
+  { id: 'tavern', label: 'Space Tavern', colour: 0x5a4220, bots: false, clan: 0 },
 ] as const;
 
 /** Siege v0 (owner, 16 November 2026): the Warzone planet, a clan base defended by Azure (clan 2). */
@@ -19,6 +21,11 @@ export const isWarPlanet = (planet: string): boolean => planet === WARZONE.id;
 /** Arena (owner, 29 November 2026): team deathmatch; reached through its lobby, never joined directly. */
 export const ARENA = 'arena';
 export const isArenaPlanet = (planet: string): boolean => planet === ARENA;
+/** Space Tavern (owner, 18 December 2026): no firing, no damage, no rocks, no lockdown. */
+export const TAVERN = 'tavern';
+export const isTavern = (planet: string): boolean => planet === TAVERN;
+/** Text chat (owner, 18 December 2026) works in the Tavern and on the clan home planets. */
+export const chatPlanet = (planet: string): boolean => isTavern(planet) || PLANETS.some((p) => p.id === planet && p.clan !== 0 && p.id !== 'warzone');
 /** Sides fight (allies, friendly fire off): the Warzone and the Arena. */
 export const isTeamPlanet = (planet: string): boolean => isWarPlanet(planet) || isArenaPlanet(planet);
 

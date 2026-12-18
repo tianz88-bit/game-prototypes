@@ -14,6 +14,9 @@ on:
       - "prototypes/steroids-alpha/client.tune.json"
       - "scripts/test-steroids-alpha-sim.mjs"
       - "scripts/test-steroids-alpha-bank.mjs"
+      - "scripts/test-steroids-feedback.mjs"
+      - "scripts/test-steroids-quick-chat.mjs"
+      - "scripts/test-steroids-chat.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-steroids-alpha-worker.yml"
@@ -54,6 +57,15 @@ jobs:
 
       - name: Verify live settings and publisher boundaries
         run: node scripts/test-steroids-live-config.mjs
+
+      - name: Feedback test (stored bounded, limited per connection, owner-only list)
+        run: node --no-warnings scripts/test-steroids-feedback.mjs
+
+      - name: Quick chat test (preset entries only, relayed, rate limited)
+        run: node --no-warnings scripts/test-steroids-quick-chat.mjs
+
+      - name: Text chat and Space Tavern test (filtered, rate limited, reports, no combat)
+        run: node --no-warnings scripts/test-steroids-chat.mjs
 
       - name: Check Cloudflare deployment secrets
         id: cloudflare

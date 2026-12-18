@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PLANETS, CLANS } from '../../sim/planets';
+import { Station3D, STATION_REACH } from './station3d';
 import type { PlanetId } from '../../sim/planets';
 import { clientTune } from '../clientTune';
 import { text, titleType } from '../scenes/common';
@@ -7,7 +8,7 @@ import { PlanetGround } from './planetGround';
 import { metal, metalPanel, UI, css } from './ui';
 
 interface Rect { x: number; y: number; w: number; h: number; }
-interface Globe extends Rect { id: PlanetId; radius: number; ground: PlanetGround; }
+interface Globe extends Rect { id: PlanetId; radius: number; ground: PlanetGround | null; station: Station3D | null; }
 export type MapAction = { kind: 'close' } | { kind: 'select' | 'warp'; planet: PlanetId } | { kind: 'joinAs' | 'chooseSide'; clan: number } | { kind: 'notify' };
 /** Warzone round state from the server's planet list (owner, 17 November 2026). */
 export interface WarStatus { phase: string; left: number }
@@ -30,6 +31,8 @@ export function planetIntel(id: PlanetId, clan: number): { relation: string; col
   const p = PLANETS.find(p => p.id === id)!;
   if (p.id === 'arena') return { relation: 'TEAM DEATHMATCH', colour: 0xc9a0ff, resources: 'Minerals level you up · nothing banks',
     note: '5v5: Crimson vs Azure. Pick a side in the lobby; most kills when the timer ends wins.' };
+  if (p.id === 'tavern') return { relation: 'SOCIAL STATION', colour: 0xffc46b, resources: 'No combat · no mining',
+    note: 'Weapons are offline here. Meet other pilots, chat and take a break between runs.' };
   if (p.id === 'warzone') return { relation: 'CLAN WAR', colour: 0xff9a6a, resources: 'Temporary minerals · no banked rewards',
     note: 'Crimson attacks; Azure defends the Nexus. Destroy towers and shields to reach the Nexus. The map locks during battle.' };
   if (p.clan) {
@@ -94,18 +97,21 @@ export class StellarMap {
     this.orbit = scene.add.graphics().setDepth(201);
     this.selection = scene.add.graphics().setDepth(203);
     const bodyTop = top + 56, bodyHeight = height - 56 - detailHeight;
-    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?8:3.2),width/15));
+    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?10:3.2),width/17));
     this.orbit.lineStyle(1, metal.steel, .13);
     this.orbit.strokeEllipse(w / 2, bodyTop + bodyHeight * .48, width * .85, bodyHeight * .55);
     PLANETS.forEach((p, i) => {
-      // Six destinations (Arena added 29 November 2026): a row of six, or a 2-2-2 grid when narrow.
-      const x = narrow ? left + width * (i % 2 ? .73 : .27) : left + width * [.09, .25, .42, .58, .75, .91][i];
-      const y = narrow ? bodyTop + bodyHeight * [.1,.1,.42,.42,.74,.74][i] : bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3][i]);
+      // Seven destinations (Arena 29 November, Space Tavern 18 December 2026): a row of seven, or a
+      // 2-2-2-1 grid when narrow (the Tavern alone in the middle of the last row).
+      const x = narrow ? left + width * (i === 6 ? .5 : i % 2 ? .73 : .27) : left + width * [.08, .22, .36, .5, .64, .78, .92][i];
+      const y = narrow ? bodyTop + bodyHeight * [.08,.08,.33,.33,.58,.58,.83][i] : bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3,.52][i]);
       const tint: [number, number, number] = p.id === 'arena' ? [1.15, .8, 1.45] : p.id === 'warzone' ? [1.4, .78, .5] : p.clan === 1 ? [1.35, .72, .74] : p.clan === 2 ? [.55, .82, 1.55] : p.id === 'alpha' ? [.8, .95, 1.08] : [1, .84, 1];
-      const ground = new PlanetGround(scene, 202, tint, p.id==='warzone'?'warzone':undefined);
-      const globe = { id: p.id, x, y, w: radius * 2 + 22, h: radius * 2 + 42, radius, ground };
+      // The Tavern is a floating 3D station (owner, 18 December 2026); the deck globe stands in without WebGL2.
+      const station = p.id === 'tavern' ? Station3D.create(scene, 203) : null;
+      const ground = station ? null : new PlanetGround(scene, 202, tint, p.id==='tavern'?'station':p.id==='warzone'?'warzone':undefined);
+      const globe = { id: p.id, x, y, w: radius * 2 + 22, h: radius * 2 + 42, radius, ground, station };
       this.planets.push(globe);
-      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.label).toUpperCase(), short?11:compact?12:14, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
+      text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.id==='tavern'&&width<760?'Tavern':p.label).toUpperCase(), short?11:compact?12:14, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
       this.populations.set(p.id, text(scene, x, y + radius + (compact?26:30), '', 10, '#a5bdcf').setOrigin(.5, 0).setDepth(204).setVisible(bodyHeight>128));
     });
     const dy=this.detailTop=top+height-detailHeight;
@@ -195,12 +201,16 @@ export class StellarMap {
     this.selection.clear();
     this.planets.forEach((p, i) => {
       const size = Math.ceil(p.radius * 2.3), turn = time * .07 + i * 710;
-      p.ground.update(size, size, p.radius / clientTune.render.planetRadius, {
+      if (p.station) {
+        // Static and floating: a fixed three-quarter view with a slow bob.
+        p.station.draw({ at: { x: p.x, y: p.y + Math.sin(time / 900) * p.radius * .06, scale: p.radius * 1.32 / STATION_REACH, visible: true }, spin: .5, tilt: .72, sun: { x: -.6, y: -.35, z: .72 }, daylight: .9, brightness: 1 });
+      }
+      p.ground?.update(size, size, p.radius / clientTune.render.planetRadius, {
         camera: { x: turn, y: i * 260 }, sun: { x: -.6, y: -.35, z: .72 }, daylight: .9, brightness: .9,
       });
-      p.ground.setPosition(p.x - size / 2, p.y - size / 2);
+      p.ground?.setPosition(p.x - size / 2, p.y - size / 2);
       // Canvas compatibility: projected surface marks rotate over the shared disc as well.
-      if (this.scene.game.renderer.type !== Phaser.WEBGL) {
+      if (this.scene.game.renderer.type !== Phaser.WEBGL && !p.station) {
         for (let j = 0; j < 14; j++) {
           const lon = j * 2.4 + time * .00024 + i, lat = Math.asin((j + .5) / 7 - 1);
           const z = Math.cos(lon) * Math.cos(lat); if (z <= .05) continue;
@@ -224,5 +234,5 @@ export class StellarMap {
     });
   }
 
-  destroy(): void {this.infoObjects.forEach(o=>o.destroy());this.infoObjects=[]; for (const p of this.planets) p.ground.destroy(); this.buttonGfx?.destroy(); this.buttonTexts.forEach((t) => t.destroy()); }
+  destroy(): void {this.infoObjects.forEach(o=>o.destroy());this.infoObjects=[]; for (const p of this.planets) { p.ground?.destroy(); p.station?.destroy(); } this.buttonGfx?.destroy(); this.buttonTexts.forEach((t) => t.destroy()); }
 }

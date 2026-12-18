@@ -11,9 +11,11 @@ import { ArenaLobbyScene } from './scenes/arenaLobby';
 import { LessonsScene } from './scenes/lessons';
 import { PadCursorScene } from './scenes/padCursor';
 import { FlightMenuScene } from './scenes/flightMenu';
+import { FeedbackScene } from './scenes/feedback';
 import { installAudioUnlock } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
+import { quality } from './render/quality';
 import { shipArtStatus } from './render/shipArt';
 import { rockCoverage } from './render/rockPainted';
 import { TUNE } from '../sim/tune';
@@ -53,7 +55,7 @@ function start(): void {
     // Phaser input is off: all input goes through the intent layer.
     input: { mouse: false, touch: false, keyboard: false, gamepad: false },
     render: { antialias: true, roundPixels: false },
-    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, FlightMenuScene, PadCursorScene],
+    scene: [BootScene, MenuScene, FlightScene, HangarScene, RigReviewScene, ArenaLobbyScene, LessonsScene, FlightMenuScene, FeedbackScene, PadCursorScene],
   });
   lastLayout = { w, h, sideways: sideways() };
   game.events.once(Phaser.Core.Events.READY, () => {
@@ -127,7 +129,7 @@ function flight(): FlightScene | null {
 }
 
 function stats(): Record<string, unknown> {
-  const n = flight()?.net;
+  const n = flight()?.net, q = quality.stats();
   return {
     status: n?.status ?? 'menu',
     rttMs: Math.round(n?.rttMs ?? 0),
@@ -140,6 +142,10 @@ function stats(): Record<string, unknown> {
     inputSeq: n?.inputSeq ?? 0,
     lastAck: n?.lastAck ?? 0,
     serverTick: n?.serverTick ?? 0,
+    fps: q.fps,
+    frameP95Ms: q.p95Ms,
+    quality: q.tier,
+    qualityDrops: q.drops,
   };
 }
 
@@ -161,6 +167,9 @@ if (DEBUG) {
       input: () => ({ device: intents.device, padMenu: intents.padMenu, cursor: intents.cursor, heading: flight()?.net.predicted?.heading ?? null }),
       light: () => flight()?.lighting() ?? null,
       arena: () => flight()?.net.arena ?? null,
+      /** Debug only: the chat panel's boxes (typing box, SEND, feed lines to tap, the popup's buttons). */
+      chat: () => flight()?.chatDebug() ?? null,
+      station: () => { const f = flight(); return f ? { shown: f.stationShown(), orient: f.stationOrientation() } : null; },
       /** Debug only: add a kill feed line on this client, to review its look. */
       fakeKillFeed: (killer: string, victim: string, killerSide: number, victimSide: number, weapon: 'gun' | 'missile' | 'mine' | 'chain' | 'ram' | 'rock' | 'turret' = 'gun') => { const n = flight()?.net; if (n) n.killFeed = [...n.killFeed, { killerId: -1, killer, killerSide, victimId: -1, victim, victimSide, weapon, at: performance.now() }].slice(-5); },
       /** Debug only: pin a staged Arena state on this client, to review the summary without a full round. */
@@ -183,6 +192,10 @@ if (DEBUG) {
       dashChargeFrames: () => flight()?.dashChargeFrames ?? 0,
       /** Debug only: an explosion at your ship, to review the effect. */
       boom: () => flight()?.debugExplosion(),
+      /** Debug only: a missile blast beside your ship (no damage), to review the ground light and ripple. */
+      blast: (dx?: number, dy?: number, ms?: number, follow?: boolean) => flight()?.debugBlast(dx, dy, ms, follow),
+      groundFx: () => flight()?.groundFx() ?? null,
+      quality: () => quality.stats(),
       /** Debug only: a blocked hit on your ship, to review the shield effect. */
       shieldHit: (angle?: number) => flight()?.debugShieldHit(angle),
       nameBox: () => (game.scene.getScene('menu') as MenuScene).nameBox,

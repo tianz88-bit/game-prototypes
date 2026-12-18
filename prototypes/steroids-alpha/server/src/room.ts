@@ -1,4 +1,4 @@
-import { ARENA, isClanId, isWarPlanet,TUTORIAL } from '../../sim/planets';
+import { ARENA, chatPlanet, isClanId, isWarPlanet,TUTORIAL } from '../../sim/planets';
 import { bundledRecord } from '../../sim/liveConfig';
 import type { ConfigRecord } from '../../sim/liveConfig';
 // One running planet room: the authority for every ship on that planet.
@@ -20,7 +20,9 @@ import { BOT_NAMES, botThink, newBrain, tutorialBotThink } from '../../sim/bots'
 import type { TutorialBotKind } from '../../sim/bots';
 import type { BotBrain } from '../../sim/bots';
 import { levelsEarned } from '../../sim/levels';
-import { BUY_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, SERVER_RESTARTED, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
+import { cleanChat, filterChat } from '../../sim/chat';
+import type { ChatLine } from '../../sim/chat';
+import { BUY_BYTES, QUICK_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, SERVER_RESTARTED, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
 import type { OrdnanceView } from '../../sim/protocol';
 import type { SnapshotShip } from '../../sim/protocol';
 import { wrapDist2 } from '../../sim/wrap';
@@ -65,6 +67,11 @@ interface Player {
   /** Ticks since this pilot's last real input; past net.silentInputIdleSeconds the ship goes hands-off. */
   silentTicks?: number;
   budgetAt:number;
+  /** Tick of this pilot's last quick-chat line (tune.json quickChat.cooldownSeconds apart). */
+  quickAt?: number;
+  /** Ticks of this pilot's recent chat lines and reports (rate limits, tune.json chat). */
+  chatTicks?: number[];
+  reportTicks?: number[];
   packets:number;
   /** Shown under the ship and on the leaderboard. */
   name: string;
@@ -192,11 +199,66 @@ export class Room {
     this.treasury = Math.max(0, Math.floor(Number(total) || 0));
   }
 
+  // --- Text chat (owner, 18 December 2026): the Space Tavern and the clan home planets ---
+  private planetId = '';
+  /** Free text chat is on in this room. */
+  chatOn = false;
+  private chatLines: ChatLine[] = [];
+  private chatMid = 0;
+  /** A pilot reported a chat line: stored for the owner (index.ts writes it to D1). */
+  onReport: ((r: { planet: string; line: ChatLine; reporter: string; reason: string }) => void) | null = null;
+
+  /** Inside a sliding window of `seconds`, at most `limit` events: records this one if allowed. */
+  private allow(list: number[], limit: number, seconds: number): boolean {
+    const since = this.tick - seconds * this.tune.net.tickHz;
+    while (list.length && list[0] <= since) list.shift();
+    if (list.length >= limit) return false;
+    list.push(this.tick);
+    return true;
+  }
+
+  private say(player: Player, raw: unknown): void {
+    const c = this.tune.chat;
+    if (!this.chatOn) return;
+    const text = filterChat(cleanChat(raw, c.maxChars));
+    if (!text) return;
+    if (!this.allow((player.chatTicks ??= []), c.burst, c.windowSeconds)) {
+      this.send(player, JSON.stringify({ type: 'chatSlow' }));
+      return;
+    }
+    const line: ChatLine = { mid: ++this.chatMid, id: player.id, name: player.name, text, at: Date.now() };
+    this.chatLines.push(line);
+    while (this.chatLines.length > Math.max(1, c.historyLines)) this.chatLines.shift();
+    this.broadcast(JSON.stringify({ type: 'chat', line }));
+  }
+
+  private report(player: Player, mid: unknown, reason: unknown): void {
+    if (!this.chatOn || typeof mid !== 'number') return;
+    const line = this.chatLines.find((l) => l.mid === mid);
+    if (!line || line.id === player.id) return;
+    if (!this.allow((player.reportTicks ??= []), this.tune.chat.reportsPerMinute, 60)) return;
+    this.onReport?.({ planet: this.planetId, line, reporter: player.name, reason: cleanChat(reason, 60) });
+    this.send(player, JSON.stringify({ type: 'reported', mid }));
+  }
+
+  /**
+   * Space Tavern arrivals (owner, 18 December 2026): out from the station at the map's centre,
+   * facing it, so the arrival flight (about warp.arrivalSeconds at top speed) ends over the station.
+   */
+  private tavernSpawn(id: number) {
+    const t = this.tune, a = Math.random() * Math.PI * 2, d = Math.min(1400, t.warp.arrivalSeconds * (t.ship.maxSpeed + t.ship.cruiseSpeed) / 2 * 0.9), W = this.tune.world.width, H = this.tune.world.height;
+    const ship = this.world.addShipNear(id, W / 2 + Math.cos(a) * d, H / 2 + Math.sin(a) * d, 60);
+    ship.heading = ship.travelHeading = Math.atan2(H / 2 - ship.y, W / 2 - ship.x);
+    return ship;
+  }
+
   /** The planet this room serves: clan home planets get the base layout (sim/clanBase.ts). */
   setPlanet(planet: string): void {
     if (this.planetSet) return;
     this.planetSet = true;
     this.tutorial=planet===TUTORIAL;
+    this.planetId = planet;
+    this.chatOn = chatPlanet(planet);
     this.world.setPlanet(planet);
     if (isWarPlanet(planet) && this.world.siege) {
       this.war = true;
@@ -798,7 +860,7 @@ export class Room {
     // Clan home planets (owner): members drop in by the landing pads, everyone else at the gate.
     const base = this.world.layout;
     // Warzone arrivals start where they fight from (owner, 28 November 2026): a pad, or the gate.
-    const spawn = seat ? this.arenaSpawn(id, clan) : !base ? this.world.addShip(id) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
+    const spawn = seat ? this.arenaSpawn(id, clan) : !base ? (this.planetId === 'tavern' ? this.tavernSpawn(id) : this.world.addShip(id)) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
     this.world.clanOf.set(id, clan);
     const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: `${this.instance}.${crypto.randomUUID()}`, awayUntil: -1, clan, down: -1 };
     this.players.set(id, player);
@@ -845,6 +907,7 @@ export class Room {
     this.send(player, this.snapshotFor(player));
     this.send(player, JSON.stringify({ type: 'resume', token: player.resume, seconds: this.tune.net.reconnectGraceSeconds }));
     if (this.world.layout) this.send(player, JSON.stringify({ type: 'treasury', clan: this.world.layout.clan, total: this.treasury }));
+    if (this.chatOn) this.send(player, JSON.stringify({ type: 'chatlog', lines: this.chatLines }));
     this.broadcastRoster();
     this.start();
   }
@@ -904,6 +967,16 @@ export class Room {
   private onMessage(player: Player, data: unknown): void {
     if(Date.now()-player.budgetAt>=1000){player.budgetAt=Date.now();player.packets=0;}
     if(++player.packets>120){player.ws.close(1008,'input rate exceeded');return;}
+    // Chat text frames (owner, 18 December 2026): {type:'say', text} and {type:'report', mid, reason}.
+    if (typeof data === 'string' && data.length <= 800 && (data.includes('"say"') || data.includes('"report"'))) {
+      try {
+        const m = JSON.parse(data) as { type?: unknown; text?: unknown; mid?: unknown; reason?: unknown };
+        if (m.type === 'say') { this.say(player, m.text); return; }
+        if (m.type === 'report') { this.report(player, m.mid, m.reason); return; }
+      } catch {
+        // Falls through to the auth check and the binary-only close.
+      }
+    }
     // One text frame is allowed, first: {type:'auth', secret} naming the pilot's bank account. It is
     // only stored here; the bank checks it when crediting an extraction.
     if (typeof data === 'string' && player.secret === null && data.length <= 600) {
@@ -945,7 +1018,7 @@ export class Room {
     }
     player.loadoutOpen=false;
     const bytes=data instanceof ArrayBuffer?data.byteLength:data instanceof Blob?data.size:0;
-    if(bytes!==PING_BYTES&&bytes!==PING_LAG_BYTES&&bytes!==INPUT_BYTES&&bytes!==BUY_BYTES){player.ws.close(CLOSE.BAD_PROTOCOL,'invalid input size');return;}
+    if(bytes!==PING_BYTES&&bytes!==PING_LAG_BYTES&&bytes!==INPUT_BYTES&&bytes!==BUY_BYTES&&bytes!==QUICK_BYTES){player.ws.close(CLOSE.BAD_PROTOCOL,'invalid input size');return;}
     if (typeof data === 'string' || data === null || typeof data !== 'object') {
       player.ws.close(CLOSE.BAD_PROTOCOL, 'binary only');
       return;
@@ -971,6 +1044,15 @@ export class Room {
     if (msg.type === MSG.PING) {
       if (msg.viewLagMs !== undefined) this.world.viewLagTicks.set(player.id, Math.round(Math.min(msg.viewLagMs, this.tune.net.lagCompMaxMs) / 1000 * this.tune.net.tickHz));
       this.send(player, encodePing(MSG.PONG, msg.clientTime));
+      return;
+    }
+    // Quick chat (owner, 18 December 2026): preset entries only, one per cooldown, relayed to the room.
+    if (msg.type === MSG.QUICK) {
+      // A little slack under the client's own cooldown, so network jitter never drops an honest line.
+      const gap = Math.floor(this.tune.quickChat.cooldownSeconds * this.tune.net.tickHz * 0.8);
+      if (player.quickAt !== undefined && this.tick - player.quickAt < gap) return;
+      player.quickAt = this.tick;
+      this.broadcast(JSON.stringify({ type: 'quick', id: player.id, entry: msg.entry }));
       return;
     }
     // Shop purchases wait for the next tick, so they land between whole steps like everything else.
@@ -1251,6 +1333,8 @@ export class Room {
    */
   private bountyId = 0;
   private broadcastBounty(): void {
+    // No bounty in the Space Tavern: nobody can be hunted there.
+    if (this.world.peaceful) return;
     const humans = [...this.players.values()].filter((p) => p.ship.hp > 0);
     let leader = 0;
     // Arena: the marker follows the current MVP (bots included), so the other side knows who to hunt.

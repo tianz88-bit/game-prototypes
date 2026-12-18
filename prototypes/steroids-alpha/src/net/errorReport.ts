@@ -7,7 +7,8 @@ import { VERSION_STAMP } from '../version.generated';
 
 const httpOrigin = (): string => serverOrigin().replace(/^ws/, 'http');
 
-function platform(): string {
+/** A coarse device and browser label, such as 'mobile safari'. Also sent with feedback. */
+export function platform(): string {
   const ua = navigator.userAgent;
   const kind = /iPhone|iPad|Android|Mobi/i.test(ua) ? 'mobile' : 'desktop';
   const browser = /SamsungBrowser/.test(ua) ? 'samsung' : /Edg\//.test(ua) ? 'edge' : /Firefox\//.test(ua) ? 'firefox' : /Chrome\//.test(ua) ? 'chrome' : /Safari\//.test(ua) ? 'safari' : 'other';

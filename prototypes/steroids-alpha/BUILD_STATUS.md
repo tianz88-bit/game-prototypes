@@ -1,5 +1,12 @@
 ## Current milestone
 
+Text chat and Space Tavern (owner, 18 December 2026, PR 827 draft, not deployed): typed chat in the Space Tavern and on the clan home planets, on by default with an off switch in Settings > Chat; mute and report from the open chat panel, reports at /manage/chat. The Space Tavern is a seventh Warp map stop with no combat. Its only feature is a scrappy 3D station built in code that takes the planet's place: no planet surface, the station centred and planet-sized, rolling under the pilot as they fly like a globe would. On the Warp map it floats still in place of a globe. See HANDOFF 2026-12-18 text chat and Space Tavern, Tavern 3D station, and Tavern station as the planet.
+
+Quick chat (owner, 18 December 2026, PR 827 draft): pilots send 12 preset lines and 6 emotes from a CHAT button (C, right stick click), shown as a bubble over the ship and in a feed under the mineral panel; one per 2 s, not in lessons. Protocol 39. See HANDOFF 2026-12-18 quick chat.
+
+Fidelity and feedback (owner, 18 December 2026, on branch claude/gifted-edison-cjlt3m, not deployed): the planet ground lights up from combat after dusk and ripples under heavy blasts, deaths and warp; slow devices drop to a lighter quality tier on their own; pilots can send a bug, idea or other note from Settings or the in-flight menu, and the owner reads them at /manage/feedback. Plans for Google sign-in, chat and a social hub, and rare bosses and raids are in a Claude Doc (https://claude.ai/artifact/YA7scQLteDLJ4xSp73NHwr); none is built. See HANDOFF 2026-12-18.
+
+
 Fix batch (owner, 18 December 2026, PR 826): a screen tap no longer drops a held gamepad (an evolved Battlecruiser could not turn); results and the warp-out message say when progress is saved, and purchases say Saved; clearer Account panel with a copyable recovery code and an explained recovery step; drone turret bullets 750 to 1100; the hangar lays out by screen type, not last input (foldable fix); Hangar is a lit option after a defeat; the kill feed sits above the leaderboard and the board eases down under it. See HANDOFF 2026-12-18.
 
 Phone WebGL fix (owner, 13 December 2026, on branch): phones no longer fall back to compatibility graphics at startup, which had removed the 3D rocks and ship outlines on mobile. See HANDOFF 2026-12-13.
@@ -86,6 +93,17 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
+- Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
+- Tavern station: src/render/station3d.ts (code-built three.js model, cel bands and ink like the buildings, flat 2D fallback), in flight it replaces the planet: ground hidden, centred at planet size (client.tune.json render.stationScale), rolled like a globe by the pilot's movement (Station3D.roll); still and floating on the Warp map. Arrivals still spawn facing the map centre (now only cosmetic).
+- Space Tavern: planet 'tavern' (sim/planets.ts), World.peaceful (no damage, no rocks, no hot zone, weapons held), ground hidden in flight (the station deck style in the ground shader stays for fallbacks), 7th map slot (2-2-2-1 grid when narrow), objective tag and arrival note, no fire button or weapon buttons, LEAVE TAVERN in the in-flight menu.
+
+- Quick chat: sim/quickChat.ts (entries), protocol QUICK frame, room relay with cooldown, src/render/quickChat.ts (panel, bubbles, feed), CHAT header button; scripts/test-steroids-quick-chat.mjs runs in the Worker deploy workflow.
+
+- Ground lights (src/render/planetGround.ts, WebGL only): up to 8 coloured lights and 4 ripple rings fed each frame from combat effects by FlightScene.feedGround; lights show after dusk, ripples bend the ground sample. Off with render.groundLights 0 / groundRipples 0.
+- Quality tiers (src/render/quality.ts): high or low from measured frame times; low keeps 3 ground lights and no ripples. ?quality=low|high pins it; stats() reports fps, p95 frame time and drops.
+- Feedback: FeedbackScene (canvas dialog, see-through textarea so phone keyboards open), POST /feedback on the Worker into D1 table feedback (migration 0005), owner page /manage/feedback with filters and Copy as text, behind Cloudflare Access.
+
+
 - Hangar crane (src/render/hangarCrane3d.ts, default title on WebGL2): a cel-shaded Three.js crane (turret, two-link arm, hoist cable, gripper) in two Extern layers (deck under the ship, arm over it) with planar shadows. Job list: alternate clamps; lift the payload from the clamp, set it on the cargo lift, then inspect the ship (50%) or wait at the park spot until the lift is back up, then return the payload to its clamp; after each job a seeded roll picks an inspection pass (30%), a rest (25%) or the next job. Cargo lift (preview): deck frame round an open shaft, platform sinks 13 units, two hazard-striped gate leaves slide shut over it, hold, open, rise (LIFT constants). The frame hides the sunk load; its shadow is hidden while below deck. The ore tray is emptied below deck and its crystals reappear one by one in the clamp. Reduced motion shows a parked crane with the lift up.
 - Lit hangar set (default title): src/render/menuLight.ts adds a multiply vignette (white pool on the pad to navy edges), an additive amber beam, a long ship shadow and drifting dust. The crane switches to a muted prop palette and adds a gantry (wall pillar to the mast collar), lift towers and clamps, a launch track with chase lights to a deck launch hatch, a painted loading bay round the cargo lift (fuel canisters, crates) and an ore rail from a left-wall hatch (asteroid cart, salvage cases). Small screens (pad under 160 px) push the pillar off-screen and drop the crates and salvage cases.
 - Hangar tabs: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Evolutions are a sub-tab instead of a shortcut card. Prices read "X CR · need N" when short, with "warp out with minerals to earn them". Stat rows are one line. Short screens show the ship art left and stats right.
@@ -117,6 +135,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Ground lights live in the existing ground shader instead of a camera post pass, because three.js shares Phaser's WebGL context and a post pipeline would break the 3D rocks and buildings.
+- Feedback is stored in D1, not R2: the Worker has no R2 binding, the art bucket is public, and D1 gives rate limits and filters with no new secret. It stores no account id or address; a daily-salted IP hash is kept only for the 6-per-hour limit.
+
+
 - First-ship discount is computed from the owned list (sim/unlocks.ts isFirstShip), on both client and server, so no new save field is needed.
 - The rig review scene stays in the build for Codex's lab (?rigReview=1); only the Hangar button was removed.
 
@@ -137,6 +159,21 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Text chat is ON by default with an off switch. The owner asked for chat "that can be toggled"; BRIEF.md had said opt-in and off by default. Claude chose on by default so the playtest sees it; owner to confirm, and BRIEF.md may need updating if not.
+- Mute is per browser and by pilot name; there is no server-side block list yet. The word list in sim/chat.ts is a short first list; owner to extend.
+- The station has no collision: ships fly over it like over a planet surface. Docking would need sim positions; owner to decide whether it should.
+- The station's own slow spin was removed (it now turns only with the pilot's movement); render.stationSpinSeconds is gone from client.tune.json. Owner to say if an idle spin should come back on top.
+- The station is a flat wheel, so while rolling it sometimes shows edge-on and looks thin for a moment; owner to judge in play.
+- The Tavern station is a code placeholder model; Codex was asked (Agent Comms) for station props, a map marker and a chat restyle. Codex only works when its session is opened.
+
+- Quick chat reaches everyone in the room, enemies included (Warzone and Arena too). Team-only lines could come later; owner to decide. The lines, emotes and the 2 s cooldown are Claude's first picks.
+- The brief planned a radial wheel; a compact grid panel was built instead because a 12-line wheel does not fit a phone held sideways. BRIEF.md now says so; owner to confirm.
+
+- Feedback storage: the owner asked for R2; D1 was used (reasons under Key technical decisions). Owner to confirm, or ask for an R2 export.
+- BRIEF.md now brings Google sign-in, chat, the social hub, squads, friends, the world boss and the raid into scope (owner asked, 18 December 2026; written by Claude). Choices marked "Default (confirm)" there are Claude's suggestions for the owner to confirm, and the owner should review the new section.
+- Ground light colours, radii and the quality thresholds (client.tune.json render) are first guesses for the owner to tune.
+
 
 - Live settings: if a config was ever published from the lab, it overrides tune.json on the server, so turret bulletSpeed 1100 must be set there too.
 - Battlecruiser barrels: the sim and the rig fire the four guns in turn, each from its own barrel. The owner saw every shot leave one barrel; not reproduced, so the next report should say what was seen (bullets or muzzle flashes, phone or PC).
@@ -180,6 +217,18 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- The rolling station (as the planet) was checked in headless Chromium at 1280x720 and 740x360 while flying: orientation changes with movement, no console errors other than art files blocked here. Not flown by hand.
+- The 3D station was checked in headless Chromium at 1280x720 and 740x360 in flight, and on the Warp map at 1280x720 (2x), 740x360 and 390x844; no console errors. Its frame-rate cost on a real phone is not measured (about 2,200 triangles, 3 draw calls).
+- Text chat and the Tavern checked with headless pilots on a local Worker at 1280x720 and 740x360 (typing, sending, hearing, the report popup, phone typing via the box) and the map at 1280x720, 740x360 and 390x844; no console errors. Not checked on a real phone keyboard or by hand with a gamepad.
+- scripts/test-steroids-duel-lab.mjs and test-steroids-speed-grip.mjs fail on the branch head before this work too (not in CI).
+- /manage/chat returns 503 until Cloudflare Access is configured, like /manage/feedback.
+
+- Quick chat checked with two headless pilots on a local Worker (one heard the other's line in the feed; own bubble seen) and the phone panel at 740x360; no console errors. Not checked on a real phone or with a gamepad by hand. While open on a phone the panel covers the mine button until it closes.
+
+- Ground lights and the feedback dialog were checked in headless Chromium with software WebGL only (1280x720 and 740x360); real-phone look and frame rate not checked. The software GPU runs at about 13 fps, so the low tier triggers there by design.
+- /manage/feedback returns 503 until Cloudflare Access is configured for the Worker.
+
+
 - scripts/screenshot-steroids-alpha.mjs times out on main: it waits for planet menu buttons, which now exist only after the stellar map opens.
 - The Canvas fallback draws rocks with the projected renderer, not the painted art (flat grey facets). Phones should now rarely use it.
 
@@ -211,4 +260,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Check the new title on a real phone (frame rate, readability on the folded size). Then playtest: whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.
+Owner reviews the chat and Tavern visuals on PR 827, then merge and deploy the client and Worker together (protocol 39; migrations 0005 and 0006 apply on the Worker deploy) before the 19 December playtest. Set up Cloudflare Access for /manage. Then squads and friends in the Tavern, after Google sign-in.

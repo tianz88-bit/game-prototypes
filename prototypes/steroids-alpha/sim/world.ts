@@ -319,7 +319,9 @@ export class World {
   /** Make this world a clan home planet (or not), from the planet id. */
   setPlanet(planet: string): void {
     this.tutorial=planet==='tutorial';this.tutorialMinerals=!this.tutorial;
-    if (this.tutorial) this.asteroids.clear();
+    this.peaceful=planet==='tavern';
+    if (this.tutorial || this.peaceful) this.asteroids.clear();
+    if (this.peaceful) this.hotZone = { x: 0, y: 0, r: 0, until: Number.MAX_SAFE_INTEGER };
     this.layout = baseLayout(planet, this.tune);
     this.baseAim = (this.layout?.turrets ?? []).map(() => -Math.PI / 2);
     this.baseCd = (this.layout?.turrets ?? []).map(() => 0);
@@ -328,6 +330,8 @@ export class World {
     this.endPeace();
   }
   private tutorial=false;
+  /** Space Tavern (owner, 18 December 2026): nobody can shoot or be hurt, and there are no rocks. */
+  peaceful=false;
   private tutorialMinerals=true;
   private tutorialRock: { id: number; reward: number } | null = null;
 
@@ -573,6 +577,7 @@ export class World {
       if ((this.clanOf.get(id) ?? 0) === this.layout.clan && sg.shield > 0 && insideDome(this.layout, s.x, s.y, this.tune)) input = { ...input, fire: false, missile: false, mine: false };
     }
     if(freeHomeWarp(this.layout,!!this.siege,this.atWar))s.lockdown=0;
+    if (this.peaceful) { s.lockdown = 0; input = { ...input, fire: false, missile: false, mine: false }; }
     stepShip(s, input, this.dt, this.tune, speedFloor(this.layout, this.clanOf.get(id) ?? 0, s, this.tune), false);
     // Slot weapons (sim/weapons.ts): the Alt and Deploy charges fire whichever weapon is in the slot.
     if (s.missileShots !== missilesBefore) { if (weaponIn(s, 1)) this.castChain(id, s); else this.launchMissile(id, s); }
@@ -1331,7 +1336,7 @@ export class World {
    * hull only when the shield is already down and recharging (the rammer).
    */
   private damageShip(id: number, s: ShipState, damage: number, attacker: number, atX: number, atY: number, mode: 'normal' | 'hull' | 'shield' = 'normal', weapon: KillWeapon = 'gun'): void {
-    if (s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(attacker, id)) return;
+    if (s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(attacker, id) || this.peaceful) return;
     // Docked on its clan's pad: safe (owner, Clan planets v0).
     if (this.docked(id)) return;
     const t = this.tune;
@@ -1412,6 +1417,7 @@ export class World {
 
   /** Move the hot zone somewhere new, away from the drop zone at the map centre. */
   moveHotZone(): void {
+    if (this.peaceful) return;
     const t = this.tune;
     let x = 0;
     let y = 0;
@@ -1548,7 +1554,7 @@ export class World {
   }
 
   private populate(): void {
-    if (this.tutorial) return;
+    if (this.tutorial || this.peaceful) return;
     const t = this.tune;
     let mass = 0;
     for (const a of this.asteroids.values()) mass += asteroidMass(a.size);
