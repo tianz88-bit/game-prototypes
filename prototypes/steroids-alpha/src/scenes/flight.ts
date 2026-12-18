@@ -64,7 +64,8 @@ import { ShipView } from '../render/shipView';
 import { shipArtStatus,buildShadow,CALIBRATION,SHADOW_ANCHOR } from '../render/shipArt';
 import { horizonDistance, lightingRadius, planetFrame, projectOffset, shipShadow, sunState } from '../render/planet';
 import type { PlanetFrame } from '../render/planet';
-import { PlanetGround } from '../render/planetGround';
+import { PlanetGround, type GroundLight, type GroundRing } from '../render/planetGround';
+import { quality } from '../render/quality';
 import { buildingStackLean, towerMuzzle, towerLaunchWeight } from '../render/buildingGeometry';
 import { drawClanBase, styleClanBanner } from '../render/clanBaseArt';
 import { Explosion } from '../render/explosion';
@@ -123,6 +124,11 @@ export class FlightScene extends Phaser.Scene {
   private hullHitAt=-1e9;
   private missileTrails = new Map<number, {x:number;y:number;at:number}[]>();
   private mineMotion = new Map<number,{x:number;y:number;movedAt:number}>();
+  /** Ground light and ripple lists, rebuilt every frame (feedGround). */
+  private readonly groundLights: GroundLight[] = [];
+  private readonly groundRings: GroundRing[] = [];
+  /** Recent muzzle flashes, lighting the ground for a few frames. */
+  private muzzleFlashes: { x: number; y: number; at: number; own: boolean }[] = [];
   private effects: { x: number; y: number; at: number; r: number; ms: number; colour: number; chips?: number; heal?: boolean; sparkAngle?: number; ownHullHit?:boolean; shatter?: boolean; combat?:CombatImpact; heavy?:boolean; fizzle?:{angle:number;colour:number;small:boolean}; progression?:'evolve'|'warp'; palette?:number; followId?:number }[] = [];
   private explosions: Explosion[] = [];
   private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number;x:number;y:number;vx:number;vy:number;crash:DeathCrash}>();
@@ -420,6 +426,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private updateFrame(): void {
+    quality.sample(this.game.loop.delta);
     // The server was updated under this run (or the game is out of date): back to the hangar with why.
     if (this.net.status === 'restarted' || this.net.status === 'outdated') {
       this.scene.start('menu', { notice: this.net.status === 'outdated' ? 'The game was updated. Reload the page to keep playing.' : 'The server was updated, so this run ended. Warp in again to keep playing.' });
@@ -566,7 +573,11 @@ export class FlightScene extends Phaser.Scene {
         if(this.toScreen(f.x,f.y).visible)this.crystalChips.emit(f,this.time.now,TUNE.asteroid.radius[f.size]);
         continue;
       }
-      if (f.kind === 'shot') this.ships.get(f.id)?.fire(f.side);
+      if (f.kind === 'shot') {
+        this.ships.get(f.id)?.fire(f.side);
+        const p = this.shipAt.get(f.id);
+        if (p) { this.muzzleFlashes.push({ x: p.x, y: p.y, at: this.time.now, own: f.id === this.net.myId }); if (this.muzzleFlashes.length > 16) this.muzzleFlashes.shift(); }
+      }
       else if (f.kind === 'baseTurret') {
         this.baseAim[f.index] = f.angle;
         this.baseFiredAt[f.index] = this.time.now;
@@ -637,6 +648,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawShipDeaths();
     this.pickupGlint.clear();this.pickupHalo.clear();
     this.drawWorld();
+    this.feedGround(this.time.now);
     this.energyFx.end();
     this.celFx.end();
     this.landingGfx.clear();
@@ -1243,6 +1255,17 @@ export class FlightScene extends Phaser.Scene {
     if (p) this.explosions.push(new Explosion(p.x, p.y + 140));
   }
 
+  /** Debug only: a missile blast beside your ship (no damage), to review its ground light and ripple. */
+  debugBlast(dx = 160, dy = 60, ms = 560, follow = false): void {
+    const p = this.net.predicted;
+    if (p) this.effects.push({ x: wrap(p.x + dx, W), y: wrap(p.y + dy, H), at: this.time.now, r: 60 * 1.6, ms, colour: 0xff8a3a, combat: 'missile', heavy: true, followId: follow ? this.net.myId : undefined });
+  }
+
+  /** Debug only: ground light and ripple counts this frame and the quality tier (test hook). */
+  groundFx(): { lights: number; rings: number; tier: string } {
+    return { lights: this.groundLights.length, rings: this.groundRings.length, tier: quality.tier };
+  }
+
   /** Debug only: a blocked hit on your ship from the given screen angle, to review the shield effect. */
   debugShieldHit(angle = 0): void {
     this.ships.get(this.net.myId)?.shieldHit(angle);
@@ -1312,6 +1335,70 @@ export class FlightScene extends Phaser.Scene {
           .fillTriangle(x,y-size*2,x-size*.5,y,x,y+size*2).fillTriangle(x,y-size*2,x+size*.5,y,x,y+size*2);
       }
     });
+  }
+
+  /**
+   * Combat light on the planet surface (mobile fidelity pass, 18 December 2026): blasts, deaths,
+   * hits, muzzle flashes, warp launches and nearby bolts light the ground, and heavy blasts and
+   * ship deaths send a ripple across it. Reads only what is already drawn; looks only.
+   * The low quality tier (render/quality.ts) keeps three lights and drops the ripples.
+   */
+  private feedGround(now: number): void {
+    const rt = clientTune.render, v = this.view, lights = this.groundLights, rings = this.groundRings;
+    lights.length = 0; rings.length = 0;
+    const low = quality.tier === 'low';
+    const reach = Math.hypot(v.w, v.h) / Math.max(1e-6, v.k) * .6;
+    const near = (x: number, y: number, r: number): { dx: number; dy: number } | null => {
+      const dx = wrapDelta(x, v.cx, W), dy = wrapDelta(y, v.cy, H);
+      return Math.hypot(dx, dy) - r > reach ? null : { dx, dy };
+    };
+    const light = (x: number, y: number, radius: number, strength: number, colour: number): void => {
+      if (strength <= .01) return;
+      const at = near(x, y, radius);
+      if (at) lights.push({ ...at, radius, strength: strength * rt.groundLightStrength, colour });
+    };
+    const ring = (x: number, y: number, radius: number, strength: number): void => {
+      if (strength <= .01) return;
+      const at = near(x, y, radius);
+      if (at) rings.push({ ...at, radius, strength });
+    };
+    if (rt.groundLights === 1) {
+      for (const e of this.effects) {
+        const k = Math.min(1, (now - e.at) / e.ms), fade = 1 - k;
+        const f = e.followId ? this.shipAt.get(e.followId) : undefined, x = f?.x ?? e.x, y = f?.y ?? e.y;
+        if (e.heavy) light(x, y, e.r * 3, 1.1 * fade ** 1.5, 0xff9a4a);
+        else if (e.progression === 'warp') light(x, y, 260, .9 * fade * fade, 0x7fe9ff);
+        else if (e.combat === 'missile') light(x, y, e.r * 4, .9 * fade * fade, 0xffad65);
+        else if (e.combat === 'ram') light(x, y, 160, .6 * fade * fade, 0xffa04a);
+        else if (e.chips === 16) light(x, y, e.r * 1.5, 1.2 * fade * fade, 0xffc27a); // ship's final explosion
+        else if (e.heal) light(x, y, 70, .4 * fade, 0x7dff9a);
+        else if (e.sparkAngle !== undefined) light(x, y, 55, .45 * fade, 0xffd49c);
+      }
+      this.muzzleFlashes = this.muzzleFlashes.filter((m) => now - m.at < 90);
+      for (const m of this.muzzleFlashes) light(m.x, m.y, 70, .55 * (1 - (now - m.at) / 90), m.own ? 0xffb27a : 0xff8a6a);
+      let bolts = 0;
+      for (const b of this.net.bullets) {
+        if (bolts >= 24) break;
+        const colour = b.spread ? (b.mine ? 0xff992d : 0xff475d) : b.mine ? (b.look === 1 ? 0xa7a0ff : 0x54cdff) : (b.tower ? 0xffae6d : 0xff745d);
+        const before = lights.length;
+        light(b.x, b.y, 38 * rt.bulletScale * (b.tower ? .6 : 1), .3, colour);
+        if (lights.length > before) bolts++;
+      }
+      lights.sort((a, b) => b.strength * b.radius - a.strength * a.radius);
+      lights.length = Math.min(lights.length, low ? Math.min(3, rt.groundLightsMax) : rt.groundLightsMax);
+    }
+    if (rt.groundRipples === 1 && !low) {
+      for (const e of this.effects) {
+        const k = Math.min(1, (now - e.at) / e.ms), fade = 1 - k;
+        const f = e.followId ? this.shipAt.get(e.followId) : undefined, x = f?.x ?? e.x, y = f?.y ?? e.y;
+        if (e.heavy) ring(x, y, e.r * (.3 + k * 3.2), .9 * fade ** 1.2);
+        else if (e.chips === 16) ring(x, y, e.r * (.2 + k * 1.3), fade);
+        else if (e.progression === 'warp') ring(x, y, 40 + k * 320, .6 * fade);
+      }
+      rings.sort((a, b) => b.strength - a.strength);
+    }
+    this.ground.setLights(lights);
+    this.ground.setRings(rings, rt.groundRipples === 1 && !low ? rt.groundRippleAmp : 0);
   }
 
   private startShipDeath(f:Extract<NetFx,{kind:'explosion'}>):void {

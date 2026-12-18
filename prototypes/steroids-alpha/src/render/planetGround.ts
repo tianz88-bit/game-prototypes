@@ -41,6 +41,12 @@ uniform vec3 sun;
 uniform float flipY;
 uniform vec3 tint;
 uniform float clanSkin;
+// Combat light on the ground (mobile fidelity pass, 18 December 2026): up to 8 point lights and 4
+// blast ripples, all as ground offsets from the view centre (x, y, radius, strength; strength 0 = off).
+uniform vec4 lights[8];
+uniform vec4 lightTint[8];
+uniform vec4 rings[4];
+uniform float ringAmp;
 varying vec2 fragCoord;
 
 vec3 softLight(vec3 b, vec3 l) {
@@ -85,7 +91,21 @@ void main() {
   // Inverse of the projection: screen distance R sin(theta) back to ground distance R theta.
   float theta = asin(min(r, 1.));
   vec2 dir = r > 1e-5 ? d / (r * radiusPx) : vec2(0.);
-  vec2 world = dir * worldRadius * theta + camera;
+  vec2 ground = dir * worldRadius * theta;
+  // Blast ripples push the sampled ground outward in a travelling band; no extra pass or texture.
+  vec2 rippled = ground;
+  float ringGlow = 0.;
+  for (int i = 0; i < 4; i++) {
+    vec4 rg = rings[i];
+    if (rg.w <= 0.) continue;
+    vec2 dd = ground - rg.xy;
+    float dist = length(dd);
+    float band = (dist - rg.z) / (16. + rg.z * .12);
+    float wave = exp(-band * band) * rg.w;
+    rippled += (dist > .001 ? dd / dist : vec2(0.)) * wave * ringAmp;
+    ringGlow += wave;
+  }
+  vec2 world = rippled + camera;
   vec2 uv = world / mapSize;
   vec3 grain = texture2D(iChannel0, fract(vec2(7.*uv.x-2.*uv.y,2.*uv.x+7.*uv.y))).rgb;
   vec3 colour = texture2D(iChannel1, fract(uv)).rgb + (grain - vec3(.533,.396,.471))*.65;
@@ -134,6 +154,16 @@ void main() {
   colour *= lighting * mix(night, day, smoothstep(-.16, .24, facing));
   float dusk = (smoothstep(-.22, -.02, facing) - smoothstep(.04, .28, facing));
   colour += vec3(.055, .018, .009) * dusk;
+  vec3 glow = vec3(0.);
+  for (int i = 0; i < 8; i++) {
+    vec4 l = lights[i];
+    if (l.w <= 0.) continue;
+    float q = 1. - clamp(length(ground - l.xy) / l.z, 0., 1.);
+    glow += lightTint[i].rgb * (l.w * q * q);
+  }
+  // Lit ground keeps its own colour (multiply) with a faint additive bloom, stronger on the night side.
+  colour += colour * glow * 1.7 + glow * .05;
+  colour += vec3(.95, .78, .55) * ringGlow * .07;
   colour = mix(vec3(.39, .35, .48) * lighting, colour, smoothstep(0., .17, depth));
   float rim = 1. - smoothstep(0., .48, depth);
   float lit = .28 + .72 * smoothstep(-.35, .65, dot(normal, sun));
@@ -145,8 +175,18 @@ void main() {
 }
 `;
 
+/** One point light on the ground, in world units from the view centre. colour is 0xRRGGBB. */
+export interface GroundLight { dx: number; dy: number; radius: number; strength: number; colour: number }
+/** One blast ripple: its band is `radius` world units from the centre; strength fades it out. */
+export interface GroundRing { dx: number; dy: number; radius: number; strength: number }
+export const GROUND_LIGHTS_MAX = 8;
+export const GROUND_RINGS_MAX = 4;
+
 export class PlanetGround {
   private shader: Phaser.GameObjects.Shader | null = null;
+  private readonly lights = new Float32Array(GROUND_LIGHTS_MAX * 4);
+  private readonly lightTint = new Float32Array(GROUND_LIGHTS_MAX * 4);
+  private readonly rings = new Float32Array(GROUND_RINGS_MAX * 4);
   private disc: Phaser.GameObjects.Graphics | null = null;
   private clanSkin = 0;
   private surface?: Phaser.GameObjects.Image;
@@ -178,6 +218,11 @@ export class PlanetGround {
         flipY: { type: '1f', value: 1 },
         tint: { type: '3f', value: { x: tint[0], y: tint[1], z: tint[2] } },
         clanSkin: { type: '1f', value: this.clanSkin },
+        // Arrays are filled in place each frame (setLights/setRings) and uploaded with the draw.
+        lights: { type: '4fv', value: this.lights },
+        lightTint: { type: '4fv', value: this.lightTint },
+        rings: { type: '4fv', value: this.rings },
+        ringAmp: { type: '1f', value: 0 },
       });
       this.shader = scene.add.shader(base, 0, 0, 16, 16, [GROUND_TILE, SURFACE_MAP]).setOrigin(0).setDepth(depth);
     } else {
@@ -202,6 +247,28 @@ export class PlanetGround {
     this.shader?.setPosition(x, y);
     this.disc?.setPosition(x, y);
     this.surface?.setPosition(x,y);
+  }
+
+  /** Ground lights for this frame (strongest first is best: only the first GROUND_LIGHTS_MAX are kept). WebGL only. */
+  setLights(list: readonly GroundLight[]): void {
+    this.lights.fill(0);
+    const n = Math.min(GROUND_LIGHTS_MAX, list.length);
+    for (let i = 0; i < n; i++) {
+      const l = list[i], o = i * 4;
+      this.lights[o] = l.dx; this.lights[o + 1] = l.dy; this.lights[o + 2] = Math.max(1, l.radius); this.lights[o + 3] = l.strength;
+      this.lightTint[o] = ((l.colour >> 16) & 255) / 255; this.lightTint[o + 1] = ((l.colour >> 8) & 255) / 255; this.lightTint[o + 2] = (l.colour & 255) / 255;
+    }
+  }
+
+  /** Blast ripples for this frame; `amp` is the outward push in world units (0 turns them off). WebGL only. */
+  setRings(list: readonly GroundRing[], amp: number): void {
+    this.rings.fill(0);
+    const n = Math.min(GROUND_RINGS_MAX, list.length);
+    for (let i = 0; i < n; i++) {
+      const r = list[i], o = i * 4;
+      this.rings[o] = r.dx; this.rings[o + 1] = r.dy; this.rings[o + 2] = r.radius; this.rings[o + 3] = r.strength;
+    }
+    this.shader?.setUniform('ringAmp.value', amp);
   }
 
   destroy(): void {
