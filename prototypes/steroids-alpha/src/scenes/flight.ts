@@ -2157,7 +2157,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   /** Both devices can open the compact upgrade and scoreboard drawers. */
-  private drawMobileNav(p: ShipState | null,w:number):void {
+  private drawMobileNav(p: ShipState | null,w:number,h:number):void {
     this.mobileButtons=[];this.mobileNavLabels.forEach(t=>t.setVisible(false));
     if(!p || this.net.death || this.net.extracted)return;
     const header=flightHeader(w,intents.touch);
@@ -2167,7 +2167,8 @@ export class FlightScene extends Phaser.Scene {
       {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?intents.label('TAB','VIEW'):(rank?'#'+rank+'  ·  ':'')+'STATS ['+intents.label('TAB','VIEW')+']'},
       // In-flight menu (owner, 17 December 2026): settings during play.
       {action:'menu' as const,rect:header.menu,label:intents.touch||header.tight?'MENU':'MENU ['+intents.label('ESC','START')+']'},
-      ...(this.quickChatAllowed()?[{action:'chat' as const,rect:header.chat,label:intents.touch||header.tight?'CHAT':'CHAT ['+intents.label('C','R3')+']'}]:[]),
+      // On phones CHAT sits on the left edge at mid-height, beside the left thumb (owner, 18 December 2026).
+      ...(this.quickChatAllowed()?[{action:'chat' as const,rect:intents.touch?{x:12+30,y:Math.round(h/2),w:60,h:36}:header.chat,label:intents.touch||header.tight?'CHAT':'CHAT ['+intents.label('C','R3')+']'}]:[]),
     ];
     entries.forEach(({action,rect,label},i)=>{
       const open=action==='chat'?this.chatOpen:action!=='menu'&&this.mobilePanel===action;
@@ -2315,7 +2316,7 @@ export class FlightScene extends Phaser.Scene {
     intents.uiZones = [];
     const p = this.net.predicted;
     this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
-    this.drawMobileNav(p,w);
+    this.drawMobileNav(p,w,h);
     this.drawQuickChat(p, w, h);
     this.drawShop(p);
     this.drawKeyHints(p, w, h);
