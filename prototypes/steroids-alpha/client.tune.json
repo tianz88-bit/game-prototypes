@@ -111,6 +111,8 @@
     "groundLightStrength": 1,
     "groundRipples": 1,
     "groundRippleAmp": 14,
+    "stationSpinSeconds": 90,
+    "stationScale": 1,
     "nightShipDim": 0.3,
     "deathBrightness": 0.35,
     "deathDriftSeconds": 0.35,

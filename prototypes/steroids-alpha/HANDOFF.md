@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) Tavern 3D station
+DID: Space Tavern centrepiece: a scrappy code-built 3D station (hub, dome, neon sign, 20-segment habitat ring, spokes, solar arms, docking arms, mast, beacon) turning at the map centre over the deck shader; flat 2D stand-in without WebGL2. Warp map shows it as a still floating model (three-quarter tilt, slow bob) instead of a globe. Tavern arrivals spawn 560 units out facing the station; an edge arrow labelled TAVERN points back to it when off screen.
+FILES: src/render/station3d.ts (new), src/render/stellarMap.ts, src/scenes/flight.ts, server/src/room.ts (tavernSpawn), client.tune.json (render.stationSpinSeconds 90, render.stationScale 1), sim/liveConfig.ts, scripts/test-steroids-chat.mjs, BRIEF.md.
+SEAM: Station3D.create(scene, depth) returns null without WebGL2 (same switch as buildings3d); draw({at, spin, tilt, lean, sun, daylight, brightness}); STATION_AT is the map centre; STATION_REACH 420. FlightScene.stationShown() test hook. New client.tune.json keys validated in liveConfig. No protocol or tune.json change.
+CROSS: station3d.ts and stellarMap.ts are in the render lane (owner asked for a 3D station model by Claude).
+FOR codex: The station is Claude's placeholder model; replace or dress it freely, keep Station3D.create/draw and the flat fallback.
+
 ## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) text chat and Space Tavern
 DID: Text chat in the Space Tavern and on the clan home planets, on by default with Settings > Chat to turn it off. Typing box and SEND on top of the CHAT panel (Enter opens it ready to type); feed under the mineral panel merges quick and typed lines; with the panel open a tap on a line offers MUTE / REPORT. Server cleans and filters lines, rate-limits, keeps history for joiners, stores reports in D1 (owner page /manage/chat). New Space Tavern destination (7th on the Warp map): no combat, no rocks, no mining, drawn as a station deck by the ground shader (placeholder). LEAVE TAVERN in the in-flight menu.
 FILES: sim/{chat,planets,world,liveConfig}.ts, tune.json (chat), server/src/{room,chatReports,admin,index}.ts, server/migrations/0006_chat_reports.sql, src/net/client.ts, src/input/intents.ts (say, releaseKeys), src/render/{quickChat,planetGround,stellarMap}.ts, src/scenes/{flight,menu,flightMenu,settingsPanel}.ts, src/tutorial/objectiveTags.ts, src/save.ts (chat, mutedPilots), src/main.ts (__steroids.chat), scripts/test-steroids-chat.mjs, worker workflow, BRIEF.md.
@@ -97,10 +104,3 @@ FILES: index.html, src/render, src/scenes, src/net/client.ts, sim/mapCells.ts, s
 SEAM: No protocol, combat rules or tuning changes. Cells retain final distance checks. Small rooms scan directly. Canvas still approximates the shader, geodes and mesh tilt.
 CROSS: Brave WebGL2 desktop/phone and forced Canvas Crimson scene, Retry 3D, layout, rig, build, typecheck, sim including eight-viewer grid and clear transition.
 FOR claude: #808 is live build 158. This pass is local only. No physical handset FPS measurement. Keep the actual renderer and fallback reason visible.
-
-## 2026-12-13 codex/steroids-hangar-recovery (local)
-DID: Reproduced simpler title on build 157 without WebGL. Reused crane poses and set in compatibility mode. Restored persistent slot highlights and pulsing perk tray, including consecutive picks.
-FILES: src/render/{hangarCrane3d,menuLight,levelCardArt}.ts, src/scenes/{menu,flight}.ts.
-SEAM: Same WebGL2 scene. Canvas and WebGL1 use flat projected solids at up to 20 fps. No sim or wire changes.
-CROSS: Local build, layout, rig, typecheck, headless Brave WebGL2 desktop and forced Canvas phone tests.
-FOR claude: Keep the fallback alongside any new hangar models. Canvas omits the long tinted ship shadow. Physical device renderer remains unknown.

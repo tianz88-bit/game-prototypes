@@ -1,6 +1,6 @@
 ## Current milestone
 
-Text chat and Space Tavern (owner, 18 December 2026, PR 827 draft, not deployed): typed chat in the Space Tavern and on the clan home planets, on by default with an off switch in Settings > Chat; mute and report from the open chat panel, reports at /manage/chat. The Space Tavern is a seventh Warp map stop with no combat, drawn as a space station deck (placeholder until Codex's station art). See HANDOFF 2026-12-18 text chat and Space Tavern.
+Text chat and Space Tavern (owner, 18 December 2026, PR 827 draft, not deployed): typed chat in the Space Tavern and on the clan home planets, on by default with an off switch in Settings > Chat; mute and report from the open chat panel, reports at /manage/chat. The Space Tavern is a seventh Warp map stop with no combat. Its centrepiece is a scrappy 3D station built in code that turns at the map centre over a metal deck; on the Warp map it floats still in place of a globe. See HANDOFF 2026-12-18 text chat and Space Tavern, and Tavern 3D station.
 
 Quick chat (owner, 18 December 2026, PR 827 draft): pilots send 12 preset lines and 6 emotes from a CHAT button (C, right stick click), shown as a bubble over the ship and in a feed under the mineral panel; one per 2 s, not in lessons. Protocol 39. See HANDOFF 2026-12-18 quick chat.
 
@@ -94,6 +94,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 ## What was implemented
 
 - Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
+- Tavern station: src/render/station3d.ts (code-built three.js model, cel bands and ink like the buildings, flat 2D fallback), turning in flight (client.tune.json render.stationSpinSeconds, stationScale), still and floating on the Warp map; arrivals spawn facing it; edge arrow when off screen.
 - Space Tavern: planet 'tavern' (sim/planets.ts), World.peaceful (no damage, no rocks, no hot zone, weapons held), station deck in the ground shader (style 'station'), 7th map slot (2-2-2-1 grid when narrow), objective tag and arrival note, no fire button or weapon buttons, LEAVE TAVERN in the in-flight menu.
 
 - Quick chat: sim/quickChat.ts (entries), protocol QUICK frame, room relay with cooldown, src/render/quickChat.ts (panel, bubbles, feed), CHAT header button; scripts/test-steroids-quick-chat.mjs runs in the Worker deploy workflow.
@@ -161,6 +162,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 - Text chat is ON by default with an off switch. The owner asked for chat "that can be toggled"; BRIEF.md had said opt-in and off by default. Claude chose on by default so the playtest sees it; owner to confirm, and BRIEF.md may need updating if not.
 - Mute is per browser and by pilot name; there is no server-side block list yet. The word list in sim/chat.ts is a short first list; owner to extend.
+- The station has no collision: ships fly over it. Landing or docking at it would need sim positions; owner to decide whether it should.
 - The Tavern station deck is a shader placeholder; Codex was asked (Agent Comms) for station props, a map marker and a chat restyle. Codex only works when its session is opened.
 
 - Quick chat reaches everyone in the room, enemies included (Warzone and Arena too). Team-only lines could come later; owner to decide. The lines, emotes and the 2 s cooldown are Claude's first picks.
@@ -213,6 +215,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- The 3D station was checked in headless Chromium at 1280x720 and 740x360 in flight, and on the Warp map at 1280x720 (2x), 740x360 and 390x844; no console errors. Its frame-rate cost on a real phone is not measured (about 2,200 triangles, 3 draw calls).
 - Text chat and the Tavern checked with headless pilots on a local Worker at 1280x720 and 740x360 (typing, sending, hearing, the report popup, phone typing via the box) and the map at 1280x720, 740x360 and 390x844; no console errors. Not checked on a real phone keyboard or by hand with a gamepad.
 - scripts/test-steroids-duel-lab.mjs and test-steroids-speed-grip.mjs fail on the branch head before this work too (not in CI).
 - /manage/chat returns 503 until Cloudflare Access is configured, like /manage/feedback.

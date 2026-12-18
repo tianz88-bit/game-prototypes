@@ -737,8 +737,12 @@ Built in phases, each shippable on its own:
    click on a gamepad) opens a small pick panel; play goes on underneath.
    One line per 2 seconds per pilot. Not in lessons.
 2. Space Tavern (built 18 December 2026): a seventh Warp map destination,
-   drawn as a space station (metal deck, light corridors, docking hatches)
-   rather than a planet. No combat: weapons are offline, nothing takes
+   drawn as a space station rather than a planet. Its centrepiece is a
+   scrappy 3D station built in code (hub with a glass dome and neon sign,
+   habitat ring, spokes, solar arms, docking arms, mast and beacon) that
+   turns slowly at the middle of the map over a metal station deck. Pilots
+   arrive a little way out, facing it, and an edge arrow points back to it.
+   On the Warp map it is a still, floating model instead of a globe. No combat: weapons are offline, nothing takes
    damage, no rocks, no mining, no hot zone and no bounty. Leave by warping
    out or with LEAVE TAVERN in the in-flight menu. Placeholder look until the
    station art is done. Still to come: showing cosmetics, squads of up to 4

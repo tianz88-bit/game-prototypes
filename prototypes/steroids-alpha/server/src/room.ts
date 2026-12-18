@@ -241,6 +241,17 @@ export class Room {
     this.send(player, JSON.stringify({ type: 'reported', mid }));
   }
 
+  /**
+   * Space Tavern arrivals (owner, 18 December 2026): a little way out from the station at the map's
+   * centre, facing it, so the arrival flight passes over the station rather than away from it.
+   */
+  private tavernSpawn(id: number) {
+    const a = Math.random() * Math.PI * 2, d = 560, W = this.tune.world.width, H = this.tune.world.height;
+    const ship = this.world.addShipNear(id, W / 2 + Math.cos(a) * d, H / 2 + Math.sin(a) * d, 60);
+    ship.heading = ship.travelHeading = Math.atan2(H / 2 - ship.y, W / 2 - ship.x);
+    return ship;
+  }
+
   /** The planet this room serves: clan home planets get the base layout (sim/clanBase.ts). */
   setPlanet(planet: string): void {
     if (this.planetSet) return;
@@ -849,7 +860,7 @@ export class Room {
     // Clan home planets (owner): members drop in by the landing pads, everyone else at the gate.
     const base = this.world.layout;
     // Warzone arrivals start where they fight from (owner, 28 November 2026): a pad, or the gate.
-    const spawn = seat ? this.arenaSpawn(id, clan) : !base ? this.world.addShip(id) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
+    const spawn = seat ? this.arenaSpawn(id, clan) : !base ? (this.planetId === 'tavern' ? this.tavernSpawn(id) : this.world.addShip(id)) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
     this.world.clanOf.set(id, clan);
     const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: `${this.instance}.${crypto.randomUUID()}`, awayUntil: -1, clan, down: -1 };
     this.players.set(id, player);

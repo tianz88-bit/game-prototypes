@@ -56,6 +56,14 @@ const say = (text) => JSON.stringify({ type: 'say', text });
   room.join(b, 'Bob');
   room.stop();
   const [pa, pb] = [...room.players.values()];
+  // Arrivals start a little way out from the station at the map centre, facing it.
+  for (const pl of [pa, pb]) {
+    const ship = room.world.ships.get(pl.id), cx = tune.world.width / 2, cy = tune.world.height / 2;
+    const d = Math.hypot(ship.x - cx, ship.y - cy);
+    assert.ok(d > 450 && d < 680, 'spawn distance ' + d);
+    const toward = Math.atan2(cy - ship.y, cx - ship.x), off = Math.abs(Math.atan2(Math.sin(ship.heading - toward), Math.cos(ship.heading - toward)));
+    assert.ok(off < 0.01, 'spawn faces the station');
+  }
   room.onMessage(pa, say('  Hello   tavern  '));
   const [heard] = msgs(b, 'chat');
   assert.equal(heard.line.text, 'Hello tavern');

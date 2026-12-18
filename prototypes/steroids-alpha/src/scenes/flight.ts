@@ -17,6 +17,7 @@ import { drawTargetMeter, drawNoseMarker, drawSalvageZoneRing, drawConnectionBan
 import { CombatSprites } from '../render/combatSprites';
 import { CrystalChips } from '../render/crystalChips';
 import { BuildingRigs } from '../render/buildingRig';
+import { Station3D, STATION_AT, STATION_REACH, drawFlatStation } from '../render/station3d';
 import { OrbitalTransition, remoteArrivalPose } from '../render/orbitalTransition';
 import type { OrbitalPose } from '../render/orbitalTransition';
 import { drawOrbitalEffects, drawArrivalTrail, drawLandingSpark, LANDING_SPARK_MS } from '../render/orbitalEffects';
@@ -218,6 +219,11 @@ export class FlightScene extends Phaser.Scene {
   private combatSprites!: CombatSprites;
   private crystalChips!:CrystalChips;
   private buildingRigs!:BuildingRigs;
+  /** Space Tavern centrepiece (owner, 18 December 2026): the 3D station, or a flat stand-in without WebGL2. */
+  private station:Station3D|null=null;
+  private stationFlat:Phaser.GameObjects.Graphics|null=null;
+  private stationMark:Phaser.GameObjects.Graphics|null=null;
+  private stationMarkText:Phaser.GameObjects.Text|null=null;
   private orbital=new OrbitalTransition();
   private orbit:OrbitalPose=this.orbital.update(0,false,false,false);
   private remoteArrivals=new Map<number,{settledAt:number}>();
@@ -363,6 +369,7 @@ export class FlightScene extends Phaser.Scene {
       this.combatSprites?.destroy();
       this.crystalChips?.destroy();
       this.buildingRigs?.destroy();
+      this.station?.destroy();this.station=null;
       if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
       for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
       for(const ship of this.ships.values())ship.destroy();
@@ -385,6 +392,7 @@ export class FlightScene extends Phaser.Scene {
     this.combatSprites?.destroy();
     this.crystalChips?.destroy();
     this.buildingRigs?.destroy();
+    this.station?.destroy();this.station=null;this.stationFlat=null;this.stationMark=null;this.stationMarkText=null;
     for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
     for(const ship of this.ships.values())ship.destroy();
     if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
@@ -461,6 +469,11 @@ export class FlightScene extends Phaser.Scene {
     this.combatSprites = new CombatSprites(this);
     this.crystalChips=new CrystalChips(this);
     this.buildingRigs=new BuildingRigs(this);
+    if(isTavern(this.planet)){
+      this.station=Station3D.create(this,16);if(!this.station)this.stationFlat=this.add.graphics().setDepth(16);
+      this.stationMark=this.add.graphics().setDepth(952);
+      this.stationMarkText=text(this,0,0,'TAVERN',10,'#ffd9a0').setOrigin(.5).setDepth(952).setFontStyle('bold').setVisible(false);
+    }
     this.mobileNavLabels = [0,1,2].map(() => text(this,0,0,'',11).setOrigin(.5).setDepth(954).setVisible(false));
     this.levelCardGraphics = this.add.graphics().setDepth(953.5);
     this.levelCardArt = new LevelCardArt(this);
@@ -1314,6 +1327,31 @@ export class FlightScene extends Phaser.Scene {
     }
     if(labels.gate)this.gateText.setVisible(true).setPosition(labels.gate.x,labels.gate.y+145*labels.gate.scale).setStroke('#102035',3);
   }
+
+  /** The Tavern's station at the middle of the map, turning slowly (render/station3d.ts). */
+  private drawStation(w:number,h:number):void{
+    if(!this.station&&!this.stationFlat)return;
+    const at=this.toScreen(STATION_AT.x,STATION_AT.y),k=at.scale*clientTune.render.stationScale,reach=STATION_REACH*k;
+    const onScreen=at.visible&&at.x>-reach&&at.x<w+reach&&at.y>-reach&&at.y<h+reach;
+    // Turn with the ground under it, plus its own slow spin.
+    const qx=this.toScreen(STATION_AT.x+24,STATION_AT.y),basis=qx.visible?Math.atan2(qx.y-at.y,qx.x-at.x):0;
+    const spin=basis+performance.now()/1000/clientTune.render.stationSpinSeconds*Math.PI*2;
+    if(this.station)this.station.draw({at:{...at,scale:k,visible:onScreen},spin,lean:buildingStackLean(at,this.view),sun:this.frame.sun,daylight:this.frame.daylight,brightness:this.objectLight()});
+    else if(this.stationFlat){this.stationFlat.clear();if(onScreen)drawFlatStation(this.stationFlat,at.x,at.y,k,spin);}
+    // Off screen: a small arrow at the edge points back to the station.
+    const g=this.stationMark,label=this.stationMarkText;if(!g||!label)return;
+    g.clear();
+    const away=!onScreen&&!!this.net.predicted&&!this.net.death&&!this.net.extracted;
+    label.setVisible(away);if(!away)return;
+    const me=this.net.predicted!,dx=wrapDelta(STATION_AT.x,me.x,W),dy=wrapDelta(STATION_AT.y,me.y,H),a=Math.atan2(dy,dx)+basis;
+    const top=w<520?110:70,cx=w/2,cy=h/2,rx=w/2-40,ry=h/2-Math.max(50,top);
+    const t=Math.min(rx/Math.max(1e-3,Math.abs(Math.cos(a))),ry/Math.max(1e-3,Math.abs(Math.sin(a))));
+    const x=cx+Math.cos(a)*t,y=cy+Math.sin(a)*t;
+    g.fillStyle(0xffa940,.9).fillTriangle(x+Math.cos(a)*10,y+Math.sin(a)*10,x+Math.cos(a+2.5)*8,y+Math.sin(a+2.5)*8,x+Math.cos(a-2.5)*8,y+Math.sin(a-2.5)*8);
+    label.setPosition(x-Math.cos(a)*18,y-Math.sin(a)*14);
+  }
+  /** The Tavern station is on screen this frame (test hook). */
+  stationShown():boolean{return !!this.station?.visible();}
 
   /** Leaderboard names, top to bottom (test hook). */
   boardOrder(): string[] {
@@ -2303,6 +2341,7 @@ export class FlightScene extends Phaser.Scene {
     this.buildingRigs.begin();
     this.drawBase(p, w, h);
     this.buildingRigs.end();
+    this.drawStation(w, h);
     this.schemeLabel.setVisible(false);
     if (intents.device === 'kbm' && intents.scheme === 'marker' && intents.mouse && p && !this.net.death && !this.net.extracted) {
       // Mouse aim reticle (placeholder look): a ring at the cursor, a faint line from the ship while
