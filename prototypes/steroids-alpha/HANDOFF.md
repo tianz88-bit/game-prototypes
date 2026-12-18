@@ -1,5 +1,19 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-tavern-art-179760541222277 (PR 831) phone CHAT pad, ring kept
+DID: Took Codex's touch CHAT pad (dd2503f from PR 832): round speech-bubble pad at the left edge, unread lamp, open state. Owner preferred the ring station, so Codex's station redesign (6d6a599) was left out. Also on this PR: the station stays steady through the warp sweep (a50aac0) and phone CHAT moved to the left edge (fe9c41a).
+FILES: src/scenes/flight.ts, src/render/slotArt.ts (chat symbol).
+SEAM: Client only. No sim, protocol, server or tune change.
+CROSS: Codex render lane (pad art) taken as its own commit.
+FOR codex: PR 832's station is not used; the ring stays, and claude closes PR 832.
+
+## 2026-12-18 codex proto/steroids-alpha/tavern-art
+DID: Restyled the chat log, composer, Mute/Report, Settings switch, quick picks, bubbles and feed. The Warp map uses a painted marker in compatibility mode. Amber approach lights roll with the centered station in flight.
+FILES: src/render/{quickChat,station3d,stellarMap,tavernMapMarker}.ts, src/scenes/{flight,settingsPanel}.ts.
+SEAM: Existing station roll, flat flight fallback and chat input/hit rectangles are retained.
+CROSS: flight.ts fits the log and suppresses local weapon prediction in the peaceful Tavern. settingsPanel.ts draws the Text chat switch.
+FOR claude: Review the local branch for the 19 December playtest. The station roll from PR 827 remains in flight.
+
 ## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) Tavern station as the planet
 DID: Owner: the Tavern map has only the station, treated as a planet. The ground (deck shader, halo) is hidden in the Tavern; the station is drawn at the screen centre at planet size (planetRadius x view scale x stationScale / STATION_REACH) and rolls like a globe under the pilot: each frame the view centre's move turns it about the screen axis across that move by distance / planetRadius. Idle spin and the TAVERN edge arrow are gone (it is always in view). Flat 2D stand-in without WebGL2 turns with map position.
 FILES: src/render/station3d.ts (roll, rolledFacing, orientation, draw rolled), src/render/planetGround.ts (setVisible), src/scenes/flight.ts, src/main.ts (__steroids.station), client.tune.json (render.stationSpinSeconds removed), sim/liveConfig.ts, BRIEF.md.
@@ -90,17 +104,3 @@ FILES: src/input/intents.ts, src/scenes/padCursor.ts (new), src/main.ts, src/sce
 SEAM: intents.touch is now a getter of intents.device ('kbm'|'touch'|'pad'). New intents.pad, label(kbm, pad, touch), onDeviceChange, padMenu, cursor. Game event 'inputdevice' (emitted in POST_STEP) rebuilds laid-out menus like 'dpr'. No sim, protocol or tune.json change.
 CROSS: src/render/runResults.ts gains optional RunSummary.backKey. Typecheck, build, sim, live-config, landing layout and the new input-device test pass. No browser run here (no Playwright browser).
 FOR codex: Cursor look in padCursor.ts is a placeholder with fixed colours. Please check the D-pad glyphs on level cards render in DeckText, and whether itch's iframe passes gamepad events in Firefox before release.
-
-## 2026-12-13 claude/steroids-phone-webgl (branch)
-DID: Phones now start on WebGL2, so they get the 3D rocks and ship outlines again. The itch iframe starts at 0x0. WebGL could not build its render targets at that size ("Framebuffer status: Incomplete Attachment", 3 live mobile reports on 159), and the startup guard then reloaded every such phone in Canvas mode. main.ts now builds the game on the first real frame size. index.html falls back to Canvas only for graphics errors, and a script that fails to load offers Reload.
-FILES: src/main.ts, index.html.
-SEAM: Client only. `game` is created by start(), and debug hooks return null before that. No sim, protocol or tune change.
-CROSS: Zero-size iframe resized to 844x390 and 390x844: WebGL2, rocks3d, outline pipeline on every ship, no reports or page errors. Direct desktop 1280x720 is the same. Before the fix, the zero-size start reloaded with renderer=canvas on 156 and 161. Typecheck and build pass.
-FOR codex: In Canvas mode, ProjectedRocks (#809) replaced the painted rock art. They read as flat grey facets with no ink. Phones should rarely land there now, but please review that fallback with the owner. scripts/screenshot-steroids-alpha.mjs still waits for planet menuButtons, which are empty until the stellar map opens, so it times out on main.
-
-## 2026-12-13 codex hangar shop and credits (local review)
-DID: Credit chip and balance in main menu and hangar, matching prices and results. Catalogue previews, explicit purchase confirmation and server-confirmed spending animation. No prices changed.
-FILES: src/render/{credits,shopArt,evolutionCard,runResults}.ts, src/scenes/{menu,hangar}.ts, src/net/account.ts, server/src/{bank,index}.ts, scripts/test-steroids-alpha-bank.mjs.
-SEAM: New clients send optional expectedPrice on /account/buy. Worker rejects stale prices before debit, retaining its own catalogue. Deploy Worker before itch. No schema or realtime protocol change.
-CROSS: Typecheck, build, layout, rig, bank including stale quote. Isolated Brave desktop and two phone widths with simulated account, cancellation, confirmation, debit, rejected and insufficient purchases. No live credits used.
-FOR claude: This follows the local graphics pass. Both pending owner release. Flames now use the actual ShipView, ThrusterVFX, CelFx and EnergyFx at top speed on the selected fighter, including the confirmation dialog. Other cosmetic previews remain illustrative. Run history preview uses example data.

@@ -1,9 +1,9 @@
 import type Phaser from 'phaser';
 import { QUICK_COUNT, QUICK_LINES, isQuickEmote, quickText } from '../../sim/quickChat';
 import { text } from '../scenes/common';
-import { flightButton, panel, UI } from './ui';
+import { css, metal, metalPanel } from './ui';
 
-// Chat view (owner, 18 December 2026; BRIEF.md "Chat and social hub"). Placeholder look:
+// Chat view (BRIEF.md "Chat and social hub"):
 //  - a pick panel under the CHAT button: preset lines and emotes, and in chat rooms (the Space Tavern
 //    and clan home planets) a typing row on top;
 //  - a bubble over the speaker's ship;
@@ -22,6 +22,19 @@ export interface PanelLayout extends Rect { picks: QuickPick[]; input: Rect | nu
 export type PopupButton = { id: 'mute' | 'report' | 'cancel'; x: number; y: number; w: number; h: number };
 
 const FADE_MS = 500;
+export const CHAT_GOLD = 0xf2be83;
+export const CHAT_FACE = 0x171e28;
+const CHAT_EDGE = 0x9c775c;
+const CHAT_SELF = 0x9ed7d1;
+const CHAT_REPORT = 0xffa58f;
+
+export function chatButtonFace(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, accent = metal.steel, active = false, dim = false): void {
+  g.fillStyle(dim ? 0x20242b : active ? 0x39434a : accent === metal.steel ? 0x2c3743 : 0x382e2a)
+    .fillRoundedRect(x, y, w, h, 3);
+  g.lineStyle(1, accent, dim ? .26 : active ? .96 : .60)
+    .strokeRoundedRect(x + .5, y + .5, w - 1, h - 1, 3);
+  if (active) g.fillStyle(accent, .96).fillRect(x + 5, y + 3, w - 10, 2);
+}
 
 /**
  * Panel geometry, right-aligned under `anchor`: in chat rooms a typing row (box and SEND), then four
@@ -55,8 +68,12 @@ export class QuickChatView {
   private panelTexts: Phaser.GameObjects.Text[] = [];
   private inputText: Phaser.GameObjects.Text;
   private sendText: Phaser.GameObjects.Text;
+  private composerKey = '';
+  private logTitle: Phaser.GameObjects.Text;
+  private emptyLog: Phaser.GameObjects.Text;
   private bubbles = new Map<number, { g: Phaser.GameObjects.Graphics; t: Phaser.GameObjects.Text; key: string }>();
   private feed: Phaser.GameObjects.Text[] = [];
+  private feedKeys: string[] = [];
   private feedG: Phaser.GameObjects.Graphics;
   /** The panel's own layer, above the HUD markers (hot zone, off-screen pilots) that share the overlay. */
   private panelG: Phaser.GameObjects.Graphics;
@@ -67,37 +84,66 @@ export class QuickChatView {
     this.feedG = scene.add.graphics().setDepth(954);
     this.panelG = scene.add.graphics().setDepth(956);
     this.popupG = scene.add.graphics().setDepth(960);
-    this.inputText = text(scene, 0, 0, '', 13, '#e9f1ff').setOrigin(0, 0.5).setDepth(958).setVisible(false);
+    this.logTitle = text(scene, 0, 0, 'CHAT LOG', 11, css(CHAT_GOLD)).setDepth(955).setFontStyle('bold').setVisible(false);
+    this.emptyLog = text(scene, 0, 0, 'No messages yet', 11, metal.muted).setDepth(955).setVisible(false);
+    this.inputText = text(scene, 0, 0, '', 13, css(metal.light)).setOrigin(0, 0.5).setDepth(958).setVisible(false);
     this.sendText = text(scene, 0, 0, 'SEND', 12).setOrigin(0.5).setDepth(958).setFontStyle('bold').setVisible(false);
   }
 
   /**
-   * Draw the pick panel on `g`. typed: what is in the box (null: no typing row here); focused: the box
+   * Draw the pick panel on its own layer. typed: what is in the box (null: no typing row here); focused: the box
    * has the keyboard. Returns the layout (picks for taps and the gamepad cursor, the box, SEND).
    */
   drawPanel(_overlay: Phaser.GameObjects.Graphics, w: number, h: number, touch: boolean, anchor: { x: number; y: number; w: number }, cooling: boolean, typed: string | null = null, focused = false, placeholder = ''): PanelLayout {
     const lay = quickPanelLayout(w, h, touch, anchor, typed !== null);
     const g = this.panelG.clear();
-    panel(g, lay.x, lay.y, lay.w, lay.h, UI.uiAccent);
+    metalPanel(g, lay.x, lay.y, lay.w, lay.h);
+    g.fillStyle(CHAT_FACE).fillRoundedRect(lay.x + 4, lay.y + 4, lay.w - 8, lay.h - 8, 3);
+    const firstEmote = lay.picks[QUICK_LINES.length];
+    const dividerY = firstEmote.y - firstEmote.h / 2 - 2;
+    g.lineStyle(1, CHAT_EDGE, .65).lineBetween(lay.x + 8, dividerY, lay.x + lay.w - 8, dividerY);
     while (this.panelTexts.length < QUICK_COUNT) this.panelTexts.push(text(this.scene, 0, 0, '', 11).setOrigin(0.5).setDepth(958).setFontStyle('bold'));
     const short = h < 500;
     lay.picks.forEach((p, i) => {
-      flightButton(g, p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, false, cooling);
-      this.panelTexts[i].setVisible(true).setText(quickText(p.entry) ?? '').setPosition(p.x, p.y).setFontSize(isQuickEmote(p.entry) ? (short ? 15 : 18) : touch && !short ? 12 : 11).setAlpha(cooling ? 0.5 : 1);
+      const emote = isQuickEmote(p.entry);
+      chatButtonFace(g, p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, emote ? CHAT_EDGE : metal.steel, false, cooling);
+      const t = this.panelTexts[i], fontSize = emote ? (short ? 15 : 18) : touch && !short ? 12 : 11;
+      const colour = css(emote ? CHAT_GOLD : metal.light);
+      if (t.style.fontSize !== fontSize + 'px') t.setFontSize(fontSize);
+      if (t.style.color !== colour) t.setColor(colour);
+      t.setVisible(true).setText(quickText(p.entry) ?? '').setPosition(p.x, p.y).setAlpha(cooling ? .68 : 1);
     });
     if (lay.input && lay.send && typed !== null) {
       const b = lay.input;
-      g.fillStyle(0x040c18, 0.95).fillRoundedRect(b.x, b.y, b.w, b.h, 6);
-      g.lineStyle(1.5, focused ? 0x76ecff : 0x53667a, 0.9).strokeRoundedRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 6);
-      const caret = focused && Math.floor(performance.now() / 530) % 2 === 0 ? '▌' : '';
-      this.inputText.setVisible(true).setPosition(b.x + 9, b.y + b.h / 2).setColor(typed || focused ? '#e9f1ff' : '#7f93a6');
-      // The end of a long line stays in view as it is typed.
-      let shown = typed + caret;
-      this.inputText.setText(shown || placeholder);
-      while (shown.length > 1 && this.inputText.width > b.w - 18) { shown = '…' + shown.slice(2); this.inputText.setText(shown); }
-      const s = lay.send;
-      flightButton(g, s.x, s.y, s.w, s.h, !!typed.trim());
+      g.fillStyle(0x0e151e).fillRect(b.x, b.y, b.w, b.h);
+      g.lineStyle(1, focused ? CHAT_SELF : metal.steel, focused ? 1 : .52)
+        .strokeRect(b.x + .5, b.y + .5, b.w - 1, b.h - 1);
+      const caret = focused && Math.floor(performance.now() / 530) % 2 === 0 ? '▏' : '';
+      const content = focused ? typed + caret : typed || placeholder;
+      const key = JSON.stringify([content, b.w]);
+      this.inputText.setVisible(true).setPosition(b.x + 9, b.y + b.h / 2);
+      const colour = typed || focused ? css(metal.light) : metal.muted;
+      if (this.inputText.style.color !== colour) this.inputText.setColor(colour);
+      if (key !== this.composerKey) {
+        this.composerKey = key;
+        const { canvas, context, style } = this.inputText;
+        style.syncFont(canvas, context);
+        const chars = Array.from(content);
+        let shown = content;
+        // Leave room for the ellipsis and measure the text before updating the Phaser texture.
+        while (chars.length && context.measureText(shown).width > b.w - 18) {
+          if (typed) chars.shift();
+          else chars.pop();
+          const rest = chars.join('');
+          shown = typed ? '…' + rest : rest + '…';
+        }
+        this.inputText.setText(shown);
+      }
+      const s = lay.send, ready = !!typed.trim();
+      chatButtonFace(g, s.x, s.y, s.w, s.h, CHAT_SELF, ready, !ready);
       this.sendText.setVisible(true).setPosition(s.x + s.w / 2, s.y + s.h / 2);
+      const sendColour = ready ? css(CHAT_SELF) : metal.muted;
+      if (this.sendText.style.color !== sendColour) this.sendText.setColor(sendColour);
     } else {
       this.inputText.setVisible(false);
       this.sendText.setVisible(false);
@@ -120,7 +166,7 @@ export class QuickChatView {
     for (const [id, l] of latest) {
       let b = this.bubbles.get(id);
       if (!b) {
-        b = { g: this.scene.add.graphics().setDepth(31), t: text(this.scene, 0, 0, '', 12, '#0b1628').setOrigin(0.5).setDepth(32).setFontStyle('bold').setWordWrapWidth(200, true).setAlign('center'), key: '' };
+        b = { g: this.scene.add.graphics().setDepth(31), t: text(this.scene, 0, 0, '', 12, css(metal.light)).setOrigin(0.5).setDepth(32).setFontStyle('bold').setWordWrapWidth(200, true).setAlign('center'), key: '' };
         this.bubbles.set(id, b);
       }
       if (b.key !== l.key) {
@@ -129,10 +175,14 @@ export class QuickChatView {
       }
       const p = at(id), age = now - l.at, alpha = Math.max(0, Math.min(1, age / 120, (lifeMs - age) / FADE_MS));
       if (!p || !p.visible) { b.g.setVisible(false); b.t.setVisible(false); continue; }
-      const bw = b.t.width + 14, bh = b.t.height + 6, cx = p.x, cy = p.y - bh / 2 - 6;
+      const bw = b.t.width + 18, bh = b.t.height + 8, cx = p.x, cy = p.y - bh / 2 - 7;
+      const left = cx - bw / 2, top = cy - bh / 2, bottom = top + bh;
+      const accent = l.mid !== undefined ? CHAT_SELF : CHAT_GOLD;
       b.g.setVisible(true).setAlpha(alpha).clear();
-      b.g.fillStyle(0xf2f6ff, 0.94).fillRoundedRect(cx - bw / 2, cy - bh / 2, bw, bh, 7);
-      b.g.fillTriangle(cx - 5, cy + bh / 2 - 1, cx + 5, cy + bh / 2 - 1, cx, cy + bh / 2 + 6);
+      b.g.fillStyle(0x0b1016, .76).fillRoundedRect(left, top + 2, bw, bh, 4);
+      b.g.fillStyle(CHAT_FACE, .97).fillRoundedRect(left, top, bw, bh, 4);
+      b.g.lineStyle(1, accent, .85).strokeRoundedRect(left + .5, top + .5, bw - 1, bh - 1, 4);
+      b.g.fillStyle(accent).fillTriangle(cx - 4, bottom, cx + 4, bottom, cx, bottom + 6);
       b.t.setVisible(true).setAlpha(alpha).setPosition(cx, cy);
     }
   }
@@ -141,27 +191,54 @@ export class QuickChatView {
    * The feed under the mineral panel at (x, top), newest at the bottom, each line wrapped to `width`.
    * open: the chat panel is open (no fading, a backdrop, typed lines tappable).
    */
-  drawFeed(lines: readonly FeedLine[], myId: number, x: number, top: number, width: number, now: number, lifeMs: number, rows: number, open: boolean): FeedHit[] {
+  drawFeed(lines: readonly FeedLine[], myId: number, x: number, top: number, width: number, now: number, lifeMs: number, rows: number, open: boolean, maxHeight = Infinity): FeedHit[] {
     const live = (open ? lines : lines.filter((l) => now - l.at < lifeMs)).slice(-rows);
-    while (this.feed.length < rows) this.feed.push(text(this.scene, 0, 0, '', 11, '#dfe8ff').setOrigin(0, 0).setDepth(955).setStroke('#081426', 3));
+    while (this.feed.length < rows) this.feed.push(text(this.scene, 0, 0, '', 11).setDepth(955));
     this.feedG.clear();
+    this.feed.forEach((t) => t.setVisible(false));
+    this.logTitle.setVisible(open).setPosition(x + 10, top + 7);
+    this.emptyLog.setVisible(open && !live.length).setPosition(x + 10, top + 28);
     const hits: FeedHit[] = [];
-    const placed: { t: Phaser.GameObjects.Text; l: FeedLine; alpha: number; y: number }[] = [];
-    let y = top;
-    this.feed.forEach((t, i) => {
-      const l = live[i];
-      if (!l) { t.setVisible(false); return; }
-      const age = now - l.at, alpha = open ? 1 : Math.max(0, Math.min(1, age / 120, (lifeMs - age) / FADE_MS));
+    const placed: { t: Phaser.GameObjects.Text; l: FeedLine; alpha: number; h: number }[] = [];
+    const header = open ? 24 : 0;
+    let used = header + (open ? 4 : 0);
+    // Fit the newest wrapped lines first, then paint them in chronological order.
+    for (let i = live.length - 1; i >= 0; i--) {
+      const l = live[i], t = this.feed[i], age = now - l.at;
+      const alpha = open ? 1 : Math.max(0, Math.min(1, age / 120, (lifeMs - age) / FADE_MS));
       const mine = l.id === myId, who = mine ? 'You' : l.name || 'Pilot';
-      t.setVisible(true).setWordWrapWidth(width - 16, true).setText(`${who}: ${l.text}`).setColor(mine ? '#9fefff' : l.mid === undefined ? '#c9d6e4' : '#f2f6ff').setAlpha(alpha);
-      placed.push({ t, l, alpha, y });
-      y += t.height + 6;
-    });
-    if (open && placed.length) this.feedG.fillStyle(0x081426, 0.72).fillRoundedRect(x - 4, top - 4, width + 8, y - top + 2, 6);
-    for (const { t, l, alpha, y: ry } of placed) {
-      t.setPosition(x + 8, ry + 2);
-      if (!open) this.feedG.fillStyle(0x081426, 0.6 * alpha).fillRoundedRect(x, ry, t.width + 16, t.height + 4, 4);
-      if (open && l.mid !== undefined && l.id !== myId) hits.push({ x: x + width / 2, y: ry + (t.height + 4) / 2, w: width, h: t.height + 6, mid: l.mid, id: l.id, name: l.name });
+      const key = JSON.stringify([l.key, who, mine, width]);
+      if (key !== this.feedKeys[i]) {
+        this.feedKeys[i] = key;
+        const colour = css(mine ? CHAT_SELF : metal.light);
+        if (t.style.wordWrapWidth !== width - 28) t.setWordWrapWidth(width - 28, true);
+        if (t.style.color !== colour) t.setColor(colour);
+        t.setText(`${who}: ${l.text}`);
+      }
+      t.setAlpha(alpha);
+      const h = Math.max(open ? 26 : 19, t.height + 8);
+      if (used + h > maxHeight && placed.length) break;
+      placed.push({ t, l, alpha, h });
+      used += h;
+    }
+    if (open) {
+      metalPanel(this.feedG, x, top, width, Math.max(52, used + 4));
+      this.feedG.lineStyle(1, CHAT_EDGE, .72).lineBetween(x + 9, top + header, x + width - 9, top + header);
+    }
+    let y = top + header + (open ? 3 : 0);
+    for (const { t, l, alpha, h } of placed.reverse()) {
+      const mine = l.id === myId, tappable = open && l.mid !== undefined && !mine;
+      const rowW = open ? width - 8 : t.width + 24, left = x + (open ? 4 : 0);
+      const accent = mine ? CHAT_SELF : l.mid !== undefined ? metal.steel : CHAT_GOLD;
+      this.feedG.fillStyle(CHAT_FACE, .91 * alpha).fillRoundedRect(left, y, rowW, h - 2, 3);
+      this.feedG.fillStyle(accent, .88 * alpha).fillRect(left + 3, y + 4, 2, h - 10);
+      t.setVisible(true).setPosition(left + 9, y + (h - 2 - t.height) / 2);
+      if (tappable && l.mid !== undefined) {
+        this.feedG.fillStyle(CHAT_GOLD, .84);
+        for (let dot = 0; dot < 3; dot++) this.feedG.fillCircle(left + rowW - 13 + dot * 3, y + h / 2, 1);
+        hits.push({ x: left + rowW / 2, y: y + h / 2, w: rowW, h, mid: l.mid, id: l.id, name: l.name });
+      }
+      y += h;
     }
     return hits;
   }
@@ -170,9 +247,9 @@ export class QuickChatView {
   drawPopup(name: string, reported: boolean, x: number, y: number, w: number, h: number): PopupButton[] {
     const g = this.popupG.clear();
     const pw = Math.min(300, w - 24), ph = 96, left = Math.max(12, Math.min(w - 12 - pw, x - pw / 2)), top = Math.max(12, Math.min(h - 12 - ph, y + 14));
-    panel(g, left, top, pw, ph, UI.uiAccent);
+    metalPanel(g, left, top, pw, ph);
     while (this.popupTexts.length < 4) this.popupTexts.push(text(this.scene, 0, 0, '', 12).setOrigin(0.5).setDepth(961).setFontStyle('bold'));
-    this.popupTexts[0].setVisible(true).setText(name || 'Pilot').setPosition(left + pw / 2, top + 20);
+    this.popupTexts[0].setVisible(true).setText(name || 'Pilot').setPosition(left + pw / 2, top + 20).setColor(css(CHAT_GOLD));
     const bw = (pw - 32) / 3;
     const buttons: (PopupButton & { label: string })[] = [
       { id: 'mute', label: 'MUTE' },
@@ -180,8 +257,10 @@ export class QuickChatView {
       { id: 'cancel', label: 'CANCEL' },
     ].map((b, i) => ({ id: b.id as PopupButton['id'], label: b.label, x: left + 12 + (bw + 4) * i + bw / 2, y: top + 62, w: bw, h: 36 }));
     buttons.forEach((b, i) => {
-      flightButton(g, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, b.id === 'cancel', b.id === 'report' && reported);
-      this.popupTexts[i + 1].setVisible(true).setText(b.label).setPosition(b.x, b.y);
+      const accent = b.id === 'report' ? CHAT_REPORT : b.id === 'mute' ? CHAT_GOLD : metal.steel;
+      chatButtonFace(g, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, accent, false, b.id === 'report' && reported);
+      this.popupTexts[i + 1].setVisible(true).setText(b.label).setPosition(b.x, b.y)
+        .setColor(b.id === 'report' && reported ? metal.muted : css(accent));
     });
     return buttons.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
   }
@@ -197,6 +276,8 @@ export class QuickChatView {
     for (const b of this.bubbles.values()) { b.g.destroy(); b.t.destroy(); }
     this.bubbles.clear();
     this.feed.forEach((t) => t.setVisible(false));
+    this.logTitle.setVisible(false);
+    this.emptyLog.setVisible(false);
     this.feedG.clear();
   }
 }

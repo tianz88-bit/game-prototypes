@@ -130,6 +130,18 @@ function chatField(): HTMLInputElement {
   }
   return chatInput;
 }
+const TOUCH_CHAT_RADIUS = 24;
+const touchChatY = (h: number): number => Math.round(h / 2);
+
+/** The pad shares the touch-control styling, with a separate unread lamp. */
+function drawChatPad(g: Phaser.GameObjects.Graphics, x: number, y: number, open: boolean, unread: boolean): void {
+  pad(g, 'chat', x, y, TOUCH_CHAT_RADIUS, 0x94baff, open, true);
+  if (unread) {
+    g.fillStyle(0x090f1c).fillCircle(x + 16, y - 16, 7);
+    g.fillStyle(0xffcb75).fillCircle(x + 16, y - 16, 4.5);
+  }
+}
+
 /** Left edge of the chat panel from its picks (the open feed keeps clear of it). */
 function quickPanelLeft(picks: readonly QuickPick[]): number {
   return picks.length ? Math.min(...picks.map((p) => p.x - p.w / 2)) - 8 : Infinity;
@@ -198,6 +210,8 @@ export class FlightScene extends Phaser.Scene {
   /** Quick chat (owner, 18 December 2026): the pick panel is open, its picks, and the view. */
   private quickChat: QuickChatView | null = null;
   private chatOpen = false;
+  private chatReadAt = -Infinity;
+  private chatUnread = false;
   private chatPicks: QuickPick[] = [];
   /** Text chat (owner, 18 December 2026): the typing box and SEND in the panel, feed lines to tap, the Mute/Report popup. */
   private chatBox: Rect | null = null;
@@ -311,6 +325,8 @@ export class FlightScene extends Phaser.Scene {
   private takeOverToken: string | null = null;
   init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number; resume?: string; launch?: number }): void {
     this.planet = data.planet;
+    this.chatReadAt = -Infinity;
+    this.chatUnread = false;
     this.launchHeading = typeof data.launch === 'number' && Number.isFinite(data.launch) ? data.launch : null;
     this.takeOverToken = data.resume ?? null;
     this.arenaSeat = isArenaPlanet(data.planet) && data.match && data.ticket ? { match: data.match, ticket: data.ticket, side: data.side === 2 ? 2 : 1 } : null;
@@ -453,6 +469,7 @@ export class FlightScene extends Phaser.Scene {
     this.objectiveTagsOn = loadSave().objectiveTags !== false;
     this.readChatSettings();
     chatKeys = (e) => {
+      if (e.isComposing) return;
       if (e.key === 'Enter') { e.preventDefault(); this.sendTyped(); }
       else if (e.key === 'Escape') { e.preventDefault(); this.closeChat(); }
     };
@@ -548,8 +565,9 @@ export class FlightScene extends Phaser.Scene {
     const shipAt = this.net.predicted && !over ? this.toScreen(this.net.predicted.x, this.net.predicted.y) : null;
     intents.mouseOrigin = shipAt && shipAt.visible ? { x: shipAt.x, y: shipAt.y } : null;
     const move = menuOpen ? { turn: 0, aim: NaN, thrust: 0 } : intents.flight(this.net.predicted?.speed ?? TUNE.ship.cruiseSpeed, this.net.speedFloorNow);
-    const lessonFire=!menuOpen&&(this.planet!==TUTORIAL||guide.policy.fire)&&!this.shieldBlocksFire(this.net.predicted);
-    this.net.update({ ...move, dash: dash && !menuOpen, fire: lessonFire&&intents.fire, missile:lessonFire&&missile, mine:lessonFire&&mine, warp });
+    const weaponsOnline = !menuOpen && !isTavern(this.planet)
+      && (this.planet !== TUTORIAL || guide.policy.fire) && !this.shieldBlocksFire(this.net.predicted);
+    this.net.update({ ...move, dash: dash && !menuOpen, fire: weaponsOnline && intents.fire, missile: weaponsOnline && missile, mine: weaponsOnline && mine, warp });
     // Level cards: a tap or 1/2/3 picks that card; the server checks it is still on offer.
     for (const i of intents.consumeBuys()) {
       if((this.planet===TUTORIAL&&!guide.policy.shop)||menuOpen)continue;
@@ -1334,13 +1352,14 @@ export class FlightScene extends Phaser.Scene {
    */
   private drawStation(w:number,h:number):void{
     if(!this.station&&!this.stationFlat)return;
-    const cam=this.frame.camera,from=this.stationFrom;
+    // Only real flying turns it: the warp-in and warp-out camera sweep (orbit travel) would tumble it.
+    const cam=this.frame.camera,flying=this.orbit.phase==='flight',from=flying?this.stationFrom:null;
     if(from){
       const dx=wrapDelta(cam.x,from.x,W),dy=wrapDelta(cam.y,from.y,H),d=Math.hypot(dx,dy);
       // The surface facing the pilot moves opposite to their travel; a jump (respawn) does not spin it.
       if(d<TUNE.ship.maxSpeed)this.station?.roll(-dx,-dy,d/clientTune.render.planetRadius);
     }
-    this.stationFrom={x:cam.x,y:cam.y};
+    this.stationFrom=flying?{x:cam.x,y:cam.y}:null;
     const k=clientTune.render.planetRadius*this.view.k*clientTune.render.stationScale/STATION_REACH;
     if(this.station)this.station.draw({at:{x:w/2,y:h/2,scale:k,visible:true},spin:0,rolled:true,sun:this.frame.sun,daylight:this.frame.daylight,brightness:this.objectLight()});
     else if(this.stationFlat){
@@ -2154,17 +2173,18 @@ export class FlightScene extends Phaser.Scene {
   }
 
   /** Both devices can open the compact upgrade and scoreboard drawers. */
-  private drawMobileNav(p: ShipState | null,w:number):void {
+  private drawMobileNav(p: ShipState | null,w:number,h:number):void {
     this.mobileButtons=[];this.mobileNavLabels.forEach(t=>t.setVisible(false));
     if(!p || this.net.death || this.net.extracted)return;
     const header=flightHeader(w,intents.touch);
     // Level cards replaced the upgrade drawer; only the scoreboard toggle remains.
     const rank=this.currentRank;
+    const touchChat = intents.touch && this.quickChatAllowed();
     const entries = [
       {action:'board' as const,rect:header.board,label:intents.touch?'STATS':header.tight?intents.label('TAB','VIEW'):(rank?'#'+rank+'  ·  ':'')+'STATS ['+intents.label('TAB','VIEW')+']'},
       // In-flight menu (owner, 17 December 2026): settings during play.
       {action:'menu' as const,rect:header.menu,label:intents.touch||header.tight?'MENU':'MENU ['+intents.label('ESC','START')+']'},
-      ...(this.quickChatAllowed()?[{action:'chat' as const,rect:header.chat,label:intents.touch||header.tight?'CHAT':'CHAT ['+intents.label('C','R3')+']'}]:[]),
+      ...(!touchChat && this.quickChatAllowed()?[{action:'chat' as const,rect:header.chat,label:header.tight?'CHAT':'CHAT ['+intents.label('C','R3')+']'}]:[]),
     ];
     entries.forEach(({action,rect,label},i)=>{
       const open=action==='chat'?this.chatOpen:action!=='menu'&&this.mobilePanel===action;
@@ -2173,6 +2193,12 @@ export class FlightScene extends Phaser.Scene {
       this.mobileButtons.push({action,x:rect.x,y:rect.y,w:rect.w});
       intents.uiZones.push({x:rect.x,y:rect.y,hw:rect.w/2,hh:22});
     });
+    if (touchChat) {
+      const x = 12 + TOUCH_CHAT_RADIUS, y = touchChatY(h), w = TOUCH_CHAT_RADIUS * 2;
+      drawChatPad(this.overlay, x, y, this.chatOpen, this.chatUnread);
+      this.mobileButtons.push({ action: 'chat', x, y, w });
+      intents.uiZones.push({ x, y, hw: w / 2, hh: 22 });
+    }
   }
 
   /** Quick chat needs other pilots: not in lessons. */
@@ -2264,11 +2290,22 @@ export class FlightScene extends Phaser.Scene {
     const shown = lines.filter((l) => l.id === this.net.myId || !this.mutedPilots.has(l.name)).sort((a, b) => a.at - b.at);
     q.drawBubbles(shown, (id) => this.shipScreen.get(id) ?? null, now, t.bubbleSeconds * 1000);
     const open = this.chatOpen && !gone, short = h < 500;
-    const feedTop = w < 520 ? 96 : 52, feedW = Math.min(340, Math.round(w * 0.42));
+    if (open) {
+      this.chatReadAt = now;
+      this.chatUnread = false;
+    } else if (!gone && shown.some((l) => l.id !== this.net.myId && l.at > this.chatReadAt)) {
+      this.chatUnread = true;
+    }
+    // On phones the wider closed feed sits below the centered objective.
+    const feedTop = w < 520 ? 112 : !open && w < 900 ? 80 : 52;
+    const feedW = Math.min(340, Math.round(w * 0.42));
     // The open log must stay clear of the panel on narrow screens.
     const panelLeft = open ? quickPanelLeft(this.chatPicks) : w;
-    const width = Math.max(160, Math.min(feedW, panelLeft - 24));
-    this.chatHits = q.drawFeed(gone ? [] : shown, this.net.myId, 12, feedTop, width, now, t.feedSeconds * 1000, open ? (short ? 4 : 8) : t.feedRows, open);
+    const width = Math.max(116, Math.min(feedW, panelLeft - 24));
+    const feedBottom = intents.touch && this.quickChatAllowed()
+      ? touchChatY(h) - TOUCH_CHAT_RADIUS - 6
+      : h - (short ? 112 : 90);
+    this.chatHits = q.drawFeed(gone ? [] : shown, this.net.myId, 12, feedTop, width, now, t.feedSeconds * 1000, open ? (short ? 4 : 8) : t.feedRows, open, feedBottom - feedTop);
     if (open) {
       for (const b of this.chatHits) intents.uiZones.push({ x: b.x, y: b.y, hw: b.w / 2, hh: b.h / 2 });
       focus.push(...this.chatHits);
@@ -2310,8 +2347,8 @@ export class FlightScene extends Phaser.Scene {
     intents.uiZones = [];
     const p = this.net.predicted;
     this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
-    this.drawMobileNav(p,w);
     this.drawQuickChat(p, w, h);
+    this.drawMobileNav(p,w,h);
     this.drawShop(p);
     this.drawKeyHints(p, w, h);
     this.drawWeapons(p, w, h);
@@ -2351,7 +2388,7 @@ export class FlightScene extends Phaser.Scene {
       if (on && o) { g.lineStyle(1, 0xffffff, 0.12); g.lineBetween(o.x, o.y, m.x, m.y); }
       g.lineStyle(2, UI.uiAccent, on ? 0.8 : 0.3);
       g.strokeCircle(m.x, m.y, 10);
-      if (intents.fire) { g.fillStyle(UI.uiDanger, 0.6); g.fillCircle(m.x, m.y, 4); }
+      if (intents.fire && !isTavern(this.planet)) { g.fillStyle(UI.uiDanger, 0.6); g.fillCircle(m.x, m.y, 4); }
     }
     // No flight controls without a keyboard, or once the run's results are up.
     if (!intents.touch || this.summary) {
