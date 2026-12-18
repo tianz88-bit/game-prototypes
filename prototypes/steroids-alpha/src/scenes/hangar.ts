@@ -411,7 +411,7 @@ export class HangarScene extends Phaser.Scene {
       this.unlocks = r.unlocks;
       // Wear it straight away (except quality-of-life items, which just work).
       if (u.slot !== 'qol'&&u.slot!=='evolution') writeSave({ look: { ...(loadSave().look ?? {}), [u.slot]: u.id } });
-      this.note = u.slot==='evolution'?`${u.name} unlocked · equipped`:`${u.name} bought`;
+      this.note = u.slot==='evolution'?`${u.name} unlocked · equipped · ✓ Saved`:`${u.name} bought · ✓ Saved`;
     }
     this.busy=false;
     if (this.scene.isActive()) this.layout();

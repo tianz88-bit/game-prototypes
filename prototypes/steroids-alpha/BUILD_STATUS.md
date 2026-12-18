@@ -1,6 +1,6 @@
 ## Current milestone
 
-Gamepad on a phone (18 December 2026, PR): a screen tap no longer drops a held gamepad, which had left an evolved Battlecruiser unable to turn. See HANDOFF 2026-12-18.
+Fix batch (owner, 18 December 2026, PR 826): a screen tap no longer drops a held gamepad (an evolved Battlecruiser could not turn); results and the warp-out message say when progress is saved, and purchases say Saved; clearer Account panel with a copyable recovery code and an explained recovery step; drone turret bullets 750 to 1100; the hangar lays out by screen type, not last input (foldable fix); Hangar is a lit option after a defeat; the kill feed sits above the leaderboard and the board eases down under it. See HANDOFF 2026-12-18.
 
 Phone WebGL fix (owner, 13 December 2026, on branch): phones no longer fall back to compatibility graphics at startup, which had removed the 3D rocks and ship outlines on mobile. See HANDOFF 2026-12-13.
 
@@ -138,6 +138,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Live settings: if a config was ever published from the lab, it overrides tune.json on the server, so turret bulletSpeed 1100 must be set there too.
 - Battlecruiser barrels: the sim and the rig fire the four guns in turn, each from its own barrel. The owner saw every shot leave one barrel; not reproduced, so the next report should say what was seen (bullets or muzzle flashes, phone or PC).
 - Slot weapons: numbers (spread 3 x 0.5 damage, lightning range/jumps/falloff, repair 0.5/s per drone, well +320 reach for 3 s + 1 s per level) are first guesses in tune.json weapons and need playtesting; BRIEF.md does not describe slots or weapon swaps yet and should.
 

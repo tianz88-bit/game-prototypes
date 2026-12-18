@@ -1,10 +1,10 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
-## 2026-12-18 claude proto/steroids-alpha/battlecruiser-turn-barrels (PR)
-DID: A gamepad held on a phone now keeps flying the ship after a screen tap (a level card, a button). Before, the tap switched input to touch and the still-held stick and trigger were ignored until let go, so an evolved Battlecruiser could not turn and cruised straight. Checked in the sim and a Lawless room: the Battlecruiser turns and its four guns fire in turn (-1, 1, -2, 2); evolve grace only blocks hull damage.
-FILES: src/input/intents.ts (setDevice), scripts/test-steroids-input-devices.mjs.
-SEAM: Switching from pad to touch clears the pad's last-held state, so anything still held reads as a fresh press on the next poll. An idle pad still leaves the phone to touch. No sim, protocol or tune change.
-CROSS: none.
+## 2026-12-18 claude proto/steroids-alpha/battlecruiser-turn-barrels (PR 826)
+DID: A held gamepad on a phone keeps flying after a screen tap (an evolved Battlecruiser could not turn). Save status: results show Saving, then Progress saved (or Saves on warp out after a defeat); the EXTRACTED line says Saved; purchases say Saved. Account panel explains what the account holds, shows credits and unlocks, puts the recovery code in a tap-to-copy box, and recovery has its own explained step with red errors. Drone turret bulletSpeed 750 to 1100 (owner asked for more hits). Hangar layout uses coarse pointer, not last input (foldable relayout after gamepad play). Defeat results light the Hangar button. Kill feed drawn above the leaderboard; the board eases below it.
+FILES: src/input/intents.ts, src/render/{runResults,killFeed}.ts, src/scenes/{flight,menu,hangar}.ts, tune.json (turret.bulletSpeed), scripts/test-steroids-input-devices.mjs.
+SEAM: RunSummary.saved {text, ok}. killFeed.height(). FlightScene.boardShift eases the board top. landingLayout gets touchScreen() (pointer: coarse). tune.json change redeploys the Worker; a published live config would still hold 750.
+CROSS: killFeed.ts and runResults.ts are in the render lane (owner asked).
 FOR codex: nothing.
 
 ## 2026-12-17 claude claude/steroids-freeze-fix

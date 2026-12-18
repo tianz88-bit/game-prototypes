@@ -62,6 +62,12 @@ export class KillFeed {
     });
   }
 
+  /** Height (px) the feed takes for these entries now: what sits below it moves down by this much. */
+  height(entries: readonly FeedEntry[], now: number, maxRows: number): number {
+    const n = Math.min(maxRows, entries.filter((e) => now - e.at < LIFE_MS).length);
+    return n ? n * (ROW_H + GAP) - GAP : 0;
+  }
+
   clear(): void {
     for (const row of this.rows.values()) this.destroyRow(row);
     this.rows.clear();
