@@ -2,8 +2,7 @@
 // functional. It rotates as a centre piece. In the warp screen it's a static floating model").
 // Built in code from boxes and prisms like the nexus and towers (buildings3d.ts): cel bands, navy
 // ink outline, unlit glow for windows and lamps, drawn through a Phaser Extern on the shared WebGL2
-// context. A placeholder until Codex's station art; the deck shader (planetGround 'station') stays
-// underneath as the station's outer hull.
+// context. The station takes the place of the planet surface in Tavern flight.
 // Model space: z up, world units at scale 1; the habitat ring is 230 units out.
 import Phaser from 'phaser';
 import * as THREE from 'three';
@@ -110,11 +109,14 @@ function stationModel(): Model {
       light(polarBox(2, 80, 1, d, a, 29.2), 0x5d84c4);
     }
   }
-  // Docking arms with cyan lamps at their tips.
+  // Docking arms with cyan tip lamps and amber approach lights on the tops of the docking collars.
   for (const a of [1.05, 2.6, 4.3]) {
     add(polarBox(70, 20, 14, 285, a, 16), STEEL);
     add(polarBox(16, 28, 18, 322, a, 14), DARK);
     light(polarBox(6, 6, 6, 334, a, 32), CYAN);
+    for (const offset of [-.026, .026]) {
+      light(polarBox(10, 3, 1, 322, a + offset, 32), NEON);
+    }
   }
 
   const b = mergeGeometries(body)!;
