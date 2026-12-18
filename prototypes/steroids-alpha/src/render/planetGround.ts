@@ -297,6 +297,13 @@ export class PlanetGround {
     this.shader?.setUniform('ringAmp.value', amp);
   }
 
+  /** Show or hide the whole ground (the Space Tavern has no planet surface: its station stands in). */
+  setVisible(on: boolean): void {
+    this.shader?.setVisible(on);
+    this.disc?.setVisible(on);
+    this.surface?.setVisible(on);
+  }
+
   destroy(): void {
     this.shader?.destroy();
     this.disc?.destroy();

@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) Tavern station as the planet
+DID: Owner: the Tavern map has only the station, treated as a planet. The ground (deck shader, halo) is hidden in the Tavern; the station is drawn at the screen centre at planet size (planetRadius x view scale x stationScale / STATION_REACH) and rolls like a globe under the pilot: each frame the view centre's move turns it about the screen axis across that move by distance / planetRadius. Idle spin and the TAVERN edge arrow are gone (it is always in view). Flat 2D stand-in without WebGL2 turns with map position.
+FILES: src/render/station3d.ts (roll, rolledFacing, orientation, draw rolled), src/render/planetGround.ts (setVisible), src/scenes/flight.ts, src/main.ts (__steroids.station), client.tune.json (render.stationSpinSeconds removed), sim/liveConfig.ts, BRIEF.md.
+SEAM: Station3D.roll(sx, sy, angle) and draw({..., rolled:true}); PlanetGround.setVisible(on). FlightScene.stationOrientation() test hook. No protocol or tune.json change.
+CROSS: station3d.ts and planetGround.ts are render lane (owner ask).
+FOR codex: Tavern art can dress the station model; keep roll/draw and the flat fallback. The deck style in planetGround is now unused in flight.
+
 ## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) Tavern 3D station
 DID: Space Tavern centrepiece: a scrappy code-built 3D station (hub, dome, neon sign, 20-segment habitat ring, spokes, solar arms, docking arms, mast, beacon) turning at the map centre over the deck shader; flat 2D stand-in without WebGL2. Warp map shows it as a still floating model (three-quarter tilt, slow bob) instead of a globe. Tavern arrivals spawn about 880 units out facing the station (distance derived from the warp arrival flight, so it ends over the station); an edge arrow labelled TAVERN points back to it when off screen.
 FILES: src/render/station3d.ts (new), src/render/stellarMap.ts, src/scenes/flight.ts, server/src/room.ts (tavernSpawn), client.tune.json (render.stationSpinSeconds 90, render.stationScale 1), sim/liveConfig.ts, scripts/test-steroids-chat.mjs, BRIEF.md.
@@ -97,10 +104,3 @@ FILES: src/render/{credits,shopArt,evolutionCard,runResults}.ts, src/scenes/{men
 SEAM: New clients send optional expectedPrice on /account/buy. Worker rejects stale prices before debit, retaining its own catalogue. Deploy Worker before itch. No schema or realtime protocol change.
 CROSS: Typecheck, build, layout, rig, bank including stale quote. Isolated Brave desktop and two phone widths with simulated account, cancellation, confirmation, debit, rejected and insufficient purchases. No live credits used.
 FOR claude: This follows the local graphics pass. Both pending owner release. Flames now use the actual ShipView, ThrusterVFX, CelFx and EnergyFx at top speed on the selected fighter, including the confirmation dialog. Other cosmetic previews remain illustrative. Run history preview uses example data.
-
-## 2026-12-13 codex/steroids-spatial-render (local review)
-DID: Left crane, static prop and rich rock batching, Settings renderer reason and retry, Canvas terrain, projected stone and building tilt. Wrapped cell broad phase for asteroid rendering, bullet visuals and crowded snapshot fan-out. Empty ordnance lists only on initial sync and transitions.
-FILES: index.html, src/render, src/scenes, src/net/client.ts, sim/mapCells.ts, server/src/room.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: No protocol, combat rules or tuning changes. Cells retain final distance checks. Small rooms scan directly. Canvas still approximates the shader, geodes and mesh tilt.
-CROSS: Brave WebGL2 desktop/phone and forced Canvas Crimson scene, Retry 3D, layout, rig, build, typecheck, sim including eight-viewer grid and clear transition.
-FOR claude: #808 is live build 158. This pass is local only. No physical handset FPS measurement. Keep the actual renderer and fallback reason visible.

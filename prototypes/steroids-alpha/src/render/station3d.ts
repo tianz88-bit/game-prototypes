@@ -135,6 +135,8 @@ export interface StationPose {
   sun?: { x: number; y: number; z: number };
   daylight?: number;
   brightness?: number;
+  /** Use the rolled orientation (see roll) in place of tilt and spin: the Tavern's "planet" in flight. */
+  rolled?: boolean;
 }
 
 export class Station3D {
@@ -152,6 +154,8 @@ export class Station3D {
   private sunAt = { x: -0.6, y: -0.5, z: 0.6 };
   private daylight = 1;
   private brightness = 1;
+  /** Orientation built up by roll(): the station turns under the pilot like a planet's surface. */
+  private readonly orient = new THREE.Quaternion();
 
   /** Null where the 3D buildings cannot run (Canvas, WebGL1, ?buildings3d=0): callers draw a flat stand-in. */
   static create(scene: Phaser.Scene, depth: number): Station3D | null {
@@ -184,14 +188,38 @@ export class Station3D {
       0, k, -k * lean.y, -p.at.y,
       0, 0, k, 0,
       0, 0, 0, 1);
-    const tilt = new THREE.Matrix4().makeRotationX(-(p.tilt ?? 0));
-    const spin = new THREE.Matrix4().makeRotationZ(-p.spin);
-    this.group.matrix.copy(place.multiply(tilt).multiply(spin));
+    if (p.rolled) this.group.matrix.copy(place.multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.orient)).multiply(new THREE.Matrix4().makeRotationZ(-p.spin)));
+    else {
+      const tilt = new THREE.Matrix4().makeRotationX(-(p.tilt ?? 0));
+      const spin = new THREE.Matrix4().makeRotationZ(-p.spin);
+      this.group.matrix.copy(place.multiply(tilt).multiply(spin));
+    }
     this.group.matrixWorldNeedsUpdate = true;
     if (p.sun) this.sunAt = p.sun;
     this.daylight = Math.max(0, Math.min(1, p.daylight ?? 1));
     this.brightness = Math.max(0.3, Math.min(1.2, p.brightness ?? 1));
   }
+
+  /**
+   * Roll the station as if it were a globe under the viewer: (sx, sy) is the screen direction the
+   * surface facing the viewer moves in (y down), `angle` the turn in radians (ground distance / radius).
+   */
+  roll(sx: number, sy: number, angle: number): void {
+    const l = Math.hypot(sx, sy);
+    if (!(l > 1e-6) || !(Math.abs(angle) > 1e-7)) return;
+    // Three's y is up. The front point (0, 0, 1) moves along (sx, -sy, 0): axis = z x motion.
+    const axis = new THREE.Vector3(sy / l, sx / l, 0);
+    this.orient.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, angle)).normalize();
+  }
+
+  /** Screen angle of the station's own x axis after rolling (flat fallback and tests). */
+  rolledFacing(): number {
+    const v = new THREE.Vector3(1, 0, 0).applyQuaternion(this.orient);
+    return Math.atan2(-v.y, v.x);
+  }
+
+  /** The orientation as [x, y, z, w] (test hook). */
+  orientation(): number[] { return this.orient.toArray() as number[]; }
 
   hide(): void { this.shown = false; }
   visible(): boolean { return this.shown; }

@@ -17,7 +17,7 @@ import { drawTargetMeter, drawNoseMarker, drawSalvageZoneRing, drawConnectionBan
 import { CombatSprites } from '../render/combatSprites';
 import { CrystalChips } from '../render/crystalChips';
 import { BuildingRigs } from '../render/buildingRig';
-import { Station3D, STATION_AT, STATION_REACH, drawFlatStation } from '../render/station3d';
+import { Station3D, STATION_REACH, drawFlatStation } from '../render/station3d';
 import { OrbitalTransition, remoteArrivalPose } from '../render/orbitalTransition';
 import type { OrbitalPose } from '../render/orbitalTransition';
 import { drawOrbitalEffects, drawArrivalTrail, drawLandingSpark, LANDING_SPARK_MS } from '../render/orbitalEffects';
@@ -222,8 +222,8 @@ export class FlightScene extends Phaser.Scene {
   /** Space Tavern centrepiece (owner, 18 December 2026): the 3D station, or a flat stand-in without WebGL2. */
   private station:Station3D|null=null;
   private stationFlat:Phaser.GameObjects.Graphics|null=null;
-  private stationMark:Phaser.GameObjects.Graphics|null=null;
-  private stationMarkText:Phaser.GameObjects.Text|null=null;
+  /** Last view centre the station rolled from (null until the first frame, and after a jump). */
+  private stationFrom:{x:number;y:number}|null=null;
   private orbital=new OrbitalTransition();
   private orbit:OrbitalPose=this.orbital.update(0,false,false,false);
   private remoteArrivals=new Map<number,{settledAt:number}>();
@@ -392,7 +392,7 @@ export class FlightScene extends Phaser.Scene {
     this.combatSprites?.destroy();
     this.crystalChips?.destroy();
     this.buildingRigs?.destroy();
-    this.station?.destroy();this.station=null;this.stationFlat=null;this.stationMark=null;this.stationMarkText=null;
+    this.station?.destroy();this.station=null;this.stationFlat=null;this.stationFrom=null;
     for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
     for(const ship of this.ships.values())ship.destroy();
     if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
@@ -470,9 +470,9 @@ export class FlightScene extends Phaser.Scene {
     this.crystalChips=new CrystalChips(this);
     this.buildingRigs=new BuildingRigs(this);
     if(isTavern(this.planet)){
+      // The Tavern has no planet surface: the station is the planet (owner, 18 December 2026).
+      this.ground.setVisible(false);
       this.station=Station3D.create(this,16);if(!this.station)this.stationFlat=this.add.graphics().setDepth(16);
-      this.stationMark=this.add.graphics().setDepth(952);
-      this.stationMarkText=text(this,0,0,'TAVERN',10,'#ffd9a0').setOrigin(.5).setDepth(952).setFontStyle('bold').setVisible(false);
     }
     this.mobileNavLabels = [0,1,2].map(() => text(this,0,0,'',11).setOrigin(.5).setDepth(954).setVisible(false));
     this.levelCardGraphics = this.add.graphics().setDepth(953.5);
@@ -1328,30 +1328,31 @@ export class FlightScene extends Phaser.Scene {
     if(labels.gate)this.gateText.setVisible(true).setPosition(labels.gate.x,labels.gate.y+145*labels.gate.scale).setStroke('#102035',3);
   }
 
-  /** The Tavern's station at the middle of the map, turning slowly (render/station3d.ts). */
+  /**
+   * The Tavern's station stands where the planet would be: centred, planet-sized, and rolling under the
+   * pilot as they fly, as the planet surface would (render/station3d.ts).
+   */
   private drawStation(w:number,h:number):void{
     if(!this.station&&!this.stationFlat)return;
-    const at=this.toScreen(STATION_AT.x,STATION_AT.y),k=at.scale*clientTune.render.stationScale,reach=STATION_REACH*k;
-    const onScreen=at.visible&&at.x>-reach&&at.x<w+reach&&at.y>-reach&&at.y<h+reach;
-    // Turn with the ground under it, plus its own slow spin.
-    const qx=this.toScreen(STATION_AT.x+24,STATION_AT.y),basis=qx.visible?Math.atan2(qx.y-at.y,qx.x-at.x):0;
-    const spin=basis+performance.now()/1000/clientTune.render.stationSpinSeconds*Math.PI*2;
-    if(this.station)this.station.draw({at:{...at,scale:k,visible:onScreen},spin,lean:buildingStackLean(at,this.view),sun:this.frame.sun,daylight:this.frame.daylight,brightness:this.objectLight()});
-    else if(this.stationFlat){this.stationFlat.clear();if(onScreen)drawFlatStation(this.stationFlat,at.x,at.y,k,spin);}
-    // Off screen: a small arrow at the edge points back to the station.
-    const g=this.stationMark,label=this.stationMarkText;if(!g||!label)return;
-    g.clear();
-    const away=!onScreen&&!!this.net.predicted&&!this.net.death&&!this.net.extracted;
-    label.setVisible(away);if(!away)return;
-    const me=this.net.predicted!,dx=wrapDelta(STATION_AT.x,me.x,W),dy=wrapDelta(STATION_AT.y,me.y,H),a=Math.atan2(dy,dx)+basis;
-    const top=w<520?130:104,bottom=intents.touch?70:40,cx=w/2,cy=(top+h-bottom)/2,rx=w/2-48,ry=(h-bottom-top)/2;
-    const t=Math.min(rx/Math.max(1e-3,Math.abs(Math.cos(a))),ry/Math.max(1e-3,Math.abs(Math.sin(a))));
-    const x=cx+Math.cos(a)*t,y=cy+Math.sin(a)*t;
-    g.fillStyle(0xffa940,.9).fillTriangle(x+Math.cos(a)*10,y+Math.sin(a)*10,x+Math.cos(a+2.5)*8,y+Math.sin(a+2.5)*8,x+Math.cos(a-2.5)*8,y+Math.sin(a-2.5)*8);
-    label.setPosition(x-Math.cos(a)*(label.width/2+16),y-Math.sin(a)*16);
+    const cam=this.frame.camera,from=this.stationFrom;
+    if(from){
+      const dx=wrapDelta(cam.x,from.x,W),dy=wrapDelta(cam.y,from.y,H),d=Math.hypot(dx,dy);
+      // The surface facing the pilot moves opposite to their travel; a jump (respawn) does not spin it.
+      if(d<TUNE.ship.maxSpeed)this.station?.roll(-dx,-dy,d/clientTune.render.planetRadius);
+    }
+    this.stationFrom={x:cam.x,y:cam.y};
+    const k=clientTune.render.planetRadius*this.view.k*clientTune.render.stationScale/STATION_REACH;
+    if(this.station)this.station.draw({at:{x:w/2,y:h/2,scale:k,visible:true},spin:0,rolled:true,sun:this.frame.sun,daylight:this.frame.daylight,brightness:this.objectLight()});
+    else if(this.stationFlat){
+      this.stationFlat.clear();
+      // Flat stand-in: turn it with the pilot's travel across the map.
+      drawFlatStation(this.stationFlat,w/2,h/2,k,(cam.x/W-cam.y/H)*Math.PI*2);
+    }
   }
   /** The Tavern station is on screen this frame (test hook). */
   stationShown():boolean{return !!this.station?.visible();}
+  /** The Tavern station's rolled orientation as a quaternion [x, y, z, w] (test hook). */
+  stationOrientation():number[]|null{return this.station?.orientation()??null;}
 
   /** Leaderboard names, top to bottom (test hook). */
   boardOrder(): string[] {

@@ -169,6 +169,7 @@ if (DEBUG) {
       arena: () => flight()?.net.arena ?? null,
       /** Debug only: the chat panel's boxes (typing box, SEND, feed lines to tap, the popup's buttons). */
       chat: () => flight()?.chatDebug() ?? null,
+      station: () => { const f = flight(); return f ? { shown: f.stationShown(), orient: f.stationOrientation() } : null; },
       /** Debug only: add a kill feed line on this client, to review its look. */
       fakeKillFeed: (killer: string, victim: string, killerSide: number, victimSide: number, weapon: 'gun' | 'missile' | 'mine' | 'chain' | 'ram' | 'rock' | 'turret' = 'gun') => { const n = flight()?.net; if (n) n.killFeed = [...n.killFeed, { killerId: -1, killer, killerSide, victimId: -1, victim, victimSide, weapon, at: performance.now() }].slice(-5); },
       /** Debug only: pin a staged Arena state on this client, to review the summary without a full round. */
