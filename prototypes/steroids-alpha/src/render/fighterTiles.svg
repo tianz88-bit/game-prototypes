@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="288" height="168" viewBox="0 0 288 168">
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="224" viewBox="0 0 384 224">
   <defs>
-    <path id="cell" d="M0-54 46-27V27L0 54-46 27V-27Z" fill="#14283b" stroke="#2b485b"/>
+    <path id="cell" transform="scale(1.333333)" d="M0-54 46-27V27L0 54-46 27V-27Z" fill="#14283b" stroke="#2b485b"/>
     <g id="sparrow">
       <use href="#cell"/>
       <path fill="#547891" d="M-3-34H3V-24L10-14 13 0 27 12V23L14 19 11 27H4L0 20-4 27H-11L-14 19-27 23V12L-13 0-10-14-3-24Z"/>
@@ -21,11 +21,11 @@
       <path fill="#74d4ef" d="M0-13 5-6 0-3-5-6ZM11 29H22V32H11ZM-11 29H-22V32H-11Z"/>
     </g>
     <g id="row">
-      <use href="#sparrow" x="48"/><use href="#falcon" x="144"/><use href="#bat" x="240"/>
+      <use href="#sparrow" x="64"/><use href="#falcon" x="192"/><use href="#bat" x="320"/>
     </g>
   </defs>
-  <use href="#row"/><use href="#row" y="168"/>
-  <g transform="translate(0 84) rotate(180)">
-    <use href="#bat"/><use href="#sparrow" x="-96"/><use href="#falcon" x="-192"/><use href="#bat" x="-288"/>
+  <use href="#row"/><use href="#row" y="224"/>
+  <g transform="translate(0 112) rotate(180)">
+    <use href="#bat"/><use href="#sparrow" x="-128"/><use href="#falcon" x="-256"/><use href="#bat" x="-384"/>
   </g>
 </svg>
