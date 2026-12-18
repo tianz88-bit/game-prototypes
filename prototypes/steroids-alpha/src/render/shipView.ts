@@ -20,12 +20,40 @@ import { hoverLightTexture } from './hoverLight';
 import { PRISMATIC } from '../../sim/unlocks';
 import { ThrusterVFX,exhaustSpeedBand } from './thrusters';
 import type { NozzleOrigin, ThrusterInput } from './thrusters';
+import { quality } from './quality';
 import { energyFxFor } from './energyFx';
 import { celFxFor } from './celFx';
 import type { BlownPartFlight as BlownPart } from './shipDestruction';
 
 const spectrum = [0xffffff,0x73ffff,0x35ffc0,0xe8ff73,0xffb637,0xff6969,0xff46de,0xb772ff,0x6772ff];
 const SHIP_DEPTH = 20;
+
+// Project once onto a unit hemisphere. Every ship draws the same geometry at its
+// own radius, so a volley never allocates per-cell paths or reprojects vertices.
+function shieldCells() {
+  const cells = [];
+  const project = (u: number, v: number) => {
+    const d = Math.hypot(u, v);
+    const k = d ? Math.sin(d * Math.PI / 2) / d : 1;
+    return new Phaser.Math.Vector2(u * k, v * k);
+  };
+  for (let row = -3; row <= 3; row++) {
+    for (let col = -3; col <= 3; col++) {
+      const u = (col + (row & 1) * .5) * .2 * Math.sqrt(3), v = row * .3;
+      if (u*u + v*v > .93**2) continue;
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 6 + i * Math.PI / 3;
+        const x = u + Math.cos(a) * .172, y = v + Math.sin(a) * .172;
+        if (x*x + y*y >= 1) break;
+        pts.push(project(x, y));
+      }
+      if (pts.length === 6) cells.push({ centre: project(u,v), pts });
+    }
+  }
+  return cells;
+}
+const facets = shieldCells();
 
 /** Where and how to draw a ship this frame, from the planet projection and lighting. */
 export interface ShipPlacement {
@@ -84,7 +112,7 @@ export class ShipView {
   private exhaust = new ThrusterVFX();
   private exhaustHeading: [number | null, number | null] = [null, null];
   /** Shield impacts: the direction the hit came from (screen radians) and when. */
-  private shieldHits: { angle: number; at: number }[] = [];
+  private shieldHits: { angle: number; at: number; dx: number; dy: number }[] = [];
   private shieldGfx: Phaser.GameObjects.Graphics;
   private exhaustGfx: Phaser.GameObjects.Graphics;
   private lastSpeed: number | null = null;
@@ -452,7 +480,7 @@ export class ShipView {
         const colour = hot ? this.exhaust.palette?.[2] ?? flavour : flavour;
         energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(hot?2.7:slow?.85:1.45),
           n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour,
-          (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1));
+          (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1), hot);
       }
       if (!cel) {
         g.fillStyle((hot && this.exhaust.palette)?this.exhaust.palette[2]:0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
@@ -494,23 +522,23 @@ export class ShipView {
 
   /** The shield blocked a hit coming from this screen direction (radians). */
   shieldHit(angle: number): void {
-    this.shieldHits.push({ angle, at: this.now });
+    if (this.shieldHits.length >= 8) this.shieldHits.shift();
+    this.shieldHits.push({ angle, at: this.now, dx: Math.cos(angle), dy: Math.sin(angle) });
   }
 
   /**
-   * Blocked hits (owner reference: a glowing sphere tiled with hexagons). The shield shows as a sphere
-   * seen from above: a hex grid wrapped onto it, so cells shrink and flatten toward the rim, a translucent
-   * blue body and a glowing rim. On a hit the sphere fades in; some cells on the hit side (picked by a
-   * fixed pattern, so it reads as pieces lighting up) flash bright, strongest nearest the impact.
+   * Each hit sends a pulse across the sphere and along both sides of the rim.
+   * Combine overlapping cell flashes by maximum so rapid fire preserves the hull silhouette.
    */
   private drawShield(at: ShipPlacement, timeMs: number): void {
     const g = this.shieldGfx;
     g.clear();
     const LIFE = 500;
-    this.shieldHits = this.shieldHits.filter((h) => timeMs - h.at < LIFE).slice(-8);
+    while (this.shieldHits.length && timeMs - this.shieldHits[0].at >= LIFE) this.shieldHits.shift();
     g.setVisible(at.visible && !at.destroying && !at.warpForeground && this.shieldHits.length > 0);
     if (!at.visible || at.destroying || at.warpForeground || !this.shieldHits.length) return;
     const R = clientTune.render.shipRingRadius * this.sizeRatio * clientTune.render.shipScale * at.scale * 1.2;
+    if (R < 1) return;
     const cel=celFxFor(this.scene);
     let bubble = 0;
     for (const h of this.shieldHits) bubble = Math.max(bubble, 1 - (timeMs - h.at) / LIFE);
@@ -519,56 +547,47 @@ export class ShipView {
     g.fillCircle(at.x, at.y, R);
     for (let k = 0; k < 3; k++) {
       g.lineStyle(6 - k * 1.4, this.shield.rim, (cel ? .5 : 1) * (0.12 + k * 0.12) * bubble);
-      g.strokeCircle(at.x, at.y, R - k * 1.5);
+      if (R > k*1.5) g.strokeCircle(at.x, at.y, R - k*1.5);
     }
-    for(const hit of this.shieldHits){const fade=1-(timeMs-hit.at)/LIFE;
-      const impact=(timeMs-hit.at)/245, dx=Math.cos(hit.angle), dy=Math.sin(hit.angle);
-      if(cel)cel.draw('shield',at.x+dx*R*.94,at.y+dy*R*.94,R*.95,R*1.55,hit.angle,impact,at.opacity??1);
-      g.lineStyle(Math.max(1,at.scale*3),this.shield.flash,fade*.8);g.beginPath();g.arc(at.x,at.y,R,hit.angle-.28,hit.angle+.28);g.strokePath();}
-    // Hex cells on the sphere: centres on a flat hex grid in sphere-angle units (|p| = 1 is the rim),
-    // mapped by the orthographic view of a sphere: screen radius = sin(|p| x 90 degrees) x R.
-    const project = (u: number, v: number): { x: number; y: number } | null => {
-      const r = Math.hypot(u, v);
-      if (r >= 1) return null;
-      const k = r < 1e-6 ? 1 : Math.sin((r * Math.PI) / 2) / r;
-      return { x: at.x + u * k * R, y: at.y + v * k * R };
-    };
-    const cell = 0.2; // hex radius in sphere-angle units
-    const dx = cell * Math.sqrt(3);
-    const dy = cell * 1.5;
-    for (let row = -6; row <= 6; row++) {
-      for (let col = -6; col <= 6; col++) {
-        const u = col * dx + (row & 1 ? dx / 2 : 0);
-        const v = row * dy;
-        const r = Math.hypot(u, v);
-        if (r > 0.93) continue;
-        const centre = project(u, v);
-        if (!centre) continue;
-        // Flash: cells facing the hit, a fixed half of them (pieces), brightest near the impact.
-        let flash = 0;
-        const ang = Math.atan2(v, u);
-        for (const h of this.shieldHits) {
-          const fade = 1 - (timeMs - h.at) / LIFE;
-          const off = Math.abs(((ang - h.angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-          const side = Math.max(0, 1 - off / (Math.PI / 2.4)) * Math.min(1, r * 1.6);
-          const pick = ((row * 7 + col * 13) & 3) !== 0 ? 1 : 0.25;
-          flash = Math.max(flash, fade * side * side * pick);
+    const latest = this.shieldHits[this.shieldHits.length-1];
+    const high = quality.tier === 'high';
+    for (const hit of this.shieldHits) {
+      const t = Math.max(0, timeMs - hit.at) / LIFE;
+      if (cel) cel.draw('shield', at.x+hit.dx*R*.94, at.y+hit.dy*R*.94,
+        R*.95, R*1.55, hit.angle, t*LIFE/245, at.opacity??1);
+      // Split the contact into two runners travelling around the actual shield.
+      const front = 2.75 * t * (2-t);
+      const fade = (1-t)**2;
+      for (let sign = -1; sign <= 1; sign += 2) {
+        const angle = hit.angle + sign*front;
+        const back = angle - sign*Math.min(front+.12, .72);
+        g.lineStyle(Math.max(1, at.scale*3), this.shield.cell, fade*.85);
+        g.beginPath(); g.arc(at.x, at.y, R, Math.min(angle,back), Math.max(angle,back)); g.strokePath();
+        if (high && hit === latest) {
+          g.fillStyle(this.shield.flash, fade);
+          g.fillCircle(at.x+Math.cos(angle)*R, at.y+Math.sin(angle)*R, Math.max(1,R*.061));
         }
-        const pts: Phaser.Math.Vector2[] = [];
-        for (let n = 0; n < 6; n++) {
-          const t = Math.PI / 6 + (n * Math.PI) / 3;
-          const q = project(u + Math.cos(t) * cell * 0.86, v + Math.sin(t) * cell * 0.86);
-          if (q) pts.push(new Phaser.Math.Vector2(q.x, q.y));
-        }
-        if (pts.length < 6) continue;
-        if (flash > 0.03) {
-          g.fillStyle(this.shield.cell, 0.5 * flash);
-          g.fillPoints(pts, true);
-        }
-        g.lineStyle(flash > 0.03 ? 2 : 1, flash > 0.03 ? this.shield.edgeHot : this.shield.edge, Math.max(0.22 * bubble, flash));
-        g.strokePoints(pts, true);
       }
     }
+    g.save(); g.translateCanvas(at.x, at.y); g.scaleCanvas(R, R);
+    for (const { centre, pts } of facets) {
+      let flash = 0;
+      for (const hit of this.shieldHits) {
+        // Chord distance on a unit sphere to an impact on its equator.
+        const distance = Math.sqrt(Math.max(0, 2-2*(centre.x*hit.dx + centre.y*hit.dy)));
+        const t = Math.max(0, timeMs-hit.at) / LIFE;
+        const pulse = Math.max(0, 1 - Math.abs(distance - 1.94*t*(2-t)) / .46);
+        flash = Math.max(flash, pulse*(1-t)*(1-t)*1.24);
+      }
+      flash = Math.min(1, flash);
+      if (flash > .03) {
+        g.fillStyle(this.shield.cell, .45*flash);
+        g.fillPoints(pts,true);
+      }
+      g.lineStyle((flash > .25 ? 1.7 : 1)/R, flash > .03 ? this.shield.edgeHot : this.shield.edge, Math.max(.21*bubble, flash));
+      g.strokePoints(pts,true);
+    }
+    g.restore();
   }
 
   /** A gun fired: side 1 right, -1 left. */

@@ -37,6 +37,21 @@ function drawFlame(c: CanvasRenderingContext2D, effect: 'slow' | 'cruise' | 'thr
       colours[i]=gradient;
     }
   }
+  // Paint shock diamonds into the five existing frames. The narrow core and
+  // coloured gaps stay visible over bright ground and in the Canvas renderer.
+  if (effect === 'thrust') {
+    const wave = Math.sin(frame * Math.PI * 2 / 5);
+    const tip = 89 + 4*wave;
+    shape(c, colours[0], [13,32,30,18,55,32,78,39,tip,48,78,57,55,64,30,78,13,64]);
+    shape(c, colours[1], [13,36,28,26,45,40,56,34,74,43,tip,48,74,53,56,62,45,56,28,70,13,60]);
+    for (let i=0;i<3;i++) {
+      const centre = 26 + i*24 + i*wave*1.4;
+      const radius = 14-i*4 + wave*(i===1 ? -2 : 2);
+      shape(c, colours[2], [centre-11,48,centre,48-radius,centre+11,48,centre,48+radius]);
+    }
+    shape(c, '#ffffff', [13,42,31,48,13,54]);
+    return;
+  }
   const tips = [84, 76, 89, 80, 93];
   const k = tips[frame];
   const wobble = [2, -5, 6, -2, 3][frame];
@@ -91,6 +106,21 @@ function drawCloud(c: CanvasRenderingContext2D, effect: 'blast' | 'smoke', frame
   shape(c, light, rim);
   shape(c, core, inner);
   if(fire) {
+    // Curl lit lobes out of the fireball, leaving dark gaps as they cool.
+    // Drawn once in the atlas, with the same silhouette on Canvas and WebGL.
+    for (let i=0; i<6; i++) {
+      const a = i*Math.PI/3 + .22*t;
+      const size = radius*(.36+.09*Math.cos(i*2.4+t));
+      const d = radius*(.48+.21*t+.09*Math.sin(i*3.8));
+      c.save();
+      c.translate(48+Math.cos(a)*d, 48+Math.sin(a)*d);
+      c.rotate(a);
+      c.scale(size,size);
+      shape(c, '#f65b32', [-.48,-.98,.55,-.79,1,.04,.66,.78,-.38,1,-.14,.36]);
+      shape(c, '#ffae39', [-.61,-.92,.37,-.72,.81,-.08,.37,.73,-.62,.86,-.27,.17]);
+      shape(c, frame < 4 ? '#fff3af' : '#ffcb55', [-.92,-.51,.08,-.61,.43,-.08,-.09,.53,-.98,.39]);
+      c.restore();
+    }
     // The dark near-side cut opens through the orange body as it expands.
     const cut = 11 + t * 15;
     shape(c, dark, [48+cut,53-cut*.42,65+cut*.35,47,70+cut*.22,58,58+cut*.18,67,41+cut*.43,65,51,57]);
