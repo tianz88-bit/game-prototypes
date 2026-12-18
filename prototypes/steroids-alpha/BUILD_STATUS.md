@@ -1,6 +1,6 @@
 ## Current milestone
 
-Tavern art and chat restyle (Codex, 18 December 2026, branch proto/steroids-alpha/tavern-art, merged into claude/gifted-edison-cjlt3m for a draft PR, not deployed): restyled chat log, typing box, MUTE/REPORT, Settings chat switch, quick picks, bubbles and feed; amber approach lights on the station's docking arms (part of the model, so they roll with it); a painted station marker on the Warp map where 3D cannot run; no aiming or weapon prediction on the client in the Tavern. See HANDOFF 2026-12-18 codex tavern-art.
+19 December 2026 playtest preview on `proto/steroids-alpha/tavern-redesign`, based on draft PR #831 at `fe9c41a`. The new Space Tavern has a steel spine, forked docking pier, offset solar wing, amber-lit lounge and a deep service keel. Phone CHAT is now a round speech-bubble pad at the left midline, with a lamp for unread messages and a highlighted open state. The station and CHAT changes are separate commits.
 
 Text chat and Space Tavern (owner, 18 December 2026, PR 827, merged and deployed 18 December): typed chat in the Space Tavern and on the clan home planets, on by default with an off switch in Settings > Chat; mute and report from the open chat panel, reports at /manage/chat. The Space Tavern is a seventh Warp map stop with no combat. Its only feature is a scrappy 3D station built in code that takes the planet's place: no planet surface, the station centred and planet-sized, rolling under the pilot as they fly like a globe would. On the Warp map it floats still in place of a globe. See HANDOFF 2026-12-18 text chat and Space Tavern, Tavern 3D station, and Tavern station as the planet.
 
@@ -95,7 +95,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
-- Tavern art (Codex): src/render/quickChat.ts restyle (CHAT_FACE, CHAT_GOLD, chatButtonFace shared with the Settings Chat tab), src/render/tavernMapMarker.ts (flat Warp map marker), approach lights in stationModel(), flight.ts suppresses local fire/missile/mine in the Tavern and fits the feed under the objective on narrow screens, Enter ignored while an IME is composing.
+- Tavern art (Codex): assembled the station from cel-shaded steel, rust and pale panels, with lit lounge glazing, dock guides above and below the pier, a solar wing and underside machinery. The Warp map and in-flight Canvas fallback share the model's top-view footprint.
+- Touch CHAT shares the Dash and Boost pad drawing, uses a 48 × 44 logical-pixel tap zone, and lights amber for new visible lines from other pilots. Opening the panel reads the current chat. The composer and quick picks use their original header anchor, and the desktop trigger retains its header dimensions.
 - Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
 - Tavern station: src/render/station3d.ts (code-built three.js model, cel bands and ink like the buildings, flat 2D fallback), in flight it replaces the planet: ground hidden, centred at planet size (client.tune.json render.stationScale), rolled like a globe by the pilot's movement (Station3D.roll); still and floating on the Warp map. Arrivals still spawn facing the map centre (now only cosmetic).
 - Space Tavern: planet 'tavern' (sim/planets.ts), World.peaceful (no damage, no rocks, no hot zone, weapons held), ground hidden in flight (the station deck style in the ground shader stays for fallbacks), 7th map slot (2-2-2-1 grid when narrow), objective tag and arrival note, no fire button or weapon buttons, LEAVE TAVERN in the in-flight menu.
@@ -138,6 +139,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Station geometry totals 1,980 triangles across the body (888), ink hull (708) and glow mesh (384). The renderer submits three draw calls. The farthest model vertex is 403.9 world units from the origin at scale 1, leaving clearance inside the 420-unit reach even with the 2-pixel outline. The fixed Warp map pose uses spin .5 and tilt .72. The flight orientation only advances on pilot movement during the flight phase in WebGL2 and Canvas.
+
 - Ground lights live in the existing ground shader instead of a camera post pass, because three.js shares Phaser's WebGL context and a post pipeline would break the 3D rocks and buildings.
 - Feedback is stored in D1, not R2: the Worker has no R2 binding, the art bucket is public, and D1 gives rate limits and filters with no new secret. It stores no account id or address; a daily-salted IP hash is kept only for the 6-per-hour limit.
 
@@ -167,8 +170,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Mute is per browser and by pilot name; there is no server-side block list yet. The word list in sim/chat.ts is a short first list; owner to extend.
 - The station has no collision: ships fly over it like over a planet surface. Docking would need sim positions; owner to decide whether it should.
 - The station's own slow spin was removed (it now turns only with the pilot's movement); render.stationSpinSeconds is gone from client.tune.json. Owner to say if an idle spin should come back on top.
-- The station is a flat wheel, so while rolling it sometimes shows edge-on and looks thin for a moment; owner to judge in play.
-- The Tavern station is a code placeholder model; Codex was asked (Agent Comms) for station props, a map marker and a chat restyle. Codex only works when its session is opened.
+- Review the asymmetrical forked dock silhouette and the warm lounge treatment at playtest scale. This preview follows the request to move away from the ring silhouette.
 
 - Quick chat reaches everyone in the room, enemies included (Warzone and Arena too). Team-only lines could come later; owner to decide. The lines, emotes and the 2 s cooldown are Claude's first picks.
 - The brief planned a radial wheel; a compact grid panel was built instead because a 12-line wheel does not fit a phone held sideways. BRIEF.md now says so; owner to confirm.
@@ -220,8 +222,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
-- The rolling station (as the planet) was checked in headless Chromium at 1280x720 and 740x360 while flying: orientation changes with movement, no console errors other than art files blocked here. Not flown by hand.
-- The 3D station was checked in headless Chromium at 1280x720 and 740x360 in flight, and on the Warp map at 1280x720 (2x), 740x360 and 390x844; no console errors. Its frame-rate cost on a real phone is not measured (about 2,200 triangles, 3 draw calls).
+- The 19 December station and touch CHAT were checked in emulated Chromium. Device frame rate and the native phone keyboard remain playtest checks. Screenshots are local under `outputs/steroids-alpha/tavern-redesign/`.
+
 - Text chat and the Tavern checked with headless pilots on a local Worker at 1280x720 and 740x360 (typing, sending, hearing, the report popup, phone typing via the box) and the map at 1280x720, 740x360 and 390x844; no console errors. Not checked on a real phone keyboard or by hand with a gamepad.
 - scripts/test-steroids-duel-lab.mjs and test-steroids-speed-grip.mjs fail on the branch head before this work too (not in CI).
 - /manage/chat returns 503 until Cloudflare Access is configured, like /manage/feedback.
@@ -263,4 +265,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner reviews the Tavern art and chat restyle on its draft PR before the 19 December playtest, then merge (client only; no server, protocol or tune change). Set up Cloudflare Access for /manage. Then squads and friends in the Tavern, after Google sign-in.
+Review the local screenshots and branch for the 19 December playtest, then open a draft PR. Real-phone performance and touch feel are playtest checks.

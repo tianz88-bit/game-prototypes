@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import { SLOTS } from '../../sim/weapons';
 type G = Phaser.GameObjects.Graphics;
 const ink=0x090f1c, white=0xf6fcff, tau=Math.PI*2;
-export type SymbolId='primary'|'spread'|'missile'|'chain'|'drone'|'repair'|'mine'|'well'|'dash'|'boost'|'shield';
+export type SymbolId='primary'|'spread'|'missile'|'chain'|'drone'|'repair'|'mine'|'well'|'dash'|'boost'|'shield'|'chat';
 const marks:SymbolId[][]=[['primary','spread'],['missile','chain'],['drone','repair'],['mine','well']];
 export function mark(slot:number,variant:number):SymbolId{return marks[slot]?.[variant]??'shield';}
 
@@ -57,6 +57,11 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
     case 'dash':
       poly(light,-3,-12,6,-12,16,0,6,12,-3,12,6,0);
       poly(c,-14,-10,-7,-10,1,0,-7,10,-14,10,-6,0);break;
+    case 'chat':
+      poly(c,-12,-8,11,-8,15,-4,15,6,11,10,-3,10,-10,15,-10,10,-15,6,-15,-4);
+      poly(light,-11,-10,10,-10,13,-7,13,3,10,6,-3,6,-10,11,-10,6,-13,3,-13,-7);
+      for (const dx of [-6,0,6]) dot(ink,dx,-2,1.45);
+      break;
     case 'shield':poly(light,0,-14,12,-9,9,6,0,14,-9,6,-12,-9);poly(c,0,-10,8,-6,6,4,0,9);break;
   }
 }

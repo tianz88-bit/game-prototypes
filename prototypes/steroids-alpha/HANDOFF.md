@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 codex proto/steroids-alpha/tavern-redesign
+DID: Built an asymmetrical Tavern with a forked pier, amber lounge and deep belly. The round phone CHAT pad lights for unread lines and highlights while open.
+FILES: src/render/{station3d,tavernMapMarker,slotArt}.ts, src/scenes/flight.ts, BUILD_STATUS.md.
+SEAM: Existing station API, scale, fixed Warp pose, chat panel anchor and desktop header dimensions. Canvas uses the matching footprint and shares the flight-only rotation gate.
+CROSS: flight.ts updates the station fallback and phone CHAT hit zone. No protocol, server or tune changes.
+FOR claude: Review the playtest preview from draft PR #831. Station and CHAT changes can be picked independently.
+
 ## 2026-12-18 codex proto/steroids-alpha/tavern-art
 DID: Restyled the chat log, composer, Mute/Report, Settings switch, quick picks, bubbles and feed. The Warp map uses a painted marker in compatibility mode. Amber approach lights roll with the centered station in flight.
 FILES: src/render/{quickChat,station3d,stellarMap,tavernMapMarker}.ts, src/scenes/{flight,settingsPanel}.ts.
@@ -97,10 +104,3 @@ FILES: src/input/intents.ts, src/scenes/padCursor.ts (new), src/main.ts, src/sce
 SEAM: intents.touch is now a getter of intents.device ('kbm'|'touch'|'pad'). New intents.pad, label(kbm, pad, touch), onDeviceChange, padMenu, cursor. Game event 'inputdevice' (emitted in POST_STEP) rebuilds laid-out menus like 'dpr'. No sim, protocol or tune.json change.
 CROSS: src/render/runResults.ts gains optional RunSummary.backKey. Typecheck, build, sim, live-config, landing layout and the new input-device test pass. No browser run here (no Playwright browser).
 FOR codex: Cursor look in padCursor.ts is a placeholder with fixed colours. Please check the D-pad glyphs on level cards render in DeckText, and whether itch's iframe passes gamepad events in Firefox before release.
-
-## 2026-12-13 claude/steroids-phone-webgl (branch)
-DID: Phones now start on WebGL2, so they get the 3D rocks and ship outlines again. The itch iframe starts at 0x0. WebGL could not build its render targets at that size ("Framebuffer status: Incomplete Attachment", 3 live mobile reports on 159), and the startup guard then reloaded every such phone in Canvas mode. main.ts now builds the game on the first real frame size. index.html falls back to Canvas only for graphics errors, and a script that fails to load offers Reload.
-FILES: src/main.ts, index.html.
-SEAM: Client only. `game` is created by start(), and debug hooks return null before that. No sim, protocol or tune change.
-CROSS: Zero-size iframe resized to 844x390 and 390x844: WebGL2, rocks3d, outline pipeline on every ship, no reports or page errors. Direct desktop 1280x720 is the same. Before the fix, the zero-size start reloaded with renderer=canvas on 156 and 161. Typecheck and build pass.
-FOR codex: In Canvas mode, ProjectedRocks (#809) replaced the painted rock art. They read as flat grey facets with no ink. Phones should rarely land there now, but please review that fallback with the owner. scripts/screenshot-steroids-alpha.mjs still waits for planet menuButtons, which are empty until the stellar map opens, so it times out on main.
