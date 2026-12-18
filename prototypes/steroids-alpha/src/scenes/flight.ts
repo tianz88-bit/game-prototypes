@@ -222,6 +222,7 @@ export class FlightScene extends Phaser.Scene {
   /** Space Tavern centrepiece (owner, 18 December 2026): the 3D station, or a flat stand-in without WebGL2. */
   private station:Station3D|null=null;
   private stationFlat:Phaser.GameObjects.Graphics|null=null;
+  private stationFlatSpin = 0;
   /** Last view centre the station rolled from (null until the first frame, and after a jump). */
   private stationFrom:{x:number;y:number}|null=null;
   private orbital=new OrbitalTransition();
@@ -393,6 +394,7 @@ export class FlightScene extends Phaser.Scene {
     this.crystalChips?.destroy();
     this.buildingRigs?.destroy();
     this.station?.destroy();this.station=null;this.stationFlat=null;this.stationFrom=null;
+    this.stationFlatSpin = 0;
     for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
     for(const ship of this.ships.values())ship.destroy();
     if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
@@ -1341,15 +1343,17 @@ export class FlightScene extends Phaser.Scene {
     if(from){
       const dx=wrapDelta(cam.x,from.x,W),dy=wrapDelta(cam.y,from.y,H),d=Math.hypot(dx,dy);
       // The surface facing the pilot moves opposite to their travel; a jump (respawn) does not spin it.
-      if(d<TUNE.ship.maxSpeed)this.station?.roll(-dx,-dy,d/clientTune.render.planetRadius);
+      if (d < TUNE.ship.maxSpeed) {
+        this.station?.roll(-dx, -dy, d / clientTune.render.planetRadius);
+        if (this.stationFlat) this.stationFlatSpin += (dx / W - dy / H) * Math.PI * 2;
+      }
     }
     this.stationFrom=flying?{x:cam.x,y:cam.y}:null;
     const k=clientTune.render.planetRadius*this.view.k*clientTune.render.stationScale/STATION_REACH;
     if(this.station)this.station.draw({at:{x:w/2,y:h/2,scale:k,visible:true},spin:0,rolled:true,sun:this.frame.sun,daylight:this.frame.daylight,brightness:this.objectLight()});
     else if(this.stationFlat){
       this.stationFlat.clear();
-      // Flat stand-in: turn it with the pilot's travel across the map.
-      drawFlatStation(this.stationFlat,w/2,h/2,k,(cam.x/W-cam.y/H)*Math.PI*2);
+      drawFlatStation(this.stationFlat,w/2,h/2,k,this.stationFlatSpin);
     }
   }
   /** The Tavern station is on screen this frame (test hook). */
