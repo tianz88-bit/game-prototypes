@@ -1,5 +1,8 @@
 ## Current milestone
 
+Fidelity and feedback (owner, 18 December 2026, on branch claude/gifted-edison-cjlt3m, not deployed): the planet ground lights up from combat after dusk and ripples under heavy blasts, deaths and warp; slow devices drop to a lighter quality tier on their own; pilots can send a bug, idea or other note from Settings or the in-flight menu, and the owner reads them at /manage/feedback. Plans for Google sign-in, chat and a social hub, and rare bosses and raids are in a Claude Doc (https://claude.ai/artifact/YA7scQLteDLJ4xSp73NHwr); none is built. See HANDOFF 2026-12-18.
+
+
 Fix batch (owner, 18 December 2026, PR 826): a screen tap no longer drops a held gamepad (an evolved Battlecruiser could not turn); results and the warp-out message say when progress is saved, and purchases say Saved; clearer Account panel with a copyable recovery code and an explained recovery step; drone turret bullets 750 to 1100; the hangar lays out by screen type, not last input (foldable fix); Hangar is a lit option after a defeat; the kill feed sits above the leaderboard and the board eases down under it. See HANDOFF 2026-12-18.
 
 Phone WebGL fix (owner, 13 December 2026, on branch): phones no longer fall back to compatibility graphics at startup, which had removed the 3D rocks and ship outlines on mobile. See HANDOFF 2026-12-13.
@@ -86,6 +89,11 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
+- Ground lights (src/render/planetGround.ts, WebGL only): up to 8 coloured lights and 4 ripple rings fed each frame from combat effects by FlightScene.feedGround; lights show after dusk, ripples bend the ground sample. Off with render.groundLights 0 / groundRipples 0.
+- Quality tiers (src/render/quality.ts): high or low from measured frame times; low keeps 3 ground lights and no ripples. ?quality=low|high pins it; stats() reports fps, p95 frame time and drops.
+- Feedback: FeedbackScene (canvas dialog, see-through textarea so phone keyboards open), POST /feedback on the Worker into D1 table feedback (migration 0005), owner page /manage/feedback with filters and Copy as text, behind Cloudflare Access.
+
+
 - Hangar crane (src/render/hangarCrane3d.ts, default title on WebGL2): a cel-shaded Three.js crane (turret, two-link arm, hoist cable, gripper) in two Extern layers (deck under the ship, arm over it) with planar shadows. Job list: alternate clamps; lift the payload from the clamp, set it on the cargo lift, then inspect the ship (50%) or wait at the park spot until the lift is back up, then return the payload to its clamp; after each job a seeded roll picks an inspection pass (30%), a rest (25%) or the next job. Cargo lift (preview): deck frame round an open shaft, platform sinks 13 units, two hazard-striped gate leaves slide shut over it, hold, open, rise (LIFT constants). The frame hides the sunk load; its shadow is hidden while below deck. The ore tray is emptied below deck and its crystals reappear one by one in the clamp. Reduced motion shows a parked crane with the lift up.
 - Lit hangar set (default title): src/render/menuLight.ts adds a multiply vignette (white pool on the pad to navy edges), an additive amber beam, a long ship shadow and drifting dust. The crane switches to a muted prop palette and adds a gantry (wall pillar to the mast collar), lift towers and clamps, a launch track with chase lights to a deck launch hatch, a painted loading bay round the cargo lift (fuel canisters, crates) and an ore rail from a left-wall hatch (asteroid cart, salvage cases). Small screens (pad under 160 px) push the pillar off-screen and drop the crates and salvage cases.
 - Hangar tabs: SHIPS (FIGHTERS, EVOLUTIONS), STYLE (PALETTES, FLAMES, SHIELDS, KILL FX, BADGES, NAMES), EXTRAS (run log). Evolutions are a sub-tab instead of a shortcut card. Prices read "X CR · need N" when short, with "warp out with minerals to earn them". Stat rows are one line. Short screens show the ship art left and stats right.
@@ -117,6 +125,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- Ground lights live in the existing ground shader instead of a camera post pass, because three.js shares Phaser's WebGL context and a post pipeline would break the 3D rocks and buildings.
+- Feedback is stored in D1, not R2: the Worker has no R2 binding, the art bucket is public, and D1 gives rate limits and filters with no new secret. It stores no account id or address; a daily-salted IP hash is kept only for the 6-per-hour limit.
+
+
 - First-ship discount is computed from the owned list (sim/unlocks.ts isFirstShip), on both client and server, so no new save field is needed.
 - The rig review scene stays in the build for Codex's lab (?rigReview=1); only the Hangar button was removed.
 
@@ -137,6 +149,11 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- Feedback storage: the owner asked for R2; D1 was used (reasons under Key technical decisions). Owner to confirm, or ask for an R2 export.
+- Google sign-in, chat, squads, friends and a shared hub are out of scope in BRIEF.md ("Email/password accounts or third-party login", "Squads, parties, friends, chat, voice", "Shared space"); BRIEF.md needs updating before any is built. Bosses touch "Bots / AI enemy ships on Planet B" and "Persistent progression that adds raw power".
+- Ground light colours, radii and the quality thresholds (client.tune.json render) are first guesses for the owner to tune.
+
 
 - Live settings: if a config was ever published from the lab, it overrides tune.json on the server, so turret bulletSpeed 1100 must be set there too.
 - Battlecruiser barrels: the sim and the rig fire the four guns in turn, each from its own barrel. The owner saw every shot leave one barrel; not reproduced, so the next report should say what was seen (bullets or muzzle flashes, phone or PC).
@@ -180,6 +197,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Ground lights and the feedback dialog were checked in headless Chromium with software WebGL only (1280x720 and 740x360); real-phone look and frame rate not checked. The software GPU runs at about 13 fps, so the low tier triggers there by design.
+- /manage/feedback returns 503 until Cloudflare Access is configured for the Worker.
+
+
 - scripts/screenshot-steroids-alpha.mjs times out on main: it waits for planet menu buttons, which now exist only after the stellar map opens.
 - The Canvas fallback draws rocks with the projected renderer, not the painted art (flat grey facets). Phones should now rarely use it.
 
@@ -211,4 +232,4 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Check the new title on a real phone (frame rate, readability on the folded size). Then playtest: whether new pilots reach the 500-credit first ship in one or two runs, whether the Lawless gang feels fair once evolved, and how hits feel on phones.
+Owner reviews the ground lights and the feedback dialog on a real phone, then merges and deploys the Worker so migration 0005 applies. Then Tian answers the decisions in the plans doc; quick chat and the world boss can start first once BRIEF.md covers them.

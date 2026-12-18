@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-18 claude claude/gifted-edison-cjlt3m
+DID: Planet ground lights up from combat after dusk: blasts, warp, missiles, rams, deaths, heals, sparks, muzzle flashes and bullets; heavy blasts, deaths and warp also send a ripple through the ground. Automatic quality tiers: after about 3 s of slow frames the game drops to a low tier (3 ground lights, no ripples) and climbs back after a healthy stretch. In-game feedback: Settings and the in-flight menu have a Feedback tab; pilots write a bug, idea or other note and it is stored in D1 with version, scene, planet, device and fps. Owner reads them at /manage/feedback (Cloudflare Access).
+FILES: src/render/{quality,planetGround}.ts, src/scenes/{flight,flightMenu,menu,settingsPanel,feedback}.ts, src/net/{feedback,errorReport}.ts, src/input/intents.ts, src/main.ts, client.tune.json (render), sim/liveConfig.ts, server/src/{feedback,admin,index}.ts, server/migrations/0005_feedback.sql, scripts/test-steroids-feedback.mjs, .github/workflows/deploy-steroids-alpha-worker.yml.
+SEAM: New render keys autoQuality, qualitySlowFrameMs, qualitySlowSeconds, qualityRecoverySeconds, groundLights, groundLightsMax, groundLightStrength, groundRipples, groundRippleAmp (validated in liveConfig). ?quality=low|high pins the tier. Public POST /feedback (204; 6 per hour per daily IP hash; no account id or address stored). Migration 0005 applies on Worker deploy. intents.textBox accepts a textarea. No tune.json or protocol change.
+CROSS: planetGround.ts and quality.ts are in the render lane (owner asked for fidelity updates).
+FOR codex: Restyle the feedback dialog freely (keep the see-through textarea over the box). Ground light colours, radii and strength are first guesses in feedGround (flight.ts) and client.tune.json.
+
 ## 2026-12-18 claude proto/steroids-alpha/battlecruiser-turn-barrels (PR 826)
 DID: A held gamepad on a phone keeps flying after a screen tap (an evolved Battlecruiser could not turn). Save status: results show Saving, then Progress saved (or Saves on warp out after a defeat); the EXTRACTED line says Saved; purchases say Saved. Account panel explains what the account holds, shows credits and unlocks, puts the recovery code in a tap-to-copy box, and recovery has its own explained step with red errors. Drone turret bulletSpeed 750 to 1100 (owner asked for more hits). Hangar layout uses coarse pointer, not last input (foldable relayout after gamepad play). Defeat results light the Hangar button. Kill feed drawn above the leaderboard; the board eases below it.
 FILES: src/input/intents.ts, src/render/{runResults,killFeed}.ts, src/scenes/{flight,menu,hangar}.ts, tune.json (turret.bulletSpeed), scripts/test-steroids-input-devices.mjs.
@@ -97,10 +104,3 @@ FILES: src/render/evolutionCard.ts, src/scenes/{flight,hangar}.ts.
 SEAM: UI only. Uses the configured missile factors, capacity, refill timing, gun mounts, turret minimum and burst size.
 CROSS: Staged Brave desktop, folded and small phone previews, rig, layout, build and type checks.
 FOR claude: Four alternating barrels, not a damage multiplier. Damage and lock range compare cruiser missiles to normal missiles of the same tier. Local only.
-
-## 2026-12-13 codex functional button accents (local review)
-DID: Cyan launch gate, orange hangar, mint flight school, blue settings, violet pilot and teal share icons. Combat pads use small matching ready arcs and retain cooldown sweeps.
-FILES: src/render/{menuArt,slotArt,ui}, src/scenes/{hangar,lessons,menu}.
-SEAM: Client presentation only. No external assets, input or gameplay changes.
-CROSS: Relative Vite build, rig, responsive layouts and TypeScript passed.
-FOR claude: Preserve gold for evolution. Keep colour on badges and state indicators so the metal housing stays neutral. Pending local review.
