@@ -1,5 +1,7 @@
 ## Current milestone
 
+Stall netcode (owner, 19 December 2026: "we need a solution for the twitching and freezing", then "build both" and "go live when done"; branch claude/steroids-stall-rewind, on top of the playtest follow-ups). When a pilot's inputs stop reaching the server, the server still guesses, but when the late inputs arrive within 1.5 s it flies the ship again with them, so short stalls lose no steering and nothing snaps. A longer stall keeps the guesses; the client then flies the ship hands-off the way the server does, so the two agree and the ship does not snap when the link comes back. Protocol 40.
+
 Playtest follow-ups (owner, 19 December 2026, branch claude/steroids-ammo-pips, draft PR, not live): ammo is drawn as pips instead of a 3/4 count (a bar of pips beside each slot on PC, a dot arc over each button on phones, the reloading one filling up); the level-up prompt is just a pulsing LEVEL UP under the ship, and the card tray drops its header, slot names and effect lines for big titles, with the whole tray pulsing slowly; a link watchdog shows WEAK CONNECTION when the server goes quiet or stops taking inputs, and after 5 s drops the stalled socket and takes the ship back on a new one; labels pinned to your ship follow the ship as drawn, so they no longer stutter; the Turning lesson no longer teaches braking.
 
 Playtest fixes (owner, 19 December 2026, PR 839, merged and deployed to live 19 December, version 191226r0180): the interface scales up on screens bigger than 1280x720 so text is readable on PC; no braking in open flight (the brake only docks over your own pad), so pilots stop slowing down to circle each other; a controller in use keeps the controls until it is unplugged or handed back in Settings > Controls, and controllers fly Directional by default (left stick points the ship, like the phone stick) with Tank as the option; ammo shows as a count (3/4) with the fire key on its own cap above the slot. Later the same day: an Arena death respawns in place instead of showing the death screen (its RESPAWN asked for a used seat and booted the pilot); an upload stall no longer gets the pilot disconnected when the backlog arrives in a burst; a new tab taking over a run is flown at once; predicted shots keep the gun's cooldown during a stall; new pilots get a LEVEL UP nudge pointing at the cards; touch screens never scale the UI up.
@@ -102,6 +104,10 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+- Guess runs (server/src/room.ts GuessRun, fillLate, closeRun, rewind): replaces the deficit counter. While a pilot's queue is empty each tick adds a guessed slot (the last input repeated, hands-off after net.silentInputIdleSeconds). Late inputs fill their slots on arrival instead of queueing behind newer ones (the 6-input queue limit used to throw them away before they were drained). Within tune.json net.rewindSteps (45, 1.5 s) the run keeps the ship's state at its start; rewind() flies that start twice, on the guesses and on the real inputs, and moves the live ship by the difference, so hits, knockback and collisions from the world stay. The first current input closes the run. Fills that keep trickling in for net.forgiveGuessAfterTicks mean a slow sender and close the run (as the old forgiveness did). One-shot presses (dash, missile, mine, warp) are never replayed; a late one is owed to the next live step as before.
+- Acknowledgement: the snapshot acknowledges every guessed slot, uncapped (the old 30-step cap and the reset every 15 ticks during a stall made the client double-count steps, which was the snap). The snapshot header gains u16 guessed and u8 replay (sim/protocol.ts, PROTOCOL_VERSION 40). tune.json net.maxGuessedSteps is gone; net.rewindSteps is new.
+- Client (src/net/client.ts reconcile, handsOff, steer): while the server reports guesses it will replay, the client keeps its own position, heading and speed and takes everything else from the server. Past the window (guesses not replayable and older than net.silentInputIdleSeconds) it flies the ship hands-off, as the server does. WEAK CONNECTION and the upload watchdog now read the server's guess count instead of the acknowledgement's age.
+- Tests: scripts/test-steroids-alpha-sim.mjs adds a 20-step stall that ends within 0.5 px of an on-time pilot, a stall past the window (counted, late inputs do not move the ship), a slow sender that still steers, and the new snapshot fields. scripts/test-steroids-capital-evolution.mjs uses a run in place of the deficit.
 - Ammo pips (src/render/slotArt.ts ammoPips, src/scenes/flight.ts drawWeapons): replaces the charges/max text. PC: a plate of pips beside the slot, loaded ones in the slot colour, empty ones dark, the reloading one filling bottom-up; the key cap above stays. Touch: dots on an arc over the button, empty ones as rings in the slot colour, the reloading one filling from the centre.
 - LEVEL UP prompt (flight.ts drawLevelNudge): one pulsing LEVEL UP text 52 px under your ship (kept above the card tray on short screens), shown whenever cards wait; no box, arrow or key hint. client.tune.json levelNudge is now textPulseSeconds 1.2 and trayPulseSeconds 2.5; firstPicks, ignoredSeconds and the save field levelPicks are gone.
 - Level cards (flight.ts drawShop, src/render/levelCardArt.ts): no LEVEL N · PICK ONE header, no effect line, no slot-name tags (only SWAP and EVOLVE tags stay); titles 15 px on PC, 13 on phones, centred. The tray and every card breathe together (halo, border, a soft colour wash) once per trayPulseSeconds; the READY pill sits on the tray's top edge.
@@ -165,6 +171,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Preview map uses the spinning terrain globes and a neutral selection ring. Warp In and selecting the same globe again both enter through the existing warp action. The detail pane shows player count, danger, and the current mineral banking rules.
 
 ## Key technical decisions
+
+- Replay by difference, not by replacing the ship: the world moved the live ship meanwhile (hits, knockback, collisions), and those must stay. Only the effect of the pilot's real inputs over the guesses is added.
+- A 1.5 s window: long enough for the usual mobile hiccup, short enough that other pilots see at most a small jump and the server never rewrites much of the past.
 
 - The watchdog reconnects instead of waiting: a stalled mobile link can keep a WebSocket open for tens of seconds with nothing arriving, which players saw as the server freezing. The resume path (reattach, reseq) already existed, so dropping our own socket costs one reconnect and keeps the ship and its haul.
 - The link thresholds live in client.tune.json net, which is locked to code deploys (liveConfig), like the other net values.
@@ -259,6 +268,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+- A stall longer than 1.5 s still ends the replay with one correction at the 1.5 s mark (373 px in a local test while turning): the server only has its guess by then. After that the ship flies hands-off and nothing snaps when the link returns.
+- Shots fired during a stall show on the pilot's screen but are not fired on the server (late fire is not replayed); dash, missile, mine and warp presses are owed and land on the next live step.
+- Other pilots see a stalled ship jump to where it really flew once its inputs arrive. Lag compensation history is not rewritten for the replayed steps.
+- Checked with the local server and headless Chromium, holding the page's uploads: 1 s stall, zero corrections during and after; 2.5 s stall, one correction at 1.5 s, then zero. Not checked on a real phone network.
 - Watchdog checked in headless Chromium with the network cut by Chrome's offline emulation (which held our uploads while snapshots kept coming): WEAK CONNECTION after about 1 s, reconnecting at about 5 s, retries while offline, back online with the same ship (resumes 1). Not checked on a real phone network.
 - The stutter fix was found in code and is correct by construction (the labels now use the same position as the ship); not measured on a high-refresh phone.
 - The ship still looks stuck (small twitching turn) while a pilot's upload is stalled: the server is authoritative and has no inputs. The pilot now sees WEAK CONNECTION and, past 5 s, the client reconnects; the stall itself is the network (or a slow server tick). Anonymous aggregates, including close codes, are at GET /netstats on the live server to see how often it happens.
@@ -311,6 +324,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Watch GET /netstats and playtest feedback for stalls after the release; if long stalls are common, consider a longer window or a better server guess.
 
 Owner reviews the draft PR (ammo pips, LEVEL UP prompt and simpler cards, weak-connection pill and watchdog, stutter fix, Turning lesson); merge and deploy only on the owner's word.
 

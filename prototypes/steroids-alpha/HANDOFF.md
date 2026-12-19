@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-stall-rewind stall netcode
+DID: Owner: no twitch or snap on upload stalls. Server GuessRun replays late inputs within net.rewindSteps (1.5 s) by difference; acks count every guessed step; client keeps its own path inside the window and flies hands-off like the server past it.
+FILES: server/src/room.ts, sim/{protocol,world}.ts, src/net/client.ts, tune.json, scripts/test-steroids-{alpha-sim,capital-evolution}.mjs.
+SEAM: protocol 40 (snapshot header +u16 guessed, +u8 replay); server and client must ship together. tune.json net.maxGuessedSteps removed, net.rewindSteps added (net is locked to deploys). Player.deficit/deficitTicks replaced by Player.run.
+CROSS: snapshot decoding anywhere else must use the 14-byte header.
+FOR codex: none.
+
 ## 2026-12-19 claude claude/steroids-ammo-pips playtest follow-ups
 DID: Owner: ammo as pips (PC bar beside the slot, phone dot arc over the button); LEVEL UP pulses under the ship and the card tray is titles only, pulsing slowly; WEAK CONNECTION pill plus a link watchdog that reconnects after 5 s of silence; ship-pinned labels follow the drawn ship (stutter); Turning lesson no longer teaches braking.
 FILES: src/render/{slotArt,levelCardArt,flightIndicators}.ts, src/scenes/flight.ts, src/net/client.ts, src/save.ts, src/tutorial/guide.ts, client.tune.json, BRIEF.md.
@@ -98,10 +105,3 @@ FILES: src/net/client.ts, src/input/{intents,padLayouts,padFocus}.ts, src/scenes
 SEAM: Deaths carry optional `by` (weapon); older clients ignore it, older servers send none. ownRender extrapolates by stepShare. Scenes list buttons each frame with intents.setFocus; none listed keeps the free cursor. Esc in the Arena opens the menu (its Leave asks twice). No tune change.
 CROSS: src/render/{killFeed,hudLayout,stellarMap}.ts are in the render lane (owner asked for the feed in this PR).
 FOR codex: Kill feed icons and row look are a first pass in killFeed.ts; restyle freely, keep the row height and the right-edge anchor.
-
-## 2026-12-17 claude/steroids-settings-tabs-objectives
-DID: Settings shows Clan, Controls and Sound as real tabs on one rail (active tab lit and joined to its panel). New objective tag during flight on every planet and mode (Lawless, Satellite, home, enemy territory, Warzone attack/defend steps, Arena), on by default; Settings > Controls > Objective tags turns it off.
-FILES: src/scenes/{menu,flight}.ts, src/render/menuArt.ts (menuTabs), src/tutorial/objectiveTags.ts, src/save.ts (objectiveTags), scripts/test-steroids-objective-tags.mjs.
-SEAM: Client only. Tag sits at objectiveBox top on open planets and under the status box on team planets; Warzone moments and Arena Leave/kill feed move down by its height. No sim, protocol or tune change.
-CROSS: src/render/menuArt.ts (new menuTabs only).
-FOR codex: Tab and tag looks are placeholders in the menu metal style; restyle freely, keep the hit boxes (44 high) and the tag's returned height.
