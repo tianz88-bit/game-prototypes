@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-speed text redraw guard
+DID: Owner: speed check. Phaser redraws and re-uploads a Text on every setColor/setAlign/setWordWrapWidth (and similar) call even with an unchanged value; the HUD does this each frame (8.4 texture uploads, 98 KB a frame while flying on a phone). src/perf/textGuard.ts makes those TextStyle setters skip unchanged values (now 1.2 uploads, 24 KB, most of it the ?debug=1 coordinates line). No shaders compile mid-flight (39 programs before and after 20 s of fighting), so no prewarm.
+FILES: src/perf/textGuard.ts, src/main.ts.
+SEAM: client only. Code that needs a forced redraw after changing a style field directly must call text.updateText().
+CROSS: none.
+FOR codex: none; setColor every frame is now cheap.
+
 ## 2026-12-19 claude claude/gifted-edison-cjlt3m netcode follow-ups
 DID: Owner: roll out netcode optimisations and buffer refill. Snapshot reports queued (fewest inputs waiting at a step since the last snapshot); client scales its step period (clockRate) to keep it at net.inputBufferSteps. rewind() fires late gun shots (World.fireLate) and carries heat; guesses become the real inputs after each rewind (fixes double-applied trickle fills). Message cap is a token bucket (120/s, burst 240; close only over 1000 in a second).
 FILES: server/src/room.ts, sim/{protocol,world}.ts, src/net/client.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
@@ -98,11 +105,3 @@ FILES: src/input/intents.ts, src/render/{runResults,killFeed}.ts, src/scenes/{fl
 SEAM: RunSummary.saved {text, ok}. killFeed.height(). FlightScene.boardShift eases the board top. landingLayout gets touchScreen() (pointer: coarse). tune.json change redeploys the Worker; a published live config would still hold 750.
 CROSS: killFeed.ts and runResults.ts are in the render lane (owner asked).
 FOR codex: nothing.
-
-## 2026-12-17 claude claude/steroids-freeze-fix
-DID: Fixed the warp freeze: objective tag texts were kept across build() and setText on a destroyed Text threw, which stops Phaser's loop. FlightScene.update now catches and reports a throw. A server update (room restarted) or an outdated client now ends the run and shows a notice over the hangar. /health sends CORS and no-store.
-FILES: src/scenes/{flight,menu}.ts, src/net/{client,errorReport}.ts, server/src/{room,index}.ts, sim/protocol.ts (SERVER_RESTARTED), scripts/test-steroids-alpha-bank.mjs.
-SEAM: Resume token is `<instance>.<uuid>`; an unknown token from another instance closes RESUME_LOST with reason 'server restarted' (old clients still read it as lost). NetStatus adds 'restarted' and 'outdated' (after a failed connect, /health protocol differs). menu init({notice}). No tune change; protocol stays 38.
-CROSS: flight.ts (shared).
-FOR codex: The hangar notice is a plain banner at the top centre (drawNotice in menu.ts); restyle freely.
-

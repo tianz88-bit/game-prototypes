@@ -14,6 +14,7 @@ import { FlightMenuScene } from './scenes/flightMenu';
 import { FeedbackScene } from './scenes/feedback';
 import { audioWaiting, installAudioUnlock, unlockAudio } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
+import { installTextGuard } from './perf/textGuard';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { quality } from './render/quality';
 import { shipArtStatus } from './render/shipArt';
@@ -43,6 +44,7 @@ function start(): void {
   const { w, h } = logicalSize();
   if (game || w < MIN_LAYOUT || h < MIN_LAYOUT) return;
   placeContainer(app);
+  installTextGuard();
   const canvas = document.createElement('canvas');
   const gl2 = forceCanvas || rendererOptions.get('rocks3d') === '0' ? null : canvas.getContext('webgl2', { alpha: false, depth: true, antialias: true, premultipliedAlpha: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'default' });
   game = new Phaser.Game({
