@@ -31,8 +31,8 @@ import type { GameSource, GameState, Snapshot, VVehicle } from './view';
 const MAX_PIXEL_RATIO = { high: 2, low: 1.25 };
 /** Multisampling of the offscreen scene target per graphics setting (low: half the samples). */
 const MSAA_SAMPLES = { high: 4, low: 2 };
-/** Touch screens cap the HUD at 2x: its canvas is uploaded to the GPU when it changes, and a 3x
- *  phone-sized canvas costs 2.25 times as much to upload for a barely visible gain. */
+/** Touch screens cap the HUD at 2x: its canvas is redrawn whole when it changes, and a 3x
+ *  phone-sized canvas costs 2.25 times as much to draw for a barely visible gain. */
 const UI_MAX_PIXEL_RATIO = window.matchMedia('(pointer: coarse)').matches ? 2 : 3;
 /**
  * Adaptive resolution, aiming at 60 fps: while frames run slower than that, the 3D scene renders at
@@ -56,6 +56,9 @@ const scene = new WarScene();
 // Dev builds: tests can play effects into the scene directly (scripts/fx-warfield.mjs).
 if (import.meta.env.DEV) Object.assign(window, { __warfieldScene: scene, __warfieldRenderer: renderer });
 const hud = new Hud();
+// The HUD's 2D layers sit over the game canvas; #app positions them.
+app.style.position = 'relative';
+hud.mount(app);
 const params = new URLSearchParams(location.search);
 // Title intro on every load (owner, 8 Dec 2026); any tap or key skips it. ?intro=0 leaves it out
 // (test scripts that drive the game from the first frame). The 2D convoy is on trial (owner,

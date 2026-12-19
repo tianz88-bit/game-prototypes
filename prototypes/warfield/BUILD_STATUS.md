@@ -1,4 +1,17 @@
 ## Current milestone
+Latest (19 Dec 2026, owner: "Why can't the UI just draw on top of the game and only update on
+change", then "Override the rule is allowed if it's a better solution"): HUD moved to its own
+layer. Client only.
+- The HUD canvas is now a 2D `<canvas>` laid over the WebGL canvas (CLAUDE.md records the
+  exception) instead of a texture re-uploaded on every redraw (a full-screen copy, about 5 MB at 2x
+  on a phone, up to 30 times a second). It still redraws only when something on it changes.
+- Minimap dots and touch sticks, which move every frame over the HUD, are drawn on a thin second
+  2D layer above it, cleared only while something is on it. The red screen edge, your health bar
+  and the world marks stay in the WebGL HUD scene, under the HUD canvas.
+- Both layers ignore pointer events; input still goes to the game canvas, and the controls test
+  (which taps the real buttons) passes. Profile: the HUD texture upload (3.6% of browser time) is
+  gone.
+
 Latest (19 Dec 2026, owner: "The game is getting more chuggy, is it the netcode?" and "The game
 was already chuggy before today"): stutter fix. Client only.
 - Not the netcode: Conquest vs bots on the landing menu is fully local, and a CPU profile shows
@@ -1247,6 +1260,11 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- (19 Dec) HUD as a DOM 2D canvas (owner allowed overriding the WebGL-only UI rule for a better
+  solution): the browser composites it, so a redraw costs only the drawing, with no texture copy.
+  Things that must be above the HUD and move every frame went to a second 2D layer rather than a
+  second WebGL context (no extra GPU context, a handful of shapes per frame).
+
 - (19 Dec) Prewarm compiles twice (screen and offscreen output) rather than always rendering
   through the offscreen target: the extra compile happens once at load (about 1 s longer to the
   first vehicle in the software test browser, behind the landing menu) instead of mid-fight.
@@ -1587,11 +1605,12 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- (19 Dec) The aim dead-zone ring turns red when a release would cancel; with the sprite art loaded
+  it now swaps to the code-drawn red ring for that moment (the sprite cannot be recoloured cheaply
+  on the 2D layer).
+
 - (19 Dec) About 7 small shader variants still compile mid-fight (basic materials whose instance
   colour buffer is created on first use, and an outline shader for models added later).
-- (19 Dec) The full-screen HUD canvas upload (texSubImage2D, up to 30 times a second while
-  anything on it animates) is the largest browser-side cost in the profile after drawing itself;
-  likely the next cause of phone stutter.
 
 - (19 Dec) In the test browser (about 1 fps per screenshot) the dirt jets and shockwave ring are
   mostly hidden by the blast smoke in still frames; they need checking at full frame rate on a

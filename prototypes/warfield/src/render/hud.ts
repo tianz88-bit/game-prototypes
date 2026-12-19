@@ -78,14 +78,14 @@ const SHAPE: Record<number, 'square' | 'circle' | 'diamond'> = { 0: 'diamond', 1
 interface Rect { x: number; y: number; w: number; h: number }
 
 /**
- * The HUD canvas is redrawn and re-uploaded to the GPU only when something on it changes: every
- * frame while an animation runs, otherwise at this rate (countdowns, cooldown bars). Uploading a
- * full-screen canvas every frame is slow on phones (Safari especially). What moves every frame
- * lives elsewhere: health bars and point badges in the 3D scene, minimap dots and touch sticks in
- * a small GPU layer here.
+ * The HUD canvas is a 2D layer over the game, redrawn only when something on it changes: every
+ * frame while an animation runs (capped at BUSY_HZ), otherwise at this rate (countdowns, cooldown
+ * bars). What moves every frame lives elsewhere: health bars and point badges in the 3D scene, the
+ * screen edge and your health bar in a GPU layer under the HUD, minimap dots and touch sticks on a
+ * thin live layer over it.
  */
 const IDLE_HZ = 12;
-/** Redraw rate while something on the HUD animates (each redraw re-uploads the HUD canvas). */
+/** Redraw rate while something on the HUD animates. */
 const BUSY_HZ = 30;
 const MAX_DOTS = 64;
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -114,9 +114,16 @@ export interface HudSettings { sound: boolean; quality: 'high' | 'low' }
 export class Hud {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  /** The HUD: a 2D canvas laid over the game's WebGL canvas (owner, 19 Dec 2026: drawing it on
+   *  its own layer beats uploading it as a texture, which cost a full-screen copy per redraw). The
+   *  browser composites it; it is redrawn only when something on it changes. */
   private canvas = document.createElement('canvas');
   private ctx = this.canvas.getContext('2d')!;
-  private tex = new THREE.CanvasTexture(this.canvas);
+  /** A thin layer above the HUD for what moves every frame over it: minimap dots, touch sticks. */
+  private live = document.createElement('canvas');
+  private lctx = this.live.getContext('2d')!;
+  /** Something is on the live layer (it is cleared only when it was drawn on). */
+  private liveDrawn = false;
   private w = 1;
   private h = 1;
   private dpr = 1;
@@ -209,9 +216,6 @@ export class Hud {
   private lastPhase = '';
   private mm: Rect | null = null;
   private readonly unit = new THREE.PlaneGeometry(1, 1);
-  private readonly dots: THREE.InstancedMesh;
-  private readonly stickParts: THREE.Mesh[];
-  private readonly deadParts: THREE.Mesh[];
   private readonly mat4 = new THREE.Matrix4();
   private readonly col = new THREE.Color();
   private readonly qId = new THREE.Quaternion();
@@ -232,28 +236,12 @@ export class Hud {
   hitCount = 0;
 
   constructor() {
-    this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.tex.minFilter = THREE.LinearFilter;
-    this.tex.generateMipmaps = false;
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false }));
-    this.scene.add(quad);
-    // GPU layer over the canvas: minimap dots, then the touch sticks.
+    for (const cv of [this.canvas, this.live]) {
+      // Input goes to the game canvas underneath (intents.ts); these layers only show.
+      cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+    }
+    // The GPU layer under the HUD canvas: red screen edge, health bar, world marks.
     const flat = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
-    this.dots = new THREE.InstancedMesh(this.unit, flat('#ffffff'), MAX_DOTS);
-    this.dots.count = 0;
-    this.dots.frustumCulled = false;
-    this.dots.renderOrder = 1;
-    const ring = new THREE.RingGeometry(1 - 2 / STICK_R, 1, 48), disc = new THREE.CircleGeometry(1, 24);
-    this.stickParts = [
-      new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ffffff', 0.45)),
-      new THREE.Mesh(ring, flat('#ffffff', 0.35)), new THREE.Mesh(disc, flat('#ffffff', 0.6)),
-      new THREE.Mesh(ring, flat('#ff9a5a', 0.45)), new THREE.Mesh(disc, flat('#ff9a5a', 0.7)),
-    ];
-    // The aim sticks' centre dead zone: letting go inside it does not fire (red while it cancels).
-    const deadRing = new THREE.RingGeometry(1 - 2.5 / (STICK_R * 0.3), 1, 40);
-    this.deadParts = [new THREE.Mesh(deadRing, flat('#ffffff', 0.3)), new THREE.Mesh(deadRing, flat('#ffffff', 0.3))];
-    for (const m of [...this.stickParts, ...this.deadParts]) { m.renderOrder = 2; m.frustumCulled = false; m.visible = false; }
-    this.scene.add(this.dots, ...this.stickParts, ...this.deadParts);
     // Red screen edge (damage taken, low health), the health bar, and kill / rear / hit marks.
     const layer = (m: THREE.Mesh, order: number) => { m.renderOrder = order; m.frustumCulled = false; m.visible = false; m.matrixAutoUpdate = false; this.scene.add(m); return m; };
     this.edge = layer(new THREE.Mesh(this.unit, new THREE.MeshBasicMaterial({ map: edgeTexture(), color: '#ff281e', transparent: true, depthTest: false, depthWrite: false })), 1) as typeof this.edge;
@@ -261,31 +249,17 @@ export class Hud {
     this.markTex = { kill: crossTexture('#ffe14d', 2.5), hit: crossTexture('#ffffff', 2), rear: rearTexture() };
     for (let i = 0; i < 24; i++) this.markPool.push(layer(new THREE.Mesh(this.unit, new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false })), 1) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>);
     // Codex's UI sprites, when the art is present; until each loads the code-drawn HUD shows.
-    onUiArt(() => { this.dirty = true; this.stickArt(); });
+    onUiArt(() => { this.dirty = true; });
     loadUiArt();
   }
 
-  /** Switches the touch sticks to the sprite textures once they load. */
-  private stickArt() {
-    const base = uiTexture('stick-base'), knob = uiTexture('stick-knob'), dz = uiTexture('aim-dead-zone');
-    const disc = new THREE.PlaneGeometry(2, 2);
-    const swap = (m: THREE.Mesh, map: THREE.Texture | null, tint: string, opacity: number) => {
-      if (!map || (m.userData.art as boolean)) return;
-      m.userData.art = true;
-      m.geometry = disc;
-      m.material = new THREE.MeshBasicMaterial({ map, color: tint, transparent: true, opacity, depthTest: false, depthWrite: false });
-    };
-    this.stickParts.forEach((m, i) => swap(m, i % 2 ? knob : base, i >= 4 ? '#ffc29a' : '#ffffff', i % 2 ? 0.9 : 0.75));
-    this.deadParts.forEach((m) => swap(m, dz, '#ffffff', 0.6));
-  }
+  /** Put the HUD's layers over the game canvas (in `parent`, which positions them). */
+  mount(parent: HTMLElement) { parent.append(this.canvas, this.live); }
 
   resize(w: number, h: number, dpr: number) {
     this.w = w; this.h = h; this.dpr = dpr;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
-    this.tex.dispose();
-    this.tex.image = this.canvas;
-    this.tex.needsUpdate = true;
+    for (const cv of [this.canvas, this.live]) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    this.liveDrawn = true; // resizing cleared it; draw it afresh
     this.dirty = true;
   }
 
@@ -1818,43 +1792,56 @@ export class Hud {
     const W = this.w, H = this.h;
     const put = (x: number, y: number, sx: number, sy: number) =>
       this.mat4.compose(this.vp.set((x / W) * 2 - 1, 1 - (y / H) * 2, 0), this.qId, this.vs.set((sx / W) * 2, (sy / H) * 2, 1));
-    let n = 0;
+    // The live layer: cleared and redrawn each frame only while something is on it.
+    const c = this.lctx;
+    if (this.liveDrawn) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.live.width, this.live.height); this.liveDrawn = false; }
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const r = this.mm;
     // A panel over the minimap (phones) hides the dots while it is open.
     if (st && snap && r && this.map && !(this.ov.a > 0 && Math.min(W, H) < 500)) {
       const seen = this.spotted(st, snap), k = r.w / this.map.w;
+      let n = 0;
       for (const v of snap.vehicles) {
         if (n >= MAX_DOTS) break;
         if (v.side !== st.me.side && !seen.has(v.id)) continue; // fog: unseen enemies stay off the map
         const me = v.id === st.me.vehicle, size = me ? 6.4 : 4;
-        this.dots.setMatrixAt(n, put(r.x + v.x * k, r.y + v.y * k, size, size));
-        this.dots.setColorAt(n, this.col.set(me ? UI_TINT.self : SIDE_COL[v.side]));
+        c.fillStyle = me ? UI_TINT.self : SIDE_COL[v.side];
+        c.fillRect(r.x + v.x * k - size / 2, r.y + v.y * k - size / 2, size, size);
         n++;
       }
+      if (n) this.liveDrawn = true;
     }
-    this.dots.count = n;
-    this.dots.instanceMatrix.needsUpdate = true;
-    if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true;
+    const art = hasUi('stick-base') && hasUi('stick-knob');
+    const disc = (x: number, y: number, rad: number, col: string, a: number) => {
+      c.globalAlpha = a; c.fillStyle = col; c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill();
+    };
+    const ring = (x: number, y: number, rad: number, width: number, col: string, a: number) => {
+      c.globalAlpha = a; c.strokeStyle = col; c.lineWidth = width; c.beginPath(); c.arc(x, y, rad - width / 2, 0, Math.PI * 2); c.stroke();
+    };
     [sticks.move, sticks.aim, sticks.alt].forEach((s, i) => {
-      const ring = this.stickParts[i * 2], knob = this.stickParts[i * 2 + 1];
-      ring.visible = knob.visible = !!s;
       if (!s) return;
-      ring.matrixAutoUpdate = knob.matrixAutoUpdate = false;
-      const R = i === 0 ? STICK_R : aimR();
-      ring.matrix.copy(put(s.ox, s.oy, R, R)); // unit-radius geometry: scale = radius
+      this.liveDrawn = true;
+      const R = i === 0 ? STICK_R : aimR(), alt = i === 2;
       // Aim sticks stay put, so their knob stops at the rim while the thumb goes further.
       let kx = s.x, ky = s.y;
       const d = Math.hypot(kx - s.ox, ky - s.oy);
       if (i > 0 && d > R) { kx = s.ox + ((kx - s.ox) / d) * R; ky = s.oy + ((ky - s.oy) / d) * R; }
-      knob.matrix.copy(put(kx, ky, 20, 20));
+      if (art) {
+        const tint = alt ? '#ffc29a' : undefined;
+        c.globalAlpha = 0.75; sprite(c, 'stick-base', s.ox - R, s.oy - R, R * 2, R * 2, tint);
+        c.globalAlpha = 0.9; sprite(c, 'stick-knob', kx - 20, ky - 20, 40, 40, tint);
+      } else {
+        const col = alt ? '#ff9a5a' : '#ffffff';
+        ring(s.ox, s.oy, R, 2, col, alt ? 0.45 : 0.35);
+        disc(kx, ky, 20, col, alt ? 0.7 : i === 0 ? 0.45 : 0.6);
+      }
       if (i === 0) return;
-      const dz = this.deadParts[i - 1], r = R * TUNE.aim.deadZone;
-      dz.matrixAutoUpdate = false;
-      dz.matrix.copy(put(s.ox, s.oy, r, r));
-      (dz.material as THREE.MeshBasicMaterial).color.set(s.far && d <= r ? '#ff5a5a' : '#ffffff');
-      (dz.material as THREE.MeshBasicMaterial).opacity = s.far && d <= r ? 0.8 : 0.3;
+      // The aim sticks' centre dead zone: letting go inside it does not fire (red while it cancels).
+      const dr = R * TUNE.aim.deadZone, cancel = s.far && d <= dr;
+      if (hasUi('aim-dead-zone') && !cancel) { c.globalAlpha = 0.6; sprite(c, 'aim-dead-zone', s.ox - dr, s.oy - dr, dr * 2, dr * 2); }
+      else ring(s.ox, s.oy, dr, dr * (2.5 / (STICK_R * 0.3)), cancel ? '#ff5a5a' : '#ffffff', cancel ? 0.8 : 0.3);
     });
-    this.deadParts.forEach((m, j) => { m.visible = !![sticks.aim, sticks.alt][j]; });
+    c.globalAlpha = 1;
     this.drawGpuMarks(st, snap, put);
   }
 
@@ -1967,7 +1954,6 @@ export class Hud {
       c.fillStyle = `rgba(0,0,0,${Math.min(1, k).toFixed(3)})`;
       c.fillRect(0, 0, this.w, this.h);
     }
-    this.tex.needsUpdate = true;
   }
 
   /**
@@ -2023,7 +2009,6 @@ export class Hud {
     c.textAlign = 'left';
     c.textBaseline = 'top';
     c.fillText(VERSION_STAMP, 4, 3);
-    this.tex.needsUpdate = true;
   }
 
   private label(x: number, y: number, text: string, size: number, color: string, align: CanvasTextAlign) {
