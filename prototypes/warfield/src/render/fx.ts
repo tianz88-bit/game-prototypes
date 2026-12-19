@@ -1,8 +1,11 @@
 // Effects, batched for a busy battlefield: every smoke / fire / dust puff is one instance of a
 // single InstancedMesh (Chimera Reels' dissolving toon puffs, made instanced), muzzle flashes are
-// another, and scorch marks a third. Cannon impact cards and flying chips have their own batches.
+// another, blast shockwave rings and thrown dirt jets one each. Cannon impact cards and flying chips
+// have their own batches. Craters and scorch are painted into the ground (groundMarks.ts).
 import * as THREE from 'three';
 
+import { TUNE } from '../../sim/tune';
+import type { GroundMarks } from './groundMarks';
 import { ShellImpacts } from './shellImpacts';
 
 const NOISE = `
@@ -48,7 +51,6 @@ export interface PuffOpts {
 }
 
 const MAX_PUFFS = 900;
-const UP = new THREE.Vector3(0, 1, 0);
 const FLASH_END = new THREE.Color('#ff9b3b');
 interface Streak {
   direction: THREE.Vector3;
@@ -60,7 +62,12 @@ interface Streak {
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const rand = THREE.MathUtils.randFloat;
 const MAX_FLASH = 64;
-const MAX_SCORCH = 96;
+const MAX_RINGS = 24;
+const MAX_JETS = 120;
+/** Thrown earth: dark at the core of the spray, lighter dust at its tips. */
+const JET_COLS = ['#3f362d', '#55493c', '#6b5e4e'];
+interface Ring { x: number; z: number; r: number; age: number; life: number }
+interface Jet { x: number; y: number; z: number; dx: number; dy: number; dz: number; len: number; wid: number; age: number; life: number; col: number }
 
 export class Fx {
   readonly shellImpacts = new ShellImpacts();
@@ -83,8 +90,12 @@ export class Fx {
 
   private readonly flashes: THREE.InstancedMesh;
   private flashList: { x: number; y: number; z: number; age: number; size: number; col: THREE.Color; streak?: Streak }[] = [];
-  private readonly scorch: THREE.InstancedMesh;
-  private scorchNext = 0;
+  private readonly rings: THREE.InstancedMesh;
+  private ringList: Ring[] = [];
+  private readonly jets: THREE.InstancedMesh;
+  private jetList: Jet[] = [];
+  /** Where craters and scorch go (set by the scene). */
+  marks: GroundMarks | null = null;
 
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -113,12 +124,31 @@ export class Fx {
     this.flashes.frustumCulled = false;
     this.flashes.count = 0;
 
-    const sg = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
-    this.scorch = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ color: '#15120f', transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), MAX_SCORCH);
-    this.scorch.frustumCulled = false;
-    this.scorch.count = 0;
-    this.scorch.renderOrder = 1;
-    this.group.add(this.shellImpacts.group, this.scorch, this.puffs, this.flashes);
+    // Shockwave: a pale ring of kicked-up dust racing out over the ground, fading as it goes.
+    // The instance colour's red channel is the ring's fade (an opacity per instance).
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#efe6d2', transparent: true, opacity: 0.55, depthWrite: false });
+    ringMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        #ifdef USE_INSTANCING_COLOR
+          diffuseColor = vec4(diffuse, opacity * vColor.r);
+        #endif`);
+    };
+    this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2), ringMat, MAX_RINGS);
+    this.rings.frustumCulled = false;
+    this.rings.count = 0;
+    this.rings.visible = false;
+    this.rings.renderOrder = 2;
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.setColorAt(0, this.c.setScalar(1));
+    // Dirt jets: spindles of thrown earth, from the blast point (local 0) out to local x = 1.
+    const jg = new THREE.OctahedronGeometry(0.5, 0).translate(0.5, 0, 0);
+    this.jets = new THREE.InstancedMesh(jg, new THREE.MeshBasicMaterial({ color: '#ffffff' }), MAX_JETS);
+    this.jets.frustumCulled = false;
+    this.jets.count = 0;
+    this.jets.visible = false;
+    this.jets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.jets.setColorAt(0, this.c.set(JET_COLS[0]));
+    this.group.add(this.shellImpacts.group, this.rings, this.jets, this.puffs, this.flashes);
   }
 
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, o: PuffOpts) {
@@ -188,21 +218,44 @@ export class Fx {
       { col: '#938b7e', life: 0.32, s0: 0.25, s1: 0.74, drag: 2 });
   }
 
-  scorchAt(x: number, z: number, r: number) {
-    const i = this.scorchNext;
-    this.scorchNext = (this.scorchNext + 1) % MAX_SCORCH;
-    this.m.compose(this.v.set(x, 0.14 + i * 0.0004, z), this.q.setFromAxisAngle(UP, Math.random() * 6.28), this.s.set(r, 1, r * (0.75 + Math.random() * 0.4)));
-    this.scorch.setMatrixAt(i, this.m);
-    this.scorch.count = Math.max(this.scorch.count, i + 1);
-    this.scorch.instanceMatrix.needsUpdate = true;
+  /** A blast mark that stays for the round: a scorched patch and, for a real blast, a crater with
+   *  its splash of thrown earth (`r` the blast radius, metres). */
+  scorchAt(x: number, z: number, r: number, crater = true) {
+    if (!this.marks) return;
+    const a = TUNE.fx.craterAlpha, ang = Math.random() * 6.28;
+    this.marks.stamp('scorch', x, z, ang, r * 2.6, r * 2.6 * (0.8 + Math.random() * 0.35), '#2a2420', a * 0.55);
+    if (crater) this.marks.stamp('crater', x, z, ang + 1.3, r * 2.1, r * 2.1 * (0.85 + Math.random() * 0.3), '#3a3128', a);
+  }
+
+  /**
+   * The ground side of a blast at (x, z), `size` the blast size: a shockwave ring racing out and
+   * dark jets of earth thrown up and out (Defilade study). Counts follow the effect budget.
+   */
+  groundBlast(x: number, z: number, size: number) {
+    const T = TUNE.fx;
+    if (T.shockwave > 0) {
+      if (this.ringList.length >= MAX_RINGS) this.ringList.shift();
+      this.ringList.push({ x, z, r: Math.max(3, size * 2.4) * T.shockwave, age: 0, life: 0.32 + size * 0.03 });
+    }
+    const n = Math.round((size >= 4 ? 9 : 5) * T.dirtJets * (0.5 + this.budget * 0.5));
+    const a0 = Math.random() * 6.28;
+    for (let k = 0; k < n; k++) {
+      if (this.jetList.length >= MAX_JETS) this.jetList.shift();
+      const a = a0 + (k / n) * 6.28 + rand(-0.25, 0.25), lift = rand(0.5, 1.5);
+      const d = this.v.set(Math.cos(a), lift, Math.sin(a)).normalize();
+      this.jetList.push({ x, y: 0.2, z, dx: d.x, dy: d.y, dz: d.z, len: size * rand(0.55, 1.05), wid: size * rand(0.09, 0.15),
+        age: 0, life: rand(0.38, 0.6), col: k % JET_COLS.length });
+    }
   }
 
   clear() {
     this.shellImpacts.clear();
     this.n = 0;
     this.flashList = [];
-    this.scorch.count = 0;
-    this.scorchNext = 0;
+    this.ringList = [];
+    this.jetList = [];
+    this.rings.count = this.jets.count = 0;
+    this.rings.visible = this.jets.visible = false;
   }
 
   get puffCount() { return this.n; }
@@ -212,6 +265,7 @@ export class Fx {
     // Age, move and compact puffs, then write the live ones to the instance buffers.
     let w = 0;
     const col = this.aCol.array as Float32Array, prm = this.aP.array as Float32Array;
+    const windX = TUNE.fx.windX, windZ = TUNE.fx.windY;
     for (let i = 0; i < this.n; i++) {
       const age = this.age[i] + dt;
       if (age >= this.life[i]) continue;
@@ -225,7 +279,9 @@ export class Fx {
       }
       this.age[w] = age;
       this.vx[w] = vx; this.vy[w] = vy; this.vz[w] = vz;
-      this.px[w] = this.px[i] + vx * dt; this.py[w] = Math.max(0.2, this.py[i] + vy * dt); this.pz[w] = this.pz[i] + vz * dt;
+      // A light wind leans rising smoke (not the puffs that fall, such as tread grit).
+      const wind = this.rise[w] > 0 ? dt : 0;
+      this.px[w] = this.px[i] + vx * dt + windX * wind; this.py[w] = Math.max(0.2, this.py[i] + vy * dt); this.pz[w] = this.pz[i] + vz * dt + windZ * wind;
       const t = age / this.life[w];
       const sc = this.s0[w] + (this.s1[w] - this.s0[w]) * (1 - Math.pow(1 - t, 3));
       this.m.makeScale(sc, sc * this.heightScale[w], sc).setPosition(this.px[w], this.py[w], this.pz[w]);
@@ -263,5 +319,45 @@ export class Fx {
     this.flashes.count = f;
     this.flashes.instanceMatrix.needsUpdate = true;
     if (this.flashes.instanceColor) this.flashes.instanceColor.needsUpdate = true;
+
+    if (this.ringList.length || this.rings.count) {
+      this.ringList = this.ringList.filter((r) => (r.age += dt) < r.life);
+      let k = 0;
+      for (const r of this.ringList) {
+        const t = r.age / r.life, e = 1 - (1 - t) * (1 - t);
+        const sc = r.r * (0.15 + 0.85 * e);
+        this.m.makeScale(sc, 1, sc).setPosition(r.x, 0.3, r.z);
+        this.rings.setMatrixAt(k, this.m);
+        this.rings.setColorAt(k, this.c.setScalar(1 - t));
+        k++;
+      }
+      this.rings.count = k;
+      this.rings.visible = k > 0;
+      this.rings.instanceMatrix.needsUpdate = true;
+      if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    }
+    if (this.jetList.length || this.jets.count) {
+      this.jetList = this.jetList.filter((j) => (j.age += dt) < j.life);
+      let k = 0;
+      for (const j of this.jetList) {
+        const t = j.age / j.life;
+        // Shoots out to full length in the first fifth, then flies on, droops and thins.
+        const grow = Math.min(1, t / 0.2), fly = Math.max(0, t - 0.2);
+        const len = j.len * grow * (1 - fly * 0.6);
+        const drop = fly * fly * 9;
+        this.v.set(j.dx, j.dy - drop * 0.25, j.dz).normalize();
+        this.q.setFromUnitVectors(X_AXIS, this.v);
+        const travel = j.len * fly * 1.4;
+        this.m.compose(this.s.set(j.x + j.dx * travel, Math.max(0.15, j.y + j.dy * travel - drop * 0.6), j.z + j.dz * travel), this.q,
+          this.v.set(Math.max(0.01, len), j.wid * (1 - t * 0.7), j.wid * (1 - t * 0.7)));
+        this.jets.setMatrixAt(k, this.m);
+        this.jets.setColorAt(k, this.c.set(JET_COLS[j.col]));
+        k++;
+      }
+      this.jets.count = k;
+      this.jets.visible = k > 0;
+      this.jets.instanceMatrix.needsUpdate = true;
+      if (this.jets.instanceColor) this.jets.instanceColor.needsUpdate = true;
+    }
   }
 }

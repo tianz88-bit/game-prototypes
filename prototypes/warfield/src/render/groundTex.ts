@@ -4,6 +4,7 @@
 // a missing file just leaves the surface flat, as it was.
 import * as THREE from 'three';
 import { onTexArt, texImage } from './texArt';
+import { MARKS_KEY, marksHook } from './groundMarks';
 
 /** Texture per ground decor colour (sim/map.ts constants), with metres per tile. */
 const BY_COLOUR: Record<string, [string, number]> = {
@@ -92,13 +93,13 @@ export function groundSkin(mat: THREE.MeshToonMaterial, colour: string, name?: s
   const [tex, metres] = hit;
   const tone = TONE[colour.toLowerCase()];
   if (tone) mat.color.multiply(tone);
-  mat.onBeforeCompile = (sh) => {
+  mat.onBeforeCompile = marksHook((sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
       #ifdef USE_MAP
         vMapUv = (modelMatrix * vec4(position, 1.0)).xz / ${metres.toFixed(2)};
       #endif`);
-  };
-  mat.customProgramCacheKey = () => `ground-${metres}`;
+  });
+  mat.customProgramCacheKey = () => `ground-${metres}-${MARKS_KEY}`;
   const t = detailTexture(tex);
   if (t) mat.map = t;
   else {

@@ -20,6 +20,7 @@ import { FurnitureView } from './furniture';
 import { shapePath } from './shapes';
 import { onUiArt, uiTexture, UI_TINT } from './uiArt';
 import { Fx } from './fx';
+import { GroundMarks } from './groundMarks';
 import { roundMesh, tracerFraction } from './rounds';
 import { loadTexArt, onTexArt, texImage } from './texArt';
 import { groundSkin } from './groundTex';
@@ -27,6 +28,7 @@ import { DressingView } from './dressing';
 import { groundingMesh } from './grounding';
 import { build } from './kit';
 import { mergeKit } from './kitGeo';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { findTracks, trackGeometry, trackMap } from './railtrack';
 import { TEAM, creepModel, vehicleModel } from './models';
 import { ENV_LINE, cbox, cyl, mergeParts, mute, outlineMat, toonMat, WALL_BOUNCE, WALL_BOUNCE_HIGH, WALL_BOUNCE_LOW, edgeRimMat, withBevel, withSmoothNormals } from './toon';
@@ -35,14 +37,16 @@ export const SIDE_COL: Record<Side, string> = { 1: '#3d7fe0', 2: '#e0483d' };
 const NEUTRAL = '#ececec';
 const MAX_CREEPS = 160;
 const MAX_TREES = 600;
-const MAX_WRECKS = 24;
+/** Thrown and fallen soldiers drawn at once (a pool; the oldest goes first). */
+const MAX_BODIES = 48;
 const SKY = '#26313a';
 /** Units are drawn larger than the sim body so they stand out from cars and props (looks only:
  *  hit radii, muzzles and the heli's flight height are unchanged in the world). */
 const UNIT_SCALE = 1.2;
-/** Warm key light from the upper left of the screen (north-west), about 50 degrees above the ground
- *  (lighting pass, 8 Dec 2026). */
-const SUN_DIR = new THREE.Vector3(-60, 86, -40).normalize();
+/** Warm key light from the upper left of the screen (north-west). Lighting pass, 8 Dec 2026, at
+ *  about 50 degrees; lowered to about 40 (19 Dec 2026, Defilade study) so shadows run longer and
+ *  every block and vehicle reads with more depth. */
+const SUN_DIR = new THREE.Vector3(-60, 62, -40).normalize();
 const FX = TUNE.fx;
 /** Contact-shadow strength with and without sun shadows. */
 const BLOB_HIGH = 0.38, BLOB_LOW = 0.55;
@@ -55,6 +59,8 @@ interface VehicleMesh {
   /** Group height that keeps a scaled heli at its real altitude. */
   yOff: number;
   type: VehicleType; side: Side; skin: number; shield: THREE.Mesh | null; boost: number; recoil: number; lx: number; ly: number; speed: number; dust: number; smoke: number; tilt: number;
+  /** Metres driven since the last track mark; health last frame and the hit flash left (s). */
+  track: number; lastHp: number; flash: number;
   /** Health bar over the vehicle, drawn in 3D (on top of everything) so the HUD canvas need not redraw every frame. */
   bar: THREE.Group; barFill: THREE.Mesh;
   /** Ghost's spotting pulse: a red diamond over enemies inside a friendly pulse (seen through buildings). */
@@ -107,7 +113,10 @@ interface Tracer { age: number; x: number; z: number; dx: number; dz: number; ja
   tgt: number; apex: number; dur: number }
 /** A soldier's last attack: 0 rifle, 1 javelin; age in seconds. */
 interface CreepAct { kind: 0 | 1; age: number }
-interface Wreck { group: THREE.Group; age: number; x: number; y: number; smoke: number; drop: number; air: boolean }
+/** A wreck stays for the round (Defilade study): burning, then smoking, then smouldering, then cold. */
+interface Wreck { type: VehicleType; age: number; x: number; y: number; rot: number; tx: number; tz: number; smoke: number; drop: number; air: boolean; seen: boolean }
+/** A soldier killed: thrown by a nearby blast, or just falling where it stood; lies a while, then sinks. */
+interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number; ax: number; ay: number; heading: number; age: number; side: Side; landed: boolean }
 
 /** Radial falloff used for the vehicles' contact shadows. */
 function blobTexture(): THREE.CanvasTexture {
@@ -159,10 +168,12 @@ export class WarScene {
   buildings: BuildingsView | null = null;
   props: PropsView | null = null;
   readonly fx = new Fx(SUN_DIR);
+  /** The round's craters, tracks and settled dust, painted into the ground. */
+  readonly marks = new GroundMarks();
   private mapGroup: THREE.Group | null = null;
   /** District pair of the loaded map, e.g. '3-4'. */
   mapKey = '';
-  private readonly sun = new THREE.DirectionalLight('#fff1d6', 2.4);
+  private readonly sun = new THREE.DirectionalLight('#ffe8c8', 2.4);
   private vehicles = new Map<number, VehicleMesh>();
   private creeps: THREE.InstancedMesh;
   private creepLines: THREE.InstancedMesh;
@@ -178,6 +189,20 @@ export class WarScene {
   private furniture: FurnitureView | null = null;
   private treeList: { x: number; y: number; s: number; r: number; down: number; fx: number; fy: number; m: number; k: number }[] = [];
   private wrecks: Wreck[] = [];
+  /** Wrecks: one instanced batch (and outline) per vehicle type, so a field of them costs 8 draws. */
+  private readonly wreckBatches = new Map<VehicleType, { mesh: THREE.InstancedMesh; line: THREE.InstancedMesh }>();
+  private readonly wreckFrustum = new THREE.Frustum();
+  private readonly wreckSphere = new THREE.Sphere();
+  private wrecksDirty = false;
+  private bodies: Body[] = [];
+  private bodyMesh!: THREE.InstancedMesh;
+  private bodyLine!: THREE.InstancedMesh;
+  /** Recent blasts, so a soldier killed by one is thrown away from it. */
+  private recentBooms: { x: number; y: number; size: number; t: number }[] = [];
+  /** Camera kick on your own big gun (decays). */
+  private readonly kick = new THREE.Vector2();
+  private readonly hitMat = stencilWrite(new THREE.MeshBasicMaterial({ color: '#fff6e6' }), 2);
+  private readonly hitMeMat = stencilWrite(new THREE.MeshBasicMaterial({ color: '#fff6e6' }));
   private shots: ShotFx[] = [];
   private tracers: Tracer[] = [];
   private readonly tracerBatches = [roundMesh('rifle'), roundMesh('javelin')].map(
@@ -376,12 +401,51 @@ export class WarScene {
     }
     this.ammoBar.visible = false;
     this.scene.add(this.ammoBar);
+
+    this.fx.marks = this.marks;
+    for (const t of VEHICLE_TYPES) {
+      const model = vehicleModel(t, 1, 0);
+      // Hull and turret merged, the turret knocked askew, so a wreck is one instance.
+      const turret = model.turret.clone().applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(0.55, model.turretY - 0.3, 0.45), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 1.1, -0.18)), new THREE.Vector3(1, 1, 1)));
+      const geo = mergeGeometries([model.hull, turret], false) ?? model.hull;
+      const cap = Math.max(1, FX.wreckKeep);
+      const mesh = new THREE.InstancedMesh(geo, this.wreckMat, cap);
+      const line = new THREE.InstancedMesh(geo, this.unitLine, cap);
+      line.instanceMatrix = mesh.instanceMatrix;
+      mesh.castShadow = true;
+      mesh.count = line.count = 0;
+      mesh.frustumCulled = line.frustumCulled = false;
+      this.scene.add(mesh, line);
+      this.wreckBatches.set(t, { mesh, line });
+    }
+    const bg = creepModel('carry');
+    this.bodyMesh = new THREE.InstancedMesh(bg, this.unitMat, MAX_BODIES);
+    this.bodyLine = new THREE.InstancedMesh(bg, outlineMat('#16181d', 0.09), MAX_BODIES);
+    this.bodyLine.instanceMatrix = this.bodyMesh.instanceMatrix;
+    this.bodyMesh.count = this.bodyLine.count = 0;
+    this.bodyMesh.visible = this.bodyLine.visible = false;
+    this.bodyMesh.frustumCulled = this.bodyLine.frustumCulled = false;
+    this.bodyMesh.setColorAt(0, this.tmpC.set(TEAM[1].body));
+    this.scene.add(this.bodyMesh, this.bodyLine);
   }
+
+  /** Before the frame is drawn: paint this frame's new ground marks (one batched draw). */
+  beforeRender(renderer: THREE.WebGLRenderer) { this.marks.flush(renderer); }
 
   /** Build every vehicle model and compile every shader now, so nothing is built mid-fight. */
   prewarm(renderer: THREE.WebGLRenderer) {
     for (const t of VEHICLE_TYPES) for (const side of [1, 2] as Side[]) for (let k = 0; k < SKINS_PER_VEHICLE; k++) vehicleModel(t, side, k);
+    // Empty effect batches are hidden (no draw), and compile skips hidden meshes: show them for it.
+    const hidden: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (!o.visible && (o as THREE.InstancedMesh).isInstancedMesh) { hidden.push(o); o.visible = true; } });
     renderer.compile(this.scene, this.camera);
+    for (const o of hidden) o.visible = false;
+    this.marks.prewarm(renderer);
+    // The hit-flash materials are only put on a vehicle mid-fight: build their shaders now.
+    const warm = new THREE.Scene(), g = vehicleModel('tank', 1, 0).hull;
+    warm.add(new THREE.Mesh(g, this.hitMat), new THREE.Mesh(g, this.hitMeMat));
+    renderer.compile(warm, this.camera);
   }
 
   /**
@@ -401,6 +465,7 @@ export class WarScene {
     WALL_BOUNCE.value = high ? WALL_BOUNCE_HIGH : WALL_BOUNCE_LOW;
     this.airBlobMat.opacity = (high ? BLOB_HIGH : BLOB_LOW) * 0.5;
     this.fx.budget = high ? 1 : 0.45;
+    this.marks.setQuality(high);
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) { const m = o.material as THREE.Material; m.needsUpdate = true; } });
   }
 
@@ -520,8 +585,11 @@ export class WarScene {
     this.scene.add(group);
     // Clear units and effects that belonged to the old map.
     for (const id of [...this.vehicles.keys()]) this.dropVehicle(id);
-    for (const w of this.wrecks) this.scene.remove(w.group);
     this.wrecks = [];
+    this.wrecksDirty = true;
+    this.bodies = [];
+    this.recentBooms = [];
+    this.marks.setMap(map.w, MAP_H, this.high);
     for (const s of this.shots) this.scene.remove(s.mesh);
     this.shots = [];
     this.tracers = [];
@@ -754,7 +822,7 @@ export class WarScene {
     barFill.renderOrder = 31;
     bar.add(bg, barFill);
     this.scene.add(bar);
-    return { group, body, turret, spin, blur, yOff, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0, bar, barFill, mark: null };
+    return { group, body, turret, spin, blur, yOff, type: v.type, side: v.side, skin: v.skin, shield: null, boost: 0, recoil: 0, lx: v.x, ly: v.y, speed: 0, dust: 0, smoke: 0, tilt: 0, track: 0, lastHp: v.hp, flash: 0, bar, barFill, mark: null };
   }
 
   /** Enemies inside an active friendly Ghost pulse get a pulsing diamond, drawn over buildings. */
@@ -995,24 +1063,35 @@ export class WarScene {
     this.vehicles.delete(id);
   }
 
-  private spawnWreck(type: VehicleType, side: Side, x: number, y: number) {
-    const model = vehicleModel(type, side, this.nearestVehicle(x, y, type, side)?.skin ?? 0);
-    const g = new THREE.Group();
-    g.scale.setScalar(UNIT_SCALE);
-    const hull = new THREE.Mesh(model.hull, this.wreckMat);
-    hull.castShadow = true;
-    hull.add(new THREE.Mesh(model.hull, this.unitLine));
-    const turret = new THREE.Mesh(model.turret, this.wreckMat);
-    turret.position.set((Math.random() - 0.5) * 2, model.turretY - 0.3, (Math.random() - 0.5) * 2);
-    turret.rotation.set((Math.random() - 0.5) * 0.6, Math.random() * 6.28, (Math.random() - 0.5) * 0.6);
-    g.add(hull, turret);
+  private spawnWreck(type: VehicleType, x: number, y: number) {
     const air = type === 'heli';
-    g.position.set(x, 0, y);
-    g.rotation.set(air ? 0.3 : 0, Math.random() * 6.28, air ? -0.25 : 0);
-    this.scene.add(g);
-    if (this.wrecks.length >= MAX_WRECKS) this.scene.remove(this.wrecks.shift()!.group);
+    if (this.wrecks.length >= Math.max(1, FX.wreckKeep)) this.wrecks.shift();
     // A heli wreck falls from flight height to the ground.
-    this.wrecks.push({ group: g, age: 0, x, y, smoke: 0, drop: air ? model.lift * UNIT_SCALE - 1.2 : 0, air });
+    const model = vehicleModel(type, 1, 0);
+    this.wrecks.push({ type, age: 0, x, y, rot: Math.random() * 6.28, tx: air ? 0.3 : (Math.random() - 0.5) * 0.08, tz: air ? -0.25 : (Math.random() - 0.5) * 0.08,
+      smoke: 0, drop: air ? model.lift * UNIT_SCALE - 1.2 : 0, air, seen: false });
+    this.wrecksDirty = true;
+    // The burn mark it leaves on the ground.
+    this.fx.scorchAt(x, y, air ? 2.6 : 2.2, false);
+  }
+
+  /** A soldier killed at (x, y): thrown away from a blast that just went off nearby, else it falls. */
+  private spawnBody(x: number, y: number, side: Side) {
+    if (this.bodies.length >= MAX_BODIES) this.bodies.shift();
+    let boom: { x: number; y: number; size: number } | null = null, bd = Infinity;
+    for (const b of this.recentBooms) {
+      const d = Math.hypot(b.x - x, b.y - y);
+      if (this.time - b.t < 0.5 && d < b.size * 1.6 + 3 && d < bd) { bd = d; boom = b; }
+    }
+    const heading = Math.random() * 6.28;
+    if (boom) {
+      const a = bd > 0.2 ? Math.atan2(y - boom.y, x - boom.x) : Math.random() * 6.28;
+      const sp = 4 + Math.random() * 5;
+      this.bodies.push({ x, y: 0.4, z: y, vx: Math.cos(a) * sp, vy: 5 + Math.random() * 4, vz: Math.sin(a) * sp,
+        spin: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 6), ax: Math.random() * 6.28, ay: a, heading, age: 0, side, landed: false });
+    } else {
+      this.bodies.push({ x, y: 0, z: y, vx: 0, vy: 0, vz: 0, spin: 0, ax: 0, ay: heading, heading, age: 0, side, landed: true });
+    }
   }
 
   // ------------------------------------------------------------------ events
@@ -1037,6 +1116,11 @@ export class WarScene {
         if (e.weapon === 'cannon') this.fx.cannonMuzzle(mx, mh, my, e.dx, e.dy, f.flash);
         else this.fx.flash(mx, mh, my, f.flash);
         if (v) v.recoil = Math.max(v.recoil, e.weapon === 'cannon' ? 1 : f.scale > 1 ? 0.5 : 0.2);
+        // Your own big gun nudges the camera back along the shot (render only).
+        if ((e.weapon === 'cannon' || f.scale > 1) && Math.hypot(e.x - meX, e.y - meY) < 4) {
+          const k = TUNE.camera.fireKick * (e.weapon === 'cannon' ? 1 : 0.5);
+          this.kick.set(-e.dx * k, -e.dy * k);
+        }
         if (e.weapon === 'atm') {
           this.fx.burst(mx, mh, my, 4, { col: '#d8d2c6', life: 0.7, s0: 0.4, s1: 1.4, speed: 4, up: 0.3, drag: 3, rise: 0.8 });
           this.fx.puff(mx, mh, my, e.dx * 8, 0.5, e.dy * 8, { col: '#eee7da', life: 0.5, s0: 0.5, s1: 1.6, drag: 5 });
@@ -1088,22 +1172,33 @@ export class WarScene {
         } else if (e.cannon && !e.air && this.fx.shellImpacts.ready) {
           this.fx.shellImpacts.spawn(e.x, e.y, e.size);
           this.fx.scorchAt(e.x, e.y, Math.max(1.4, e.size * 0.7));
+          this.fx.groundBlast(e.x, e.y, e.size);
+          this.fx.burst(e.x, 0.8, e.y, big ? 4 : 2, { col: '#4a4440', life: 1.3 * FX.smokeLinger, s0: e.size * 0.15, s1: e.size * 0.5, speed: e.size * 0.9, up: 0.9, drag: 2.5, rise: 1.6 });
         } else {
           this.fx.flash(e.x, alt + 0.5, e.y, e.size * 0.9, '#fff6c4');
           this.fx.burst(e.x, alt, e.y, big ? 10 : 5, { col: '#ff8a2a', heat: 1, life: 0.55, s0: e.size * 0.25, s1: e.size * 0.6, speed: e.size * 2.2, up: 0.7, drag: 4, rise: 1.5 });
-          this.fx.burst(e.x, alt + 0.5, e.y, big ? 6 : 3, { col: '#4a4440', life: 1.3, s0: e.size * 0.15, s1: e.size * 0.42, speed: e.size * 1.2, up: 0.9, drag: 2.5, rise: 2.2 });
+          // The dark cloud hangs and drifts (fx.smokeLinger); one fewer puff for a big blast pays for it.
+          this.fx.burst(e.x, alt + 0.5, e.y, big ? 5 : 3, { col: '#4a4440', life: 1.3 * FX.smokeLinger, s0: e.size * 0.15, s1: e.size * 0.48, speed: e.size * 1.2, up: 0.9, drag: 2.5, rise: 1.6 });
           if (!e.air) {
             this.fx.burst(e.x, 0.5, e.y, big ? 6 : 3, { col: '#a99f8e', life: 0.9, s0: 0.3, s1: e.size * 0.45, speed: e.size * 2.5, up: 0.25, drag: 3.5, rise: 0.4 });
-            this.fx.scorchAt(e.x, e.y, Math.max(1.4, e.size * 0.7));
+            this.fx.scorchAt(e.x, e.y, Math.max(1.4, e.size * 0.7), e.size >= 2);
+            if (e.size >= 2) this.fx.groundBlast(e.x, e.y, e.size);
           }
+        }
+        if (!e.air) {
+          this.recentBooms.push({ x: e.x, y: e.y, size: e.size, t: this.time });
+          if (this.recentBooms.length > 16) this.recentBooms.shift();
         }
         const d = Math.hypot(e.x - meX, e.y - meY);
         if (d < 30) this.shake = Math.max(this.shake, (e.size / 5) * (1 - d / 30) * 0.8);
         break;
       }
       case 'kill': {
-        if (e.type !== 'creep') this.spawnWreck(e.type, e.side, e.x, e.y);
-        else this.fx.burst(e.x, 1, e.y, 2, { col: '#c9c0ae', life: 0.6, s0: 0.2, s1: 0.7, speed: 2, up: 0.6, drag: 3 });
+        if (e.type !== 'creep') this.spawnWreck(e.type, e.x, e.y);
+        else {
+          this.fx.burst(e.x, 1, e.y, 2, { col: '#c9c0ae', life: 0.6, s0: 0.2, s1: 0.7, speed: 2, up: 0.6, drag: 3 });
+          this.spawnBody(e.x, e.y, e.side);
+        }
         break;
       }
       case 'ability': this.abilityFx(e.v, e.c, e.x, e.y); break;
@@ -1144,6 +1239,12 @@ export class WarScene {
         if (!b) break;
         const d = Math.hypot((b.x0 + b.x1) / 2 - meX, (b.y0 + b.y1) / 2 - meY);
         this.shake = Math.max(this.shake, 1.6 * Math.max(0, 1 - d / 90));
+        // The dust settles: the ground around the fallen block stays pale for the round.
+        {
+          const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, r = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+          for (let k = 0; k < 3; k++) this.marks.stamp('dust', cx + (Math.random() - 0.5) * r * 0.4, cy + (Math.random() - 0.5) * r * 0.4,
+            Math.random() * 6.28, r * (1.6 + k * 0.35), r * (1.4 + k * 0.3), [1.32, 1.28, 1.2], 0.45);
+        }
         break;
       }
       default: break;
@@ -1231,7 +1332,8 @@ export class WarScene {
       for (const m of this.pointMarks) { m.base.visible = m.ring.visible = m.fill.visible = m.flag.visible = m.badge.visible = shown; if (!shown) m.pulse.visible = false; }
     }
     if (points) this.drawPoints(points);
-    this.drawWrecks(dt);
+    this.drawWrecks(dt, focus);
+    this.drawBodies(dt);
     this.drawShots(dt);
     this.drawPulses(dt);
     this.fx.update(dt);
@@ -1292,8 +1394,24 @@ export class WarScene {
     if (id >= 0) swap(id, this.unitLine, this.targetLine, true);
   }
 
+  /** Meshes showing the hit flash this frame, with the material each goes back to. */
+  private flashed: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[] }[] = [];
+  private flashVehicle(m: VehicleMesh) {
+    m.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.material === this.unitMat) { this.flashed.push({ mesh, mat: mesh.material }); mesh.material = this.hitMat; }
+      else if (mesh.material === this.meBody) { this.flashed.push({ mesh, mat: mesh.material }); mesh.material = this.hitMeMat; }
+    });
+  }
+  private unflash() {
+    for (const f of this.flashed) f.mesh.material = f.mat;
+    this.flashed = [];
+  }
+
   private drawUnits(snap: Snapshot, myVehicle: number, dt: number, focus: { x: number; y: number }) {
     const seen = new Set<number>();
+    this.unflash();
     this.setOutlined(myVehicle);
     const t = this.target;
     this.setTargeted(t && !t.creep && t.id !== myVehicle ? t.id : -1);
@@ -1320,6 +1438,21 @@ export class WarScene {
       m.lx = v.x; m.ly = v.y;
       m.group.position.set(v.x, m.yOff, v.y);
       const hp = Math.max(0, Math.min(1, v.hp));
+      // A hit: the vehicle flashes white for a moment (render only).
+      if (hp < m.lastHp - 0.004) m.flash = FX.hitFlashSec;
+      m.lastHp = hp;
+      if (m.flash > 0) { m.flash -= dt; this.flashVehicle(m); }
+      // Tracks: ground vehicles mark the ground behind them for the round (wheels lighter than tracks).
+      if (m.type !== 'heli' && moved > 0 && moved < 8) {
+        m.track += moved;
+        const step = FX.trackStepM;
+        if (m.track >= step) {
+          m.track %= step;
+          const wheeled = m.type === 'apc', r = stats(m.type).radius;
+          this.marks.stamp(wheeled ? 'tyre' : 'tread', v.x - Math.cos(v.heading) * r * 0.6, v.y - Math.sin(v.heading) * r * 0.6, v.heading,
+            step * 2, r * (wheeled ? 1.45 : 1.6), '#3b342c', FX.trackAlpha * (wheeled ? 0.8 : 1));
+        }
+      }
       m.bar.position.set(v.x, m.type === 'heli' ? (stats('heli').altitude ?? 14) + 3 : 4.5, v.y);
       m.bar.quaternion.copy(this.camera.quaternion);
       m.bar.translateY(2.6); // above the vehicle on screen, not over it (the camera looks almost straight down)
@@ -1498,24 +1631,85 @@ export class WarScene {
     c.fillText(name, h, h + s * 0.03);
   }
 
-  private drawWrecks(dt: number) {
-    const keep: Wreck[] = [];
+  /** Wrecks stay for the round: burn, then smoke, then smoulder near the camera, then lie cold. */
+  private drawWrecks(dt: number, focus: { x: number; y: number }) {
     for (const w of this.wrecks) {
       w.age += dt;
-      if (w.age > FX.wreckSec) { this.scene.remove(w.group); continue; }
-      // Heli wrecks drop to the ground; every wreck sinks away in its last second.
-      const fall = w.air ? Math.min(1, w.age / 0.9) : 1;
-      w.group.position.y = w.air ? -w.drop * fall * fall : 0;
-      if (w.age > FX.wreckSec - 1) w.group.position.y -= (w.age - (FX.wreckSec - 1)) * 2.5;
+      if (w.air && w.age < 1) this.wrecksDirty = true; // still falling
+      const near = Math.abs(w.x - focus.x) < 80 && Math.abs(w.y - focus.y) < 60;
       w.smoke -= dt;
-      if (w.smoke <= 0 && w.age < FX.wreckSec - 1.5) {
-        w.smoke = 0.26;
+      if (w.smoke > 0 || !near) continue;
+      if (w.age < FX.wreckSec) {
+        w.smoke = 0.26 / this.fx.budget;
         const burning = w.age < FX.wreckSec * 0.4;
-        this.fx.puff(w.x + (Math.random() - 0.5), 1.8, w.y + (Math.random() - 0.5), 0, 2.4, 0, { col: '#2f2b29', life: 1.5, s0: 0.4, s1: 1.5, drag: 0.8, rise: 1.4, heat: burning ? 0.9 : 0 });
+        this.fx.puff(w.x + (Math.random() - 0.5), 1.8, w.y + (Math.random() - 0.5), 0, 2.4, 0, { col: '#2f2b29', life: 1.5 * FX.smokeLinger, s0: 0.4, s1: 1.6, drag: 0.8, rise: 1.4, heat: burning ? 0.9 : 0 });
+      } else if (w.age < FX.smolderSec) {
+        // A thin grey wisp now and then, thinning out as it cools.
+        const k = 1 - (w.age - FX.wreckSec) / Math.max(1, FX.smolderSec - FX.wreckSec);
+        w.smoke = (1.1 + (1 - k) * 1.5) / this.fx.budget;
+        this.fx.puff(w.x + (Math.random() - 0.5), 1.4, w.y + (Math.random() - 0.5), 0, 1.2, 0, { col: '#5b5652', life: 2.2, s0: 0.3, s1: 0.8 + k * 0.6, drag: 0.8, rise: 0.9 });
       }
-      keep.push(w);
     }
-    this.wrecks = keep;
+    // Only wrecks in view go to the GPU (a full round's worth can be 40 hulls, each drawn three
+    // times: colour, outline, shadow). The radius covers the hull and its shadow.
+    this.camera.updateMatrixWorld();
+    this.wreckFrustum.setFromProjectionMatrix(this.tmpM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    for (const w of this.wrecks) {
+      const seen = this.wreckFrustum.intersectsSphere(this.wreckSphere.set(this.tmpV.set(w.x, 1, w.y), 8));
+      if (seen !== w.seen) { w.seen = seen; this.wrecksDirty = true; }
+    }
+    if (!this.wrecksDirty) return;
+    this.wrecksDirty = false;
+    const counts = new Map<VehicleType, number>();
+    for (const w of this.wrecks) {
+      if (!w.seen) continue;
+      const b = this.wreckBatches.get(w.type);
+      if (!b) continue;
+      const n = counts.get(w.type) ?? 0;
+      // The heli model carries its flight height; a wreck drops by that much (to the ground) in 0.9 s.
+      const fall = w.air ? Math.min(1, w.age / 0.9) : 1;
+      this.tmpQ.setFromEuler(this.tmpE.set(w.tx, w.rot, w.tz));
+      this.tmpM.compose(this.tmpV.set(w.x, w.air ? -w.drop * fall * fall : 0, w.y), this.tmpQ, this.tmpS.setScalar(UNIT_SCALE));
+      b.mesh.setMatrixAt(n, this.tmpM);
+      counts.set(w.type, n + 1);
+    }
+    for (const [t, b] of this.wreckBatches) {
+      b.mesh.count = b.line.count = counts.get(t) ?? 0;
+      b.mesh.visible = b.line.visible = b.mesh.count > 0; // an empty batch issues no draw
+      b.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** Thrown soldiers fly, tumble and land; fallen ones tip over; both lie a while, then sink away. */
+  private drawBodies(dt: number) {
+    if (!this.bodies.length && this.bodyMesh.count === 0) return;
+    const keep: Body[] = [];
+    let n = 0;
+    const life = FX.bodySec;
+    for (const b of this.bodies) {
+      b.age += dt;
+      if (b.age > life) continue;
+      if (!b.landed) {
+        b.vy -= 22 * dt;
+        b.x += b.vx * dt; b.z += b.vz * dt; b.y += b.vy * dt;
+        b.ax += b.spin * dt;
+        if (b.y <= 0 && b.vy < 0) { b.y = 0; b.landed = true; b.ax = Math.PI / 2; b.vx = b.vz = 0; }
+      }
+      // Lying down: a fallen one tips over in a third of a second.
+      const tip = b.landed ? (b.spin === 0 ? Math.min(1, b.age / 0.35) : 1) * (Math.PI / 2) : b.ax;
+      const sink = b.age > life - 0.8 ? (b.age - (life - 0.8)) * 0.9 : 0;
+      this.tmpQ.setFromEuler(this.tmpE.set(0, -b.ay, tip, 'YXZ'));
+      this.tmpM.compose(this.tmpV.set(b.x, b.y + (b.landed ? 0.25 : 0.4) - sink, b.z), this.tmpQ, this.tmpS.set(1.3, 1.3, 1.3));
+      this.bodyMesh.setMatrixAt(n, this.tmpM);
+      this.bodyMesh.setColorAt(n, this.tmpC.set(TEAM[b.side].body).multiplyScalar(0.8));
+      n++;
+      keep.push(b);
+    }
+    this.bodies = keep;
+    this.bodyMesh.count = this.bodyLine.count = n;
+    this.bodyMesh.visible = this.bodyLine.visible = n > 0;
+    this.bodyMesh.instanceMatrix.needsUpdate = true;
+    if (this.bodyMesh.instanceColor) this.bodyMesh.instanceColor.needsUpdate = true;
   }
 
   private drawPulses(dt: number) {
@@ -1598,8 +1792,11 @@ export class WarScene {
       s.trail -= dt;
       const f = WFX[s.weapon];
       if ((f.trail || s.home) && s.trail <= 0) {
-        s.trail = 0.025;
-        this.fx.puff(s.x, h, s.y, 0, 0.3, 0, { col: f.trail || '#cfc8bb', life: f.trail === '#e9e4da' ? 0.6 : 0.35, s0: 0.25, s1: 0.7, drag: 1 });
+        // Missile and rocket trails hang in the air and drift (fx.trailSec), spaced a little wider
+        // so a long trail costs about the same puffs; shell trails stay short.
+        const missile = f.trail === '#e9e4da';
+        s.trail = missile ? 0.04 : 0.025;
+        this.fx.puff(s.x, h, s.y, 0, 0.3, 0, { col: f.trail || '#cfc8bb', life: missile ? FX.trailSec : 0.35, s0: 0.25, s1: missile ? 0.85 : 0.7, drag: 1, rise: missile ? 0.15 : 0.6 });
       }
       if (s.left <= 0.01) {
         this.scene.remove(s.mesh);
@@ -1644,8 +1841,12 @@ export class WarScene {
     this.camPos.set(this.camLook.x, c.height, this.camLook.z + c.back);
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const sh = this.shake * this.shake;
-    this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * sh * 2, this.camPos.y, this.camPos.z + (Math.random() - 0.5) * sh * 2);
-    this.camera.lookAt(this.camLook);
+    // Your own big gun's kick: the view jolts back along the shot and settles in about 0.2 s.
+    this.kick.multiplyScalar(Math.exp(-dt * 14));
+    const kx = this.kick.x, kz = this.kick.y;
+    this.camera.position.set(this.camPos.x + kx + (Math.random() - 0.5) * sh * 2, this.camPos.y, this.camPos.z + kz + (Math.random() - 0.5) * sh * 2);
+    this.tmpJ.set(this.camLook.x + kx, 0, this.camLook.z + kz);
+    this.camera.lookAt(this.tmpJ);
     this.sun.position.copy(SUN_DIR).multiplyScalar(150).add(this.camLook);
     this.sun.target.position.copy(this.camLook);
   }

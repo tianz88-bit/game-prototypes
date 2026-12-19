@@ -6,6 +6,7 @@
 // outline shader also works on InstancedMesh. All art is generated in code; nothing is an asset file.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MARKS_KEY, marksHook } from './groundMarks';
 
 /**
  * A three-band light ramp with soft steps (lighting pass, 8 Dec 2026): the bands stay where the old
@@ -41,7 +42,8 @@ export function toonMat(o: { color?: THREE.ColorRepresentation; vertexColors?: b
     color: o.color ?? '#ffffff', vertexColors: o.vertexColors ?? false, map: o.map ?? null, gradientMap: o.env ? ENV_RAMP : RAMP,
     transparent: o.transparent ?? false, opacity: o.opacity ?? 1,
   });
-  if (o.env) { m.onBeforeCompile = wallBounce; m.customProgramCacheKey = () => 'bounce'; }
+  // World surfaces also carry the round's ground marks (craters, tracks; groundMarks.ts).
+  if (o.env) { m.onBeforeCompile = marksHook(wallBounce); m.customProgramCacheKey = () => `bounce-${MARKS_KEY}`; }
   return m;
 }
 

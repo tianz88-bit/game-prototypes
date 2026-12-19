@@ -58,7 +58,10 @@ export class Sfx {
   // ------------------------------------------------------------------ building blocks
 
   /** Output node for a sound at (x, y), or null when it is too far, muted or over the voice cap. */
-  private out(x: number | null, y: number | null, vol: number, life: number, key?: string, gapMs = 0): { c: AudioContext; dst: AudioNode; t: number } | null {
+  /** Distance from the listener to (x, y), metres. */
+  private dist(x: number, y: number) { return Math.hypot(x - this.lx, y - this.ly); }
+
+  private out(x: number | null, y: number | null, vol: number, life: number, key?: string, gapMs = 0, delay = 0): { c: AudioContext; dst: AudioNode; t: number } | null {
     const c = this.ctx;
     if (!c || !this.master || !this.enabled || c.state !== 'running') return null;
     if (this.voices >= MAX_VOICES) return null;
@@ -81,8 +84,8 @@ export class Sfx {
     p.pan.value = pan;
     g.connect(p).connect(this.master);
     this.voices++;
-    setTimeout(() => { this.voices--; g.disconnect(); }, (life + 0.1) * 1000);
-    return { c, dst: g, t: c.currentTime };
+    setTimeout(() => { this.voices--; g.disconnect(); }, (life + delay + 0.1) * 1000);
+    return { c, dst: g, t: c.currentTime + delay };
   }
 
   private tone(o: { c: AudioContext; dst: AudioNode; t: number }, freq: number, dur: number, opt: { type?: OscillatorType; vol?: number; slide?: number; delay?: number } = {}) {
@@ -158,12 +161,19 @@ export class Sfx {
     this.hiss(o, 0.04, { vol: 0.6, freq: 3000 + Math.random() * 800, q: 1.5 });
   }
 
+  /**
+   * A blast. Close by it cracks; further off the crack drops away, the rumble is darker and it
+   * arrives after the flash (sound travels at audio.soundSpeed, capped at 0.2 s so a far fight
+   * never feels out of step).
+   */
   boom(x: number, y: number, size: number) {
-    const o = this.out(x, y, Math.min(1.2, 0.35 + size * 0.15), 1.6, 'boom', 30);
+    const d = this.dist(x, y), A = TUNE.audio;
+    const far = Math.max(0, Math.min(1, (d - A.muffleFromM) / Math.max(1, A.hearRange - A.muffleFromM)));
+    const o = this.out(x, y, Math.min(1.2, 0.35 + size * 0.15), 1.6, 'boom', 30, Math.min(0.2, d / Math.max(1, A.soundSpeed)));
     if (!o) return;
-    this.tone(o, 70, 0.6, { type: 'sine', vol: 0.9, slide: 0.4 });
-    this.hiss(o, 0.4 + size * 0.15, { vol: 0.8, freq: 900, to: 120, type: 'lowpass' });
-    this.hiss(o, 0.15, { vol: 0.4, freq: 2400, q: 0.6, delay: 0.01 });
+    this.tone(o, 70 - far * 18, 0.6 + far * 0.25, { type: 'sine', vol: 0.9, slide: 0.4 });
+    this.hiss(o, 0.4 + size * 0.15 + far * 0.3, { vol: 0.8, freq: 900 - far * 520, to: 120 - far * 50, type: 'lowpass' });
+    if (far < 0.6) this.hiss(o, 0.15, { vol: 0.4 * (1 - far / 0.6), freq: 2400, q: 0.6, delay: 0.01 });
   }
 
   collapse(x: number, y: number, size: number) {

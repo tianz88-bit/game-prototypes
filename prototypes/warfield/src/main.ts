@@ -53,6 +53,8 @@ app.appendChild(renderer.domElement);
 bakeRubble(renderer);
 
 const scene = new WarScene();
+// Dev builds: tests can play effects into the scene directly (scripts/fx-warfield.mjs).
+if (import.meta.env.DEV) Object.assign(window, { __warfieldScene: scene, __warfieldRenderer: renderer });
 const hud = new Hud();
 const params = new URLSearchParams(location.search);
 // Title intro on every load (owner, 8 Dec 2026); any tap or key skips it. ?intro=0 leaves it out
@@ -734,6 +736,7 @@ function frame(t?: number) {
   }
   scene.update(dt, snap, st && st.mode !== 'tdm' ? st.points : null, st?.me.vehicle ?? 0, focus, intents.touch ? null : aimPoint, st?.me.side ?? 0, aiming, ammo, st?.me.lock ? { id: st.me.lock, t: st.me.lockT } : null);
   renderer.info.reset();
+  scene.beforeRender(renderer);
   // While the title intro plays it is drawn in place of the battlefield.
   const view = intro ? intro.scene : scene.scene, eye = intro ? intro.camera : scene.camera;
   if (sceneTarget) {
