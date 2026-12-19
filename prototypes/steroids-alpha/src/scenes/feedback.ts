@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { logicalSize } from '../base';
+import { logicalSize, toCss } from '../base';
 import { intents } from '../input/intents';
 import { play } from '../audio/sfx';
 import { menuDialog } from '../render/landingLayout';
@@ -119,7 +119,7 @@ export class FeedbackScene extends Phaser.Scene {
     this.body = text(this, left + 30, boxTop + 8, '', 13, '#e9f1ff').setDepth(2).setWordWrapWidth(b.w - 60, true).setLineSpacing(2);
     this.count = text(this, left + b.w - 26, boxTop + boxH - 6, '', 10, '#8fa2b4').setOrigin(1, 1).setDepth(2);
     const field = feedbackField();
-    Object.assign(field.style, { display: 'block', left: `${left + 20}px`, top: `${boxTop}px`, width: `${b.w - 40}px`, height: `${boxH}px` });
+    Object.assign(field.style, { display: 'block', left: `${toCss(left + 20)}px`, top: `${toCss(boxTop)}px`, width: `${toCss(b.w - 40)}px`, height: `${toCss(boxH)}px` });
     intents.textBox = { zone: { x: this.box.x, y: this.box.y, hw: this.box.w / 2, hh: this.box.h / 2 }, field };
     this.statusText = label(b.x, statusY, '', 11, '#9fb5c7').setWordWrapWidth(b.w - 40).setAlign('center');
     const half = (b.w - 40) / 2;

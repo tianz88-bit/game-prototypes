@@ -54,7 +54,7 @@ import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
 import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
 import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
-import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
+import { DEBUG, DEBUG_ROTATION, logicalSize, toCss } from '../base';
 import { clientTune } from '../clientTune';
 import { intents } from '../input/intents';
 import { NetClient, closeReason } from '../net/client';
@@ -1910,7 +1910,7 @@ export class FlightScene extends Phaser.Scene {
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
-    const pn=intents.padNames,lines=intents.pad?[`${pn.name}: ${pn.steer} steer · ${pn.faster} faster · ${pn.brake} brake`,`${pn.fire} fire · ${pn.missile} alt · ${pn.dash} dash`,`${pn.mine} deploy · ${pn.warp} warp · MENU menu`,'D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
+    const pn=intents.padNames,lines=intents.pad?[`${pn.name}: ${pn.steer} steer · ${pn.faster} faster · ${pn.brake} dock`,`${pn.fire} fire · ${pn.missile} alt · ${pn.dash} dash`,`${pn.mine} deploy · ${pn.warp} warp · MENU menu`,'D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S dock on a pad','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W boost · S dock on a pad','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
     if(this.survival){this.keyHints.setText('AIM TO FIRE  ·  1–3 PICK UPGRADE').setPosition(12,h-12);return;}
     this.keyHints.setText(full?lines.join('\n'):intents.label('1–3 level cards · TAB pilots · H controls','D-PAD level cards · VIEW pilots · L-STICK CLICK controls')).setPosition(12,h-12);
   }
@@ -2321,7 +2321,7 @@ export class FlightScene extends Phaser.Scene {
       intents.uiZones.push({ x: lay.x + lay.w / 2, y: lay.y + lay.h / 2, hw: lay.w / 2, hh: lay.h / 2 });
       if (lay.input) {
         const b = lay.input;
-        Object.assign(field.style, { display: 'block', left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+        Object.assign(field.style, { display: 'block', left: `${toCss(b.x)}px`, top: `${toCss(b.y)}px`, width: `${toCss(b.w)}px`, height: `${toCss(b.h)}px` });
         intents.textBox = { zone: { x: b.x + b.w / 2, y: b.y + b.h / 2, hw: b.w / 2, hh: b.h / 2 }, field };
         focus.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
         if (lay.send) focus.push({ x: lay.send.x + lay.send.w / 2, y: lay.send.y + lay.send.h / 2, w: lay.send.w, h: lay.send.h });

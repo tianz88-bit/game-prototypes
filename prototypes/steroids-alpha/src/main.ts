@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { clientTune } from './clientTune';
-import { DEBUG, DPR, logicalSize, placeContainer, refreshDpr, refreshSideways, sideways } from './base';
+import { DEBUG, DPR, PX, logicalSize, placeContainer, refreshDpr, refreshSideways, sideways } from './base';
 import { intents } from './input/intents';
 import { BootScene } from './scenes/boot';
 import { MenuScene } from './scenes/menu';
@@ -48,8 +48,8 @@ function start(): void {
   game = new Phaser.Game({
     ...(gl2 ? { type: Phaser.WEBGL, canvas, context: gl2 as unknown as CanvasRenderingContext2D } : { type: forceCanvas ? Phaser.CANVAS : Phaser.AUTO }),
     parent: 'app',
-    width: Math.round(w * DPR),
-    height: Math.round(h * DPR),
+    width: Math.round(w * PX),
+    height: Math.round(h * PX),
     backgroundColor: '#05070d',
     scale: { mode: Phaser.Scale.NONE, zoom: 1 / DPR },
     // Phaser input is off: all input goes through the intent layer.
@@ -107,7 +107,7 @@ function fit(): void {
   if (w !== lastLayout.w || h !== lastLayout.h || turned !== lastLayout.sideways) intents.resetViewport();
   lastLayout = { w, h, sideways: turned };
   placeContainer(app);
-  game.scale.resize(Math.round(w * DPR), Math.round(h * DPR));
+  game.scale.resize(Math.round(w * PX), Math.round(h * PX));
   game.events.emit('dpr');
 }
 window.addEventListener('resize', fit);

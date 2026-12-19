@@ -2,6 +2,11 @@
   "dpr": {
     "max": 2
   },
+  "ui": {
+    "referenceWidth": 1280,
+    "referenceHeight": 720,
+    "maxScale": 2
+  },
   "net": {
     "interpDelayMs": 60,
     "interpDelayMaxMs": 220,
