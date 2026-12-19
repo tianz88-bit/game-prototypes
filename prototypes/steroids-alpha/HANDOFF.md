@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-speed text redraw guard
+DID: Owner: speed check. Phaser redraws and re-uploads a Text on every setColor/setAlign/setWordWrapWidth (and similar) call even with an unchanged value; the HUD does this each frame (8.4 texture uploads, 98 KB a frame while flying on a phone). src/perf/textGuard.ts makes those TextStyle setters skip unchanged values (now 1.2 uploads, 24 KB, most of it the ?debug=1 coordinates line). No shaders compile mid-flight (39 programs before and after 20 s of fighting), so no prewarm.
+FILES: src/perf/textGuard.ts, src/main.ts.
+SEAM: client only. Code that needs a forced redraw after changing a style field directly must call text.updateText().
+CROSS: none.
+FOR codex: none; setColor every frame is now cheap.
+
 ## 2026-12-19 claude claude/steroids-hud-motion meter pop, card placement and motion
 DID: Owner: ring meters pop to 125% on a fresh use and ease back (CombatHud popScale, per group); level cards on PC centred at 75% height, on phones right-aligned above the right-hand pads near half height; the row slides in and out (LevelCardArt.away; up from below on PC, from the right edge on phones) and the three cards bob in a wave (LevelCardArt.wave). Hit zones stay still.
 FILES: src/render/{combatHud,levelCardArt,hudLayout}.ts, src/scenes/flight.ts, src/main.ts, client.tune.json, BRIEF.md, scripts/test-steroids-landing-layout.mjs.
@@ -98,10 +105,3 @@ FILES: sim/{chat,planets,world,liveConfig}.ts, tune.json (chat), server/src/{roo
 SEAM: Planet id 'tavern' (PLANETS[6]; WARZONE stays PLANETS[4]); isTavern, chatPlanet in sim/planets.ts; World.peaceful. Text frames {type:'say', text} and {type:'report', mid, reason} from client; server sends chat {line}, chatlog {lines}, chatSlow, reported {mid}. ChatLine {mid,id,name,text,at}. PlanetGround style 'station' (clanSkin 4). New tune.json chat {maxChars 120, burst 5, windowSeconds 10, historyLines 30, reportsPerMinute 3}. Migration 0006 on Worker deploy. Protocol stays 39.
 CROSS: quickChat.ts, planetGround.ts, stellarMap.ts are in the render lane (owner asked for full chat and a station-looking tavern).
 FOR codex: Agent Comms brief asks for tavern station art (src/render/tavern3d.ts, shaped like BuildingRigs), a map marker and a chat restyle. Keep the hit boxes in render/quickChat.ts (PanelLayout input/send/picks, FeedHit, PopupButton) and the see-through input placed over layout.input.
-
-## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) quick chat
-DID: Quick chat (BRIEF.md phase 1): 12 preset lines and 6 emotes. CHAT button left of MENU in the flight header, C key, gamepad right stick click; a pick panel under the header (gamepad cursor snaps across it, B or Esc closes). Lines show as a bubble over the speaker's ship and in a feed under the mineral panel. Server relays only valid entries, one per tune.json quickChat.cooldownSeconds per pilot. Also fixed the input-devices test (the feedback change assumed HTMLTextAreaElement exists).
-FILES: sim/{quickChat,protocol,liveConfig}.ts, tune.json (quickChat), server/src/room.ts, src/net/client.ts, src/input/intents.ts, src/render/{quickChat,hudLayout}.ts, src/scenes/flight.ts, scripts/test-steroids-quick-chat.mjs, .github/workflows/deploy-steroids-alpha-worker.yml, BRIEF.md.
-SEAM: Protocol 39: client QUICK frame (u8 type 4, u8 entry); server text frame {type:'quick', id, entry}. Old servers close a 2-byte frame, so client and Worker must deploy together (the protocol bump makes an old client show outdated). flightHeader().chat. net.quickChats, net.sendQuick(entry). New tune.json quickChat {cooldownSeconds 2, bubbleSeconds 4, feedSeconds 6, feedRows 4}, validated in liveConfig.
-CROSS: src/render/quickChat.ts and hudLayout.ts are in the render lane (owner asked).
-FOR codex: Panel, bubble and feed looks are placeholders; restyle freely, keep the pick hit boxes and the header slot.
