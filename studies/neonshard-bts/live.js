@@ -1,3 +1,4 @@
+import {stageDepth} from './atmosphere.js'
 import {shows} from './solos.js'
 import {sceneCut} from './sceneCut.js'
 import {soloCamera,soloStage} from './soloStage.js'
@@ -79,7 +80,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
       group.add(beam)
       return beam
     })
-    rigs[key]={group,wash,beams,bars}
+    rigs[key]={group,wash,beams,bars,depth:stageDepth(group,soft,colors[key],id)}
   }
   const animateSolo=soloStage(rigs,soft,people)
   let special=null
@@ -236,6 +237,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         doubles[k].pose(false,0,0)
         continue
       }
+      rigs[k].depth(t,pulse,gentle)
       bars.forEach((bar,i)=>{
         const v=gentle ? .55:Math.max(0,1-Math.abs(i%7-6*pulse)*.31)
         bar.material.opacity=ed||solo||special&&k!=='D'?0:.18+.81*v
@@ -247,7 +249,7 @@ export function concert({scene,people,renderer,soft,ambience},enter,exit){
         b.material.opacity=(.44+.52*pulse)*intensity
       })
       const [open,round,weights]=vocal(n,t,k)
-      doubles[k].pose(on,group.rotation.y,t,n,open,round,special?special.hot(t):solo?chorus(t):shot.length===(ed?2:3),gentle,weights)
+      doubles[k].pose(on,group.rotation.y,t,n,open,round,special?special.hot(t):solo?chorus(t):shot.length===(ed?2:3),gentle,weights,pulse)
       if(special)animateSolo(k,t,pulse,gentle,doubles[k].mark)
       if(solo)field(t,gentle?(levels?.[j]??0)/255:pulse,gentle,doubles.M.close)
     }

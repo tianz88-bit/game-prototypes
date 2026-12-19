@@ -1,10 +1,13 @@
+import {water} from './water.js'
+import {encounters} from './encounters.js'
 import {sceneCut} from './sceneCut.js'
 import {arcade} from './arcade.js'
 import {machine,facing} from './cabinet.js'
 import {browse,deck} from './jukebox.js'
 import {concert} from './live.js'
 import {Vector3} from 'three'
-import {cast,headings,hero} from './cast.js'
+import {cast,headings} from './cast.js'
+import {streetHero as hero} from './angles.js'
 
 import {streetSound} from './streetSound.js'
 import {dialogue} from './dialogue.js'
@@ -64,6 +67,27 @@ function soundtrack(){
     pause(paused){blocked=paused;if(!paused&&!ctx)unlock();else sync()},
     weather(on){wet=on;street?.weather(on)},
     walk(delta,dt){if(enabled&&ctx?.state==='running')street.walk(delta,dt)},
+    fx(kind){
+      if(!enabled||!ctx||blocked)return
+      const t=ctx.currentTime
+      if(kind==='parry'||kind==='field'){
+        const hz=kind==='parry'?1320:440
+        note(hz,.04,t,.24);note(hz*1.5,.029,t+.044,.36)
+      }else if(kind==='fill'){
+        for(let j=0;j<8;j++)note(290+j*72,.027,t+j*.132,.116,'triangle')
+      }else if(kind==='equip')note(630,.03,t,.1,'triangle')
+      else{
+        const len=kind==='shoot'?.17:.11,b=ctx.createBuffer(1,Math.floor(ctx.sampleRate*len),ctx.sampleRate)
+        const data=b.getChannelData(0)
+        for(let j=0;j<data.length;j++)data[j]=(Math.random()-.5)*.21*(1-j/data.length)**2
+        const src=ctx.createBufferSource(),band=ctx.createBiquadFilter()
+        band.type='bandpass';band.frequency.setValueAtTime(kind==='shoot'?3900:1300,t)
+        band.frequency.exponentialRampToValueAtTime(380,t+len)
+        src.buffer=b;src.connect(band).connect(ctx.destination);src.start()
+        note(kind==='shoot'?640:290,.03,t,.087)
+      }
+    },
+    sample(){if(enabled&&ctx)[220,330,440,493.88,330].forEach((f,i)=>note(f,.036,ctx.currentTime+i*.33,.83))},
     speak(i,text){if(enabled&&i>=0)street?.speak(i,text)}
   }
 }
@@ -76,7 +100,17 @@ export function midnight(camera,people,ambience,stage){
   let photo=false,frozen=false,rain=true,capture=false,clock=0,subject=-1,notice=0
   const shots=new Set()
   try{for(const i of JSON.parse(localStorage.getItem('ns-contact')||'[]'))shots.add(i)}catch{}
+  const memories=encounters(people,ambience,sound,(i,jp,en)=>{
+    $('#caption b').textContent=cast[i][0];$('#ja').textContent=jp;$('#en').textContent=en
+    caption.style.setProperty('--tone',dialogue[i][0]);caption.hidden=false;shown=i;hold=3.1;sound.speak(i,jp)
+  },shots)
+  const toy=water(camera,stage,sound,(i,jp,en)=>{
+    $('#caption b').textContent=cast[i][0];$('#ja').textContent=jp;$('#en').textContent=en
+    caption.style.setProperty('--tone',dialogue[i][0]);caption.hidden=false;shown=i;hold=2.1;sound.speak(i,jp)
+  },()=>!!memories.active())
   function toggle(){
+    toy.hide()
+    memories.cancel()
     photo=!photo
     body.classList.toggle('photo',photo)
     tools.hidden=!photo;$('#camera').textContent=photo?'Done':'Photo'
@@ -103,6 +137,7 @@ export function midnight(camera,people,ambience,stage){
     if(!capture)return
     capture=false
     const id=subject
+    memories.record(id,canvas)
     canvas.toBlob(blob=>{
       notice=performance.now()+1600
       if(!blob){roll.textContent='Capture failed';return}
@@ -118,6 +153,8 @@ export function midnight(camera,people,ambience,stage){
     },'image/png')
   }
   function mode(value){
+    toy.hide()
+    memories.cancel()
     if(photo)toggle()
     talk.hidden=true
     if(value)body.dataset.mode=value
@@ -168,10 +205,12 @@ export function midnight(camera,people,ambience,stage){
     $('#caption b').textContent=cast[i][0]
     $('#ja').textContent=jp;$('#en').textContent=en
     caption.style.setProperty('--tone',color);caption.hidden=false
+    if(!opening)people[i].userData.actAt=clock
     sound.speak(i,jp);shown=i;hold=Math.max(3.2,en.length*.084)
   }
   function show(){mode('menu');menu.showModal()}
   function enter(film){
+    try{localStorage.setItem('midnight22','seen')}catch{}
     sound.enable(sound.on)
     first=false
     try{localStorage.setItem('neonshard-express','seen')}catch{}
@@ -219,7 +258,7 @@ export function midnight(camera,people,ambience,stage){
     if(document.hidden&&body.dataset.mode==='film'&&!paused)$('#pause').click()
     else if(document.hidden)sound.stop()
   })
-  try{first=!localStorage.getItem('neonshard-express')}catch{}
+  try{first=!localStorage.getItem('midnight22')}catch{}
   camera.rotation.set(-.078,0,0,'YXZ')
   if(location.hash==='#arcade')launch()
   else if(location.hash==='#jukebox')music()
@@ -268,7 +307,9 @@ export function midnight(camera,people,ambience,stage){
     if(target!==near){near=target;dwell=0}
     dwell+=dt;hold-=dt
     if(hold<=0)caption.hidden=true
-    talk.hidden=photo||near<0||dwell<.16||!caption.hidden
+    people[7].userData.waiting=near===7||memories.active()?.i===7
+    const active=memories.tick(time,near,!toy.armed&&!photo&&caption.hidden)
+    talk.hidden=toy.armed||!!active||photo||near<0||dwell<.16||!caption.hidden
     if(!talk.hidden)talk.textContent=near===people.length+1?'Browse  /  Jukebox  ·  F':near===people.length?'Play  /  Signal Clash  ·  F':'Talk  /  '+cast[near][0]
     if(photo){
       rail.disabled=frozen||ambience.crossing(clock)
@@ -288,6 +329,8 @@ export function midnight(camera,people,ambience,stage){
     }
     return false
   }
+  tick.toy=toy
+  tick.activity=memories.active
   tick.walk=sound.walk
   tick.playing=()=>body.dataset.mode==='arcade'&&approach===1
   tick.afterRender=save

@@ -1,3 +1,4 @@
+import {relief,illuminate} from './relief.js'
 import {sheets,poses,markAt,gesture} from './choreography.js'
 import * as T from 'three'
 import art from './duet.webp?url'
@@ -8,8 +9,8 @@ import {shows} from './solos.js'
 // Centre of painted seam, half span, slope, orientation and smile depth.
 export const seams={
  G:[366,205,16.7,-.36,-1,.12],G1:[550,315,9.6,-.44,-1,-.04],G2:[1151,264,21,-.30,-1,.045],
- // Ginni's two right-facing poses use the unmirrored vowel profile.
- I:[953,223,15,-.30,1,.10],I1:[375,284,11.8,-.55,1,-.04],I2:[1203,285,16.8,-.05,1,-.12],
+ // Negative facing puts the fuller part of the vowel on screen right.
+ I:[953,223,15,-.30,-1,.10],I1:[375,284,11.8,-.55,-1,-.04],I2:[1203,285,16.8,-.05,-1,-.12],
  S:[310,270,9.4,-.26,1,.025],S1:[374,262,16,-.39,1,-.045],S2:[1172,323,17.8,-.11,1,.065],
  P:[249,261,8,-.055,1,-.054],P1:[297,247,14,-.19,1,-.068],P2:[1238,219,17,-.30,1,-.13],
  C:[356,286,10.9,-.35,1,.07],C1:[338,217,13,-.15,1,-.054],C2:[1102,195,15.4,.13,1,-.08],
@@ -23,7 +24,7 @@ export function stageLip(map,mark){
  if(!a){const i=Number(mark[1]||0);return makeHybrid(map,i,mouths[i])}
  return makeHybrid(map,a[4]<0?2:1,a,{
    facing:a[4],bend:a[5],crop:bounds?.slice(0,2),
-   lipStyle:{R:0,R1:1,R2:2,K2:3,P2:4}[mark],
+   lipStyle:{R:0,R1:1,R2:2,K2:3,P2:4,I2:6,S2:7,K:8,K1:9,G2:10}[mark],
    cidPose:mark[0]==='D'?Number(mark[1]||0):undefined,
    blink:{P:1,C:2,S:3,R:5,K:6,D:7}[mark],
    pointing:mark==='G',
@@ -95,6 +96,8 @@ export function duet(scene,people){
       geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
       geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
       const {material,song,closed:lid}=stageLip(map,mark)
+      relief(geo,w*scale,h*scale,(focusX-left-w/2)*scale,focusY*scale,ny*scale,hip*scale)
+      const lightCue=illuminate(material,id)
       const actor=new T.SkinnedMesh(geo,material)
       const bones=[]
       function joint(parent,x,y){
@@ -116,7 +119,7 @@ export function duet(scene,people){
       scene.add(actor)
       variants[mark]={actor,mark,
         center:((focusX-left-w/2)*(alt?.57:1))*scale,y:ground+(h-focusY)*scale,
-        pose(active,angle,t=0,n=0,open=0,round=0,chorus=false,reduced=false,weights){
+        pose(active,angle,t=0,n=0,open=0,round=0,chorus=false,reduced=false,weights,pulse=0){
           actor.visible=active
           anchor.visible=!active
           if(!active)return
@@ -169,6 +172,9 @@ export function duet(scene,people){
               cape.rotation.z=0
             }
           }
+          lightCue.set(reduced?0:t+id, reduced?0:.76+drive*.38, reduced?.12:pulse*(chorus?1:.64),0)
+          // Follow-through on the cape trails a held note, with a stable shoulder.
+          if(!reduced)cape.rotation.y=.095*drive*Math.sin(phase*.5-1.1)
           const blink=(t+id*.76)%(gem?2.85:seek?3.24:3.56)
           const closed=(blink>.15&&blink<.266)||(!reduced&&belt&&Math.sin(phase*.5)>.68)
           lid.value=closed?1:0

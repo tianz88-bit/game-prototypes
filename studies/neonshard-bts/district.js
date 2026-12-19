@@ -171,7 +171,8 @@ export function district({scene,people,player,windows,soft}){
   const trail=skateTrail(scene,soft)
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   let depart=-4.5
-  const update=(t,dt,inConcert=false)=>{
+  const update=(t,dt,inConcert=false,raining=true)=>{
+    puddles.visible=raining
     const x=((t-depart)%24)*6-36
     train.visible=x<36;train.position.set(x,0,-4)
     for(const car of coaches)car.wall.color.setScalar(1-.98*T.MathUtils.smoothstep(Math.abs(car.x+x),6,13))
@@ -184,7 +185,7 @@ export function district({scene,people,player,windows,soft}){
     for(const ring of orbit.children)ring.material.uniforms.cue.value.set(t,0)
     const cid=people[7],previousZ=cid.position.z
     const next=skate+dt*.69,z=6.32+.94*sin(next)
-    if(!inConcert&&!reduced&&dt>0&&Math.hypot(player.x-cid.position.x,player.z-z)>.98){
+    if(!inConcert&&!cid.userData.waiting&&!reduced&&dt>0&&Math.hypot(player.x-cid.position.x,player.z-z)>.98){
       skate=next;cid.position.z=z;cid.userData.shadow.position.z=z
     }
     trail(cid,dt,cid.position.z-previousZ,inConcert||reduced)
@@ -204,6 +205,7 @@ export function district({scene,people,player,windows,soft}){
     puddles.instanceMatrix.needsUpdate=true;sparks.attributes.position.needsUpdate=true
     for(const p of people){
       const a=reduced?0:1/(1+p.position.distanceToSquared(lamp.position)*.14)
+      p.userData.train=a
       p.children[0].material.color.setRGB(.9+.83*a,.88+.32*a,.99-.12*a)
     }
   }

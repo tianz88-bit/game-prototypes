@@ -1,3 +1,4 @@
+import {relief,illuminate} from './relief.js'
 import * as T from 'three'
 
 // Name, alley X/Z, height with shoes and accessories, eye centre in the
@@ -33,7 +34,10 @@ export const eyes = [
 export function faceMaterial(map,x,y,blink,regions){
   const material=new T.MeshBasicMaterial({map,transparent:true,alphaTest:.075,
     color:0xfff6ff,depthWrite:false})
+  const gaze={value:0}
+  material.userData.gaze=gaze
   material.onBeforeCompile=shader=>{
+    shader.uniforms.gaze=gaze
     shader.uniforms.closed=blink
     shader.uniforms.eyeXY={value:new T.Vector2(x,y+88)}
     shader.uniforms.sheet={value:new T.Vector2(map.image.width,map.image.height)}
@@ -43,7 +47,7 @@ export function faceMaterial(map,x,y,blink,regions){
     shader.uniforms.alignA={value:new T.Vector3(...a.slice(4))}
     shader.uniforms.alignB={value:new T.Vector3(...b.slice(4))}
     shader.fragmentShader=`
-      uniform float closed;
+      uniform float closed,gaze;
       uniform vec2 eyeXY;
       uniform vec2 sheet;
       uniform vec4 areaA,areaB;
@@ -56,7 +60,10 @@ export function faceMaterial(map,x,y,blink,regions){
       }
     `+shader.fragmentShader.replace('#include <map_fragment>',`
       vec2 local=vec2(vMapUv.x,1.-vMapUv.y)*sheet-eyeXY;
-      vec4 cel=texture2D(map,vMapUv);
+      vec4 cel;
+      vec2 iris=local+vec2(80.,40.);
+      float track=max(lidMask(iris,areaA,alignA.x),lidMask(iris,areaB,alignB.x));
+      cel=texture2D(map,vMapUv-vec2(gaze*track*track/sheet.x,0.));
       if(closed>.5){
         vec2 p=local+vec2(80.,40.);
         float a=lidMask(p,areaA,alignA.x);
@@ -75,52 +82,52 @@ export function faceMaterial(map,x,y,blink,regions){
 // Positive viewer bearing turns the pictured character toward screen left.
 export const headings=[1.13,-.98,.69,1.17,.28,-1.22,-1.06,-.56,1.03]
 export const hero=[7,1,0,1,0,7,7,0,7]
-const slice=Math.PI/4
-export function sector(bearing,last){
-  // A small deadband prevents chatter on an angular boundary.
-  if(last>=0 && Math.cos(bearing-last*slice)>Math.cos(slice/2+.055))return last
-  return (Math.round(bearing/slice)%8+8)%8
-}
+import {slice,sector,streetHero,nextViews} from './angles.js'
+export {sector}
 
-// Keep the small atlas resident for instantaneous turns. Stream only nearby
-// views at twice the resolution and cap the decoded cache per character.
+// Keep both neighbouring views ready. Never evict the frame on screen.
 const frames=import.meta.glob('./art/hd/*.webp',{eager:true,query:'?url',import:'default'})
 const loader=new T.TextureLoader()
 function details(i,material,atlas){
   const cache=new Map()
-  let loading=false
+  let loading=false,previous=-1,wanted=[]
   return (index,near)=>{
-    if(!near||index===hero[i]){
+    if(!near){
       material.map=atlas
-      if(!near&&cache.size){
-        for(const tex of cache.values())tex?.dispose()
-        cache.clear()
-      }
+      previous=-1
+      for(const tex of cache.values())tex.dispose()
+      cache.clear()
       return
     }
-    const tex=cache.get(index)
-    material.map=tex??atlas
-    if(cache.has(index)||loading)return
+    if(index!==previous){
+      previous=index
+      wanted=nextViews(index,streetHero[i])
+    }
+    material.map=cache.get(index)??atlas
+    if(loading)return
+    const key=wanted.find(k=>!cache.has(k))
+    if(key===undefined)return
     loading=true
-    loader.load(frames['./art/hd/'+i+'-'+index+'.webp'],map=>{
+    loader.load(frames['./art/hd/'+i+'-'+key+'.webp'],map=>{
+      loading=false
+      if(previous<0||!wanted.includes(key)){map.dispose();return}
       map.colorSpace=T.SRGBColorSpace
       map.anisotropy=4
-      cache.set(index,map)
-      if(cache.size>3){
-        const first=cache.keys().next().value
-        cache.get(first)?.dispose()
-        cache.delete(first)
+      cache.set(key,map)
+      for(const [k,tex] of cache){
+        if(cache.size<=3)break
+        if(!wanted.includes(k)){tex.dispose();cache.delete(k)}
       }
-      loading=false
-    },undefined,()=>{loading=false;cache.set(index,null)})
+    },undefined,()=>{loading=false;wanted=wanted.filter(k=>k!==key)})
   }
 }
 export function idleSprite(i,map,atlas){
   const [name,x,z,h,ex,ey,period,interval]=cast[i]
+  map.anisotropy=4;atlas.anisotropy=4
   const {width,height}=map.image, body=height-88
   // The upper body translates as a single plane through the jaw and hair.
   // Only the torso interpolates between the planted hips and shoulders.
-  const geo=new T.PlaneGeometry(h*width/body,h,1,48)
+  const geo=new T.PlaneGeometry(h*width/body,h,32,48)
   geo.translate(0,h/2,0)
   const {uv}=geo.attributes
   const indices=[], weights=[]
@@ -147,16 +154,19 @@ export function idleSprite(i,map,atlas){
   const original=actor.material
   const angles=new T.MeshBasicMaterial({map:atlas,transparent:true,alphaTest:.075,
     color:0xfff6ff,depthWrite:false})
+  relief(geo,h*width/body,h,0,h*ey/body,h*(1-shoulder),h*(1-waist))
+  const light=[original,angles].map(m=>illuminate(m,i))
   const detail=details(i,angles,atlas)
   const cellW=atlas.image.width/4, cellH=atlas.image.height/2
   const pad=8
   atlas.repeat.set((cellW-2*pad)/atlas.image.width,(cellH-2*pad)/atlas.image.height)
   const homeUV=uv.array.slice()
-  let last=-1
+  let last=-1,lastTime=0,turned=-1
   function view(index){
     if(index===last)return
-    last=index
-    const main=index===hero[i]
+    if(last>=0)turned=lastTime
+    last=index;group.userData.turnTime=lastTime
+    const main=index===streetHero[i]
     actor.material=main?original:angles
     actor.scale.x=main?1:(cellW-2*pad)/(cellH-2*pad)*body/width
     if(main) uv.array.set(homeUV)
@@ -187,11 +197,17 @@ export function idleSprite(i,map,atlas){
   let next=.85+(i*1.39)%3.8, cycle=0
   group.userData.tick=(t,camera)=>{
     const yaw=Math.atan2(camera.position.x-group.position.x,camera.position.z-group.position.z)
+    const elapsed=Math.min(.08,t-lastTime);lastTime=t
     const live=document.body.dataset.mode==='live'&&i===3
     actor.rotation.y=live?headings[i]+hero[i]*slice:yaw
-    view(live?hero[i]:sector(yaw-headings[i],last))
+    view(live?streetHero[i]:sector(yaw-headings[i],last))
 
+    const respond=!group.userData.quiet&&!document.body.dataset.mode&&camera.position.distanceToSquared(group.position)<9
+    const gaze=original.userData.gaze
+    gaze.value=T.MathUtils.damp(gaze.value,respond?2.6*Math.sin(yaw-headings[i]-streetHero[i]*slice):0,10,elapsed)
+    chest.rotation.y=respond?.044*Math.sin(yaw-headings[i]-slice*last)+.032*Math.exp(-11*(t-turned)):0
     detail(last,camera.position.distanceToSquared(group.position)<24)
+    light[Number(last!==streetHero[i])].set(t+i,group.userData.quiet?0:.78,.12,group.userData.train||0)
     const f=t*2*Math.PI/period+phase
     const inhale=.5-.5*Math.cos(f+.18*Math.sin(f))
     chest.position.y=(i===7?.012:.009)*inhale

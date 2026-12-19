@@ -4,6 +4,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {navigate} from './controls.js'
 import {cast,idleSprite} from './cast.js'
+import {streetActing} from './streetActing.js'
 import {street} from './street.js'
 
 async function boot(){
@@ -170,6 +171,29 @@ for(const side of [-1,1]){
   box(side*3.98,.064,0,.43,.128,28,steel)
   for(let j=-13;j<=13;j++)box(side*3.753,.095,j,.03,.08,.44,j%3?ink:amber,j%3===0)
 }
+// Two backlit display cases on the entry wall. Cycle art only when nearby.
+const prints=import.meta.glob('./art/memories/*.webp',{eager:true,query:'?url',import:'default'})
+const cases=[-1,1].map((side,i)=>{
+  const x=side*2.53
+  box(x,1.89,13.86,1.21,1.82,.12,ink)
+  box(x,2.83,13.77,1.19,.022,.03,i?mint:pink,true)
+  const mat=new T.MeshBasicMaterial({color:0xbeb9dc})
+  const frame=mesh(new T.PlaneGeometry(1.12,1.72),mat,x,1.89,13.78,pi)
+  frame.visible=false
+  let last=-1
+  return t=>{
+    if(camera.position.z<4||document.body.dataset.mode)return
+    const n=(Math.floor(t/14)+i*4)%9+9*i
+    if(last===n)return
+    last=n
+    loader.load(prints['./art/memories/'+n+'.webp'],tex=>{
+      if(n!==last){tex.dispose();return}
+      tex.colorSpace=T.SRGBColorSpace
+      mat.map?.dispose();mat.map=tex;mat.needsUpdate=true
+      frame.visible=true
+    })
+  }
+})
 for(let i=0;i<15;i++){
   const z=rand()*26-13,y=9.5+rand()*4
   if(z>-8.4&&z<-1.6)continue
@@ -261,6 +285,7 @@ const spin=buildJukebox(scene,walls,paint,soft)
 shadow(deck.x,deck.z,1.72,1.32)
 shadow(2.69,6.08,1.55,1.65)
 const mode=midnight(camera,people,ambience,{scene,people,renderer,soft,ambience})
+const act=streetActing(scene,people,soft)
 const step=navigate(camera,walls,people)
 function size(){
   const ratio=innerWidth/innerHeight
@@ -273,16 +298,23 @@ size();addEventListener('resize',size)
 let last=performance.now(),time=0
 renderer.setAnimationLoop(now=>{
   const dt=T.MathUtils.clamp((now-last)/1000,0,.066);last=now
-  if(!mode(dt,time)){
+  if(!mode(dt,time)&&mode.activity()?.k===undefined){
     mode.walk(step(dt),dt)
     player.copy(camera.position)
   }
   if(mode.playing())return
   const delta=mode.frozen()?0:dt;time+=delta
+  // Hold the alley underneath the dialogue cut-in. Keep input and captions alive.
+  if(mode.activity()?.k!==undefined)return
   for(const p of people)p.userData.tick(time,camera)
-  attract(time);spin(time)
-  ambience(time,delta,mode.inConcert())
+  attract(time);spin(time);cases.forEach(show=>show(time))
+  ambience(time,delta,mode.inConcert(),mode.raining())
+  mode.toy.update(dt,time)
+  const field=act(time,camera,mode.activity())
   for(let i=1;i<drops.length;i+=6){
+    if(field&&Math.hypot(drops[i-1]-field.position.x,drops[i+1]-field.position.z)<1.34&&drops[i]<2.55) {
+      drops[i]+=8;drops[i+3]+=8
+    }
     const dy=drops[i]<0?9:-delta*5.8
     drops[i]+=dy;drops[i+3]+=dy
   }
@@ -290,7 +322,7 @@ renderer.setAnimationLoop(now=>{
   glows.forEach((g,i)=>g.material.opacity=g.userData.base*(1.18+.13*Math.sin(time*2.1+i*4)))
   floor.material.uniforms.clock.value=time
   rain.visible=mode.raining()
-  if(!mode.renderLive())renderer.render(scene,camera)
+  if(!mode.renderLive()){renderer.render(scene,camera);mode.toy.render()}
   mode.afterRender(canvas)
   document.body.classList.add('ready')
 })

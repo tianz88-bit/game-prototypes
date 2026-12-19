@@ -18,9 +18,10 @@ export const cidLip=`
    vec3 base=mix(cel.rgb,skin,cover);
 
    float width=mix(1.,voice.x*(cidPose==2?.96:1.08),activity);
-   float u=(d.x+.045*voice.w)/width;
+   float u=(d.x+(cidPose==2?0.:.045)*voice.w)/width;
    float arch=max(0.,1.-u*u);
    vec2 vowel=trace(u);
+   if(cidPose==2)vowel=.5*(vowel+trace(-u));
    float depth=max(0.,vowel.y-vowel.x)*activity;
    float q=clamp(u,-1.,1.);
    float rest=cidPose==1?.19*(1.-q*q*q*q)-.035*q:restingY(q);
@@ -34,9 +35,10 @@ export const cidLip=`
    float inkWidth=(cidPose==1?.024:.043)*mix(.60,1.,sqrt(arch));
    vec3 ink=skin*(cidPose==2?vec3(.32,.11,.14):vec3(.15,.042,.045));
    vec3 mouth=skin*mix(vec3(.105,.018,.043),vec3(.52,.14,.23),v);
-   float tongue=smoothstep(.49,.66,v-.30*(u-.18)*(u-.18));
+   float bias=cidPose==2?0.:.18;
+   float tongue=smoothstep(.49,.66,v-.30*(u-bias)*(u-bias));
    mouth=mix(mouth,skin*vec3(.91,.40,.49),tongue);
-   float band=min(.125,depth*.32)*voice.z*max(0.,1.-1.36*(u+.18)*(u+.18));
+   float band=min(.125,depth*.32)*voice.z*max(0.,1.-1.36*(u+bias)*(u+bias));
    float teeth=(1.-smoothstep(band-feather,band+feather,dy))*smoothstep(.012,.075,band);
    mouth=mix(mouth,mix(skin,vec3(1.,.92,.86),.78),teeth);
    if(cidPose==2){

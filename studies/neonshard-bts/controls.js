@@ -73,6 +73,20 @@ export function navigate(camera, walls, people) {
         return distance<.88 && distance<=Math.hypot(q.x-camera.position.x,q.z-camera.position.z)
       })
   }
+  window.addEventListener('visit-cast',({detail:i})=>{
+    const q=people[i]?.position
+    if(!q)return
+    for(const dz of [.87,0,-.87,1.2,-1.2]){
+      const x=q.x*.04,z=q.z+dz
+      if(!pass(x,z))continue
+      camera.position.set(x,1.49,z)
+      speed=lateral=0
+      yaw=Math.atan2(x-q.x,z-q.z)
+      pitch=Math.atan2((i===0?.84:i===4?1.26:1.02)-1.49,Math.hypot(x-q.x,dz))
+      camera.rotation.set(pitch,yaw,0,'YXZ')
+      break
+    }
+  })
   const held=(k,a)=>Number(keys.has('Key'+k)||keys.has(a))
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   let gamepads=()=>navigator.getGamepads?.()??[]
