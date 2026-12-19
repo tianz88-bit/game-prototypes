@@ -35,6 +35,10 @@ await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle:
 const S = await import(pathToFileURL(path.join(tmp, 'sim.mjs')).href);
 rmSync(tmp, { recursive: true, force: true });
 const tune = JSON.parse(readFileSync(path.join(root, 'prototypes/steroids-alpha/tune.json'), 'utf8'));
+// The braking physics below are checked with flight braking switched back on (owner, 19 December 2026:
+// the game ships with tune.ship.flightBrake 0); the default is checked separately.
+assert.equal(tune.ship.flightBrake, 0, 'flight braking is off by default');
+tune.ship.flightBrake = 1;
 // Cell broad phase must never omit a neighbour or duplicate it across wrapped seams.
 {
   const grid = new S.MapCells(4000,3200,12);
@@ -136,6 +140,16 @@ const near = (a, b, eps, what) => assert(Math.abs(a - b) <= eps, `${what}: ${a} 
   const resume=new S.orbital.OrbitalTransition();assert.equal(resume.update(0,true,false,false,0).phase,'flight','old ships/reconnects do not replay a new entrance');
 }
 
+// --- No flight braking by default (owner, 19 December 2026): a held brake returns to cruise, and
+// only over one's own landing pad (speed floor 0) does it slow the ship, so docking still works. ---
+{
+  const off = structuredClone(tune); off.ship.flightBrake = 0;
+  const s = falcon(100, 100, 0, off.ship.maxSpeed);
+  for (let i = 0; i < 120; i++) S.stepShip(s, { ...idle, thrust: -1 }, dt, off);
+  assert.equal(s.speed, off.ship.cruiseSpeed, 'a held brake in open flight settles at cruise, not below');
+  for (let i = 0; i < 120; i++) S.stepShip(s, { ...idle, thrust: -1 }, dt, off, 0);
+  assert.equal(s.speed, 0, 'over a landing pad the brake still stops the ship to dock');
+}
 // --- Throttle: accelerate to the maximum, brake to the minimum, never stop. ---
 {
   const s = falcon(100, 100, 0, tune.ship.cruiseSpeed);

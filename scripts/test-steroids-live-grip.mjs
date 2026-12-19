@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const r=await build({stdin:{contents:`export * from './prototypes/steroids-alpha/sim/ship';export * from './prototypes/steroids-alpha/sim/chassis';export * from './prototypes/steroids-alpha/sim/protocol';export * from './prototypes/steroids-alpha/sim/wrap';export * from './prototypes/steroids-alpha/sim/shop';export {World} from './prototypes/steroids-alpha/sim/world';export {TUNE} from './prototypes/steroids-alpha/sim/tune';export {defaultConfig,validateConfig} from './prototypes/steroids-alpha/sim/liveConfig';export * from './prototypes/steroids-alpha/src/render/hangarStats';export {stepGrip,newGripState} from './prototypes/steroids-alpha-lab/speed-grip';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',write:false});
 const S=await import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text).toString('base64'));
-const t=structuredClone(S.TUNE),plain=structuredClone(t);plain.grip.enabled=0;
+const t=structuredClone(S.TUNE);t.ship.flightBrake=1;const plain=structuredClone(t);plain.grip.enabled=0;
 const dt=1/t.net.tickHz,idle={seq:0,turn:0,aim:NaN,thrust:0,dash:false,fire:false,missile:false,mine:false,warp:false};
 const near=(a,b,eps=1e-8)=>assert(Math.abs(a-b)<eps,`${a} vs ${b}`);
 const fresh=(c,power=t.ship.maxHp)=>Object.assign(S.newShip(2000,2000,0,S.topSpeed(power,t,c)),{chassis:c,hp:power,hullMax:power,shield:S.maxShield({chassis:c,shieldTier:0},t)});

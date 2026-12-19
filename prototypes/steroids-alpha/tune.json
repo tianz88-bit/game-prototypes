@@ -30,6 +30,7 @@
     "maxSpeed": 350,
     "acceleration": 440,
     "braking": 600,
+    "flightBrake": 0,
     "turnRate": 2.7,
     "turnAtMinSpeed": 0.7,
     "turnAtMaxSpeed": 0.85,
