@@ -267,6 +267,8 @@ export class FlightScene extends Phaser.Scene {
   /** Charge counts on the missile and mine buttons. */
   private lastCast = [-Infinity, -Infinity];
   private weaponTexts: Phaser.GameObjects.Text[] = [];
+  /** The key or button for each weapon slot, on its own cap above the slot so it never reads as part of the count. */
+  private weaponKeys: Phaser.GameObjects.Text[] = [];
   /** Bounty label: over the holder's ship, at the edge tracker, or "BOUNTY ON YOU". */
   private bountyText!: Phaser.GameObjects.Text;
   /** Label on the warp button: lockdown countdown, WARP, or warp progress and CANCEL. */
@@ -483,6 +485,7 @@ export class FlightScene extends Phaser.Scene {
     this.bountyText = text(this, 0, 0, '', 11, '#ffd23a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.lockText = text(this, 0, 0, 'INCOMING MISSILE', 12, '#ff5a3a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
+    this.weaponKeys = [0, 1].map(() => text(this, 0, 0, '', 11, '#cfdbe6').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.shopHeader=text(this,0,0,'',11,'#dfe8ff').setDepth(954).setVisible(false);
     this.combatState=text(this,0,0,'',11,'#ffb28c').setOrigin(.5).setDepth(956).setVisible(false);
     this.combatHud = new CombatHud(this);
@@ -2117,6 +2120,7 @@ export class FlightScene extends Phaser.Scene {
     intents.mineButton = null;
     const show = !!p && !this.net.death && !this.net.extracted && !isTavern(this.planet);
     this.weaponTexts.forEach((t) => t.setVisible(false));
+    this.weaponKeys.forEach((t) => t.setVisible(false));
     if (!p || !show) return;
     const touch = intents.touch;
     const m = clientTune.touch.dashButtonMargin;
@@ -2140,8 +2144,16 @@ export class FlightScene extends Phaser.Scene {
       pad(g,mark(slot,weaponIn(p,slot)),x,y,r,colour,this.time.now-this.lastCast[i]<135,ready,progress);
       const label=chargePlate(g,x,y,r,ready?colour:0x697884,touch);
       this.weaponTexts[i].setVisible(true).setFontSize(touch?14:16)
-        .setOrigin(.5).setPosition(label.x,label.y).setText(touch?String(sl.charges):sl.key+'  '+sl.charges)
+        .setOrigin(.5).setPosition(label.x,label.y).setText(touch?String(sl.charges):`${sl.charges}/${sl.tier}`)
         .setColor(ready?'#ffffff':'#9aabba');
+      // Ammo is a plain number; the key that fires it sits on a small cap above the slot (owner,
+      // 19 December 2026: "Q 3" in one plate read as a code, not a count).
+      if (!touch && sl.key) {
+        const cap = this.weaponKeys[i].setVisible(true).setText(sl.key).setPosition(x, y-r-12);
+        const cw = Math.max(20, cap.width+10);
+        g.fillStyle(0x0b141c,.92).fillRoundedRect(x-cw/2,y-r-21,cw,18,4);
+        g.lineStyle(1,0x8fa2b4,.7).strokeRoundedRect(x-cw/2,y-r-21,cw,18,4);
+      }
       const zone = { x:touch?x:x+28, y, hw:touch?r*1.25:56, hh:r*1.25 };
       if (sl.kind === 'missile') intents.missileButton = zone;
       else intents.mineButton = zone;
