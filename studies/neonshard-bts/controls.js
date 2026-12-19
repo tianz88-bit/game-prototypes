@@ -48,9 +48,10 @@ export function navigate(camera, walls, people) {
     }
   }
   window.onpointerdown=e=>{
-    if(document.body.dataset.mode||e.target.closest("button,dialog,nav"))return
+    const spraying=e.target.closest('#spray')
+    if(document.body.dataset.mode||(!spraying&&e.target.closest("button,dialog,nav")))return
     start()
-    const s=sticks.find(({el})=>{
+    const s=!spraying&&sticks.find(({el})=>{
       const r=el.getBoundingClientRect()
       return r.width && Math.hypot(e.clientX-r.x-r.width/2,e.clientY-r.y-r.height/2)<r.width/2+22
     })

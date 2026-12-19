@@ -10,13 +10,28 @@
 #spray,#refill.empty{color:#041939;background:#79fff4}
 #reservoir button:disabled{opacity:.55}
 #tank{font:900 16px monospace;color:#82fffa}
-@media(max-width:660px),(pointer:coarse){
+#waterHud #spray{touch-action:none;color:#041939;-webkit-touch-callout:none}
+#spray svg{display:none;pointer-events:none}
+#waterHud #spray.held{background:#fff;box-shadow:0 0 20px #54ffffad}
+#waterHud #spray.filling{background:#689eb7}
+@media(max-width:700px),(pointer:coarse),(any-pointer:coarse){
  body.armed header{display:none}
- #reservoir{bottom:max(15px,env(safe-area-inset-bottom));flex-direction:column;gap:3px;padding:7px;width:96px}
- #reservoir button{width:100%;padding:4px}
- #spray{min-height:47px}
+ body.armed nav{top:max(10px,env(safe-area-inset-top));right:max(3vw,env(safe-area-inset-right))}
+ body.armed nav button{min-height:44px}
+ #reservoir{bottom:max(24px,env(safe-area-inset-bottom));transform:none;left:calc(50% - 43px);flex-direction:column;gap:3px;padding:4px;width:86px;border-radius:18px}
+ #refill{width:100%;padding:4px;min-height:44px}
+ #refill span{display:none}
+ #reservoir #spray{display:grid;place-content:center;justify-items:center;position:fixed;right:calc(7vw + min(12.5vw,55px) - 35px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + min(25vw,110px) + 24px);width:70px;height:70px;border-radius:50%;border:2px solid #ceffff;background:linear-gradient(#99fff4,#3bd9f2);box-shadow:0 0 0 4px #042442af,0 0 16px #37e5ff57;padding:0;font:bold 11px monospace;letter-spacing:.07em;text-transform:uppercase}
+ #spray svg{display:block;width:27px}
  #tank{font-size:13px}
- body.armed #caption{bottom:auto;top:11%;left:50%;transform:translateX(-50%);max-width:88vw;width:max-content}
+ body.armed #caption{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + 52px);left:50%;transform:translateX(-50%);max-width:88vw;width:max-content}
+ @media(orientation:landscape) and (min-width:600px){
+   #reservoir #spray{right:calc(7vw + 132px);bottom:max(40px,env(safe-area-inset-bottom))}
+   body.armed #caption{left:2%;transform:none;max-width:43vw}
+ }
+ @media(max-height:400px) and (min-width:480px){
+   #reservoir #spray{right:max(116px,calc(env(safe-area-inset-right) + 100px));bottom:18px}
+   body.armed #look{right:max(16px,env(safe-area-inset-right))}
+ }
 }
 @media(max-width:430px){body:not([data-mode]) header{display:none}nav{right:3%}}
-@media(max-height:480px){#reservoir{flex-direction:row;width:auto}body.armed #caption{top:14%;left:2%;transform:none;max-width:50vw}}

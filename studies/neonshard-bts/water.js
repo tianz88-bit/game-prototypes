@@ -4,6 +4,7 @@ import {blaster} from './blaster.js'
 import {cast} from './cast.js'
 import './water.css'
 import {impacts} from './splash.js'
+import {sprayTrigger} from './sprayTrigger.js'
 
 const $=id=>document.getElementById(id)
 const masks=new WeakMap()
@@ -66,7 +67,7 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
    if(on&&!allowed())return
    armed=on;hud.hidden=!on;document.body.classList.toggle('armed',on)
    toggle.textContent=on?'Holster':'Water gun';toggle.setAttribute('aria-pressed',String(on))
-   shot=press=null;mag.cancel();jet.visible=trail.visible=shield.visible=slash.visible=false
+   trigger.stop();shot=press=null;mag.cancel();jet.visible=trail.visible=shield.visible=slash.visible=false
    marker.textContent=''
    for(const p of people)delete p.userData.splashed
    if(on){$('talk').hidden=true;sound.fx('equip')}
@@ -109,7 +110,11 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
    if(guard)people[id].userData.splashed=gameTime
    marker.textContent=''
  }
- reload.onclick=fill;fire.onclick=shoot
+ reload.onclick=fill
+ const trigger=sprayTrigger(fire,shoot)
+ const stop=()=>{trigger.stop();press=null}
+ for(const event of ['blur','suspend-walk','pagehide'])window.addEventListener(event,stop)
+ document.addEventListener('visibilitychange',stop)
  const canvas=renderer.domElement
  window.addEventListener('pointerdown',e=>{
    if(armed&&e.button===0&&e.target===canvas){
@@ -125,7 +130,10 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
    if(Math.hypot(e.clientX-press[1],e.clientY-press[2])<7)shoot()
    press=null
  })
- window.addEventListener('pointercancel',()=>{press=null})
+ window.addEventListener('pointermove',e=>{
+   if(press?.[0]===e.pointerId&&Math.hypot(e.clientX-press[1],e.clientY-press[2])>=7)press=null
+ })
+ window.addEventListener('pointercancel',e=>{if(press?.[0]===e.pointerId)press=null})
  window.addEventListener('keydown',e=>{
    if(e.repeat||!allowed())return
    if(e.code==='KeyG')equip(!armed)
@@ -139,11 +147,14 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
    fx.update(armed?dt:10)
    if(!armed)return
    if(!allowed()){equip(false);return}
-   const t=clock(),age=shot?(shot.elapsed+=dt):99,level=mag.progress(t)
+   const t=clock()
+   mag.progress(t)
+   trigger.tick()
+   const age=shot?(shot.elapsed+=dt):99,level=mag.progress(t)
    gun.pose(camera,level,mag.filling,reduced.matches?0:Math.exp(-age*13),reduced.matches,t)
    readout.textContent=mag.filling?'FILLING':String(mag.rounds).padStart(2,'0')+' / 0'+capacity
    reload.disabled=mag.filling||mag.rounds===capacity
-   fire.disabled=mag.filling||!mag.rounds||!!(shot&&!shot.landed)
+   fire.classList.toggle('filling',mag.filling)
    reload.classList.toggle('empty',!mag.rounds)
    jet.visible=trail.visible=shield.visible=slash.visible=false
    if(!shot)return
