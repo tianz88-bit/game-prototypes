@@ -1,5 +1,7 @@
 ## Current milestone
 
+Turn curve, dash refill and card lines (owner, 19 December 2026; branch claude/steroids-turn-cards, draft PR, not live). The drift turn now rises along a smooth bell, flat at cruise and at boost speed and sharpest exactly halfway (1.5x), instead of switching on at the edges. The dash meter no longer refills during a dash or its wind-up. Phone level cards sit just above the tallest right-hand button. Every card shows a short line under its title, 5 words at most (for example "+1 mine, faster reload", "Become a capital ship").
+
 Fleet release on top of #846. The online room sends nearby Carrier escort state. Kestrel, Puffin, Carrier, new weapons, Veyr Survival enemies and flight effects are integrated. The standalone Google test wallet stays local.
 
 Speed check (owner, 19 December 2026; PR 846, merged and deployed 19 December). A phone-size profile found the HUD re-drawing and re-uploading about 8 text labels every frame because their colour, alignment or wrap width was set again with the same value. A guard now skips those, so uploads went from 8.4 to 1.2 a frame (98 KB to 24 KB) while flying. Shaders do not compile mid-play, so no prewarm was needed. Nothing looks different.
@@ -217,6 +219,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Side grades: the owner finds some weapon cards too strong (Mine Fan: three mines at 52% damage each is 1.56x the damage over three times the width, and up to 3x the live mines; Spread Shot is 1.5x at close range) and suggested tying weapon cards to fighter types. Claude proposed numbers and a mapping; waiting on the owner. Mine Fan's 0.52 and 60 px spacing and Aegis's 2.5/s are hardcoded in sim/world.ts and should move to tune.json.
 - Meter pop: Claude read "scale 25%" as growing to 125%, and "when it's interacted" as a fresh use after 1.2 s of quiet (render.meterPopQuietMs), so steady firing does not keep it popped. On short phones (iPhone landscape) the boost button reaches above half height, so the card row sits higher, at about 30% of the height. BRIEF.md now has a "Meter pop and level card placement" section; owner to confirm both readings.
 - Boost and the dash meter: the owner gave the rule but no numbers. Claude chose boost 1.25x top speed, a 4 s drain and 0.75 cost (ship.boostSpeedFactor, ship.boostDrainSeconds, ship.dashMeterCost, live-tunable); without boosting a dash comes back about every 6 s. Claude also decided that the meter does not refill while thrust is held at empty (otherwise it flickers on and off). Pilots on the Tank layout boost whenever they push the stick forward, so they drain it too; owner to judge. BRIEF.md now has a "Boost and the dash meter" bullet.
 - Drift: the owner asked for a sharp-turning window between cruise and boost speed. Ships only passed through that band (about 0.2 s), so Claude added a 1.5 s coast from top speed down to cruise on letting go of thrust (ship.driftCoastSeconds). BRIEF.md now says so; owner to confirm that reading of "momentum".

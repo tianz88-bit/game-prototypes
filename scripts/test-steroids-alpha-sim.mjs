@@ -124,8 +124,12 @@ const near = (a, b, eps, what) => assert(Math.abs(a - b) <= eps, `${what}: ${a} 
   const d = fresh();
   go(d, { dash: true }, 1);
   assert(d.dashCharge > 0, 'a full meter dashes');
-  near(S.dashMeter(d, t), 1 - t.ship.dashMeterCost + dt / t.ship.dashCooldown, 1e-6, 'and the dash takes dashMeterCost of it (that step still refills)');
-  go(d, {}, Math.round((t.ship.dashChargeSeconds + t.ship.dashDuration) / dt) + 2);
+  near(S.dashMeter(d, t), 1 - t.ship.dashMeterCost, 1e-6, 'and the dash takes dashMeterCost of it');
+  // No refill during the dash, its charge included (owner, 19 December 2026).
+  go(d, {}, Math.floor((t.ship.dashChargeSeconds + t.ship.dashDuration) / dt) - 3);
+  assert(d.dashCharge > 0 || d.dashTime > 0, 'still dashing');
+  near(S.dashMeter(d, t), 1 - t.ship.dashMeterCost, 1e-6, 'the meter does not refill while dashing');
+  go(d, {}, 6);
   assert.equal(S.canDash(d, t), false, 'below the threshold it cannot dash');
   go(d, { dash: true }, 1);
   assert.equal(d.dashCharge, 0, 'so a press does nothing');
@@ -1303,6 +1307,18 @@ assert.equal(S.cleanName(null), '');
     assert.equal(Lv.cardText(3, s, t).title, 'CHAIN LIGHTNING 3/4', 'track cards name the weapon in the slot');
     assert(Lv.applyCard(s, Wp.WEAPON_CARD + 1, t));
     assert.equal(Wp.weaponIn(s, 1), 0, 'a second card swaps back');
+  }
+  // Every card's description is 5 words at most (owner, 19 December 2026), in every slot weapon.
+  {
+    const t = base(), words = (x) => x.trim().split(/\s+/).length;
+    for (let v = 0; v < 3; v++) {
+      const s = S.newShip(0, 0, 0);
+      for (let slot = 0; slot < Wp.SLOTS.length; slot++) for (let k = 0; k < v; k++) Lv.applyCard(s, Wp.WEAPON_CARD + slot, t);
+      for (const card of [0, 1, 2, 3, 4, 10, 11, 12, ...Wp.SLOTS.map((_, i) => Wp.WEAPON_CARD + i)]) {
+        const c = Lv.cardText(card, s, t);
+        assert(c.sub && words(c.sub) <= 5, `card ${card} description "${c.sub}" is 1-5 words`);
+      }
+    }
   }
   // Evolving keeps capitals on deck guns.
   {

@@ -322,9 +322,13 @@ export function cornerFactor(s: ShipState, tune: Tune): number {
   return base + ((t.driftTurnFactor ?? 1) - base) * driftWindow(f);
 }
 
-/** 0 at cruise and at top speed, 1 halfway: how deep a ship is in the drift window (f = 0..1 across it). */
+/**
+ * 0 at cruise and at boost speed, 1 halfway: how deep a ship is in the drift window (f = 0..1 across
+ * it). A bell (owner, 19 December 2026: "a gradual curve and peak at the middle"): it starts and ends
+ * flat, so turning sharpens and eases off smoothly instead of switching on at the edges.
+ */
 export function driftWindow(f: number): number {
-  return f <= 0 || f >= 1 ? 0 : Math.sin(Math.PI * f);
+  return f <= 0 || f >= 1 ? 0 : Math.sin(Math.PI * f) ** 2;
 }
 
 /** Advance one fixed step. Mutates and returns s. */
@@ -412,6 +416,8 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
   }
   const speed = s.speed;
   if (s.warping) s.warpDist += speed * dt;
+  // No refill during a dash, its charge included (owner, 19 December 2026).
+  const inDash = s.dashCharge > 0 || s.dashTime > 0;
   s.dashTime = Math.max(0, s.dashTime - dt);
   // The dash meter refills over ship.dashCooldown, but not while thrust is held: boosting drains it,
   // and holding thrust on an empty meter just keeps it empty (no flicker of boost and refill).
@@ -419,7 +425,7 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
     s.dashCd += dt * tune.ship.dashCooldown / tune.ship.boostDrainSeconds;
     if (s.dashCd >= tune.ship.dashCooldown - 1e-6) s.dashCd = tune.ship.dashCooldown; // empty, not a float hair above it
   }
-  else if (!holding) s.dashCd = Math.max(0, s.dashCd - dt);
+  else if (!holding && !inDash) s.dashCd = Math.max(0, s.dashCd - dt);
 
   s.travelHeading=gripHeading(s,previousSpeed,dt,tune,arriving||s.warping||floor===0);
   s.x = wrap(s.x + (Math.cos(s.travelHeading) * speed + s.kx) * dt, tune.world.width);

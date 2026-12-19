@@ -1063,3 +1063,12 @@ Owner requests readable mineral/salvage/fuel icons and gentle magnetism; explici
 - Phones: the row sits on the right, just above the right-hand controls, its middle at half height or higher where the controls reach above that. On short screens with every weapon pad it sits at half height just left of the pads. It slides in from the right edge and back out.
 - The three cards bob in a wave running across the row. Tap targets stay still.
 - Timings are in `client.tune.json` (render.meterPop*, levelNudge.slideInMs, slideOutMs, wavePx, waveSeconds, wavePhase).
+
+### Drift curve, dash refill and card lines (owner, 19 December 2026)
+
+"The turning boost should be a gradual curve and peak at the middle between cruising and boost speed. When dashing the boost bar should not regenerate. The upgrade cards on mobile should be just above the tallest weapon buttons and not mid way. The upgrade cards can put in some basic descriptions, 5 words max."
+
+- The drift turn follows a bell (sin squared) across cruise to boost speed: flat at both ends, peaking at `ship.driftTurnFactor` halfway. The drift slide uses the same curve.
+- The dash meter does not refill during a dash, its charge included.
+- Phones: the level card row sits just above the tallest right-hand button.
+- Each card shows a line of at most 5 words under its title.

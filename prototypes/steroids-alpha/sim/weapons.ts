@@ -21,7 +21,7 @@ export interface Slot {
 
 /** Slots by loadout bit. */
 export const SLOTS: readonly Slot[] = [
-  { key: 'primary', label: 'PRIMARY', track: 2, colour: 0xff9a3c, weapons: ['TWIN GUNS', 'SPREAD SHOT', 'RAIL LANCE'], blurbs: ['Fast twin shots', '3 pellets at 50% each', 'Fast armour bolt'] },
+  { key: 'primary', label: 'PRIMARY', track: 2, colour: 0xff9a3c, weapons: ['TWIN GUNS', 'SPREAD SHOT', 'RAIL LANCE'], blurbs: ['Fast twin shots', '3 pellets, half damage each', 'Fast armour bolt'] },
   { key: 'alt', label: 'ALT', track: 3, colour: 0xb07bff, weapons: ['MISSILES', 'CHAIN LIGHTNING', 'TORPEDO'], blurbs: ['Homing missiles', 'Arcs between targets', 'Slow, double damage'] },
   { key: 'defense', label: 'DEFENSE', track: 0, colour: 0x4fb4ff, weapons: ['GUN DRONES', 'REPAIR DRONES', 'AEGIS'], blurbs: ['Drones shoot for you', 'Drones repair hull', 'Recharge shields'] },
   { key: 'deploy', label: 'DEPLOY', track: 4, colour: 0x5fe08a, weapons: ['MINES', 'GRAVITY WELL', 'MINE FAN'], blurbs: ['Mines behind you', 'Pulls minerals in', '3 smaller mines'] },

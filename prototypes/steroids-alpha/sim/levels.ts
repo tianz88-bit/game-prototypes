@@ -141,19 +141,21 @@ export function cardText(card: number, s: ShipState, tune: Tune): { title: strin
     const variant=offeredVariant(card,now);
     return {title:sl.weapons[variant],sub:sl.blurbs[variant],evolve:false,slot,weapon:true};
   }
-  if (isEvolveCard(card)) return { title: card===12?'CARRIER':card - EVOLVE_CARD === 1 ? 'MISSILE CRUISER' : 'BATTLECRUISER', sub: 'EVOLVE NOW', evolve: true, slot: -1, weapon: false };
+  if (isEvolveCard(card)) return { title: card===12?'CARRIER':card - EVOLVE_CARD === 1 ? 'MISSILE CRUISER' : 'BATTLECRUISER', sub: 'Become a capital ship', evolve: true, slot: -1, weapon: false };
   const name = SHOP_ITEMS[card], next = (name ? shopTier(s, name) : 0) + 1;
+  // A short line under each card's title (owner, 19 December 2026: "basic descriptions, 5 words max").
+  const pct = `+${Math.round(tune.shop.damagePerTier * 1000) / 10}%`;
   const sub: Record<string, string> = {
-    turret: '+1 auto drone',
-    shield: `+${tune.shop.shieldPerTier} shield`,
-    damage: `+${Math.round(tune.shop.damagePerTier * 1000) / 10}% dmg`,
-    missile: '+1 · faster',
-    mine: '+1 · faster',
+    turret: '+1 gun drone',
+    shield: `+${tune.shop.shieldPerTier} max shield`,
+    damage: `Guns ${pct} damage`,
+    missile: '+1 missile, faster reload',
+    mine: '+1 mine, faster reload',
   };
   const title: Record<string, string> = { turret: 'DRONE', shield: 'SHIELD', damage: 'GUNS', missile: 'MISSILES', mine: 'MINES' };
   // Track cards name the weapon now in their slot (e.g. CHAIN LIGHTNING 3/4 once swapped).
   const slot = slotOfTrack(card), weapon = slot >= 0 ? SLOTS[slot].weapons[weaponIn(s, slot)] : '';
-  const altSub: Record<string, string> = { 'SPREAD SHOT': sub.damage, 'CHAIN LIGHTNING': '+1 · more arcs', 'REPAIR DRONES': '+1 repair drone', 'GRAVITY WELL': '+1 · longer pull','RAIL LANCE':sub.damage,'TORPEDO':'+1 torpedo','AEGIS':'+1 shield drone','MINE FAN':'+1 cluster' };
+  const altSub: Record<string, string> = { 'SPREAD SHOT': `Pellets ${pct} damage`, 'CHAIN LIGHTNING': '+1 charge, more arcs', 'REPAIR DRONES': '+1 repair drone', 'GRAVITY WELL': '+1 well, longer pull','RAIL LANCE':`Lance ${pct} damage`,'TORPEDO':'+1 torpedo','AEGIS':'+1 shield drone','MINE FAN':'+1 mine cluster' };
   const named = slot >= 0 && weaponIn(s, slot) !== 0;
   return { title: `${named ? weapon : title[name] ?? '?'} ${next}/${SHOP_TIERS}`, sub: named ? altSub[weapon] ?? sub[name] ?? '' : sub[name] ?? '', evolve: false, slot, weapon: false };
 }
