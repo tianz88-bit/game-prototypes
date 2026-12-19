@@ -1,0 +1,1 @@
+{"actions":[{"type":"goto","level":98,"lead":0},{"type":"wait","ms":1800},{"type":"best","count":3,"after":450,"hold":5},{"type":"wait","ms":300},{"type":"best","count":1,"label":"big","after":3500,"hold":14}]}

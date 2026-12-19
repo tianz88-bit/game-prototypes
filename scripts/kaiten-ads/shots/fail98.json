@@ -1,0 +1,8 @@
+{"actions":[{"type":"goto","level":98,"lead":1600},{"type":"wait","ms":300},
+{"type":"train","train":0,"axis":"h","dir":1,"label":"nogap","after":700,"hold":10},
+{"type":"train","train":1,"axis":"v","dir":-1,"label":"g1","after":200,"hold":3},
+{"type":"train","train":2,"axis":"h","dir":-1,"label":"g2","after":200,"hold":3},
+{"type":"train","train":3,"axis":"v","dir":1,"label":"g3","after":200,"hold":3},
+{"type":"train","train":0,"axis":"h","dir":1,"label":"g4","after":200,"hold":3},
+{"type":"train","train":4,"axis":"h","dir":-1,"label":"g5","after":200,"hold":3},
+{"type":"train","train":5,"axis":"h","dir":1,"label":"g6","after":3500,"hold":3}]}
