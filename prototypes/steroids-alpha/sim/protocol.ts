@@ -20,7 +20,7 @@ import { quickText } from './quickChat';
 //             tune.json quickChat.cooldownSeconds per pilot.
 // Server -> client
 //   WELCOME   u8 type, u16 yourId, u32 tick
-//   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, one full SHIP (the receiver's own), then count-1 compact
+//   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, u16 guessed, u8 replay (v40), one full SHIP (the receiver's own), then count-1 compact
 //             quantized records for other ships (COMPACT below). Full SHIP:
 //             SHIP = u16 id, f32 x, f32 y, f32 heading, f32 speed, f32 dashTime, f32 dashCd,
 //                    f32 hp, f32 shield, f32 kx, f32 ky, u8 fireCd, u16 shots, f32 heat, u8 overheated, u8 turrets, u8 shieldTier, u8 damageTier, f32 dashCharge, f32 hullMax,
@@ -38,7 +38,9 @@ import type { ShipInput, ShipState } from './ship';
 import type { Asteroid } from './asteroids';
 import type { ShotEvent } from './world';
 
-export const PROTOCOL_VERSION = 39;
+export const PROTOCOL_VERSION = 40;
+/** Snapshot header bytes before the first ship. */
+const SNAPSHOT_HEAD = 14;
 
 export const MSG = {
   INPUT: 1,
@@ -119,7 +121,7 @@ export interface GoneAsteroid {
 
 export type ServerMessage =
   | { type: typeof MSG.WELCOME; id: number; tick: number }
-  | { type: typeof MSG.SNAPSHOT; tick: number; ackSeq: number; ships: SnapshotShip[] }
+  | { type: typeof MSG.SNAPSHOT; tick: number; ackSeq: number; guessed: number; replay: boolean; ships: SnapshotShip[] }
   | { type: typeof MSG.PONG; clientTime: number }
   | { type: typeof MSG.ASTEROIDS; asteroids: Asteroid[] }
   | { type: typeof MSG.GONE; gone: GoneAsteroid[] }
@@ -256,14 +258,20 @@ function readCompact(v: DataView, o: number): SnapshotShip {
   return out as unknown as SnapshotShip;
 }
 
-export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip[]): ArrayBuffer {
-  const buf = new ArrayBuffer(11 + (ships.length ? SHIP_BYTES + (ships.length - 1) * COMPACT_SHIP_BYTES : 0));
+/**
+ * guessed: of the acknowledged steps, how many the server flew on a guess because our inputs had not
+ * arrived. replay: whether it will still fly them again with those inputs when they come.
+ */
+export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip[], guessed = 0, replay = false): ArrayBuffer {
+  const buf = new ArrayBuffer(SNAPSHOT_HEAD + (ships.length ? SHIP_BYTES + (ships.length - 1) * COMPACT_SHIP_BYTES : 0));
   const v = new DataView(buf);
   v.setUint8(0, MSG.SNAPSHOT);
   v.setUint32(1, tick >>> 0, true);
   v.setUint32(5, ackSeq >>> 0, true);
   v.setUint16(9, ships.length, true);
-  let o = 11;
+  v.setUint16(11, Math.min(0xffff, Math.max(0, Math.round(guessed))), true);
+  v.setUint8(13, replay ? 1 : 0);
+  let o = SNAPSHOT_HEAD;
   for (const s of ships) {
     v.setUint16(o, s.id, true);
     v.setFloat32(o + 2, s.x, true);
@@ -428,11 +436,11 @@ export function decodeServer(buf: ArrayBuffer): ServerMessage | null {
   const type = v.getUint8(0);
   if (type === MSG.WELCOME && v.byteLength === 7) return { type, id: v.getUint16(1, true), tick: v.getUint32(3, true) };
   if (type === MSG.PONG && v.byteLength === 9) return { type, clientTime: v.getFloat64(1, true) };
-  if (type === MSG.SNAPSHOT && v.byteLength >= 11) {
+  if (type === MSG.SNAPSHOT && v.byteLength >= SNAPSHOT_HEAD) {
     const count = v.getUint16(9, true);
-    if (v.byteLength !== 11 + (count ? SHIP_BYTES + (count - 1) * COMPACT_SHIP_BYTES : 0)) return null;
+    if (v.byteLength !== SNAPSHOT_HEAD + (count ? SHIP_BYTES + (count - 1) * COMPACT_SHIP_BYTES : 0)) return null;
     const ships: SnapshotShip[] = [];
-    let o = 11;
+    let o = SNAPSHOT_HEAD;
     for (let i = 0; i < Math.min(1, count); i++) {
       ships.push({
         id: v.getUint16(o, true),
@@ -480,7 +488,7 @@ export function decodeServer(buf: ArrayBuffer): ServerMessage | null {
       o += SHIP_BYTES;
     }
     for (let i = 1; i < count; i++) { ships.push(readCompact(v, o)); o += COMPACT_SHIP_BYTES; }
-    return { type, tick: v.getUint32(1, true), ackSeq: v.getUint32(5, true), ships };
+    return { type, tick: v.getUint32(1, true), ackSeq: v.getUint32(5, true), guessed: v.getUint16(11, true), replay: v.getUint8(13) === 1, ships };
   }
   if (type === MSG.ASTEROIDS && v.byteLength >= 3) {
     const count = v.getUint16(1, true);

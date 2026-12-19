@@ -1377,6 +1377,80 @@ assert.equal(S.cleanName(null), '');
   assert.equal(roster.players.find((r) => r.id === pa.id).level, 3, 'board level counts levels earned, not cards picked');
 }
 
+// --- Late inputs are flown in, not dropped (owner, 19 December 2026: "we need a solution for the
+// twitching and freezing"). A stalled upload makes the server guess; when the backlog arrives within
+// net.rewindSteps the ship ends up where the pilot really steered, so the client's ship does not snap. ---
+{
+  class Sock extends EventTarget { sent = []; code = 0; send(v) { this.sent.push(v); } close(code = 1000) { this.code = code; this.dispatchEvent(new Event('close')); } }
+  const make = () => {
+    const room = new S.Room(7); room.setBots(false);
+    const sock = new Sock(); room.join(sock, 'Lag'); room.stop();
+    const p = [...room.players.values()][0];
+    room.world.asteroids.clear();
+    Object.assign(p.ship, { arrival: 0, lockdown: 0, x: 1000, y: 1000, heading: 0, travelHeading: 0, speed: tune.ship.cruiseSpeed });
+    p.started = true;
+    return { room, sock, p };
+  };
+  const send = (t, seq, turn) => t.sock.dispatchEvent(new MessageEvent('message', { data: S.encodeInput({ ...idle, seq, turn }) }));
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const tick = (t) => { t.room.stop(); t.room.step(); };
+  const snap = (t) => S.decodeServer(t.room['snapshotFor'](t.p));
+  const turnOf = (seq) => (seq > 10 ? 1 : 0);
+  const near = (a, b, what) => {
+    const d = Math.hypot(S.wrapDelta(a.x, b.x, tune.world.width), S.wrapDelta(a.y, b.y, tune.world.height));
+    assert(d < 0.5 && Math.abs(S.angleDelta(a.heading, b.heading)) < 1e-3, `${what} (off by ${d.toFixed(2)} px)`);
+  };
+  // Short stall: seq 11..30 arrive only after tick 30, in one burst with the current input 31.
+  {
+    const onTime = make(), late = make();
+    for (let seq = 1; seq <= 30; seq++) { send(onTime, seq, turnOf(seq)); if (seq <= 10) send(late, seq, turnOf(seq)); await flush(); tick(onTime); tick(late); }
+    const stalled = snap(late);
+    assert.equal(stalled.guessed, 20, 'the stalled steps are reported as guesses');
+    assert.equal(stalled.replay, true, 'and will be flown again');
+    assert.equal(stalled.ackSeq, 30, 'guessed steps are acknowledged, so the client never replays them on top');
+    const off = Math.hypot(late.p.ship.x - onTime.p.ship.x, late.p.ship.y - onTime.p.ship.y);
+    assert(off > 20, `the guess flew somewhere else (${off.toFixed(0)} px)`);
+    for (let seq = 11; seq <= 31; seq++) send(late, seq, turnOf(seq));
+    send(onTime, 31, turnOf(31));
+    await flush(); tick(onTime); tick(late);
+    near(late.p.ship, onTime.p.ship, 'after the backlog arrives the ship is where the pilot steered');
+    const after = snap(late);
+    assert.equal(after.guessed, 0, 'no guesses left');
+    assert.equal(after.ackSeq, 31, 'acknowledged up to the current input');
+  }
+  // Long stall: past net.rewindSteps the guesses stand (the server cannot rewrite that much of the past)
+  // and the late inputs are dropped; the acknowledgement keeps counting so the client can match.
+  {
+    const t = make(), long = tune.net.rewindSteps + 15;
+    for (let seq = 1; seq <= 10; seq++) { send(t, seq, 0); await flush(); tick(t); }
+    for (let i = 0; i < long; i++) tick(t);
+    const stalled = snap(t);
+    assert.equal(stalled.guessed, long, 'every stalled step is counted, past the old 30-step cap');
+    assert.equal(stalled.replay, false, 'too long to fly again');
+    assert.equal(stalled.ackSeq, 10 + long, 'acknowledged through the last guessed step');
+    const before = { ...t.p.ship };
+    for (let seq = 11; seq <= 10 + long; seq++) send(t, seq, 1);
+    await flush();
+    assert.equal(t.p.ship.x, before.x, 'late inputs past the window do not move the ship');
+    assert.equal(t.p.ship.heading, before.heading);
+    send(t, 11 + long, 1); await flush(); tick(t);
+    assert.equal(snap(t).guessed, 0, 'the run ends with the first current input');
+    assert.equal(t.p.last.turn, 1, 'and that input is flown');
+  }
+  // A slow sender (one input every other tick) is forgiven and keeps control.
+  {
+    const t = make();
+    let seq = 0, turned = 0, was = t.p.ship.heading;
+    for (let i = 0; i < 90; i++) {
+      if (i % 2 === 0) send(t, ++seq, 1);
+      await flush(); tick(t);
+      turned += S.angleDelta(t.p.ship.heading, was); was = t.p.ship.heading;
+    }
+    assert(Math.abs(turned) > 3, `a slow sender still steers (${turned.toFixed(1)} rad)`);
+    assert(snap(t).guessed < 40, 'its guesses do not pile up');
+  }
+}
+
 // --- One live run per browser and hands-off when inputs stop (owner, 12 December 2026). ---
 {
   class Sock extends EventTarget { sent = []; code = 0; send(v) { this.sent.push(v); } close(code = 1000) { this.code = code; this.dispatchEvent(new Event('close')); } }
@@ -1594,7 +1668,8 @@ assert.equal(S.cleanName(null), '');
   { const buf = S.encodeInput(input); new DataView(buf).setFloat32(18, 1.5, true); assert(!('dashAim' in S.decodeClient(buf).input), 'dash aim is no longer read'); }
   assert.deepEqual(S.decodeClient(S.encodeBuy(0, 2)), { type: S.MSG.BUY, item: 0, tier: 2 });
   const ship = { id: 9, x: 12.5, y: 300.25, heading: 1.5, travelHeading:1.25, speed: 260, dashCharge: 0.25, dashTime: 0, dashCd: 0.5, hp: 40, hullMax: 120, shield: 12.5, kx: -80, ky: 30.5, fireCd: 3, shots: 41, heat: 0.5, overheated: true, turrets: 3, shieldTier: 2, damageTier: 1, missileTier: 2, mineTier: 1, missileCharges: 1, mineCharges: 0, missileCd: 2.5, missileFireCd: 7, mineCd: 7.75, missileShots: 5, mineShots: 3, lockdown: 42.5, warping: true, warpDist: 1234.5, salvage: 87.5, chassis: 2, shieldCd: 1.5, fuel: 33.5, arrival: 1.25 , xp: 37.5, picks: 4, loadout: 5 };
-  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship])), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, ships: [ship] });
+  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship])), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, guessed: 0, replay: false, ships: [ship] });
+  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship], 21, true)), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, guessed: 21, replay: true, ships: [ship] }, 'snapshots say how many steps were guessed and whether they will be flown again');
   // Other ships travel as compact quantized records (owner, 28 November 2026); our own stays exact.
   {
     const other = { ...ship, id: 10, x: 3999.9, y: 0.04, heading: -7.5, speed: -40.25, kx: 300.7, xp: 70000, hp: 12.34 };

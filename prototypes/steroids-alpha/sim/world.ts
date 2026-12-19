@@ -595,6 +595,11 @@ export class World {
     }
   }
 
+  /** The speed floor stepShip uses for ship id at state s (over its own clan's pad it can stop to dock). */
+  motionFloor(id: number, s: ShipState): number {
+    return speedFloor(this.layout, this.clanOf.get(id) ?? 0, s, this.tune);
+  }
+
   /** Bullets, collisions and population for this tick. Call after every ship has stepped. */
   step(): void {
     const t = this.tune;

@@ -67,7 +67,7 @@ for (const cause of ['late', 'overflow']) {
  const pilot=[...room.players.values()][0];
  Object.assign(pilot.ship,{arrival:0,missileTier:2,missileCharges:2,mineTier:2,mineCharges:2});
  pilot.started=true;
- if (cause==='late') pilot.deficit=1;
+ if (cause==='late') pilot.run={startSeq:1,length:1,filled:0,firstFill:-1,replay:null};
  const count=cause==='late'?2:t.net.maxQueuedInputs+1;
  for(let seq=1;seq<=count;seq++)room.handleBuffer(pilot,S.encodeInput({...idle,seq,missile:seq===1,mine:seq===1}));
  room.step();

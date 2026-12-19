@@ -6,7 +6,7 @@ import type { ConfigRecord } from '../../sim/liveConfig';
 import { TUNE, stepSeconds } from '../../sim/tune';
 import type { Tune } from '../../sim/tune';
 import { xpForLevel } from '../../sim/levels';
-import { bankedMinerals, copyShip, maxShield, hullCapacity, mineralBalance } from '../../sim/ship';
+import { bankedMinerals, copyShip, maxShield, hullCapacity, mineralBalance, stepShip } from '../../sim/ship';
 import {EVOLVE_ITEM} from '../../sim/shop';
 import { SPARROW } from '../../sim/chassis';
 import type { ShipInput, ShipState } from '../../sim/ship';
@@ -25,7 +25,7 @@ import type { ChatLine } from '../../sim/chat';
 import { BUY_BYTES, QUICK_BYTES, INPUT_BYTES, PING_BYTES, PING_LAG_BYTES, CLOSE, MSG, SERVER_RESTARTED, cleanName, decodeClient, encodeAsteroids, encodeGone, encodePing, encodeShots, encodeSnapshot, encodeWelcome, encodeOrdnance } from '../../sim/protocol';
 import type { OrdnanceView } from '../../sim/protocol';
 import type { SnapshotShip } from '../../sim/protocol';
-import { wrapDist2 } from '../../sim/wrap';
+import { angleDelta, wrap, wrapDelta, wrapDist2 } from '../../sim/wrap';
 
 /** A Cloudflare server-side socket: accepted in this object, not hibernated (the room ticks continuously). */
 export interface CfSocket extends WebSocket {
@@ -42,6 +42,28 @@ export function acceptBinary(ws: CfSocket): void {
   }
 }
 
+/**
+ * Steps a pilot's ship flew on a guessed input because the real one had not arrived (owner, 19
+ * December 2026: "we need a solution for the twitching and freezing"). Slots startSeq .. startSeq +
+ * length - 1 stand in for those inputs. The snapshot acknowledges them all, so the client never
+ * replays them on top. Late inputs fill their slots as they arrive. While the run is within
+ * net.rewindSteps the ship is then flown again with the real inputs (see Room.rewind), so a short
+ * stall loses no steering; a longer one keeps the guesses and the late inputs are dropped.
+ */
+interface GuessRun {
+  startSeq: number;
+  length: number;
+  /** Slots a late input has filled. */
+  filled: number;
+  /** Tick the first late input arrived, or -1. Fills that keep trickling in mean a slow sender (forgiven). */
+  firstFill: number;
+  /** The ship before the first guessed step and each slot's guessed and real input; null once past net.rewindSteps. */
+  replay: { base: ShipState; guesses: ShipInput[]; real: (ShipInput | undefined)[]; dirty: boolean } | null;
+}
+
+/** One-shot presses never replay: a dropped or late one is owed to the next live step instead. */
+const steering = (i: ShipInput): ShipInput => ({ ...i, dash: false, missile: false, mine: false, warp: false });
+
 interface Player {
   id: number;
   ws: CfSocket;
@@ -50,8 +72,10 @@ interface Player {
   queue: ShipInput[];
   /** Last applied input, repeated (without dash) when the queue runs dry. */
   last: ShipInput;
-  /** Steps simulated with a guessed input because the real one was late. Late inputs fill these slots and are dropped. */
-  deficit: number;
+  /** Steps flown on a guess since the pilot's inputs stopped arriving (see GuessRun), or null. */
+  run: GuessRun | null;
+  /** An input arrived since the last tick (a late one or a current one). */
+  heard?: boolean;
   /** A dash from a dropped late input, applied on the next step. */
   owedDash: boolean;
   owedMissile: boolean;
@@ -62,8 +86,6 @@ interface Player {
   reading: Promise<void>;
   /** False until the first input arrives. */
   started: boolean;
-  /** Consecutive ticks with a non-zero deficit. */
-  deficitTicks: number;
   /** Ticks since this pilot's last real input; past net.silentInputIdleSeconds the ship goes hands-off. */
   silentTicks?: number;
   budgetAt:number;
@@ -163,7 +185,7 @@ export class Room {
     ships.forEach((s,i)=>{s.hullMax=this.tune.ship.maxHp+Math.min(wallets[i],Math.max(0,this.tune.ship.powerCap-this.tune.ship.maxHp));s.hp=Math.min(hullCapacity(s,this.tune),s.hp);s.shield=Math.min(maxShield(s,this.tune),s.shield);});
     for(const p of this.players.values()){
       p.ship.speed=Math.max(this.tune.ship.minSpeed,Math.min(this.tune.ship.maxSpeed,p.ship.speed));
-      if(p.queue.length)p.last=p.queue[p.queue.length-1];p.queue=[];p.deficit=0;p.deficitTicks=0;p.owedDash=false;p.owedMissile=false;p.owedMine=false;p.owedWarp=false;p.started=false;
+      if(p.queue.length)p.last=p.queue[p.queue.length-1];p.queue=[];p.run=null;p.owedDash=false;p.owedMissile=false;p.owedMine=false;p.owedWarp=false;p.started=false;
       this.send(p,JSON.stringify({type:'config',record,lagComp:1}));this.send(p,this.snapshotFor(p));
     }
   }
@@ -866,7 +888,7 @@ export class Room {
     // Warzone arrivals start where they fight from (owner, 28 November 2026): a pad, or the gate.
     const spawn = seat ? this.arenaSpawn(id, clan) : !base ? (this.planetId === 'tavern' ? this.tavernSpawn(id) : this.world.addShip(id)) : this.war ? this.warSpawn(id, clan) : clan === base.clan ? this.world.addShipNear(id, base.treasury.x, base.treasury.y, this.tune.base.padRing) : this.world.addShipNear(id, base.gate.x, base.gate.y, 120);
     this.world.clanOf.set(id, clan);
-    const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, deficit: 0, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, deficitTicks: 0, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: `${this.instance}.${crypto.randomUUID()}`, awayUntil: -1, clan, down: -1 };
+    const player: Player = { id, ws, ship: spawn, queue: [], last: { ...IDLE_INPUT }, run: null, owedDash: false, owedMissile: false, owedMine: false, owedWarp: false, reading: Promise.resolve(), started: false, budgetAt:Date.now(), packets:0, name: cleanName(requestedName) || `Pilot ${id}`, kills: 0, runId: crypto.randomUUID(), secret: null, look: {},loadoutOpen:true, joinedAt: this.tick, resume: `${this.instance}.${crypto.randomUUID()}`, awayUntil: -1, clan, down: -1 };
     this.players.set(id, player);
     if (seat) {
       this.arenaRecord(id, player.name, clan, false);
@@ -886,8 +908,7 @@ export class Room {
     player.ship.arrival = 0; // back at the controls: the disconnect safety ends at once
     player.queue = [];
     player.reseq = true;
-    player.deficit = 0;
-    player.deficitTicks = 0;
+    player.run = null;
     player.started = false;
     player.budgetAt = Date.now();
     player.packets = 0;
@@ -929,7 +950,7 @@ export class Room {
     // Nobody at the controls: the ship flies on with nothing pressed (it eases to minimum speed).
     player.queue = [];
     player.last = { ...IDLE_INPUT, seq: player.last.seq };
-    player.deficit = 0;
+    player.run = null;
     player.owedDash = false;
     player.owedMissile = false;
     player.owedMine = false;
@@ -1080,6 +1101,12 @@ export class Room {
     let input=msg.input;
     if(this.tutorial&&!this.tutorialFire)input={...input,fire:false,missile:false,mine:false};
     if(this.tutorial&&!this.tutorialWarp)input={...input,warp:false};
+    player.heard = true;
+    // A late input fills the guessed slot it stands for instead of queueing behind newer ones.
+    const run = player.run;
+    if (run && input.seq < run.startSeq + run.length) { this.fillLate(player, run, input); return; }
+    // A current input: the guesses are final (flown again with what arrived, if within the window).
+    if (run) this.closeRun(player);
     player.queue.push(input);
     while (player.queue.length > TUNE.net.maxQueuedInputs) {
       const dropped = player.queue.shift()!;
@@ -1373,11 +1400,57 @@ export class Room {
     for (const p of this.players.values()) this.send(p, buf);
   }
 
+  /** A late input arrived for guessed slot seq: it is acknowledged, and flown in if the run is still replayable. */
+  private fillLate(p: Player, run: GuessRun, late: ShipInput): void {
+    p.owedDash ||= late.dash;
+    p.owedMissile ||= late.missile;
+    p.owedMine ||= late.mine;
+    p.owedWarp = p.owedWarp !== late.warp; // two dropped presses cancel out
+    p.last = late;
+    run.filled++;
+    if (run.firstFill < 0) run.firstFill = this.tick;
+    const slot = late.seq - run.startSeq;
+    if (run.replay && slot >= 0 && slot < run.replay.guesses.length) {
+      run.replay.real[slot] = steering(late);
+      run.replay.dirty = true;
+    }
+  }
+
+  /** The guesses are final: fly in whatever late inputs arrived, then forget the run. */
+  private closeRun(p: Player): void {
+    if (p.run?.replay?.dirty) this.rewind(p, p.run);
+    p.run = null;
+  }
+
+  /**
+   * Fly the run again from its start twice, once on the guesses and once with the real inputs that
+   * have arrived, and move the live ship by the difference. Only the input's effect changes: hits,
+   * knockback and collisions the world applied meanwhile stay. The client predicted the real inputs
+   * all along, so after this its ship and the server's agree and nothing snaps.
+   */
+  private rewind(p: Player, run: GuessRun): void {
+    const r = run.replay;
+    if (!r) return;
+    r.dirty = false;
+    if (p.ship.hp <= 0 || !this.world.ships.has(p.id)) return;
+    const guessed = copyShip(r.base), real = copyShip(r.base), dt = stepSeconds(this.tune);
+    for (let k = 0; k < r.guesses.length; k++) {
+      stepShip(guessed, r.guesses[k], dt, this.tune, this.world.motionFloor(p.id, guessed), false);
+      stepShip(real, r.real[k] ?? r.guesses[k], dt, this.tune, this.world.motionFloor(p.id, real), false);
+    }
+    const W = this.tune.world.width, H = this.tune.world.height, s = p.ship;
+    s.x = wrap(s.x + wrapDelta(real.x, guessed.x, W), W);
+    s.y = wrap(s.y + wrapDelta(real.y, guessed.y, H), H);
+    s.heading = angleDelta(s.heading + angleDelta(real.heading, guessed.heading), 0);
+    s.travelHeading = angleDelta((s.travelHeading ?? s.heading) + angleDelta(real.travelHeading ?? real.heading, guessed.travelHeading ?? guessed.heading), 0);
+    s.speed = Math.max(0, s.speed + real.speed - guessed.speed);
+  }
+
   /**
    * One simulation step per tick, each consuming one client input, so the server and the
    * client's prediction take the same number of steps. Ships always fly forward, so a late
-   * input cannot simply be waited for: the step runs with the last input repeated, and the
-   * late input, when it arrives, is acknowledged and dropped in place of that guessed slot.
+   * input cannot simply be waited for: the step runs with the last input repeated (a GuessRun),
+   * and the late input, when it arrives, fills that guessed slot and is flown in by rewind().
    */
   private stepPlayer(p: Player): void {
     // The ship waits at its spawn until a small buffer of inputs has arrived (jitter buffer). Input 1
@@ -1387,32 +1460,25 @@ export class Room {
       if (p.queue.length < TUNE.net.inputBufferSteps) return;
       p.started = true;
     }
-    while (p.deficit > 0 && p.queue.length) {
-      const late = p.queue.shift() as ShipInput;
-      p.owedDash ||= late.dash;
-      p.owedMissile ||= late.missile;
-      p.owedMine ||= late.mine;
-      p.owedWarp = p.owedWarp !== late.warp; // two dropped presses cancel out
-      p.last = late;
-      p.deficit--;
-    }
-    // A deficit that does not drain means this client sends fewer inputs than real time (a long frame,
-    // a throttled tab). Waiting would leave every later input applied one step late, so forgive it:
-    // the client sees one correction and the ship goes back to real inputs.
-    p.deficitTicks = p.deficit > 0 ? p.deficitTicks + 1 : 0;
-    if (p.deficitTicks > TUNE.net.forgiveGuessAfterTicks) {
-      p.deficit = 0;
-      p.deficitTicks = 0;
-    }
+    // Late inputs that arrived since the last tick are flown in now; a slow sender (fills that keep
+    // trickling in, never catching up) is forgiven: its guesses stand and later inputs count as current.
+    if (p.run?.replay?.dirty) this.rewind(p, p.run);
+    if (p.run && p.run.firstFill >= 0 && this.tick - p.run.firstFill > TUNE.net.forgiveGuessAfterTicks) this.closeRun(p);
     const steps = 1; // Server clock is authoritative, even when a client floods the queue
     for (let i = 0; i < steps; i++) {
       const input = p.queue.shift();
       if (input) p.last = input;
-      else if (p.deficit < TUNE.net.maxGuessedSteps) p.deficit++;
       // A short gap (jitter, a long frame) repeats the last input; a pilot gone quiet (a hidden tab, a
       // frozen page) must not keep thrusting and firing on it, so the ship goes hands-off (owner, 12 December 2026).
-      p.silentTicks = input ? 0 : (p.silentTicks ?? 0) + 1;
+      p.silentTicks = input || p.heard ? 0 : (p.silentTicks ?? 0) + 1;
+      p.heard = false;
       if (p.silentTicks > Math.round(this.tune.net.silentInputIdleSeconds * this.tune.net.tickHz)) p.last = { ...IDLE_INPUT, seq: p.last.seq };
+      if (!input) {
+        const run = p.run ??= { startSeq: p.last.seq + 1, length: 0, filled: 0, firstFill: -1, replay: { base: copyShip(p.ship), guesses: [], real: [], dirty: false } };
+        run.length++;
+        if (run.replay && run.length > TUNE.net.rewindSteps) run.replay = null;
+        run.replay?.guesses.push(steering(p.last));
+      }
       // A guessed step repeats the last input without its one-shot presses (dash, missile, mine,
       // warp): repeating them would fire twice or toggle the warp back off. A dash or warp owed
       // from a dropped input applies now.
@@ -1439,8 +1505,10 @@ export class Room {
       ships.push({ id: o.id, ...copyShip(o.ship) });
     }
     // Acknowledge the guessed slots too: the ship already includes those steps, so the client must not
-    // replay its own inputs for them on top. If a guess was wrong, the client sees a real correction.
-    return encodeSnapshot(this.tick, p.last.seq + p.deficit, ships);
+    // replay its own inputs for them on top. The snapshot also says how many are still guesses and
+    // whether the server will still fly them again (GuessRun), so the client knows to keep its own path.
+    const run = p.run;
+    return encodeSnapshot(this.tick, run ? run.startSeq - 1 + run.length : p.last.seq, ships, run ? run.length - run.filled : 0, !!run?.replay);
   }
 
   /** Missiles and mines near this player. */

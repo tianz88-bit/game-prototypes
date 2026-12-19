@@ -15,7 +15,7 @@
     "maxPlayersPerRoom": 12,
     "inputBufferSteps": 2,
     "maxQueuedInputs": 6,
-    "maxGuessedSteps": 30,
+    "rewindSteps": 45,
     "forgiveGuessAfterTicks": 15,
     "silentInputIdleSeconds": 0.5,
     "lagCompMaxMs": 200,

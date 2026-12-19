@@ -305,7 +305,13 @@ export class NetClient {
    */
   private watchTimer: ReturnType<typeof setInterval> | null = null;
   private lastHeardAt = 0;
-  private lastAckAt = 0;
+  /**
+   * From the last snapshot: how many of our acknowledged steps the server flew on a guess (our inputs
+   * had not arrived), and whether it will still fly them again with those inputs (server GuessRun,
+   * up to net.rewindSteps). Inside that window we keep our own path; past it we fly as the server does.
+   */
+  serverGuessed = 0;
+  serverReplay = false;
   private lastWatchAt = 0;
   private connectedAt = 0;
   private statsSent = false;
@@ -380,7 +386,9 @@ export class NetClient {
       }
       this.ping();
       this.pingTimer = setInterval(() => this.ping(), clientTune.net.pingIntervalMs);
-      this.lastHeardAt = this.lastAckAt = this.lastWatchAt = performance.now();
+      this.lastHeardAt = this.lastWatchAt = performance.now();
+      this.serverGuessed = 0;
+      this.serverReplay = false;
       if (this.planet !== TUTORIAL) this.watchTimer ??= setInterval(() => this.watch(), 250);
       this.statsTimer ??= setInterval(() => this.reportStats(), 120000);
     });
@@ -450,8 +458,8 @@ export class NetClient {
     if (!ws || this.leaving || !this.resumeToken) return;
     // A retake that hangs while connecting (the link is still down) is tried again, not waited on.
     const hung = this.status === 'reconnecting' && ws.readyState === WebSocket.CONNECTING && now - this.connectedAt > dead;
-    // Silent both ways, or only our way: snapshots still come but none of our inputs has been taken.
-    const silent = now - this.lastHeardAt >= dead || (this.unacked && now - this.lastAckAt >= dead);
+    // Silent both ways, or only our way: snapshots still come but the server has been guessing our inputs.
+    const silent = now - this.lastHeardAt >= dead || this.serverGuessed * STEP_MS >= dead;
     if (!hung && (this.status !== 'open' || !silent)) return;
     this.ws = null;
     if (this.pingTimer) clearInterval(this.pingTimer);
@@ -462,17 +470,24 @@ export class NetClient {
 
   /**
    * Whether the link looks stalled right now: nothing heard from the server for net.weakLinkMs, or
-   * the server has not taken one of our inputs for that long while we keep sending them.
+   * the server has been flying our ship on guesses for that long (our inputs are not reaching it).
    */
   get weakLink(): boolean {
     if (this.status !== 'open' || this.planet === TUTORIAL || this.lastHeardAt === 0) return false;
-    const now = performance.now(), weak = clientTune.net.weakLinkMs;
-    return now - this.lastHeardAt > weak || (this.unacked && now - this.lastAckAt > weak);
+    const weak = clientTune.net.weakLinkMs;
+    return performance.now() - this.lastHeardAt > weak || this.serverGuessed * STEP_MS > weak;
   }
 
-  /** We are well ahead of the server's last acknowledged input (more than a round trip plus net.weakLinkMs). */
-  private get unacked(): boolean {
-    return this.seq > this.lastAck + Math.ceil((this.rttSmooth + clientTune.net.weakLinkMs) / STEP_MS);
+  /**
+   * Past the server's replay window with our inputs still missing, the server flies the ship
+   * hands-off (net.silentInputIdleSeconds). We fly it the same way, so the two agree and nothing
+   * snaps when the link comes back; the WEAK CONNECTION pill says why the controls are not answering.
+   */
+  get handsOff(): boolean {
+    return this.status === 'open' && !this.serverReplay && this.serverGuessed > Math.round(TUNE.net.silentInputIdleSeconds * TUNE.net.tickHz);
+  }
+  private steer(input: ShipInput): ShipInput {
+    return this.handsOff ? { ...input, turn: 0, aim: NaN, thrust: 0, fire: false, dash: false, missile: false, mine: false, warp: false } : input;
   }
 
   /** Ask the server which protocol it speaks; a different one means this page is out of date. */
@@ -739,8 +754,9 @@ export class NetClient {
     this.stats.addSnapshot(performance.now());
     this.serverTick = msg.tick;
     const now = performance.now();
-    if (msg.ackSeq > this.lastAck) this.lastAckAt = now;
     this.lastAck = msg.ackSeq;
+    this.serverGuessed = msg.guessed;
+    this.serverReplay = msg.replay;
     const serverMs = msg.tick * STEP_MS;
     // The smallest observed (server - local) is the least delayed sample; drift slowly toward newer ones.
     const sample = serverMs - now;
@@ -759,8 +775,18 @@ export class NetClient {
   private reconcile(auth: SnapshotShip, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     const replay = copyShip(auth);
-    for (const input of this.pending) this.predictStep(replay,input);
+    for (const input of this.pending) this.predictStep(replay,this.steer(input));
     if (!this.predicted) {
+      this.predicted = replay;
+      return;
+    }
+    if (this.serverGuessed > 0 && this.serverReplay) {
+      // The server is guessing our inputs and will fly them again once they arrive (server GuessRun):
+      // its ship is a stand-in, so keep where we flew. Everything else (hull, heat, charges) is the server's.
+      const p = this.predicted;
+      Object.assign(replay, { x: p.x, y: p.y, heading: p.heading, speed: p.speed, travelHeading: p.travelHeading });
+      this.lastCorrection = 0;
+      this.corrections.snapshots++;
       this.predicted = replay;
       return;
     }
@@ -859,7 +885,7 @@ export class NetClient {
         this.send(encodeInput(cmd));
         const shots = this.predicted.shots;
         const was = { x: this.predicted.x, y: this.predicted.y, heading: this.predicted.heading, travel: this.predicted.travelHeading ?? this.predicted.heading };
-        this.predictStep(this.predicted,cmd);
+        this.predictStep(this.predicted,this.steer(cmd));
         this.noteStep(was, this.predicted);
         // Our own bullets keep the gun's own rhythm. A snapshot rebuilds the prediction from the
         // server's ship, and while our inputs are not reaching the server (a stalled upload) that ship
