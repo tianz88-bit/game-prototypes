@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-ammo-pips playtest follow-ups
+DID: Owner: ammo as pips (PC bar beside the slot, phone dot arc over the button); LEVEL UP pulses under the ship and the card tray is titles only, pulsing slowly; WEAK CONNECTION pill plus a link watchdog that reconnects after 5 s of silence; ship-pinned labels follow the drawn ship (stutter); Turning lesson no longer teaches braking.
+FILES: src/render/{slotArt,levelCardArt,flightIndicators}.ts, src/scenes/flight.ts, src/net/client.ts, src/save.ts, src/tutorial/guide.ts, client.tune.json, BRIEF.md.
+SEAM: client only; no protocol or server change. client.tune.json levelNudge keys replaced (textPulseSeconds, trayPulseSeconds); net gains weakLinkMs and deadLinkMs (locked to deploys). Save field levelPicks removed.
+CROSS: anything drawn on your own ship should use net.ownRender(), not net.predicted.
+FOR codex: none.
+
 ## 2026-12-19 claude claude/steroids-playtest-fixes playtest fixes
 DID: Owner: UI scales up past 1280x720 (client.tune.json ui); no braking in open flight, the brake only docks (tune.json ship.flightBrake 0); a controller in use keeps the controls until unplugged or handed back in Settings > Controls, Directional is the default layout and Tank the option (Racing and Twin removed); ammo shows as charges/max with the key on its own cap.
 FILES: src/base.ts, src/scenes/common.ts, src/main.ts, src/scenes/{flight,feedback,menu,settingsPanel}.ts, sim/ship.ts, src/input/{intents,padLayouts}.ts, src/save.ts, src/tutorial/guide.ts, client.tune.json, tune.json, scripts/test-steroids-{input-devices,alpha-sim,capital-evolution,live-grip}.mjs.
@@ -98,10 +105,3 @@ FILES: src/scenes/{menu,flight}.ts, src/render/menuArt.ts (menuTabs), src/tutori
 SEAM: Client only. Tag sits at objectiveBox top on open planets and under the status box on team planets; Warzone moments and Arena Leave/kill feed move down by its height. No sim, protocol or tune change.
 CROSS: src/render/menuArt.ts (new menuTabs only).
 FOR codex: Tab and tag looks are placeholders in the menu metal style; restyle freely, keep the hit boxes (44 high) and the tag's returned height.
-
-## 2026-12-17 claude proto/steroids-alpha/buildings-3d (PR)
-DID: Nexus and towers are now cel-shaded three.js models built in code (src/render/buildings3d.ts) on the rocks' renderer: clan colours, scorched damaged/critical stages, charcoal wrecks, a turning head with twin recoiling barrels whose tips stay on towerMuzzle. Painted rigs stay for Canvas/WebGL1, ?buildings3d=0 and the live switch render.buildings3d=0.
-FILES: src/render/{buildings3d,buildingRig,rocks3d}.ts, client.tune.json (render.buildings3d), sim/liveConfig.ts.
-SEAM: BuildingRigs API unchanged (mode() test hook added). Same pose, depth 16, ground shadows, health bar, flashes and debris. rocks3d exports bands and outlineMaterial. No sim, protocol or tune.json change.
-CROSS: Owner decision 17 Dec ("3D models you build them"): Claude builds these in Codex's render lane; recorded in COLLAB.md.
-FOR codex: Shapes and colours are a first pass from the painted kit's layout. Tune the look in buildings3d.ts; keep the lifts (TOWER_HEAD_LIFT/BARREL_LIFT) and the fallback.

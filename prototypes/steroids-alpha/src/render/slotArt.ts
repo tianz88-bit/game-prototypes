@@ -99,10 +99,36 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
   emblem(g,id,x,y-(label?6:0),r*(label?.46:.60)*(pressed?.91:1),c,ready);
 }
 
-export function chargePlate(g:G,x:number,y:number,r:number,c:number,touch:boolean){
-  const w=touch?22:58, h=touch?20:28, cx=x+(touch?r*.69:r+27), cy=y+(touch?r*.66:0);
-  g.fillStyle(ink).fillRoundedRect(cx-w/2,cy-h/2,w,h,5);
-  g.lineStyle(1,c,.8).strokeRoundedRect(cx-w/2,cy-h/2,w,h,5);
-  return {x:cx,y:cy};
+/**
+ * Ammo as pips (owner, 19 December 2026: "the ammo count should be graphical instead of text"): one per
+ * charge the slot holds, lit when loaded; the next one fills as it reloads. PC: a bar of upright pips
+ * beside the slot. Touch: a row of dots in an arc over the button, clear of the thumbs.
+ */
+export function ammoPips(g:G,x:number,y:number,r:number,max:number,charges:number,reload:number,c:number,ready:boolean,touch:boolean){
+  const n=Math.max(1,Math.round(max)),loaded=Math.max(0,Math.min(n,charges)),fill=ready?c:0x9aabba;
+  if(touch){
+    const step=Math.min(.3,1.7/n),R=r+10,dot=4;
+    for(let i=0;i<n;i++){
+      const a=-Math.PI/2+(i-(n-1)/2)*step,px=x+Math.cos(a)*R,py=y+Math.sin(a)*R;
+      g.fillStyle(ink,.92).fillCircle(px,py,dot+2);
+      if(i<loaded){g.fillStyle(fill,1).fillCircle(px,py,dot);continue;}
+      // Empty: a ring in the slot colour, so the charge still reads as spent rather than missing;
+      // the one reloading fills from the centre out.
+      g.lineStyle(1.5,c,.75).strokeCircle(px,py,dot-.5);
+      if(i===loaded&&reload>0)g.fillStyle(c,.85).fillCircle(px,py,(dot-1)*reload);
+    }
+    return;
+  }
+  const room=74,gap=3,pw=Math.max(4,Math.min(9,(room-8-gap*(n-1))/n)),ph=18,w=n*pw+gap*(n-1)+10,x0=x+r+6;
+  g.fillStyle(ink,.92).fillRoundedRect(x0,y-ph/2-4,w,ph+8,5);
+  g.lineStyle(1,ready?c:0x697884,.8).strokeRoundedRect(x0,y-ph/2-4,w,ph+8,5);
+  for(let i=0;i<n;i++){
+    const px=x0+5+i*(pw+gap),py=y-ph/2;
+    if(i<loaded)g.fillStyle(fill,1).fillRoundedRect(px,py,pw,ph,2);
+    else{
+      g.fillStyle(0x1b2633,1).fillRoundedRect(px,py,pw,ph,2);
+      if(i===loaded&&reload>0)g.fillStyle(fill,.55).fillRect(px,py+ph*(1-reload),pw,ph*reload);
+    }
+  }
 }
 export const slotColour=(index:number)=>SLOTS[index].colour;

@@ -142,3 +142,16 @@ export function drawConnectionBanner(g:Phaser.GameObjects.Graphics,t:Phaser.Game
   g.fillStyle(0xffedc7,.95);g.fillTriangle(bx-3,y-4,bx+3,y,bx-3,y+4);
   if(alert){g.lineStyle(2,colour,1);g.lineBetween(bx-8,y+11,bx+8,y-11);}
 }
+
+/**
+ * Weak-link pill, top centre under the objective line: signal bars with the top ones out, and
+ * "WEAK CONNECTION". Draws only; play goes on underneath (CLAUDE.md: never block the player).
+ */
+export function drawWeakLink(g:Phaser.GameObjects.Graphics,t:Phaser.GameObjects.Text,w:number,now:number):void {
+  const blink=.6+.4*Math.abs(Math.sin(now/300)),bars=26,width=bars+t.width+22,x=w/2-width/2,y=104;
+  g.fillStyle(0x1a1008,.88).fillRoundedRect(x,y-12,width,24,12);
+  g.lineStyle(1.5,0xffa24a,.5+.5*blink).strokeRoundedRect(x,y-12,width,24,12);
+  for(let i=0;i<4;i++){const bh=4+i*3,bx=x+11+i*5;
+    g.fillStyle(i===0?0xffa24a:0x5a4636,i===0?blink:.9).fillRect(bx,y+6-bh,3,bh);}
+  t.setPosition(x+bars+10,y).setAlpha(.75+.25*blink);
+}

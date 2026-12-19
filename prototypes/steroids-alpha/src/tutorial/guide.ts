@@ -25,7 +25,7 @@ export interface GuideView {
  targets?: { shop: Point | null; upgrade: (Point & { dir?: 'left' | 'right' }) | null; warp: Point | null };
 }
 export const LESSONS = [
- { title: 'TURNING', blurb: 'Braking turns tighter' },
+ { title: 'TURNING', blurb: 'No brakes: turn early' },
  { title: 'FIGHTING', blurb: 'Lead your shots, mind the heat' },
  { title: 'LEVELLING', blurb: 'Minerals and upgrade cards' },
  { title: 'THREATS', blurb: 'Beat an incoming missile' },
@@ -201,7 +201,8 @@ export class TutorialGuide {
  }
 
  private placeRing(s: ShipState) {
-  // A sharp turn: well off the nose, close enough that only a braking turn makes it first time.
+  // A sharp turn well off the nose: ships cannot brake in flight (owner, 19 December 2026), so it
+  // takes starting the turn early. It stays outside the cruise turning circle, so it can always be made.
   this.ring = ahead(s, 280, (this.rings % 2 ? -1 : 1) * 1.9);
  }
 
@@ -221,7 +222,7 @@ export class TutorialGuide {
   if (L === 0) {
    if (!this.ring) return;
    if (crossedTutorialGate(previous, s, this.ring, W, H, 75)) {
-    if (++this.rings >= 2) this.succeed(['TURNING', 'Braking tightens your turn. Full throttle swings wide.']);
+    if (++this.rings >= 2) this.succeed(['TURNING', 'No brakes in flight: start turns early. Boosting swings you wider.']);
     else this.placeRing(s);
    } else if (dist(s, this.ring) > 900) { this.note = 'Missed. Turn earlier to fly inside it.'; this.noteUntil = now + 2600; this.placeRing(s); }
   } else if (L === 1) {

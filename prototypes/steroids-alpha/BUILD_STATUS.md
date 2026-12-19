@@ -1,6 +1,8 @@
 ## Current milestone
 
-Playtest fixes (owner, 19 December 2026, branch claude/steroids-playtest-fixes, draft PR, not live; the owner said not to push to live yet): the interface scales up on screens bigger than 1280x720 so text is readable on PC; no braking in open flight (the brake only docks over your own pad), so pilots stop slowing down to circle each other; a controller in use keeps the controls until it is unplugged or handed back in Settings > Controls, and controllers fly Directional by default (left stick points the ship, like the phone stick) with Tank as the option; ammo shows as a count (3/4) with the fire key on its own cap above the slot. Later the same day: an Arena death respawns in place instead of showing the death screen (its RESPAWN asked for a used seat and booted the pilot); an upload stall no longer gets the pilot disconnected when the backlog arrives in a burst; a new tab taking over a run is flown at once; predicted shots keep the gun's cooldown during a stall; new pilots get a LEVEL UP nudge pointing at the cards; touch screens never scale the UI up.
+Playtest follow-ups (owner, 19 December 2026, branch claude/steroids-ammo-pips, draft PR, not live): ammo is drawn as pips instead of a 3/4 count (a bar of pips beside each slot on PC, a dot arc over each button on phones, the reloading one filling up); the level-up prompt is just a pulsing LEVEL UP under the ship, and the card tray drops its header, slot names and effect lines for big titles, with the whole tray pulsing slowly; a link watchdog shows WEAK CONNECTION when the server goes quiet or stops taking inputs, and after 5 s drops the stalled socket and takes the ship back on a new one; labels pinned to your ship follow the ship as drawn, so they no longer stutter; the Turning lesson no longer teaches braking.
+
+Playtest fixes (owner, 19 December 2026, PR 839, merged and deployed to live 19 December, version 191226r0180): the interface scales up on screens bigger than 1280x720 so text is readable on PC; no braking in open flight (the brake only docks over your own pad), so pilots stop slowing down to circle each other; a controller in use keeps the controls until it is unplugged or handed back in Settings > Controls, and controllers fly Directional by default (left stick points the ship, like the phone stick) with Tank as the option; ammo shows as a count (3/4) with the fire key on its own cap above the slot. Later the same day: an Arena death respawns in place instead of showing the death screen (its RESPAWN asked for a used seat and booted the pilot); an upload stall no longer gets the pilot disconnected when the backlog arrives in a burst; a new tab taking over a run is flown at once; predicted shots keep the gun's cooldown during a stall; new pilots get a LEVEL UP nudge pointing at the cards; touch screens never scale the UI up.
 
 Controller hold fix (owner, 19 December 2026, playtest day): the gamepad no longer loses the ship to a stray mouse move or a short wireless drop. Client only, on its own PR. Also: sound on a controller alone. Browsers start audio only after a click, tap or key, and a gamepad press is not one in most browsers, so controller-only players heard nothing; a pad press now tries to start sound, and a small hint (bottom centre, never takes input) says to click, tap or press a key once.
 
@@ -100,6 +102,12 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+- Ammo pips (src/render/slotArt.ts ammoPips, src/scenes/flight.ts drawWeapons): replaces the charges/max text. PC: a plate of pips beside the slot, loaded ones in the slot colour, empty ones dark, the reloading one filling bottom-up; the key cap above stays. Touch: dots on an arc over the button, empty ones as rings in the slot colour, the reloading one filling from the centre.
+- LEVEL UP prompt (flight.ts drawLevelNudge): one pulsing LEVEL UP text 52 px under your ship (kept above the card tray on short screens), shown whenever cards wait; no box, arrow or key hint. client.tune.json levelNudge is now textPulseSeconds 1.2 and trayPulseSeconds 2.5; firstPicks, ignoredSeconds and the save field levelPicks are gone.
+- Level cards (flight.ts drawShop, src/render/levelCardArt.ts): no LEVEL N · PICK ONE header, no effect line, no slot-name tags (only SWAP and EVOLVE tags stay); titles 15 px on PC, 13 on phones, centred. The tray and every card breathe together (halo, border, a soft colour wash) once per trayPulseSeconds; the READY pill sits on the tray's top edge.
+- Link watchdog (src/net/client.ts watch, weakLink, retake; client.tune.json net.weakLinkMs 800, net.deadLinkMs 5000): weakLink is true when nothing has arrived for 800 ms, or when we are well ahead of the last acknowledged input and none has been acknowledged for 800 ms (an upload-only stall). The flight scene then draws a WEAK CONNECTION pill top centre (flightIndicators.ts drawWeakLink); it never takes input. After 5 s of either silence the client drops the socket itself and resumes with its token (the server already retires the old socket on a resume), and retries every 5 s while a reconnect hangs in CONNECTING. A late watchdog tick (a throttled tab, a long frame) restarts the count instead of firing. Messages from a socket we gave up on are ignored.
+- Ship-pinned UI (flight.ts drawTouch, the aim helpers, the incoming-missile crosshair, tutorial arrows): positioned from net.ownRender(), the ship as drawn, instead of net.predicted, which moves in 30 Hz steps and snaps on corrections; that difference was the label stutter.
+- Turning lesson (src/tutorial/guide.ts): blurb "No brakes: turn early", success line "No brakes in flight: start turns early. Boosting swings you wider." The ring is outside the cruise turning circle: pointing the stick at it with no brake flies through it on the first pass (checked against the sim). BRIEF.md flight section now records no braking in open flight.
 - Controller sound (src/audio/sfx.ts unlockAudio/audioWaiting, src/main.ts, src/scenes/padCursor.ts): a fresh pad press calls unlockAudio(); while the pad is in use and sound is on but not started, the pad cursor scene shows 'Sound is off until you click, tap or press a key once'. Checked in headless Chromium with an AudioContext that refuses to start without a gesture.
 - Arena respawn (src/net/client.ts): our own death in the Arena sets warDown (RESPAWNING IN n) like the Warzone, never this.death. The Arena sends no siege state, so it had fallen through to the death screen, whose RESPAWN asked for a used seat (4011, booted). Checked in a headless Arena match with bots: shot down at 2:03, back 4 s later, still connected.
 - Upload stalls (server/src/room.ts): over 120 messages in a second are dropped, not closed; only over 1000 closes (1008). Reproduced on the old code: a 3 s held upload, then the catch-up burst, closed with 1008 "input rate exceeded"; with the fix it stays open. The per-player message chain catches a failing message so later inputs still run.
@@ -158,6 +166,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Key technical decisions
 
+- The watchdog reconnects instead of waiting: a stalled mobile link can keep a WebSocket open for tens of seconds with nothing arriving, which players saw as the server freezing. The resume path (reattach, reseq) already existed, so dropping our own socket costs one reconnect and keeps the ship and its haul.
+- The link thresholds live in client.tune.json net, which is locked to code deploys (liveConfig), like the other net values.
+
 - Reuse the existing local shader quads and painted animation frames. The shield shares a unit mesh across ships. The low tier omits the extra fighter shock front and rim glints. No extra framebuffer or network events.
 
 - Ground lights live in the existing ground shader instead of a camera post pass, because three.js shares Phaser's WebGL context and a post pipeline would break the 3D rocks and buildings.
@@ -184,6 +195,10 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Stick bands live in client.tune.json touch.markerBrakeBelow (0.35) and markerBoostAbove (0.75).
 
 ## Open questions
+
+- The LEVEL UP text now shows every time cards wait, not only for a browser's first picks; owner to confirm that is wanted.
+- WEAK CONNECTION shows after 800 ms of silence and the client reconnects after 5 s; owner to judge both in the playtest. The server's input handling during a stall (repeat the last input, then hands-off after 0.5 s) is unchanged; an adaptive input buffer for jittery links is a possible next step.
+- BRIEF.md does not describe the ammo display, the level-up prompt or the connection pill; it may need updating to cover them.
 
 - Removing flight braking also removed braking as a way to tighten turns; owner to judge in the playtest. BRIEF.md may need updating to say ships cannot brake in flight.
 - Controllers now default to Directional and Racing and Twin are gone, per the owner; BRIEF.md may need updating to list Directional and Tank as the controller layouts and the controller lock rule.
@@ -244,7 +259,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
-- The ship still looks stuck (small twitching turn) while a pilot's upload is stalled: the server is authoritative and has no inputs. The fixes stop the disconnect afterwards and the extra shots; the stall itself is the network (or a slow server tick). Anonymous aggregates, including close codes, are at GET /netstats on the live server to see how often it happens.
+- Watchdog checked in headless Chromium with the network cut by Chrome's offline emulation (which held our uploads while snapshots kept coming): WEAK CONNECTION after about 1 s, reconnecting at about 5 s, retries while offline, back online with the same ship (resumes 1). Not checked on a real phone network.
+- The stutter fix was found in code and is correct by construction (the labels now use the same position as the ship); not measured on a high-refresh phone.
+- The ship still looks stuck (small twitching turn) while a pilot's upload is stalled: the server is authoritative and has no inputs. The pilot now sees WEAK CONNECTION and, past 5 s, the client reconnects; the stall itself is the network (or a slow server tick). Anonymous aggregates, including close codes, are at GET /netstats on the live server to see how often it happens.
 - Not checked on a real phone or controller; the stall was simulated by holding the page's outgoing socket messages.
 - The controller lock and layouts were checked in Node (scripted pad, fake clock) and headless Chromium at 1920x1080 and a 740x360 phone with a scripted pad: stray keys, mouse, clicks and taps left the pad in charge, KEYBOARD/TOUCH handed it back, Directional steered. Not checked with a real controller.
 - Two lab-only tests (test-steroids-duel-lab, test-steroids-speed-grip) already fail on main; unrelated to these changes.
@@ -295,7 +312,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner reviews the draft PR (UI scale, no flight braking, controller lock and Directional default, ammo count); merge and deploy only on the owner's word.
+Owner reviews the draft PR (ammo pips, LEVEL UP prompt and simpler cards, weak-connection pill and watchdog, stutter fix, Turning lesson); merge and deploy only on the owner's word.
 
 Compare the same volley on bright terrain and in shade. Review at phone scale before approving the draft. Keep the current game live until approval.
 

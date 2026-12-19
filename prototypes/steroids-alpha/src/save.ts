@@ -29,8 +29,6 @@ export interface Save {
   keyHints?: boolean;
   /** Objective tags during flight (owner, 17 December 2026): what to do on this planet or mode. Default on. */
   objectiveTags?: boolean;
-  /** Level-up cards this browser has picked, so the first few get a nudge (owner, 19 December 2026). */
-  levelPicks?: number;
   /** Text chat in the Space Tavern and on clan home planets (owner, 18 December 2026). Default on. */
   chat?: boolean;
   /** Pilot names whose chat lines are hidden here (mute is per browser). */
