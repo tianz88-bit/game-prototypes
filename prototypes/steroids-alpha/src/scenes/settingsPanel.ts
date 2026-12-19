@@ -75,7 +75,7 @@ export function controlsTab(k: PanelKit): Hit[] {
     for (const [i, mode] of (['hold', 'toggle', 'auto'] as const).entries())
       hits.push({ ...k.button(left + 20 + fw * (i + 0.5), top + 146, fw - 6, mode.toUpperCase(), intents.fireMode === mode), act: () => { intents.setFireMode(mode); play('tap'); } });
     objectiveRow(top + 228);
-    k.label(x, top + 185, intents.fireMode === 'hold' ? 'Hold Fire to shoot. Hold the rocket for Boosters.' : intents.fireMode === 'toggle' ? 'Tap once to start shooting, again to stop.' : 'Shoots when your aim help has a target; hold to force.', 10, '#9fb5c7').setWordWrapWidth(w - 32);
+    k.label(x, top + 185, intents.fireMode === 'hold' ? 'Hold Fire to shoot. Hold the gauge to accelerate.' : intents.fireMode === 'toggle' ? 'Tap once to start shooting, again to stop.' : 'Shoots when your aim help has a target; hold to force.', 10, '#9fb5c7').setWordWrapWidth(w - 32);
   } else {
     k.label(x, top + 107, 'Steering', 10, '#9fb5c7');
     for (const [i, id] of (['marker', 'craft'] as const).entries())

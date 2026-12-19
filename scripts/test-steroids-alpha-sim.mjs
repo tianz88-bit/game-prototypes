@@ -1345,6 +1345,98 @@ assert.equal(S.cleanName(null), '');
     assert.equal(w.drain().zaps.length, 0, 'Alt launches a missile instead of lightning');
     assert.equal(s.missileCharges, 7);
   }
+  // A Carrier lock designates the victim immediately. A wing shot cannot renew that order.
+  {
+    const w=new S.World(base(),rng(111));
+    const host=placeShip(w,1,1000,1000,0),enemy=placeShip(w,2,1390,1000,Math.PI);
+    Object.assign(host,{chassis:6,turrets:4,speed:0});
+    Object.assign(enemy,{hp:5000,shield:0,speed:0});
+    const hz=w.tune.net.tickHz;
+    w.stepShip(1,{...idle,fire:true});
+    assert.equal(w.wings.get(1)?.focus,2);
+    const wing=w.wings.get(1);assert.equal(wing.focus,2);
+    const started=w.tick;
+    const phases=new Set();
+    for(let i=0;i<3*hz;i++){
+      w.step();
+      for(const f of wing.fighters){
+        phases.add(f.phase);
+        if(f.phase==='attack')assert.equal(f.target,2);
+      }
+    }
+    assert.equal(w.tick-started,hz*3);assert.equal(wing.focus,0);
+    assert.equal(wing.fighters.length,8);
+    assert(wing.fighters.slice(0,4).every(f=>f.shots>0));
+    assert(wing.fighters.slice(4).every(f=>f.support&&!f.shots));
+    assert(!w.turrets.has(1));
+    // Focus skips the ordinary regroup delay. Let the next pass complete without it.
+    for(let i=0;i<4*hz;i++){w.step();for(const f of wing.fighters)phases.add(f.phase);}
+    for(const state of ['deck','launch','regroup','attack','break'])assert(phases.has(state));
+    const f=wing.fighters[0];
+    w.bullets.push({owner:2,x:f.x,y:f.y,vx:0,vy:0,life:2,damage:50});
+    w.step();assert.equal(f.phase,'deck');
+    for(let i=0;i<5*hz;i++)w.step();
+    assert.equal(f.phase,'launch');assert.equal(f.hp,18);
+    host.hp=0;w.step();assert(!w.wings.has(1));
+  }
+  // Puffin increases the rock payout, never the value of existing pickups.
+  for(const chassis of [0,8]){
+    const w=new S.World(base(),rng(205)),pilot=placeShip(w,1,1000,1000,0);
+    Object.assign(pilot,{chassis,speed:0});
+    w.hotZone={x:0,y:0,r:0,until:0};
+    const rock=w.spawnAsteroid(2,1110,1000);
+    Object.assign(w.asteroids.get(rock),{vx:0,vy:0,hp:1});
+    w.stepShip(1,{...idle,fire:true});
+    if(chassis===8){
+      assert.equal(S.hullCapacity(pilot,w.tune),90);
+      assert.equal(w.bullets[0].life,4);
+      assert.equal(S.shipMotion(8,w.tune).maxSpeed,405);
+    }
+    for(let i=0;i<5;i++)w.step();
+    assert(!w.asteroids.has(rock));
+    const total=[...w.pickups.values()].filter(k=>k.kind==='mineral').reduce((a,p)=>a+p.value,0);
+    assert.equal(total+S.mineralBalance(pilot,w.tune),chassis===8?3:2);
+    const far=w.spawnAsteroid(2,1320,1000);
+    Object.assign(w.asteroids.get(far),{vx:0,vy:0,hp:1});
+    pilot.fireCd=0;w.stepShip(1,{...idle,fire:true});
+    for(let i=0;i<16;i++)w.step();
+    assert.equal(w.asteroids.has(far),chassis===8);
+  }
+  // Kestrel fires heavy rounds with identical damage against fighters and capitals.
+  for(const chassis of [3,7]){
+    const w=new S.World(base(),rng(117));
+    const pilot=placeShip(w,1,1000,1000,0),enemy=placeShip(w,2,1330,1000,Math.PI);
+    Object.assign(pilot,{chassis:5,speed:0});Object.assign(enemy,{chassis,shield:0,hp:200,speed:0,shieldCd:10});
+    w.stepShip(1,{...idle,fire:true});
+    assert.equal(pilot.fireCd,12);assert.equal(w.bullets[0].damage,54);
+    for(let i=0;i<15&&enemy.hp===200;i++)w.step();
+    assert.equal(enemy.hp,146);
+  }
+  // All four new loadout bits can coexist. One charge buys the entire mine fan.
+  {
+    const w=new S.World(base(),rng(82)),s=placeShip(w,1,1000,1000,0);
+    Object.assign(s,{chassis:5,hp:70,shield:0});
+    for(let i=0;i<4;i++){
+      assert(Lv.applyCard(s,24+i,w.tune));
+      assert.equal(Wp.weaponIn(s,i),2);
+    }
+    assert.equal(s.loadout,240);
+    w.stepShip(1,{...idle,fire:true,mine:true,missile:true});
+    const shots=[...w.ordnance.values()];
+    assert.equal(shots.filter(o=>o.kind==='mine').length,3);
+    assert.equal(shots.find(o=>o.kind==='missile').damage,w.tune.missile.damage*2);
+    assert.equal(s.mineCharges,0);
+    assert.equal(s.missileCharges,0);
+    assert.equal(w.bullets.length,1);
+    assert(Math.hypot(w.bullets[0].vx,w.bullets[0].vy)>w.tune.weapon.bulletSpeed*1.3);
+    w.step();assert(s.shield>0);
+    assert(!Lv.applyCard(s,12,w.tune));
+    Object.assign(s,{turrets:4,mineTier:2});
+    assert(!Lv.drawCards(s,[],w.tune,rng(5)).includes(12));
+    assert(Lv.drawCards(s,[2],w.tune,rng(5)).includes(12));
+    assert(Lv.applyCard(s,12,w.tune));assert.equal(s.chassis,6);assert.equal(s.loadout,0);
+    assert(!Lv.applyCard(s,27,w.tune));
+  }
   // Spread shot fires a fan of weaker bullets.
   {
     const w = new S.World(base(), rng(4)); w.drain();

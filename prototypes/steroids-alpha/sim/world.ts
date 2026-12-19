@@ -4,16 +4,17 @@ import type {PickupKind} from './pickups';
 // Pure game rules with no networking, so it runs in the Cloudflare room and in Node tests alike.
 // The room steps each ship with its input, then calls step() once per tick and sends out the events.
 import type { Tune } from './tune';
-import { levelsFromXp, walletCap, damageScale, primaryDamageScale, maxShield, mineralBalance, hullCapacity, shieldRegen, shipVelocity, muzzleShot, newShip, shipRadius, stepShip } from './ship';
+import { primaryLife,levelsFromXp, walletCap, damageScale, primaryDamageScale, maxShield, mineralBalance, hullCapacity, shieldRegen, shipVelocity, muzzleShot, newShip, shipRadius, stepShip } from './ship';
 import type { AssistTarget, ShipInput, ShipState } from './ship';
 import { asteroidMass, asteroidPos, asteroidRadius, splitAsteroid } from './asteroids';
 import type { Asteroid } from './asteroids';
 import { wrap, wrapDelta, angleDelta } from './wrap';
-import { TURRET_SIDE, turretCount, turretPosition } from './turrets';
+import { ESCORT_SIDE, TURRET_SIDE, turretCount, turretPosition } from './turrets';
 import { SHOP_ITEMS, buy, EVOLVE_ITEM, evolve } from './shop';
 import { applyCard, drawCards, pendingPicks } from './levels';
 import { weaponIn, muzzleVolley, primaryShotFactor, isEvolveCard } from './weapons';
-import {MISSILE_CRUISER,isCapital,upgradeTotal} from './chassis';
+import {StrikeWing} from "./strikeWing";
+import {PUFFIN,MINING_YIELD,CARRIER,HIVE,MISSILE_CRUISER,isCapital,upgradeTotal} from './chassis';
 import { missileLock,missileStructureLock } from './ordnance';
 import type { KillWeapon } from './killWeapons';
 import { BASE_OWNER, BASE_TURRET_SIDE, baseLayout, insideDome, isDocked, speedFloor, freeHomeWarp } from './clanBase';
@@ -33,6 +34,7 @@ interface Bullet {
   ordnanceDamage?: number;
   /** A pilot's own gun shot: checked against ships where that pilot saw them (lag compensation). */
   aimed?: boolean;
+  designator?:boolean;
 }
 
 export interface ShotEvent {
@@ -71,6 +73,7 @@ export interface HotZone {
 /** A homing missile or a mine, owned by a ship. Shootable (hp); ships only are its targets. */
 export interface Ordnance {
   heavy?:boolean;
+  torpedo?:boolean;
   id: number;
   kind: 'missile' | 'mine';
   owner: number;
@@ -233,6 +236,7 @@ export class World {
   hotZone: HotZone = { x: 0, y: 0, r: 0, until: 0 };
   private nextPickupId = 1;
   /** Turret aim (radians, world) and steps until each can fire again, per ship. */
+  readonly wings=new Map<number,StrikeWing>();
   private turrets = new Map<number, { angle: number[]; cd: number[]; left:number[]; lock:string[] }>();
   readonly ordnance = new Map<number, Ordnance>();
   private nextOrdnanceId = 1;
@@ -485,7 +489,7 @@ export class World {
 
   assistTargets(id: number): AssistTarget[] {
     const out: AssistTarget[] = [];
-    for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !(o.arrival ?? 0) && !this.allies(id, oid)) out.push({ ...this.seenAt(id, oid, o), ship: true, ...shipVelocity(o) });
+    for (const [oid, o] of this.ships) if (oid !== id && o.hp > 0 && !(o.arrival ?? 0) && !this.allies(id, oid)) out.push({ ...this.seenAt(id, oid, o), id:oid, ship: true, ...shipVelocity(o) });
     for (const a of this.asteroids.values()) {
       const p = asteroidPos(a, this.tick, this.tune);
       out.push({ x: p.x, y: p.y, ship: false, vx: a.vx, vy: a.vy });
@@ -547,6 +551,7 @@ export class World {
 
   removeShip(id: number): void {
     this.ships.delete(id);
+    this.wings.delete(id);
     this.viewLagTicks.delete(id);
     this.grace.delete(id);
     this.spawnedAt.delete(id);
@@ -583,13 +588,21 @@ export class World {
     if (this.peaceful) { s.lockdown = 0; input = { ...input, fire: false, missile: false, mine: false }; }
     stepShip(s, input, this.dt, this.tune, speedFloor(this.layout, this.clanOf.get(id) ?? 0, s, this.tune), false);
     // Slot weapons (sim/weapons.ts): the Alt and Deploy charges fire whichever weapon is in the slot.
-    if (s.missileShots !== missilesBefore) { if (weaponIn(s, 1)) this.castChain(id, s); else this.launchMissile(id, s); }
-    if (s.mineShots !== minesBefore) { if (weaponIn(s, 3)) this.startWell(id, s); else this.dropMine(id, s); }
+    if (s.missileShots !== missilesBefore) { if (weaponIn(s, 1)===1) this.castChain(id, s); else this.launchMissile(id, s); }
+    if (s.mineShots !== minesBefore) { const kind=weaponIn(s,3);
+      if(kind===1)this.startWell(id,s);
+      else if(kind===2)for(const offset of [-1,0,1])this.dropMine(id,s,offset);
+      else this.dropMine(id,s); }
     if (s.shots !== before) {
       // Bots aim for themselves (sim/bots.ts); the guns' lock-on assist is a pilot aid (owner).
       const damage = this.tune.weapon.damage * primaryDamageScale(s, this.tune) * primaryShotFactor(s, this.tune);
       for (const shot of muzzleVolley(s, this.tune, this.botIds.has(id) ? [] : this.assistTargets(id))) {
-        this.bullets.push({ owner: id, damage, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: this.tune.weapon.bulletLifeSteps, aimed: true });
+        if(shot.focus!==undefined){
+          let wing=this.wings.get(id);
+          if(!wing)this.wings.set(id,wing=new StrikeWing());
+          wing.designate(shot.focus);
+        }
+        this.bullets.push({ owner: id, damage, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: primaryLife(s.chassis,this.tune), aimed: true,designator:s.chassis===CARRIER&&shot.focus===undefined });
         this.events.shots.push({ owner: id, ...shot });
       }
     }
@@ -673,6 +686,20 @@ export class World {
           break;
         }
       }
+      if(!spent&&this.wings.size){
+        wings:for(const [owner,wing] of this.wings){
+          if(owner===b.owner||this.allies(owner,b.owner))continue;
+          for(const f of wing.fighters){
+            if(f.phase==='deck'||!hits(b.x,b.y,f.x,f.y,13+t.weapon.bulletRadius))continue;
+            f.hit(b.damage);
+            if(f.hp<=0){
+              this.events.blasts.push({x:f.x,y:f.y,r:30,kind:'missile',shot:true});
+            }
+            spent=true;
+            break wings;
+          }
+        }
+      }
       // The clan base shield stops bullets from anyone but the clan's members. At war, attackers'
       // bullets damage live turrets, the shield while it stands, and the treasury once it is down.
       const base = this.layout;
@@ -688,7 +715,8 @@ export class World {
           if (base && b.owner === BASE_OWNER && (this.clanOf.get(id) ?? 0) === base.clan) continue;
           const seen = b.aimed ? this.seenAt(b.owner, id, s) : s;
           if (!hits(b.x, b.y, seen.x, seen.y, shipRadius(s.hullMax, t, s.chassis) + t.weapon.bulletRadius)) continue;
-          this.damageShip(id, s, b.damage, b.owner, b.x, b.y);
+          if(b.designator)this.wings.get(b.owner)?.designate(id);
+          this.damageShip(id,s,b.damage,b.owner,b.x,b.y);
           spent = true;
           break;
         }
@@ -872,6 +900,18 @@ export class World {
     const W = t.world.width;
     const H = t.world.height;
     for (const [id, s] of this.ships) {
+      if((s.chassis===CARRIER||s.chassis===HIVE)&&s.hp>0&&!s.warping&&!s.arrival&&!this.quiet.has(id)){
+        let wing=this.wings.get(id);
+        if(!wing)this.wings.set(id,wing=new StrikeWing(s.chassis===HIVE?2:4));
+        wing.step(s,this.ships,t,this.dt,other=>!this.allies(id,other),f=>{
+          const c=Math.cos(f.heading),sin=Math.sin(f.heading);
+          const muzzle=s.chassis===HIVE?23:15;
+          const shot={owner:id,x:wrap(f.x+c*muzzle,W),y:wrap(f.y+sin*muzzle,H),vx:c*t.ciws.speed,vy:sin*t.ciws.speed};
+          this.bullets.push({...shot,damage:6,life:Math.ceil(460/t.ciws.speed*t.net.tickHz)});
+          this.events.shots.push({...shot,side:ESCORT_SIDE+f.index});
+        });
+        this.turrets.delete(id);continue;
+      }else if(this.wings.size)this.wings.delete(id);
       // No firing in warp mode (brief), turrets included.
       const n = s.hp > 0 && !s.warping && !(s.arrival ?? 0) && !this.quiet.has(id) ? turretCount(s, t) : 0;
       if (!n) {
@@ -880,7 +920,8 @@ export class World {
       }
       // Repair drones (Defense slot weapon, never on capitals): they mend the hull instead of shooting.
       if (weaponIn(s, 2) && !isCapital(s.chassis)) {
-        s.hp = Math.min(hullCapacity(s, t), s.hp + t.weapons.repairPerDronePerSecond * n * this.dt);
+        if(weaponIn(s,2)===2)s.shield=Math.min(maxShield(s,t),s.shield+2.5*n*this.dt);
+        else s.hp = Math.min(hullCapacity(s, t), s.hp + t.weapons.repairPerDronePerSecond * n * this.dt);
         this.turrets.delete(id);
         continue;
       }
@@ -1040,24 +1081,25 @@ export class World {
     // Missile Cruiser (owner, 21 November 2026): each missile leaves 45 degrees to the side, alternating
     // left and right, for missileCruiser.reverseSeconds, then homes on its target.
     const tier = Math.max(1, s.missileTier),heavy=s.chassis===MISSILE_CRUISER,c=this.tune.missileCruiser,h=s.heading+(heavy?(s.missileShots%2?1:-1)*Math.PI/4:0);
+    const torpedo=weaponIn(s,1)===2;
     const r = shipRadius(s.hullMax, this.tune, s.chassis) + m.radius;
     const o: Ordnance = {
       id: this.newOrdnanceId(),
       kind: 'missile',
-      heavy,
+      heavy:heavy||torpedo,torpedo,
       owner: id,
       x: wrap(s.x + Math.cos(h) * r, this.tune.world.width),
       y: wrap(s.y + Math.sin(h) * r, this.tune.world.height),
       heading: h,
       returnHeading: heavy ? s.heading : undefined,
-      speed: heavy?c.launchSpeed:Math.max(m.launchSpeed, s.speed),
+      speed: torpedo?m.launchSpeed*.7:heavy?c.launchSpeed:Math.max(m.launchSpeed, s.speed),
       hp: m.hp,
       life: Math.round((heavy?c.lifeSeconds:m.lifeSeconds) * this.tune.net.tickHz),
       armAt: this.tick+(heavy?Math.ceil(c.reverseSeconds*this.tune.net.tickHz):0),
       target: missileLock(id, s, [...this.ships].filter(([oid]) => !this.allies(id, oid)), this.tune)||(heavy?this.structureLock(id,s):0),
-      damage: (m.damage + m.damagePerTier * (tier - 1))*(heavy?c.missileDamageFactor:1),
+      damage: (m.damage + m.damagePerTier * (tier - 1))*(torpedo?2:heavy?c.missileDamageFactor:1),
       blast: 0,
-      turn: heavy?c.turnRateMissile:m.turnRate + m.turnPerTier * (tier - 1),
+      turn: torpedo?m.turnRate*.42:heavy?c.turnRateMissile:m.turnRate + m.turnPerTier * (tier - 1),
     };
     this.ordnance.set(o.id, o);
   }
@@ -1110,28 +1152,29 @@ export class World {
   }
 
   /** A mine dropped behind ship id; it arms after armSeconds. Oldest goes when over maxActive. */
-  private dropMine(id: number, s: ShipState): void {
+  private dropMine(id: number, s: ShipState,fan?:number): void {
+    const lateral=(fan??0)*60;
     const t = this.tune;
     const mn = t.mine;
     const tier = Math.max(1, s.mineTier);
     const mine = [...this.ordnance.values()].filter((o) => o.owner === id && o.kind === 'mine');
     // Live mines are capped at the mine tier (owner, 21 November 2026): one more removes the oldest.
-    const cap = Math.min(mn.maxActive, Math.max(1, s.mineTier));
+    const cap = Math.min(mn.maxActive, Math.max(1, s.mineTier))*(fan===undefined?1:3);
     while (mine.length >= cap) this.ordnance.delete(mine.shift()!.id);
     const r = shipRadius(s.hullMax, t, s.chassis) + mn.radius + 6;
     const o: Ordnance = {
       id: this.newOrdnanceId(),
       kind: 'mine',
       owner: id,
-      x: wrap(s.x - Math.cos(s.heading) * r, t.world.width),
-      y: wrap(s.y - Math.sin(s.heading) * r, t.world.height),
+      x: wrap(s.x - Math.cos(s.heading) * r-Math.sin(s.heading)*lateral, t.world.width),
+      y: wrap(s.y - Math.sin(s.heading) * r+Math.cos(s.heading)*lateral, t.world.height),
       heading: s.heading,
       speed: 0,
       hp: mn.hp,
       life: Math.round(mn.lifeSeconds * t.net.tickHz),
       armAt: this.tick + Math.round(mn.armSeconds * t.net.tickHz),
       target: 0,
-      damage: mn.damage + mn.damagePerTier * (tier - 1),
+      damage: (mn.damage + mn.damagePerTier * (tier - 1))*(fan===undefined?1:.52),
       blast: mn.blastRadius + mn.blastPerTier * (tier - 1),
       turn: 0,
     };
@@ -1174,7 +1217,7 @@ export class World {
             o.heading = angleDelta(o.heading + Math.max(-step, Math.min(step, angleDelta(want, o.heading))), 0);
           }
         }
-        o.speed = Math.min(t.missile.maxSpeed, o.speed + t.missile.acceleration * dt);
+        o.speed = Math.min(t.missile.maxSpeed*(o.torpedo?.68:1), o.speed + t.missile.acceleration * dt);
         const px = o.x;
         const py = o.y;
         o.x = wrap(o.x + Math.cos(o.heading) * o.speed * dt, W);
@@ -1215,7 +1258,14 @@ export class World {
       if (this.tick < o.armAt) continue;
       // Counterplay (owner, 6 December 2026): an enemy missile flying within reach sets the mine off,
       // and the blast destroys every enemy missile caught in it, so mines dropped behind you shield you.
-      const incoming = [...this.ordnance.values()].some((m) => m.kind === 'missile' && m.owner !== o.owner && !this.allies(o.owner, m.owner) && rel(o, m.x, m.y).d <= t.mine.triggerRadius + t.missile.radius * (m.heavy ? t.missileCruiser.radiusFactor : 1));
+      // A fan can leave twelve live mines. Don't copy the entire ordnance map for each one.
+      let incoming=false;
+      for(const m of this.ordnance.values()){
+        if(m.kind!=='missile'||m.owner===o.owner||this.allies(o.owner,m.owner))continue;
+        const radius=t.mine.triggerRadius+t.missile.radius*(m.heavy?t.missileCruiser.radiusFactor:1);
+        const dx=wrapDelta(m.x,o.x,W),dy=wrapDelta(m.y,o.y,H);
+        if(dx*dx+dy*dy<=radius*radius){incoming=true;break;}
+      }
       if (incoming) {
         this.ordnance.delete(o.id);
         this.events.blasts.push({ x: o.x, y: o.y, r: o.blast, kind: 'mine', shot: false });
@@ -1531,11 +1581,12 @@ export class World {
     // Every destroyed asteroid leaves minerals, the one run currency (owner, 19 November 2026);
     // sometimes a health boost as well. More inside the hot zone. Clan home planets
     // also leave fuel for the clan treasury; nowhere else leaves a second cargo.
+    const breaker = by ? this.ships.get(by) : undefined;
+    const yieldFactor=breaker?.chassis===PUFFIN?MINING_YIELD:1;
     const hot = this.inHotZone(at.x, at.y) ? this.tune.hotZone.mineralMultiplier : 1;
     const fuel = this.layout && !this.siege ? this.tune.salvage.perMineral : 0;
-    this.spillMinerals(at.x, at.y, this.tune.asteroid.mineralYield[a.size] * (a.rich ? this.tune.asteroid.richMineralFactor : 1), asteroidRadius(a, this.tune) * 0.5, 0, fuel, this.tune.asteroid.miningMineralFactor * hot);
+    this.spillMinerals(at.x, at.y, this.tune.asteroid.mineralYield[a.size] * (a.rich ? this.tune.asteroid.richMineralFactor : 1), asteroidRadius(a, this.tune) * 0.5, 0, fuel, this.tune.asteroid.miningMineralFactor * hot * yieldFactor);
     // Repair pods are rarer when the pilot who broke the rock has a full hull (owner, 10 December 2026).
-    const breaker = by ? this.ships.get(by) : undefined;
     const healChance = breaker && breaker.hp >= hullCapacity(breaker, this.tune) ? this.tune.asteroid.healthDropChanceFullHull : this.tune.asteroid.healthDropChance;
     if ((!this.tutorial||this.tutorialMinerals)&&this.rng() < healChance) this.addPickup(at.x, at.y, 'heal', 0);
     for (const child of splitAsteroid(a, at, dirX, dirY, damage, this.tick, () => this.newAsteroidId(), this.rng, this.tune)) {

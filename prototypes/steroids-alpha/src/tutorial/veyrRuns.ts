@@ -4,14 +4,17 @@ import { TUNE } from '../../sim/tune';
 import { angleDelta, wrapDelta } from '../../sim/wrap';
 
 // Behaviour belongs to the local Survival director, never to the multiplayer bot brain.
-export const flights = ['Dart', 'Fan', 'Hook'] as const;
-export type Flight = typeof flights[number] | 'Prime';
+export const flights = ['Dart', 'Fan', 'Hook', 'Lance', 'Sickle'] as const;
+export type Flight = typeof flights[number] | 'Prime' | 'Hive';
 const hz = TUNE.net.tickHz;
 const plans = {
   // Seconds from lock. One trigger per round, with a quiet stretch before the turn.
   Dart:  { shots: [.16, .36, .56], exit: .32, turn: .61 },
   Fan:   { shots: [.18, .38, .58], exit: .44, turn: 1.25 },
   Hook:  { shots: [.14, .34, .78, .98], exit: -.41, turn: 1.16 },
+  Lance: { shots:[.5,.72], exit:-.8, turn:.8 },
+  Sickle:{ shots:[.2,.49,.78,1.07], exit:.8, turn:1.22 },
+  Hive: { shots:[.25,.55,.85,1.45,1.75,2.05], exit:-.6, turn:2.3 },
   Prime: { shots: [.13, .33, .53, .92, 1.12, 1.32], exit: .36, turn: 1.38 },
 };
 
@@ -82,6 +85,8 @@ export class VeyrRun {
     let offset = 0;
     if (this.kind === 'Fan') offset = Math.max(-.27,Math.min(.27,(t-.38)*1.25));
     if (this.kind === 'Hook') offset = .31*Math.cos(Math.PI*(t-.24)/.64);
+    if (this.kind === 'Sickle') offset = .46-.8*t;
+    if (this.kind === 'Hive') offset = .32*Math.cos((t-.25)*Math.PI/.9);
     if (this.kind === 'Prime') offset = .25*Math.sin((t-.33)*Math.PI/.79*2);
     // Peel away after the last shot, exposing the flank.
     if (t >= plan.turn) offset = plan.exit;

@@ -57,6 +57,7 @@ const facets = shieldCells();
 
 /** Where and how to draw a ship this frame, from the planet projection and lighting. */
 export interface ShipPlacement {
+  wingman?:boolean;
   x: number;
   y: number;
   /** Screen pixels per world unit at the ship. */
@@ -111,6 +112,7 @@ export class ShipView {
   private sizeRatio = 1;
   private lastBrightness = -1;
   private exhaust = new ThrusterVFX();
+  private drivePower=0;
   private exhaustHeading: [number | null, number | null] = [null, null];
   /** Shield impacts: the direction the hit came from (screen radians) and when. */
   private shieldHits: { angle: number; at: number; dx: number; dy: number }[] = [];
@@ -219,8 +221,8 @@ export class ShipView {
     this.container.setDepth(at.warpForeground?899.2:this.normalDepth).setAlpha(alpha).setVisible(visible);
     this.exhaustGfx.setDepth(at.warpForeground?899.1:SHIP_DEPTH-.5).setAlpha(alpha).setVisible(visible);
     this.shadow.setVisible(visible && at.shadowAlpha > .01);
-    this.ring.setVisible(visible&&!at.destroying);
-    this.hoverLight.setVisible(visible&&!at.destroying);
+    this.ring.setVisible(visible&&!at.destroying&&!at.wingman);
+    this.hoverLight.setVisible(visible&&!at.destroying&&!at.wingman);
     this.shieldGfx.setVisible(visible&&!at.warpForeground&&!at.destroying).setAlpha(alpha);
     if (!visible) return;
     const x = at.x;
@@ -286,7 +288,7 @@ export class ShipView {
       catch { this.failedFFD = true; activeFFD = false; console.warn('Ship deformation unavailable; retaining the sprite rig.'); }
     }
     this.tiltProjection = activeFFD ? tiltBasis(this.tilt.pitch, this.tilt.bank, angle) : null;
-    if (boosting || accel > t.thrusterAccel) this.demandUntil.throttle = timeMs + t.thrusterHoldMs;
+    if (boosting || (control && control!=='observed' && control.thrust>0) || accel > t.thrusterAccel) this.demandUntil.throttle = timeMs + t.thrusterHoldMs;
     if (degPerSec < -t.thrusterTurnDegPerSec) this.demandUntil.left = timeMs + t.thrusterHoldMs;
     if (degPerSec > t.thrusterTurnDegPerSec) this.demandUntil.right = timeMs + t.thrusterHoldMs;
     // The plume lengthens over the top of this ship's own speed range (owner: heavier ships are slower,
@@ -434,7 +436,9 @@ export class ShipView {
 
   /** Exhaust lives in ship-relative units and is drawn at the ship's place and scale on screen. */
   private updateExhaust(dt: number, demand: ThrusterInput, angle: number, timeMs: number, at: ShipPlacement, boosting: boolean): void {
-    const nozzles:[NozzleOrigin,NozzleOrigin]=[this.nozzle('engineL',angle,timeMs),this.nozzle('engineR',angle,timeMs)];
+    const nozzles=this.profile.calibration.modules.engineCentre
+      ?[this.nozzle('engineCentre',angle,timeMs)]
+      :[this.nozzle('engineL',angle,timeMs),this.nozzle('engineR',angle,timeMs)];
     this.exhaust.speedScale = clientTune.render.exhaustSpeedScale;
     this.exhaust.lifeScale = clientTune.render.exhaustLifeScale;
     this.exhaust.update(dt, demand, nozzles, clientTune.render.thrusterTopSpeedStretch, clientTune.render.thrusterDashStretch);
@@ -443,7 +447,14 @@ export class ShipView {
     const cel = !at.warpForeground && !at.destroying ? celFxFor(this.scene) : undefined;
     g.clear();
     const s = at.scale;
-    if ((!energy && !cel) || demand.off) this.exhaustHeading = [null, null];
+    const flight=!at.wingman&&!at.warpForeground&&!at.warpDrive&&!at.enginesOff&&!demand.off;
+    const target=flight&&(demand.throttle||demand.speedBand==='fast')?1:0;
+    // Quickly light on throttle and leave a short tail as the pilot releases.
+    if(!flight)this.drivePower=0;
+    else this.drivePower+=(target-this.drivePower)*(1-Math.exp(-dt*(target?24:10)));
+    const dash=flight&&boosting;
+    const power=this.drivePower;
+    if(demand.off||(!flight&&!energy&&!cel))this.exhaustHeading=[null,null];
     const rect = (cx: number, cy: number, w: number, h: number, a: number, oy = 0): void => {
       // A rotated rectangle as four points; oy shifts it along its own length (for the flash blocks).
       const c = Math.cos(a);
@@ -458,7 +469,7 @@ export class ShipView {
     };
     for(let i=0;i<nozzles.length && !demand.off;i++){
       const n=nozzles[i],a=n.angle*Math.PI/180,len=n.width*(this.exhaust.strong[i]?1.5: .7)*(boosting?1.6:1);
-      const hot = boosting || this.exhaust.strong[i] || demand.speedBand === 'fast';
+      const hot = power>.08 || boosting || this.exhaust.strong[i] || demand.speedBand === 'fast';
       const slow = demand.speedBand === 'slow' && !hot;
       const previous = this.exhaustHeading[i] ?? a;
       const lag = Phaser.Math.Clamp(Phaser.Math.Angle.Wrap(previous - a), -.95, .95);
@@ -467,8 +478,8 @@ export class ShipView {
         const frame = (timeMs / (hot ? 220 : 310) + i*.13) % 1;
         const sputter = slow && frame > .63 ? .49 : 1;
         const px=at.x+n.x*s, py=at.y+n.y*s, width=n.width*s;
-        const tail=a+Math.PI/2, reach=width*(hot?3.9:slow?1.02:1.83)*sputter;
-        cel.draw(hot ? 'thrust' : slow ? 'slow' : 'cruise', px, py, reach, width*(hot?1.45:slow?.66:.93),
+        const tail=a+Math.PI/2, reach=width*(dash?8.2:hot?3.9+power*2.1:slow?1.02:1.83)*sputter;
+        cel.draw(hot ? 'thrust' : slow ? 'slow' : 'cruise', px, py, reach, width*(dash?2.18:hot?1.45+power*.32:slow?.66:.93),
           tail, frame, at.opacity??1, this.exhaust.palette);
         if (hot && Math.abs(lag) > .07 && frame < .82) {
           const drift=tail+lag, distance=reach*(.70+frame*.45);
@@ -479,20 +490,41 @@ export class ShipView {
       if (energy) {
         const flavour = hot ? 0x64caff : slow ? 0xa98eff : 0x51dec0;
         const colour = hot ? this.exhaust.palette?.[2] ?? flavour : flavour;
-        energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(hot?2.7:slow?.85:1.45),
-          n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour,
+        energy.exhaust(at.x+n.x*s, at.y+n.y*s, len*s*(dash?4.2:hot?2.7+1.45*power:slow?.85:1.45),
+          n.width*s*(dash?2.1:hot?1.26+.42*power:slow?.46:.75), a+Math.PI/2, lag, colour,
           (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1), hot);
       }
       // Keep the bright core attached to the nozzle in both the flight and hyperspace layers.
       if (hot || at.warpForeground || at.warpDrive) {
         const drive=at.warpDrive??0, pulse=Math.sin(timeMs*.033+i*2.2);
-        const w=n.width*s,reach=w*(boosting?6.8:3.7+drive*4.6)*(1+.065*pulse);
+        const w=n.width*s;
+        // Limit capital-ship jets without shrinking small fighter trails on phones.
+        const extension=dash?Math.min(210,n.width*14+36):Math.min(114,n.width*6+27)*power;
+        const reach=(w*(boosting?6.8:3.7+drive*4.6)+extension*s)*(1+.055*pulse);
         const tint=this.exhaust.palette?.[2]??0x28aaff;
         const edge=this.exhaust.palette===PRISMATIC?spectrum[1+Math.floor(timeMs/90+i)%8]:tint;
         const alpha=hot||at.warpForeground?1:drive;
         g.save();g.translateCanvas(at.x+n.x*s,at.y+n.y*s);g.rotateCanvas(a);
         const bend=-Math.sin(lag)*reach*.48;
-        if(drive>0 || boosting){
+        if(power>.08||dash){
+          const bloom=dash?1.48:1.09,stream=dash?1.26:1.48;
+          g.fillStyle(edge,.20*power).fillTriangle(-w*bloom,0,w*bloom,0,bend*stream,reach*stream);
+          g.fillStyle(edge,.66*power).fillTriangle(-w*.64,0,w*.64,0,bend*1.14,reach*1.14);
+          // Travelling bright knots and shed fragments share the nozzle's bend and palette.
+          const count=dash?8:5;
+          for(let j=0;j<count;j++){
+            const u=(timeMs*(dash?.0058:.0038)+j/count+i*.27)%1;
+            const x=bend*u,y=reach*u,side=(j%2?1:-1)*w*(.48+u*.64);
+            const r=Math.max(.85,w*(1-u)*.26);
+            g.fillStyle(j%3?edge:0xffe2a8,power*(1-u)*.96);
+            g.fillTriangle(x+side-r,y,x+side+r,y,x+side+side*.32+bend*.16,y+reach*.16);
+            if(j%2===0){
+              g.fillStyle(0xecffff,power*(1-u)*.92);
+              g.fillTriangle(x-r,y,x+r,y,x+bend*.19,y+reach*.19);
+            }
+          }
+        }
+        if(!dash&&(drive>0 || boosting)){
           const wake=boosting?1:drive;
           g.fillStyle(edge,.18*wake);
           g.fillTriangle(-w,0,w,0,bend,reach*2.15);
@@ -501,7 +533,8 @@ export class ShipView {
         }
         g.fillStyle(edge,.23*alpha);g.fillTriangle(-w*.85,0,w*.85,0,bend,reach*1.25);
         g.fillStyle(tint,.72*alpha);g.fillTriangle(-w*.51,0,w*.51,0,bend,reach);
-        g.fillStyle(0xf1ffff,.95*alpha);g.fillTriangle(-w*.31,0,w*.31,0,bend*.34,reach*.56);
+        const core=w*(.31+.1*power),fraction=dash?.82:.56+.11*power;
+        g.fillStyle(0xf1ffff,.95*alpha);g.fillTriangle(-core,0,core,0,bend*(power>.08?fraction:.34),reach*fraction);
         for(let j=0;j<2;j++){
           const u=(timeMs*.004+j*.5+i*.23)%1,x=bend*u,y=reach*u;
           g.fillStyle(0xffffff,alpha*(1-u)*.88);

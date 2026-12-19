@@ -115,7 +115,7 @@ export class ThrusterVFX {
    * trailStretch: how much longer the plume gets at top speed (1 = twice as long); dashStretch: the
    * same while dashing.
    */
-  update(dt: number, input: ThrusterInput, origins: [NozzleOrigin, NozzleOrigin], trailStretch = 0, dashStretch = trailStretch): void {
+  update(dt: number, input: ThrusterInput, origins: readonly NozzleOrigin[], trailStretch = 0, dashStretch = trailStretch): void {
     dt = Math.min(0.05, Math.max(0, dt));
     const trail = Math.max(0, Math.min(1, input.speedTrail ?? 0));
     this.speedBand=input.dashing?'fast':input.speedBand;
@@ -131,7 +131,11 @@ export class ThrusterVFX {
     const cruising = trail >= 0.999;
     this.strong = [input.throttle || input.right || cruising, input.throttle || input.left || cruising];
     const burst = [edges.throttle || edges.right, edges.throttle || edges.left];
-    for (let i = 0; i < 2 && !input.off; i++) {
+    if(origins.length===1){
+      this.strong[0] ||= this.strong[1];
+      burst[0] ||= burst[1];
+    }
+    for (let i = 0; i < Math.min(2,origins.length) && !input.off; i++) {
       if (burst[i]) {
         this.bursts[i]++;
         this.flashes.push({ ...origins[i], age: 0, life: 0.18 });

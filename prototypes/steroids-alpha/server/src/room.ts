@@ -8,6 +8,7 @@ import type { Tune } from '../../sim/tune';
 import { xpForLevel } from '../../sim/levels';
 import { bankedMinerals, copyShip, maxShield, hullCapacity, mineralBalance, stepShip } from '../../sim/ship';
 import {EVOLVE_ITEM} from '../../sim/shop';
+import { wingFrame } from '../../sim/wingFrame';
 import { SPARROW } from '../../sim/chassis';
 import type { ShipInput, ShipState } from '../../sim/ship';
 import { selectedFighter, cleanLook, evolutionBuild, equippedBuilds } from '../../sim/unlocks';
@@ -119,6 +120,7 @@ interface Player {
   look: Look;
   /** Only an auth initiated before the first binary intent may equip this run. */
   loadoutOpen:boolean;
+  sawWings?:boolean;
   /** Evolutions owned and equipped (0 Battlecruiser, 1 Missile Cruiser): offered as level cards once ready. */
   evolutions?: number[];
   /** The level card offer last sent to this pilot, so it is resent only when it changes. */
@@ -1050,6 +1052,7 @@ export class Room {
                 const s = player.ship;
                 if (s.chassis === SPARROW && this.tick - player.joinedAt <= 3 * this.tune.net.tickHz) {
                   s.chassis = selectedFighter(player.look, ids ?? []).index!;
+                  s.hp+=hullCapacity(s,this.tune)-this.tune.ship.maxHp;
                   s.shield = maxShield(s, this.tune);
                 }
                 this.broadcastRoster();
@@ -1296,6 +1299,11 @@ export class Room {
         if (p.awayUntil >= 0 || (!full && !dead.has(p.id))) continue;
         const {x,y} = p.ship, r = TUNE.net.interestRadius;
         this.send(p, this.snapshotFor(p, shipGrid ? this.shipCells.near(x,y,r) : ships));
+        if(!this.tutorial&&(this.world.wings.size||p.sawWings)){
+          const craft=wingFrame(this.world.wings,x,y,this.tune);
+          if(craft.byteLength>1||p.sawWings)this.send(p,craft);
+          p.sawWings=craft.byteLength>1;
+        }
         const frame = this.ordnanceFor(p, itemGrid ? this.itemCells.near(x,y,r) : this.world.ordnance.values());
         if (frame) this.send(p,frame);
       }

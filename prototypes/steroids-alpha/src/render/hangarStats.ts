@@ -17,6 +17,6 @@ export function shipStats(chassis:number,t:Tune){
  ];
 }
 export function shipStatBars(chassis:number,t:Tune){
- const all=[0,1,2,3,4].map(c=>shipStats(c,t));
+ const all=[0,1,2,3,4,5,6,7,8].map(c=>shipStats(c,t));
  return all[chassis].map((row,i)=>({...row,fill:Number.isFinite(row.value)?row.value/Math.max(1,...all.map(r=>Number.isFinite(r[i].value)?r[i].value:0)):1}));
 }

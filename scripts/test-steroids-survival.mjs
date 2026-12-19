@@ -4,8 +4,11 @@ import {build} from 'esbuild';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const result=await build({stdin:{contents:`
+  export { flagship } from './prototypes/steroids-alpha/src/render/flagships';
+  export { StrikeWing } from './prototypes/steroids-alpha/sim/strikeWing';
+  export { CARRIER,HIVE,GUNS,TURRET_MOUNTS_BY_CHASSIS } from './prototypes/steroids-alpha/sim/chassis';
   export { VeyrRun } from './prototypes/steroids-alpha/src/tutorial/veyrRuns';
-  export { newShip, stepShip } from './prototypes/steroids-alpha/sim/ship';
+  export { newShip, stepShip, muzzleShot,maxShield,hullCapacity } from './prototypes/steroids-alpha/sim/ship';
   export { SurvivalRun } from './prototypes/steroids-alpha/src/tutorial/survival';
   export { encodeInput } from './prototypes/steroids-alpha/sim/protocol';
   export { TUNE } from './prototypes/steroids-alpha/sim/tune';`,resolveDir:process.cwd()},
@@ -15,8 +18,72 @@ globalThis.localStorage={getItem:k=>scores.get(k),setItem:(k,v)=>scores.set(k,v)
 const m={exports:{}};
 new Function('module','exports','require',result.outputFiles[0].text)(m,m.exports,createRequire(import.meta.url));
 const {SurvivalRun,encodeInput,TUNE}=m.exports;
+// Verify that launch stations and weapon mounts match the multipart artwork.
+{
+  const {flagship,StrikeWing,CARRIER,HIVE,GUNS,TURRET_MOUNTS_BY_CHASSIS,newShip}=m.exports;
+  const deck=flagship('carrier').modules;
+  const bridge=deck.find(m=>m.id==='cockpit'),lane=deck.find(m=>m.id==='runway');
+  assert(bridge.x>0&&lane.x<0);
+  assert.deepEqual(GUNS[CARRIER].map(g=>g.side),[0]);
+  const cannon=deck.find(m=>m.asset==='gun');
+  assert.equal(cannon.parent,'armour');assert(cannon.y<lane.y);
+  assert(Math.abs(cannon.x*.18-GUNS[CARRIER][0].right)<.01);
+  assert(Math.abs((108-cannon.y)*.18-GUNS[CARRIER][0].forward)<.01);
+  assert.equal(deck.filter(m=>m.asset==='gun').length,1);
+  assert.deepEqual(deck.filter(m=>m.asset==='booster-core').map(m=>m.x),[0]);
+  const mounts=TURRET_MOUNTS_BY_CHASSIS[CARRIER];
+  assert.equal(mounts.length,0);
+  assert(!deck.some(m=>m.asset==='turret-head'));
+  for(const id of ['dartlet','medic']){
+    const parts=flagship(id).modules;
+    assert(parts.length>=8&&parts.filter(m=>m.asset==='wing').length===2);
+  }
+  assert.equal(flagship('sting').modules.filter(m=>m.asset==='booster-core').length,1);
+  for(const chassis of [CARRIER,HIVE]){
+    const host=Object.assign(newShip(1000,1000,0,0),{chassis,heading:0});
+    const wing=new StrikeWing(chassis===HIVE?2:4);
+    for(const fighter of wing.fighters)fighter.timer=0;
+    wing.step(host,new Map(),TUNE,0,()=>false,()=>assert.fail());
+    for(const f of wing.fighters){
+      if(chassis===CARRIER&&f.index>0){assert.equal(f.phase,'deck');continue;}
+      assert.equal(f.phase,'launch');
+      if(chassis===CARRIER)assert(Math.abs(f.y-host.y-lane.x*.18)<1);
+      else assert(f.x<host.x&&f.side*f.heading>0);
+    }
+  }
+}
+// Carrier lock uses the full 40 degree arc. No lock means a straight shot.
+{
+  const {StrikeWing,CARRIER,newShip,muzzleShot,maxShield,hullCapacity}=m.exports;
+  const host=Object.assign(newShip(1000,1000,0,0),{chassis:CARRIER,hp:92,shield:0});
+  const target=deg=>({x:1000+420*Math.cos(deg*Math.PI/180),y:1000+420*Math.sin(deg*Math.PI/180),ship:true,id:9});
+  for(const sign of [-1,1]){
+    const hit=muzzleShot(host,TUNE,[target(sign*19.9)]);
+    assert.equal(hit.focus,9);assert(hit.vy*sign>0);
+    const miss=muzzleShot(host,TUNE,[target(sign*20.1)]);
+    assert.equal(miss.focus,undefined);assert.equal(miss.vy,0);
+  }
+  const wing=new StrikeWing(),dt=1/TUNE.net.tickHz;
+  const ships=new Map([[1,host]]);
+  const step=()=>wing.step(host,ships,TUNE,dt,()=>false,()=>assert.fail());
+  for(let i=0;i<3*TUNE.net.tickHz;i++)step();
+  assert.equal(wing.fighters.filter(f=>f.repairing).length,4);
+  assert(host.hp>92&&host.shield>0);
+  for(const craft of [wing.fighters[0],wing.fighters[4]]){
+    craft.hit(7);assert.equal(craft.shield,3);assert.equal(craft.hp,18);
+    craft.hit(8);assert.equal(craft.hp,13);assert.equal(craft.shield,0);
+    craft.hit(14);assert.equal(craft.phase,'deck');assert.equal(craft.timer,5);
+  }
+  for(const craft of [wing.fighters[1],wing.fighters[5]]){
+    craft.fuel=dt/32;craft.x=host.x+330;step();assert.equal(craft.phase,'return');
+    for(let i=0;i<2*TUNE.net.tickHz&&craft.phase!=='deck';i++)step();
+    assert.equal(craft.phase,'deck');assert.equal(craft.timer,2.5);
+  }
+  for(let i=0;i<22*TUNE.net.tickHz;i++)step();
+  assert(host.hp<=hullCapacity(host,TUNE)&&host.shield<=maxShield(host,TUNE));
+}
 // Exercise real physics and gun cooldowns across the horizontal seam.
-for(const [kind,rounds] of Object.entries({Dart:3,Fan:3,Hook:4,Prime:6})){
+for(const [kind,rounds] of Object.entries({Dart:3,Fan:3,Hook:4,Prime:6,Lance:2,Sickle:4})){
   const {VeyrRun,newShip,stepShip}=m.exports;
   function fly(dodge){
     const ai=new VeyrRun(kind,2),target=newShip(200,2000,0,0);
@@ -61,16 +128,28 @@ Date.now=()=>start+elapsed;
 const run=new SurvivalRun(),room=run.room,world=room.sim,sock=new Sock();
 room.join(sock,'Scout');
 const pilot=[...world.ships.values()][0],hz=TUNE.net.tickHz;
-let peak=0,spawns=0;
+let peak=0,spawns=0,stingLaunched=false,stingFired=false;
 const seen=new Set(),primeWaves=[];
 for(let seq=1;seq<1210*hz&&!run.finished;seq++){
   elapsed=seq*1000/hz;
   pilot.hp=50;pilot.shield=100;
   sock.dispatchEvent(new MessageEvent('message',{data:encodeInput({seq,aim:NaN,turn:Math.sin(seq*.003),thrust:1,dash:false,fire:true,missile:false,mine:false,warp:seq%300===1})}));
-  await Promise.resolve();
+  await [...room.players.values()][0].reading;
   for(const id of room.tutorialBots)if(!seen.has(id)){
-    if(run.primes.has(id))primeWaves.push(run.wave);
+    if(run.primes.has(id)){
+      primeWaves.push(run.wave);
+      assert.equal(world.ships.get(id).chassis===7,run.wave%10===0);
+    }
     seen.add(id);spawns++;assert(world.ships.get(id).arrival>0);
+  }
+  for(const [id,wing] of world.wings){
+    if(world.ships.get(id)?.chassis!==7)continue;
+    assert.equal(wing.fighters.length,2);
+    for(const escort of wing.fighters){
+      if(escort.phase==='launch')stingLaunched=true;
+      if(escort.shots>0)stingFired=true;
+      if(escort.phase==='attack')assert.equal(world.ships.get(escort.target),pilot,'Stings must not attack their own faction');
+    }
   }
   peak=Math.max(peak,room.tutorialBots.length);
   assert(room.tutorialBots.length<=run.limit);
@@ -81,6 +160,7 @@ assert.equal(run.ticks,1200*hz);assert(run.won&&run.finished);assert.equal(run.s
 assert(peak>=6&&spawns>10);assert.equal(new SurvivalRun().record,run.score);
 assert.equal(scores.size,1);
 assert.deepEqual(primeWaves,[5,10,15,20]);
+assert(stingLaunched&&stingFired,'Hive escorts launch and fire during survival');
 assert.equal(typeof scores.get('steroids.survival.best.v1'),'string');
 const worlds=new Set(Array.from({length:24},()=>new SurvivalRun().biome));
 assert.deepEqual(worlds,new Set(['ocean','ember','ice']));

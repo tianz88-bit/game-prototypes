@@ -2,7 +2,7 @@
 // ship and the server runs it as the authority, so both must call it the same way.
 import type { Tune } from './tune';
 import { angleDelta, wrap, wrapDelta } from './wrap';
-import { GUNS, MISSILE_CRUISER_GUN, SCRAPPY, SPARROW, MISSILE_CRUISER, BATTLECRUISER, chassisStats, isCapital, shipMotion } from './chassis';
+import { CARRIER, PUFFIN, KESTREL, GUNS, MISSILE_CRUISER_GUN, SCRAPPY, SPARROW, MISSILE_CRUISER, BATTLECRUISER, chassisStats, isCapital, shipMotion } from './chassis';
 
 export interface ShipState {
   /** Server-authoritative arrival time remaining. Absent only in older local visual fixtures. */
@@ -198,12 +198,14 @@ export function powerGrowth(hp: number, tune: Tune): number {
 
 /** Gun (and dash ram) damage multiplier: bought in the shop, damagePerTier per tier. */
 export function damageScale(s: ShipState, tune: Tune): number {
+  if(s.chassis===PUFFIN||s.chassis===KESTREL)return 1+s.damageTier*tune.shop.damagePerTier;
   return (1 + s.damageTier * tune.shop.damagePerTier) * chassisStats(s.chassis ?? SCRAPPY, tune).damage;
 }
 
 /** The Missile Cruiser carries a fighter gun. Its heavy ordnance and ram keep their own tuning. */
 export function primaryDamageScale(s: ShipState, tune: Tune): number {
-  return s.chassis === MISSILE_CRUISER ? 1 + s.damageTier * tune.shop.damagePerTier : damageScale(s, tune);
+  const factor=s.chassis===MISSILE_CRUISER?1:chassisStats(s.chassis,tune).damage;
+  return (1+s.damageTier*tune.shop.damagePerTier)*factor;
 }
 /** Shield maximum: the base shield plus shieldPerTier for each shield upgrade bought. */
 /** The legacy wire hullMax field stores baseline + unspent minerals; it no longer grants health. */
@@ -238,7 +240,7 @@ export function bankedMinerals(s:Pick<ShipState,'hullMax'>,tune:Tune,home:boolea
  * (owner, 17 December 2026: evolutions were too fragile on the fighter's ship.maxHp).
  */
 export function hullCapacity(s:Pick<ShipState,'chassis'>,tune:Tune):number{
-  return s.chassis===BATTLECRUISER?tune.battlecruiser.hull:s.chassis===MISSILE_CRUISER?tune.missileCruiser.hull:tune.ship.maxHp;
+  return s.chassis===PUFFIN?90:s.chassis===6?110:s.chassis===7?220:s.chassis===5?70:s.chassis===BATTLECRUISER?tune.battlecruiser.hull:s.chassis===MISSILE_CRUISER?tune.missileCruiser.hull:tune.ship.maxHp;
 }
 
 export function maxShield(s: ShipState, tune: Tune): number {
@@ -475,6 +477,8 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
  * If Falcon's upgraded gun cools faster than it heats, both remain sustainable. */
 export function shotHeat(s: ShipState, tune: Tune): number {
   const heat = tune.weapon.heatPerShot / heatCapacity(s, tune);
+  if(s.chassis===KESTREL)return heat*2.55;
+  if(s.chassis===PUFFIN)return heat*.6;
   if (s.chassis !== SPARROW && s.chassis !== MISSILE_CRUISER) return heat;
   const cool = tune.weapon.coolPerSecond / tune.net.tickHz;
   const falconCool = cool * tune.weapon.fireIntervalSteps;
@@ -487,6 +491,7 @@ export function shotHeat(s: ShipState, tune: Tune): number {
 }
 
 export interface Shot {
+  focus?:number;
   x: number;
   y: number;
   vx: number;
@@ -498,6 +503,7 @@ export interface Shot {
 /** The bullet a ship has just fired (call right after a step in which shots increased). */
 /** Something the aim assist may bend shots toward: position, and whether it is a ship (preferred). */
 export interface AssistTarget {
+  id?: number;
   x: number;
   y: number;
   ship: boolean;
@@ -510,15 +516,14 @@ export interface AssistTarget {
  * The target the aim assist locks onto: within assistRange and assistConeDeg of the nose, seen from
  * the ship's centre; ships before asteroids, then the smallest angle off the nose.
  */
-export function assistPick(x: number, y: number, heading: number, targets: readonly AssistTarget[], tune: Tune): AssistTarget | null {
-  const w = tune.weapon;
-  const cone = (w.assistConeDeg * Math.PI) / 180;
+export function assistPick(x: number, y: number, heading: number, targets: readonly AssistTarget[], tune: Tune, range=tune.weapon.assistRange,halfAngle=tune.weapon.assistConeDeg): AssistTarget | null {
+  const cone = (halfAngle * Math.PI) / 180;
   if (cone <= 0) return null;
   let best: { off: number; t: AssistTarget } | null = null;
   for (const t of targets) {
     const dx = wrapDelta(t.x, x, tune.world.width);
     const dy = wrapDelta(t.y, y, tune.world.height);
-    if (dx * dx + dy * dy > w.assistRange * w.assistRange) continue;
+    if (dx * dx + dy * dy > range * range) continue;
     const off = Math.abs(angleDelta(Math.atan2(dy, dx), heading));
     if (off > cone) continue;
     if (!best || (t.ship && !best.t.ship) || (t.ship === best.t.ship && off < best.off)) best = { off, t };
@@ -531,7 +536,7 @@ export function assistPick(x: number, y: number, heading: number, targets: reado
  * where the target will be when the shot arrives, so both streams land, by at most
  * assistConvergeMaxDeg off the gun's resting line. No target: the resting line.
  */
-function convergeOn(x: number, y: number, base: number, v: number, target: AssistTarget | null, tune: Tune): number {
+function convergeOn(x: number, y: number, base: number, v: number, target: AssistTarget | null, tune: Tune, limit=tune.weapon.assistConvergeMaxDeg): number {
   if (!target) return base;
   let px = target.x;
   let py = target.y;
@@ -542,7 +547,7 @@ function convergeOn(x: number, y: number, base: number, v: number, target: Assis
     py = target.y + (target.vy ?? 0) * t;
   }
   const aim = Math.atan2(wrapDelta(py, y, tune.world.height), wrapDelta(px, x, tune.world.width));
-  const cap = (tune.weapon.assistConvergeMaxDeg * Math.PI) / 180;
+  const cap = (limit * Math.PI) / 180;
   return base + Math.max(-cap, Math.min(cap, angleDelta(aim, base)));
 }
 
@@ -565,6 +570,10 @@ export function assistDirection(x: number, y: number, dir: number, targets: read
     if (!best || (t.ship && !best.ship) || (t.ship === best.ship && Math.abs(off) < Math.abs(best.off))) best = { off, ship: t.ship };
   }
   return best ? dir + Math.max(-maxBend, Math.min(maxBend, best.off)) : dir;
+}
+
+export function primaryLife(chassis:number|undefined,tune:Tune){
+  return chassis===PUFFIN?4:tune.weapon.bulletLifeSteps;
 }
 
 export function muzzleShot(s: ShipState, tune: Tune, targets: readonly AssistTarget[] = []): Shot {
@@ -592,7 +601,13 @@ export function muzzleShot(s: ShipState, tune: Tune, targets: readonly AssistTar
     const x = wrap(s.x + (c * g.forward - sn * g.right) * grow, tune.world.width);
     const y = wrap(s.y + (sn * g.forward + c * g.right) * grow, tune.world.height);
     const v = tune.weapon.bulletSpeed + s.speed;
-    const dir = convergeOn(x, y, s.heading - Math.atan2(g.right * grow, tune.weapon.convergeDistance), v, assistPick(s.x, s.y, s.heading, targets, tune), tune);
+    if(s.chassis===CARRIER){
+      const lock=assistPick(s.x,s.y,s.heading,targets,tune,840,20);
+      const dir=convergeOn(x,y,s.heading,v,lock,tune,20);
+      return {x,y,vx:Math.cos(dir)*v,vy:Math.sin(dir)*v,side:g.side,...(lock?.ship?{focus:lock.id}:{})};
+    }
+    const mining=s.chassis===PUFFIN;
+    const dir = convergeOn(x, y, s.heading - Math.atan2(g.right * grow, mining?96:tune.weapon.convergeDistance), v, assistPick(s.x, s.y, s.heading, targets, tune,mining?180:undefined), tune);
     return { x, y, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, side: g.side };
   }
   const side = s.shots % 2 === 1 ? 1 : -1;

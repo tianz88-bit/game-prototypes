@@ -2,12 +2,12 @@ import type Phaser from 'phaser';
 import { SLOTS } from '../../sim/weapons';
 type G = Phaser.GameObjects.Graphics;
 const ink=0x090f1c, white=0xf6fcff, tau=Math.PI*2;
-export type SymbolId='primary'|'spread'|'missile'|'chain'|'drone'|'repair'|'mine'|'well'|'dash'|'boost'|'shield'|'chat';
-const marks:SymbolId[][]=[['primary','spread'],['missile','chain'],['drone','repair'],['mine','well']];
+export type SymbolId='rail'|'torpedo'|'aegis'|'cluster'|'primary'|'spread'|'missile'|'chain'|'drone'|'repair'|'mine'|'well'|'dash'|'boost'|'shield'|'chat';
+const marks:SymbolId[][]=[['primary','spread','rail'],['missile','chain','torpedo'],['drone','repair','aegis'],['mine','well','cluster']];
 export function mark(slot:number,variant:number):SymbolId{return marks[slot]?.[variant]??'shield';}
 
 // One set of silhouettes for both the card being offered and the resulting control.
-export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,ready=true) {
+export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,ready=true,pressed=false) {
   const k=r/16, light=ready?white:0xa6b2bc,c=ready?colour:0x64717e;
   const poly=(t:number,...v:number[])=>{
     const points=[];
@@ -16,6 +16,10 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
   };
   const dot=(t:number,a:number,b:number,d:number)=>g.fillStyle(t).fillCircle(x+a*k,y+b*k,d*k);
   switch(id){
+    case 'rail':poly(c,-8,13,-4,-6,0,-15,4,-6,8,13,0,7);poly(light,-2,8,0,-13,2,8);break;
+    case 'torpedo':poly(c,-11,12,-6,0,-6,-8,0,-15,6,-8,6,0,11,12,0,7);dot(light,0,-4,4);break;
+    case 'aegis':poly(c,0,-14,13,-9,10,6,0,14,-10,6,-13,-9);poly(ink,-8,-7,8,-7,6,3,0,9,-6,3);dot(light,0,-1,4);break;
+    case 'cluster':for(const [dx,dy] of [[0,-8],[-8,6],[8,6]]){dot(c,dx,dy,6);dot(light,dx,dy,2);}break;
     case 'primary':
       for(const s of [-1,1]){
         const a=s*6;
@@ -24,9 +28,11 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
         poly(ink,a-4,6,a+4,6,a+4,8,a-4,8);
       }break;
     case 'spread':
-      for(const s of [-1,1])poly(c,s*6,6,s*6,-4,s*15,-10,s*14,0,s*8,9);
-      poly(light,-4,4,-4,-7,0,-15,4,-7,4,4,0,12);
-      poly(c,-3,9,0,13,3,9,0,16);break;
+      for(const s of [-1,0,1]){
+        const h=s?-4:-11;
+        poly(c,s*11-2,h,s*11+2,h,s*4,11);
+        dot(c,s*11,h,4.2);dot(light,s*11-1,h-1,2);
+      }break;
     case 'chain':
       poly(c,1,-15,14,-15,5,-4,12,-4,-7,16,-3,4,-12,4);
       poly(light,2,-15,11,-15,1,-2,8,-2,-5,12,0,1,-9,1);
@@ -48,12 +54,17 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
       for(const s of [-1,1])poly(c,8*s,-5,15*s,-10,15*s,4,10*s,10,8*s,4);
       if(id==='repair')poly(light,-3,-11,3,-11,3,-4,8,-4,8,2,3,2,3,9,-3,9,-3,2,-8,2,-8,-4,-3,-4);
       else {poly(light,-7,-6,-3,-10,3,-10,7,-6,7,4,0,11,-7,4);dot(ink,0,-1,4);dot(c,0,-1,2)}break;
-    case 'boost':
-      // White rocket, swept fins and twin-temperature exhaust.
-      poly(c,-5,-3,-11,4,-11,10,-4,6,4,6,11,10,11,4,5,-3);
-      poly(light,0,-16,4,-10,5,-5,4,4,-4,4,-5,-5,-4,-10);
-      g.fillStyle(ink).fillCircle(x,y-5*k,k*2.6);
-      poly(ready?0xff8835:c,-4,6,4,6,0,17);poly(light,-2,6,2,6,0,12);break;
+    case 'boost': {
+      // Accelerator gauge with a redline and a needle that swings on press.
+      for(let i=0;i<9;i++){
+        const a=(.88+i*.156)*Math.PI;
+        g.lineStyle(k*4,i>=7&&ready?0xff8945:c).beginPath().arc(x,y+3*k,13*k,a,a+.395).strokePath();
+      }
+      const a=pressed?-.25:-1.08,dx=Math.cos(a),dy=Math.sin(a);
+      poly(light,-dy*3,3+dx*3,dx*13,3+dy*13,dy*3,3-dx*3);
+      dot(light,0,3,4);dot(ink,0,3,1.7);
+      break;
+    }
     case 'dash':
       poly(light,-3,-12,6,-12,16,0,6,12,-3,12,6,0);
       poly(c,-14,-10,-7,-10,1,0,-7,10,-14,10,-6,0);break;
@@ -102,7 +113,7 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
       g.lineStyle(2,ink,.88).lineBetween(x+Math.cos(a)*(r-6),y+Math.sin(a)*(r-6),x+Math.cos(a)*r,y+Math.sin(a)*r);
     }
   }
-  emblem(g,id,x,y-(label?6:0),r*(label?.46:.60)*(pressed?.91:1),c,ready);
+  emblem(g,id,x,y-(label?6:0),r*(label?.46:.60)*(pressed?.91:1),c,ready,pressed);
 }
 
 /**

@@ -1,5 +1,11 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 codex codex/fleet-release
+DID: Release Kestrel, Puffin, Carrier and Veyr fleet, four weapon variants, projectile tiers and movement effects on top of #846. Carrier uses four interceptors and four shootable repair drones. Safe docking halves each craft's cooldown.
+SEAM: Optional server WINGS frame 17 for nearby craft. Compact flags include remote gun and defense variants. Local Survival reads the same sim directly.
+CROSS: Room, sim, network, flight, Hangar and tests. Preserve the shared dash meter, card motion, replay and text guard from main.
+FOR claude: Monitor wing bandwidth and balance. Google test accounts and starter grants remain exclusive to the localhost lab.
+
 ## 2026-12-19 claude claude/steroids-speed text redraw guard
 DID: Owner: speed check. Phaser redraws and re-uploads a Text on every setColor/setAlign/setWordWrapWidth (and similar) call even with an unchanged value; the HUD does this each frame (8.4 texture uploads, 98 KB a frame while flying on a phone). src/perf/textGuard.ts makes those TextStyle setters skip unchanged values (now 1.2 uploads, 24 KB, most of it the ?debug=1 coordinates line). No shaders compile mid-flight (39 programs before and after 20 s of fighting), so no prewarm.
 FILES: src/perf/textGuard.ts, src/main.ts.
@@ -98,10 +104,3 @@ FILES: src/render/station3d.ts (new), src/render/stellarMap.ts, src/scenes/fligh
 SEAM: Station3D.create(scene, depth) returns null without WebGL2 (same switch as buildings3d); draw({at, spin, tilt, lean, sun, daylight, brightness}); STATION_AT is the map centre; STATION_REACH 420. FlightScene.stationShown() test hook. New client.tune.json keys validated in liveConfig. No protocol or tune.json change.
 CROSS: station3d.ts and stellarMap.ts are in the render lane (owner asked for a 3D station model by Claude).
 FOR codex: The station is Claude's placeholder model; replace or dress it freely, keep Station3D.create/draw and the flat fallback.
-
-## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) text chat and Space Tavern
-DID: Text chat in the Space Tavern and on the clan home planets, on by default with Settings > Chat to turn it off. Typing box and SEND on top of the CHAT panel (Enter opens it ready to type); feed under the mineral panel merges quick and typed lines; with the panel open a tap on a line offers MUTE / REPORT. Server cleans and filters lines, rate-limits, keeps history for joiners, stores reports in D1 (owner page /manage/chat). New Space Tavern destination (7th on the Warp map): no combat, no rocks, no mining, drawn as a station deck by the ground shader (placeholder). LEAVE TAVERN in the in-flight menu.
-FILES: sim/{chat,planets,world,liveConfig}.ts, tune.json (chat), server/src/{room,chatReports,admin,index}.ts, server/migrations/0006_chat_reports.sql, src/net/client.ts, src/input/intents.ts (say, releaseKeys), src/render/{quickChat,planetGround,stellarMap}.ts, src/scenes/{flight,menu,flightMenu,settingsPanel}.ts, src/tutorial/objectiveTags.ts, src/save.ts (chat, mutedPilots), src/main.ts (__steroids.chat), scripts/test-steroids-chat.mjs, worker workflow, BRIEF.md.
-SEAM: Planet id 'tavern' (PLANETS[6]; WARZONE stays PLANETS[4]); isTavern, chatPlanet in sim/planets.ts; World.peaceful. Text frames {type:'say', text} and {type:'report', mid, reason} from client; server sends chat {line}, chatlog {lines}, chatSlow, reported {mid}. ChatLine {mid,id,name,text,at}. PlanetGround style 'station' (clanSkin 4). New tune.json chat {maxChars 120, burst 5, windowSeconds 10, historyLines 30, reportsPerMinute 3}. Migration 0006 on Worker deploy. Protocol stays 39.
-CROSS: quickChat.ts, planetGround.ts, stellarMap.ts are in the render lane (owner asked for full chat and a station-looking tavern).
-FOR codex: Agent Comms brief asks for tavern station art (src/render/tavern3d.ts, shaped like BuildingRigs), a map marker and a chat restyle. Keep the hit boxes in render/quickChat.ts (PanelLayout input/send/picks, FeedHit, PopupButton) and the see-through input placed over layout.input.
