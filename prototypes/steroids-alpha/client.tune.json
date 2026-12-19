@@ -46,6 +46,10 @@
     "mouseSwitchWindowMs": 400,
     "padLostMs": 1500
   },
+  "levelNudge": {
+    "firstPicks": 3,
+    "ignoredSeconds": 8
+  },
   "camera": {
     "lookAhead": 110,
     "lookAheadResponse": 2.5

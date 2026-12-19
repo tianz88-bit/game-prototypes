@@ -297,6 +297,10 @@ export class FlightScene extends Phaser.Scene {
   /** Top of the bottom-centre level-card row while it shows (hints sit above it), else null. */
   private cardRowTop: number | null = null;
   private lastCardPick = -1;
+  /** When the level cards last appeared (scene time), for the level-up nudge. */
+  private cardsShownAt: number | null = null;
+  private nudgeTitle!: Phaser.GameObjects.Text;
+  private nudgeHint!: Phaser.GameObjects.Text;
   private pendingCardFace: { face: CardFace; pick: number; evolution: boolean } | null = null;
   private shopTexts: { title: Phaser.GameObjects.Text; sub: Phaser.GameObjects.Text }[] = [];
   /** Turrets, drawn over the ships. Aim per ship and turret comes from the shots the server reports. */
@@ -487,6 +491,8 @@ export class FlightScene extends Phaser.Scene {
     this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.weaponKeys = [0, 1].map(() => text(this, 0, 0, '', 11, '#cfdbe6').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.shopHeader=text(this,0,0,'',11,'#dfe8ff').setDepth(954).setVisible(false);
+    this.nudgeTitle=text(this,0,0,'LEVEL UP · PICK AN UPGRADE',15,'#fff1b8').setFontStyle('bold').setOrigin(.5).setDepth(954).setVisible(false);
+    this.nudgeHint=text(this,0,0,'',12,'#d7f6ff').setFontStyle('bold').setOrigin(.5).setDepth(954).setVisible(false);
     this.combatState=text(this,0,0,'',11,'#ffb28c').setOrigin(.5).setDepth(956).setVisible(false);
     this.combatHud = new CombatHud(this);
     this.contextTips=new ContextTips(this,this.contextTips?.model);
@@ -2185,6 +2191,7 @@ export class FlightScene extends Phaser.Scene {
       this.pendingCardFace = null;
     }
     if (picks < this.lastCardPick) this.pendingCardFace = null;
+    if (picks > this.lastCardPick && this.lastCardPick >= 0) writeSave({ levelPicks: (loadSave().levelPicks ?? 0) + 1 });
     this.levelCardArt.begin(now, show, picks !== this.lastCardPick);
     this.lastCardPick = picks;
     this.cardRowTop = null;
@@ -2232,6 +2239,46 @@ export class FlightScene extends Phaser.Scene {
       });
     }
     this.levelCardArt.finish(g, now);
+  }
+
+  /**
+   * Level-up nudge (owner, 19 December 2026: "first time players just let it float"): a callout
+   * under the ship, where new pilots are looking, with an arrow bouncing down to the cards and how to
+   * pick. Shown for a browser's first levelNudge.firstPicks picks, and after that only when the
+   * cards have waited levelNudge.ignoredSeconds. It draws only and never takes input.
+   */
+  private drawLevelNudge(p: ShipState | null): void {
+    const top = this.cardRowTop, now = this.time.now, t = clientTune.levelNudge;
+    if (top === null) this.cardsShownAt = null;
+    else this.cardsShownAt ??= now;
+    const waited = this.cardsShownAt === null ? 0 : (now - this.cardsShownAt) / 1000;
+    const due = (loadSave().levelPicks ?? 0) < t.firstPicks || waited >= t.ignoredSeconds;
+    const at = p && top !== null ? this.toScreen(p.x, p.y) : null;
+    const show = !!at && at.visible && due && this.planet !== TUTORIAL && !this.chatOpen && !intents.helpHeld && !this.net.warDown;
+    this.nudgeTitle.setVisible(show);
+    this.nudgeHint.setVisible(show);
+    if (!show || !at || top === null) return;
+    const g = this.overlay, pulse = .5 + .5 * Math.sin(now / 180), bob = 5 * Math.abs(Math.sin(now / 260));
+    const hint = intents.touch ? 'TAP A CARD' : intents.pad ? 'D-PAD ◀ ▲ ▶' : 'PRESS 1 · 2 · 3';
+    if (top - at.y < 150) {
+      // Short screens (phones): no room between the ship and the cards, so a slim tab sits on the tray.
+      const { w } = logicalSize(), ty = top - 34;
+      this.nudgeHint.setVisible(false);
+      this.nudgeTitle.setText(`▼  LEVEL UP · ${hint}  ▼`).setFontSize(13).setPosition(w / 2, ty).setAlpha(.8 + .2 * pulse);
+      const bw = this.nudgeTitle.width + 24;
+      g.fillStyle(0x070f1b, .86).fillRoundedRect(w / 2 - bw / 2, ty - 12, bw, 24, 12);
+      g.lineStyle(1.5, 0xffd66b, .55 + .45 * pulse).strokeRoundedRect(w / 2 - bw / 2, ty - 12, bw, 24, 12);
+      return;
+    }
+    const y = Math.min(at.y + 74, top - 74);
+    this.nudgeTitle.setText('LEVEL UP · PICK AN UPGRADE').setFontSize(15).setPosition(at.x, y).setAlpha(.8 + .2 * pulse);
+    this.nudgeHint.setText(hint).setPosition(at.x, y + 20);
+    const bw = Math.max(this.nudgeTitle.width, this.nudgeHint.width) + 28;
+    g.fillStyle(0x070f1b, .82).fillRoundedRect(at.x - bw / 2, y - 15, bw, 46, 8);
+    g.lineStyle(1.5, 0xffd66b, .55 + .45 * pulse).strokeRoundedRect(at.x - bw / 2, y - 15, bw, 46, 8);
+    // The arrow points from the callout down to the card row.
+    const ay = Math.min(y + 40 + bob, top - 18);
+    g.fillStyle(0xffd66b, .7 + .3 * pulse).fillTriangle(at.x - 11, ay, at.x + 11, ay, at.x, ay + 12);
   }
 
   /** Both devices can open the compact upgrade and scoreboard drawers. */
@@ -2412,6 +2459,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawQuickChat(p, w, h);
     this.drawMobileNav(p,w,h);
     this.drawShop(p);
+    this.drawLevelNudge(p);
     this.drawKeyHints(p, w, h);
     this.drawWeapons(p, w, h);
     this.drawBounty(p, w, h);
