@@ -1,4 +1,18 @@
 ## Current milestone
+Latest (19 Dec 2026, owner: "The game is getting more chuggy, is it the netcode?" and "The game
+was already chuggy before today"): stutter fix. Client only.
+- Not the netcode: Conquest vs bots on the landing menu is fully local, and a CPU profile shows
+  the sim, bots and networking under 1% of the time; the time is in drawing.
+- Found: the load-time shader compile built every shader for drawing to the screen, but the scene
+  is drawn into an offscreen target whenever it renders below the HUD's resolution (Low quality,
+  or adaptive resolution stepping down on a slow phone). That target needs different shaders, so
+  about 30 shaders compiled all at once mid-fight the first time it happened, plus rubble shaders
+  at the first building collapse. On a phone each compile can freeze a frame for tens to hundreds
+  of milliseconds.
+- Fixed: the prewarm compiles for both the screen and an offscreen target, with every hidden
+  object shown while compiling. Measured in the test browser over 75 s of fighting: shaders built
+  mid-fight went from about 32 (mostly heavy toon and outline shaders) to about 7 small ones.
+
 Latest (19 Dec 2026, owner: "study Defilade and advise how we can improve our game's visuals and
 effects and game feel", then "make the changes that you suggest, but remember to keep latency and
 browser load managed"): battlefield mess, bigger blasts, lower sun, hit feel. Client only (no sim,
@@ -1233,6 +1247,10 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- (19 Dec) Prewarm compiles twice (screen and offscreen output) rather than always rendering
+  through the offscreen target: the extra compile happens once at load (about 1 s longer to the
+  first vehicle in the software test browser, behind the landing menu) instead of mid-fight.
+
 - (19 Dec) No hit-stop (a freeze on hits). Defilade is single-player; online, a pause in our
   frames would read as lag and desync the view from the server. The flash and camera kick give
   the impact without stopping time.
@@ -1569,6 +1587,12 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- (19 Dec) About 7 small shader variants still compile mid-fight (basic materials whose instance
+  colour buffer is created on first use, and an outline shader for models added later).
+- (19 Dec) The full-screen HUD canvas upload (texSubImage2D, up to 30 times a second while
+  anything on it animates) is the largest browser-side cost in the profile after drawing itself;
+  likely the next cause of phone stutter.
+
 - (19 Dec) In the test browser (about 1 fps per screenshot) the dirt jets and shockwave ring are
   mostly hidden by the blast smoke in still frames; they need checking at full frame rate on a
   device. Smoke does not cast shadows (suggested from the study, not done).
@@ -1696,6 +1720,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays Conquest vs bots on the phone that chugs: are the stutters gone, or is it a steady
+  low frame rate? With ?debug=1, note fps, worstMs and renderScale.
+
 - Tian plays a round on a phone and a desktop: do the lasting wrecks, craters and tracks, the
   bigger blasts and the lower sun read well? Is the camera kick, hit flash or lingering smoke too
   much (all on the debug panel)? Check the frame rate in a big fight on a real phone.

@@ -252,7 +252,13 @@ export class GroundMarks {
   }
 
   /** Compile the stamp shader up front (WarScene.prewarm). */
-  prewarm(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
+  prewarm(renderer: THREE.WebGLRenderer) {
+    if (!this.target) return;
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    renderer.compile(this.scene, this.cam);
+    renderer.setRenderTarget(prev);
+  }
 
   /** Test hook: stamps waiting to be drawn. */
   get pending() { return this.queue.length; }
