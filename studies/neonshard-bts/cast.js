@@ -1,18 +1,20 @@
+import {idleKey,layerRig} from './planes.js'
+import {dressed,viewScale} from './angles.js'
 import {relief,illuminate} from './relief.js'
 import * as T from 'three'
 
 // Name, alley X/Z, height with shoes and accessories, eye centre in the
 // open cel, resting breath period, characteristic blink interval (seconds).
 export const cast = [
-  ['Gemma',    -1.48, 6.25,1.25,451,163,3.40,3.15], // under the awning
-  ['G.P. Tee',  1.42,-8.48,1.75,248,130,4.33,4.85], // far end lookout
-  ['Claudia',  -1.65,-6.71,1.86,342,164,4.10,4.10], // convenience store
-  ['D. Seeker',-1.41, -.22,1.68,317,141,3.73,3.43], // fish mural
-  ['Myuse',    -.86,-11.45,1.11,388,263,5.2,5.34], // hovering at shutter
-  ['Roxxy',    1.64, 2.13,1.79,342,145,3.87,4.4], // night shop
-  ['Kimi',      1.47,-3.05,1.94,409,143,4.54,4.71], // moonlit stall
-  ['Cid',       1.46, 6.32,1.81,352,167,2.88,2.93], // arcade
-  ['Ginni',    -1.47,-3.06,1.64,560,210,3.24,3.66]  // checking her camera
+  ['Gemma',    -1.48, 6.25,dressed[0],451,163,3.40,3.15], // under the awning
+  ['G.P. Tee',  1.42,-8.48,dressed[1],248,130,4.33,4.85], // far end lookout
+  ['Claudia',  -1.65,-6.71,dressed[2],342,164,4.10,4.10], // convenience store
+  ['D. Seeker',-1.41, -.22,dressed[3],317,141,3.73,3.43], // fish mural
+  ['Myuse',    -.86,-11.45,dressed[4],388,263,5.2,5.34], // hovering at shutter
+  ['Roxxy',    1.64, 2.13,dressed[5],342,145,3.87,4.4], // night shop
+  ['Kimi',      1.47,-3.05,dressed[6],409,143,4.54,4.71], // moonlit stall
+  ['Cid',       1.46, 6.32,dressed[7],352,167,2.88,2.93], // arcade
+  ['Ginni',    -1.47,-3.06,dressed[8],560,210,3.24,3.66]  // checking her camera
 ]
 
 // One ellipse per visible eye in the 160x80 facial crop. Entries give
@@ -63,7 +65,7 @@ export function faceMaterial(map,x,y,blink,regions){
       vec4 cel;
       vec2 iris=local+vec2(80.,40.);
       float track=max(lidMask(iris,areaA,alignA.x),lidMask(iris,areaB,alignB.x));
-      cel=texture2D(map,vMapUv-vec2(gaze*track*track/sheet.x,0.));
+      cel=textureGrad(map,vMapUv-vec2(gaze*track*track/sheet.x,0.),uvDx,uvDy);
       if(closed>.5){
         vec2 p=local+vec2(80.,40.);
         float a=lidMask(p,areaA,alignA.x);
@@ -156,6 +158,7 @@ export function idleSprite(i,map,atlas){
     color:0xfff6ff,depthWrite:false})
   relief(geo,h*width/body,h,0,h*ey/body,h*(1-shoulder),h*(1-waist))
   const light=[original,angles].map(m=>illuminate(m,i))
+  const rigs=[layerRig(original,h*width/body,h,[0,0,1,body/height]),layerRig(angles,h*width/body,h)]
   const detail=details(i,angles,atlas)
   const cellW=atlas.image.width/4, cellH=atlas.image.height/2
   const pad=8
@@ -168,7 +171,9 @@ export function idleSprite(i,map,atlas){
     last=index;group.userData.turnTime=lastTime
     const main=index===streetHero[i]
     actor.material=main?original:angles
-    actor.scale.x=main?1:(cellW-2*pad)/(cellH-2*pad)*body/width
+    const fit=viewScale(i,index)
+    actor.scale.x=fit*(main?1:(cellW-2*pad)/(cellH-2*pad)*body/width)
+    actor.scale.y=fit;actor.userData.fit=fit
     if(main) uv.array.set(homeUV)
     else {
       atlas.offset.set((index%4)/4+pad/atlas.image.width,(index<4?.5:0)+pad/atlas.image.height)
@@ -206,7 +211,13 @@ export function idleSprite(i,map,atlas){
     const gaze=original.userData.gaze
     gaze.value=T.MathUtils.damp(gaze.value,respond?2.6*Math.sin(yaw-headings[i]-streetHero[i]*slice):0,10,elapsed)
     chest.rotation.y=respond?.044*Math.sin(yaw-headings[i]-slice*last)+.032*Math.exp(-11*(t-turned)):0
-    detail(last,camera.position.distanceToSquared(group.position)<24)
+    const nearby=camera.position.distanceToSquared(group.position)<24
+    detail(last,nearby)
+    const offset=Math.sin(yaw-headings[i]-slice*last)
+    group.userData.bearing=offset
+    const base=last===streetHero[i]
+    const ready=nearby&&(base||angles.map!==atlas)
+    rigs[base?0:1](ready?idleKey(i,last,streetHero[i]):null,t+phase,offset,group.userData.train||0,group.userData.quiet,actor.scale.x*h*width/body)
     light[Number(last!==streetHero[i])].set(t+i,group.userData.quiet?0:.78,.12,group.userData.train||0)
     const f=t*2*Math.PI/period+phase
     const inhale=.5-.5*Math.cos(f+.18*Math.sin(f))

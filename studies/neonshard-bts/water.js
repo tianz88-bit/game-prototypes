@@ -3,6 +3,7 @@ import {tank,capacity,defense,responses} from './squirt.js'
 import {blaster} from './blaster.js'
 import {cast} from './cast.js'
 import './water.css'
+import {impacts} from './splash.js'
 
 const $=id=>document.getElementById(id)
 const masks=new WeakMap()
@@ -26,6 +27,7 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
  const gun=blaster(),mag=tank(),ray=new T.Raycaster(),center=new T.Vector2()
  const toggle=$('water'),hud=$('waterHud'),fire=$('spray'),reload=$('refill'),readout=$('tank'),marker=$('splashResult')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ const fx=impacts(scene)
  const times=people.map(()=>0)
  const trail=new T.InstancedMesh(new T.SphereGeometry(1,7,5),new T.ShaderMaterial({
    transparent:true,depthWrite:false,
@@ -102,7 +104,7 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
      if(id===1){slash.position.copy(point);slash.quaternion.copy(camera.quaternion);slash.rotateZ(.68)}
      else{shield.position.copy(point);shield.quaternion.copy(camera.quaternion);shield.scale.z=.28}
    }
-   shot={id,t,point,from:gun.origin(camera),flight:Math.min(.26,.08+dist/37),elapsed:0,landed:false}
+   shot={wallHit:!!wall,id,t,point,from:gun.origin(camera),flight:Math.min(.26,.08+dist/37),elapsed:0,landed:false}
    sound.fx('shoot')
    if(guard)people[id].userData.splashed=gameTime
    marker.textContent=''
@@ -134,6 +136,7 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
  })
  const dummy=new T.Object3D(),v=new T.Vector3()
  function update(dt){
+   fx.update(armed?dt:10)
    if(!armed)return
    if(!allowed()){equip(false);return}
    const t=clock(),age=shot?(shot.elapsed+=dt):99,level=mag.progress(t)
@@ -144,9 +147,10 @@ export function water(camera,{scene,renderer,people},sound,say,blocked){
    reload.classList.toggle('empty',!mag.rounds)
    jet.visible=trail.visible=shield.visible=slash.visible=false
    if(!shot)return
-   const {id,point,from,flight}=shot,u=age-flight
+   const {id,point,from,flight,wallHit}=shot,u=age-flight
    if(u>=0&&!shot.landed){
      shot.landed=true
+     if(id>=0||wallHit)fx.hit(point,id,camera,reduced.matches)
      if(id>=0){
        people[id].userData.splashed=gameTime
        marker.textContent=defense(id)

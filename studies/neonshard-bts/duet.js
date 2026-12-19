@@ -1,3 +1,4 @@
+import {concertKey,layerRig} from './planes.js'
 import {relief,illuminate} from './relief.js'
 import {sheets,poses,markAt,gesture} from './choreography.js'
 import * as T from 'three'
@@ -98,6 +99,8 @@ export function duet(scene,people){
       const {material,song,closed:lid}=stageLip(map,mark)
       relief(geo,w*scale,h*scale,(focusX-left-w/2)*scale,focusY*scale,ny*scale,hip*scale)
       const lightCue=illuminate(material,id)
+      const region=alt?[left/1536,0,w/1536,1]:single?[0,0,1,h/(h+88)]:[key==='I'?.5:0,0,.5,1]
+      const layers=layerRig(material,scale*w,scale*h,region)
       const actor=new T.SkinnedMesh(geo,material)
       const bones=[]
       function joint(parent,x,y){
@@ -172,6 +175,7 @@ export function duet(scene,people){
               cape.rotation.z=0
             }
           }
+          layers(concertKey(id,mark),t+id,groove*.16,pulse,reduced)
           lightCue.set(reduced?0:t+id, reduced?0:.76+drive*.38, reduced?.12:pulse*(chorus?1:.64),0)
           // Follow-through on the cape trails a held note, with a stable shoulder.
           if(!reduced)cape.rotation.y=.095*drive*Math.sin(phase*.5-1.1)

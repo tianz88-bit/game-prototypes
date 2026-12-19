@@ -1,5 +1,7 @@
 import {streetFX} from './atmosphere.js'
 import * as T from 'three'
+import {layerRig} from './planes.js'
+import {runoff} from './splash.js'
 import {cast} from './cast.js'
 import {illuminate,relief} from './relief.js'
 const sprites=import.meta.glob('./art/acting/*.webp',{eager:true,query:'?url',import:'default'})
@@ -43,6 +45,8 @@ export function streetActing(scene,people,soft){
        const mat=new T.MeshBasicMaterial({map,alphaTest:.07,transparent:true,depthWrite:false})
        actor=new T.Mesh(geo,mat);actor.visible=false;actor.name=cast[i][0]+' / '+j
        actor.userData.cue=illuminate(mat,i)
+       if(j===2&&i!==1&&i!==4)actor.userData.wet=runoff(mat)
+       actor.userData.planes=layerRig(mat,w,h)
        person.add(actor)
      },undefined,()=>{this.busy=false})
    },get mesh(){return actor}}
@@ -113,7 +117,7 @@ export function streetActing(scene,people,soft){
      if(!low&&data.lastFrame!==(f?.id??a.id))data.transition=t
      data.lastFrame=f?.id??a.id
      const settle=low?0:Math.exp(-12*(t-data.transition))*Math.cos(15*(t-data.transition))
-     a.scale.y=1-.012*settle
+     a.scale.y=(a.userData.fit??1)*(1-.012*settle)
      a.visible=!f
      for(const item of pair)if(item.mesh)item.mesh.visible=item.mesh===f
      if(f){
@@ -122,6 +126,8 @@ export function streetActing(scene,people,soft){
        f.rotation.z=.008*u+(pose===2&&!low?.055*Math.exp(-hitAge*6)*sin(hitAge*17):0)
        f.scale.y=1+.004*u-.012*settle
        f.userData.cue.set(t+i,low?0:1,talking?.4:.13,data.train||0)
+       f.userData.wet?.set(low?0:hitAge,Math.max(0,1-hitAge/1.85))
+       f.userData.planes('a'+i+pose,t+i,data.bearing||0,pose===2?Math.exp(-hitAge*5):talking?.46:.1,low)
        f.material.color.copy(a.material.color)
      }
    }
