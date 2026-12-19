@@ -61,6 +61,11 @@ interface GuessRun {
   replay: { base: ShipState; guesses: ShipInput[]; real: (ShipInput | undefined)[]; dirty: boolean } | null;
 }
 
+/** Average client messages a second (30 inputs plus pings, buys and chat leave plenty of room). */
+const MESSAGE_RATE = 120;
+/** Messages a recovering upload may land at once: a 5 s stall is 150 inputs plus its pings. */
+const MESSAGE_BURST = 240;
+
 /** One-shot presses never replay: a dropped or late one is owed to the next live step instead. */
 const steering = (i: ShipInput): ShipInput => ({ ...i, dash: false, missile: false, mine: false, warp: false });
 
@@ -76,6 +81,8 @@ interface Player {
   run: GuessRun | null;
   /** An input arrived since the last tick (a late one or a current one). */
   heard?: boolean;
+  /** Fewest inputs waiting at a step since the last snapshot (the client refills its cushion from this). */
+  queuedLow?: number;
   /** A dash from a dropped late input, applied on the next step. */
   owedDash: boolean;
   owedMissile: boolean;
@@ -95,6 +102,9 @@ interface Player {
   chatTicks?: number[];
   reportTicks?: number[];
   packets:number;
+  /** Message token bucket (see onMessage) and the start of the current one-second flood count. */
+  tokens?: number;
+  floodAt?: number;
   /** Set on reconnect: the next input's seq starts the count afresh (a new tab counts from 1). */
   reseq?: boolean;
   /** Shown under the ship and on the leaderboard. */
@@ -912,6 +922,8 @@ export class Room {
     player.started = false;
     player.budgetAt = Date.now();
     player.packets = 0;
+    player.tokens = undefined;
+    player.floodAt = undefined;
     // If the server had not noticed the old socket was gone, retire it quietly.
     // Or another tab of the same browser took this run over: that tab shows it continued elsewhere.
     if (old !== ws) try { old.close(CLOSE.SUPERSEDED, 'continued elsewhere'); } catch { /* already closed */ }
@@ -991,11 +1003,18 @@ export class Room {
   }
 
   private onMessage(player: Player, data: unknown): void {
-    if(Date.now()-player.budgetAt>=1000){player.budgetAt=Date.now();player.packets=0;}
-    // A stalled upload flushes its backlog all at once when it recovers: that burst is ignored, not
-    // punished (owner, 19 December 2026: one network hiccup closed the socket and booted the pilot).
-    // Only a flood no honest client can send closes it.
-    if(++player.packets>120){if(player.packets>1000)player.ws.close(1008,'input rate exceeded');return;}
+    // A stalled upload flushes its backlog all at once when it recovers: that burst is let through (the
+    // late inputs are flown in, server GuessRun), not punished (owner, 19 December 2026: one network
+    // hiccup closed the socket and booted the pilot). A token bucket: 120 messages a second on average,
+    // with room for a whole stall's backlog (up to the client's 5 s dead-link limit) at once. Past that,
+    // messages are dropped; only a flood no honest client can send (over 1000 in a second) closes it.
+    const now = Date.now();
+    player.tokens = Math.min(MESSAGE_BURST, (player.tokens ?? MESSAGE_BURST) + (now - player.budgetAt) * MESSAGE_RATE / 1000);
+    player.budgetAt = now;
+    if (now - (player.floodAt ?? 0) >= 1000) { player.floodAt = now; player.packets = 0; }
+    if (++player.packets > 1000) { player.ws.close(1008, 'input rate exceeded'); return; }
+    if (player.tokens < 1) return;
+    player.tokens--;
     // Chat text frames (owner, 18 December 2026): {type:'say', text} and {type:'report', mid, reason}.
     if (typeof data === 'string' && data.length <= 800 && (data.includes('"say"') || data.includes('"report"'))) {
       try {
@@ -1434,16 +1453,29 @@ export class Room {
     r.dirty = false;
     if (p.ship.hp <= 0 || !this.world.ships.has(p.id)) return;
     const guessed = copyShip(r.base), real = copyShip(r.base), dt = stepSeconds(this.tune);
-    for (let k = 0; k < r.guesses.length; k++) {
+    const n = r.guesses.length;
+    let gFired = 0, rFired = 0;
+    for (let k = 0; k < n; k++) {
+      const gShots = guessed.shots, rShots = real.shots;
       stepShip(guessed, r.guesses[k], dt, this.tune, this.world.motionFloor(p.id, guessed), false);
       stepShip(real, r.real[k] ?? r.guesses[k], dt, this.tune, this.world.motionFloor(p.id, real), false);
+      if (guessed.shots !== gShots) gFired++;
+      // A shot the pilot really fired in a stalled step, beyond those the guess already fired: fire it
+      // now, from where the ship really was then and flown on by the steps since (late shot replay).
+      if (real.shots !== rShots && ++rFired > gFired) this.world.fireLate(p.id, real, n - k);
     }
+    // The steps just flown again are no longer guesses: a later fill in the same run moves the ship
+    // only by what that fill changes, never again by what this one did.
+    for (let k = 0; k < n; k++) if (r.real[k]) r.guesses[k] = r.real[k]!;
     const W = this.tune.world.width, H = this.tune.world.height, s = p.ship;
     s.x = wrap(s.x + wrapDelta(real.x, guessed.x, W), W);
     s.y = wrap(s.y + wrapDelta(real.y, guessed.y, H), H);
     s.heading = angleDelta(s.heading + angleDelta(real.heading, guessed.heading), 0);
     s.travelHeading = angleDelta((s.travelHeading ?? s.heading) + angleDelta(real.travelHeading ?? real.heading, guessed.travelHeading ?? guessed.heading), 0);
     s.speed = Math.max(0, s.speed + real.speed - guessed.speed);
+    // The guns' heat follows the shots really fired, so a stall neither gives free shots nor locks them.
+    s.heat = Math.min(1, Math.max(0, s.heat + real.heat - guessed.heat));
+    if (s.heat >= 1 - 1e-10) s.overheated = true; else if (s.overheated && s.heat <= this.tune.weapon.unlockHeat) s.overheated = false;
   }
 
   /**
@@ -1466,6 +1498,7 @@ export class Room {
     if (p.run && p.run.firstFill >= 0 && this.tick - p.run.firstFill > TUNE.net.forgiveGuessAfterTicks) this.closeRun(p);
     const steps = 1; // Server clock is authoritative, even when a client floods the queue
     for (let i = 0; i < steps; i++) {
+      p.queuedLow = Math.min(p.queuedLow ?? 0xff, p.queue.length);
       const input = p.queue.shift();
       if (input) p.last = input;
       // A short gap (jitter, a long frame) repeats the last input; a pilot gone quiet (a hidden tab, a
@@ -1507,8 +1540,12 @@ export class Room {
     // Acknowledge the guessed slots too: the ship already includes those steps, so the client must not
     // replay its own inputs for them on top. The snapshot also says how many are still guesses and
     // whether the server will still fly them again (GuessRun), so the client knows to keep its own path.
-    const run = p.run;
-    return encodeSnapshot(this.tick, run ? run.startSeq - 1 + run.length : p.last.seq, ships, run ? run.length - run.filled : 0, !!run?.replay);
+    // queued: how many inputs were waiting at this pilot's leanest step since the last snapshot. Its
+    // client runs its clock a little fast or slow to keep this at net.inputBufferSteps (Overwatch's
+    // buffer refill), so after a stall the cushion comes back instead of every step being a guess.
+    const run = p.run, queued = p.queuedLow ?? p.queue.length;
+    p.queuedLow = undefined;
+    return encodeSnapshot(this.tick, run ? run.startSeq - 1 + run.length : p.last.seq, ships, run ? run.length - run.filled : 0, !!run?.replay, queued);
   }
 
   /** Missiles and mines near this player. */

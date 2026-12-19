@@ -19,7 +19,10 @@
     "deadIgnoreMs": 2000,
     "planetCountRefreshMs": 5000,
     "weakLinkMs": 800,
-    "deadLinkMs": 5000
+    "deadLinkMs": 5000,
+    "bufferCatchUp": 0.08,
+    "bufferEaseOff": 0.04,
+    "bufferWindowSnapshots": 15
   },
   "touch": {
     "joystickRadius": 64,

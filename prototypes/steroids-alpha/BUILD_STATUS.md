@@ -1,5 +1,7 @@
 ## Current milestone
 
+Netcode follow-ups after the playtest (owner, 19 December 2026: "Let's go roll out the optimisations for netcode and buffer change"; branch claude/gifted-edison-cjlt3m). Buffer refill (Overwatch): the server tells each client how many of its inputs were waiting, and the client runs its input clock 8% fast when the server ran dry, or 4% slow when it always held more than 2, so after a stall the cushion comes back instead of the server guessing every step. Late shot replay: gun shots fired during a stall are fired when the backlog arrives, from where the ship really was and already flown on, and the guns' heat counts them. A fix: a backlog arriving in pieces moved the ship by earlier pieces again (a 520 px jump in a test). The server's message cap is now a token bucket (120 a second on average, 240 at once), so a stall's backlog no longer drops the fresh inputs behind it. Protocol 41.
+
 Stall netcode (owner, 19 December 2026: "we need a solution for the twitching and freezing", then "build both" and "go live when done"; branch claude/steroids-stall-rewind, on top of the playtest follow-ups). When a pilot's inputs stop reaching the server, the server still guesses, but when the late inputs arrive within 1.5 s it flies the ship again with them, so short stalls lose no steering and nothing snaps. A longer stall keeps the guesses; the client then flies the ship hands-off the way the server does, so the two agree and the ship does not snap when the link comes back. Protocol 40.
 
 Playtest follow-ups (owner, 19 December 2026, branch claude/steroids-ammo-pips, draft PR, not live): ammo is drawn as pips instead of a 3/4 count (a bar of pips beside each slot on PC, a dot arc over each button on phones, the reloading one filling up); the level-up prompt is just a pulsing LEVEL UP under the ship, and the card tray drops its header, slot names and effect lines for big titles, with the whole tray pulsing slowly; a link watchdog shows WEAK CONNECTION when the server goes quiet or stops taking inputs, and after 5 s drops the stalled socket and takes the ship back on a new one; labels pinned to your ship follow the ship as drawn, so they no longer stutter; the Turning lesson no longer teaches braking.
@@ -269,7 +271,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 - A stall longer than 1.5 s still ends the replay with one correction at the 1.5 s mark (373 px in a local test while turning): the server only has its guess by then. After that the ship flies hands-off and nothing snaps when the link returns.
-- Shots fired during a stall show on the pilot's screen but are not fired on the server (late fire is not replayed); dash, missile, mine and warp presses are owed and land on the next live step.
+- Late gun shots within 1.5 s are fired when the backlog arrives; past 1.5 s they are dropped. Dash, missile, mine and warp presses are still owed and land on the next live step. If the pilot let go of fire during the stall, the guess may have fired extra shots, which stand.
+- Buffer refill checked with the local server and headless Chromium: after a 2.5 s held upload, zero guessed steps afterwards and the cushion back to 2 within about a second (one step over for about a second, then eased back). Before, it settled at one guess every step. Not checked on a real phone network; the 8% and 4% rates are in client.tune.json net (bufferCatchUp, bufferEaseOff) for the owner to judge.
+- While the client catches up its own ship runs 8% fast for well under a second; it may be visible as a slight speed-up after a stall.
 - Other pilots see a stalled ship jump to where it really flew once its inputs arrive. Lag compensation history is not rewritten for the replayed steps.
 - Checked with the local server and headless Chromium, holding the page's uploads: 1 s stall, zero corrections during and after; 2.5 s stall, one correction at 1.5 s, then zero. Not checked on a real phone network.
 - Watchdog checked in headless Chromium with the network cut by Chrome's offline emulation (which held our uploads while snapshots kept coming): WEAK CONNECTION after about 1 s, reconnecting at about 5 s, retries while offline, back online with the same ship (resumes 1). Not checked on a real phone network.
@@ -324,6 +328,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Owner says when to deploy the netcode follow-ups (protocol 41: client and Worker together). Then drift and momentum (owner, 19 December 2026: a window of very sharp turning between cruise and boost speed) after a BRIEF.md entry; stronger turrets for fighters and capital ships with better fighter turret visuals; shield and weapon-heat bars that animate their new segments on level up.
 
 Watch GET /netstats and playtest feedback for stalls after the release; if long stalls are common, consider a longer window or a better server guess.
 

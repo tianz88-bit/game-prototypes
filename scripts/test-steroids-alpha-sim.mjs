@@ -1437,6 +1437,55 @@ assert.equal(S.cleanName(null), '');
     assert.equal(snap(t).guessed, 0, 'the run ends with the first current input');
     assert.equal(t.p.last.turn, 1, 'and that input is flown');
   }
+  // Backlog that trickles in over several ticks: each fill moves the ship only by what it changes, so
+  // the ship still ends where the pilot steered (an earlier fill must not be applied again).
+  {
+    const onTime = make(), late = make();
+    for (let seq = 1; seq <= 30; seq++) { send(onTime, seq, turnOf(seq)); if (seq <= 10) send(late, seq, turnOf(seq)); await flush(); tick(onTime); tick(late); }
+    for (let chunk = 0; chunk < 4; chunk++) {
+      for (let seq = 11 + chunk * 5; seq < 16 + chunk * 5; seq++) send(late, seq, turnOf(seq));
+      send(onTime, 31 + chunk, turnOf(31)); await flush(); tick(onTime); tick(late);
+    }
+    for (let seq = 31; seq <= 34; seq++) send(late, seq, turnOf(seq));
+    send(onTime, 35, turnOf(35)); send(late, 35, turnOf(35));
+    await flush(); tick(onTime); tick(late);
+    near(late.p.ship, onTime.p.ship, 'a backlog arriving in pieces still lands where the pilot steered');
+  }
+  // Late shot replay: shots fired in stalled steps (the guess was not firing) are fired when the
+  // backlog arrives, already flown on, and the guns' heat counts them.
+  {
+    const late = make(), onTime = make();
+    for (const t of [late, onTime]) { Object.assign(t.p.ship, { heat: 0, overheated: false, fireCd: 0 }); t.room.world.bullets.length = 0; }
+    const fireOf = (seq) => seq > 10 && seq <= 20;
+    const sendF = (t, seq) => t.sock.dispatchEvent(new MessageEvent('message', { data: S.encodeInput({ ...idle, seq, fire: fireOf(seq) }) }));
+    for (let seq = 1; seq <= 25; seq++) { sendF(onTime, seq); if (seq <= 10) sendF(late, seq); await flush(); tick(onTime); tick(late); }
+    const mine = (t) => t.room.world.bullets.filter((b) => b.owner === t.p.id);
+    assert.equal(mine(late).length, 0, 'the guess did not fire');
+    for (let seq = 11; seq <= 26; seq++) sendF(late, seq);
+    sendF(onTime, 26);
+    await flush(); tick(onTime); tick(late);
+    const a = mine(late), b = mine(onTime);
+    assert(b.length > 0, 'the on-time pilot fired');
+    assert.equal(a.length, b.length, `late shots are fired too (${a.length} of ${b.length})`);
+    for (let i = 0; i < a.length; i++) {
+      const d = Math.hypot(S.wrapDelta(a[i].x, b[i].x, tune.world.width), S.wrapDelta(a[i].y, b[i].y, tune.world.height));
+      assert(d < 1, `late shot ${i} flies where the on-time one is (off by ${d.toFixed(2)} px)`);
+      assert.equal(a[i].life, b[i].life, 'with the same life left');
+    }
+    assert(Math.abs(late.p.ship.heat - onTime.p.ship.heat) < 1e-6, 'heat counts the late shots');
+  }
+  // The snapshot reports the input cushion: the fewest inputs waiting at a step since the last one.
+  {
+    const t = make();
+    const sent = () => { for (let i = t.sock.sent.length - 1; i >= 0; i--) { const m = typeof t.sock.sent[i] === 'string' ? null : S.decodeServer(t.sock.sent[i]); if (m?.type === S.MSG.SNAPSHOT) return m; } };
+    for (let seq = 1; seq <= 3; seq++) send(t, seq, 0);
+    await flush(); tick(t);
+    assert.equal(sent().queued, 3, 'three waiting at the step');
+    tick(t);
+    assert.equal(sent().queued, 2, 'one fewer each step');
+    tick(t); tick(t);
+    assert.equal(sent().queued, 0, 'ran dry');
+  }
   // A slow sender (one input every other tick) is forgiven and keeps control.
   {
     const t = make();
@@ -1489,6 +1538,13 @@ assert.equal(S.cleanName(null), '');
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(a2.code, 0, 'a burst after a stall does not close the socket');
   assert(pa.queue.length <= tune.net.maxQueuedInputs, 'the burst stays inside the input queue limit');
+  assert.equal(pa.queue.at(-1)?.seq, 204, 'a whole stall backlog gets through, newest input included (token bucket)');
+  // A flood past the burst room is dropped, still without closing.
+  for (let i = 205; i < 605; i++) input(i, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(a2.code, 0, 'a long flood is dropped, not closed');
+  assert((pa.queue.at(-1)?.seq ?? 0) < 604, 'past the burst room messages are dropped');
+  pa.tokens = undefined;
   // One message that throws must not stop the inputs after it.
   const real = room.handleBuffer; let thrown = false;
   room.handleBuffer = function (...args) { if (!thrown) { thrown = true; throw new Error('boom'); } return real.apply(this, args); };
@@ -1668,8 +1724,8 @@ assert.equal(S.cleanName(null), '');
   { const buf = S.encodeInput(input); new DataView(buf).setFloat32(18, 1.5, true); assert(!('dashAim' in S.decodeClient(buf).input), 'dash aim is no longer read'); }
   assert.deepEqual(S.decodeClient(S.encodeBuy(0, 2)), { type: S.MSG.BUY, item: 0, tier: 2 });
   const ship = { id: 9, x: 12.5, y: 300.25, heading: 1.5, travelHeading:1.25, speed: 260, dashCharge: 0.25, dashTime: 0, dashCd: 0.5, hp: 40, hullMax: 120, shield: 12.5, kx: -80, ky: 30.5, fireCd: 3, shots: 41, heat: 0.5, overheated: true, turrets: 3, shieldTier: 2, damageTier: 1, missileTier: 2, mineTier: 1, missileCharges: 1, mineCharges: 0, missileCd: 2.5, missileFireCd: 7, mineCd: 7.75, missileShots: 5, mineShots: 3, lockdown: 42.5, warping: true, warpDist: 1234.5, salvage: 87.5, chassis: 2, shieldCd: 1.5, fuel: 33.5, arrival: 1.25 , xp: 37.5, picks: 4, loadout: 5 };
-  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship])), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, guessed: 0, replay: false, ships: [ship] });
-  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship], 21, true)), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, guessed: 21, replay: true, ships: [ship] }, 'snapshots say how many steps were guessed and whether they will be flown again');
+  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship])), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, guessed: 0, replay: false, queued: 0, ships: [ship] });
+  assert.deepEqual(S.decodeServer(S.encodeSnapshot(1234, 55, [ship], 21, true, 4)), { type: S.MSG.SNAPSHOT, tick: 1234, ackSeq: 55, guessed: 21, replay: true, queued: 4, ships: [ship] }, 'snapshots say how many steps were guessed and whether they will be flown again');
   // Other ships travel as compact quantized records (owner, 28 November 2026); our own stays exact.
   {
     const other = { ...ship, id: 10, x: 3999.9, y: 0.04, heading: -7.5, speed: -40.25, kx: 300.7, xp: 70000, hp: 12.34 };
