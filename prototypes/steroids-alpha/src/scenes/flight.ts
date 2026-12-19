@@ -607,6 +607,7 @@ export class FlightScene extends Phaser.Scene {
       else this.launchHeading=null;
     }
     this.displayBearing=bearing;
+    drawOrbitalEffects(this.orbitGfx,this.orbit,w,h,bearing,this.time.now);
     // Look-ahead (owner, 6 December 2026): the view leans toward where the ship is flying, eased.
     const nowMs = performance.now(), lookDt = Math.min(0.1, (nowMs - (this.look.at || nowMs)) / 1000), la = clientTune.camera;
     this.look.at = nowMs;
@@ -757,7 +758,6 @@ export class FlightScene extends Phaser.Scene {
     this.landingGfx.clear();
     this.landingSparks=this.landingSparks.filter(s=>this.time.now-s.at<LANDING_SPARK_MS);
     for(const spark of this.landingSparks){const at=this.toScreen(spark.x,spark.y);if(at.visible)drawLandingSpark(this.landingGfx,at.x,at.y,at.scale,this.time.now-spark.at,spark.heading);}
-    drawOrbitalEffects(this.orbitGfx,this.orbit,w,h,bearing,this.time.now);
     this.drawTouch(w, h);
     this.drawHullBorder(w,h);
     this.drawStatus(own);
@@ -1652,8 +1652,24 @@ export class FlightScene extends Phaser.Scene {
     // During a launch arrival the ship faces the way the view is moving (see launchHeading).
     if(orbital&&this.launchHeading!==null)s={...s,heading:this.displayBearing,travelHeading:this.displayBearing};
     // Hyperspace stays behind a level, full-speed pilot. The globe, not the ship, approaches.
-    if(orbital){at.x=this.view.w/2;at.y=this.view.h/2;at.visible=true;at.scale=this.view.h/clientTune.render.referenceHeight*powerGrowth(s.hullMax,TUNE);}
+    if(orbital){
+      // Retain the look-ahead offset at lift-off and ease it away as the globe recedes.
+      const k=this.view.k/this.orbit.zoom;
+      at.x=this.view.w/2-this.look.x*k*this.orbit.groundAlpha;
+      at.y=this.view.h/2-this.look.y*k*this.orbit.groundAlpha;
+      at.visible=true;at.scale=k*powerGrowth(s.hullMax,TUNE);
+    }
     let opacity=1,trail=0;
+    if(orbital&&this.orbit.phase==='entry'){
+      const t=Math.min(1,this.orbit.progress/.1);
+      opacity=t*t*(3-2*t);
+    }
+    if(orbital&&this.orbit.phase==='exit'){
+      const t=Math.min(1,(1-this.orbit.progress)/.22);
+      opacity=t*t*(3-2*t);
+      const release=this.orbit.progress/.23;
+      if(release<1)drawWarpCharge(this.orbitGfx,at,50*at.scale*chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius,1,this.time.now,release);
+    }
     if(!mine){
       if((s.arrival??0)>0){
         if(!this.remoteArrivals.has(id))this.remoteArrivals.set(id,{settledAt:-1});
@@ -1694,7 +1710,8 @@ export class FlightScene extends Phaser.Scene {
     const was = this.landedLevel.get(id) ?? 0;
     const landed = was + ((docked ? 1 : 0) - was) * Math.min(1, this.game.loop.delta / 250);
     this.landedLevel.set(id, landed);
-    ship.update({ ...at, brightness: orbital?1:this.objectLight(clientTune.render.nightShipDim), shadowX: shadow.x, shadowY: shadow.y, shadowAlpha: shadow.visible ? this.frame.daylight : 0, landed,opacity,warpForeground:orbital,flash:!mine&&this.shipFlash.has(id),
+    ship.update({ ...at, brightness: orbital?1:this.objectLight(clientTune.render.nightShipDim), shadowX: shadow.x, shadowY: shadow.y, shadowAlpha: shadow.visible ? this.frame.daylight : 0, landed,opacity,warpForeground:orbital,
+      warpDrive:orbital?(this.orbit.phase==='exit'?1:1-this.orbit.groundAlpha):s.warping?Math.min(1,s.warpDist/TUNE.warp.distance):0,flash:!mine&&this.shipFlash.has(id),
       orbitalLift:0,orbitalGroundAlpha:orbital?this.orbit.groundAlpha:opacity }, orbital?{...s,speed:topSpeed(s.hullMax,TUNE,s.chassis)}:s, this.time.now, orbital?{thrust:1,turn:0,aim:s.heading}:control);
     if(orbital || (s.arrival??0)>0)return;
     if(s.dashTime>0&&at.visible){
@@ -1932,7 +1949,11 @@ export class FlightScene extends Phaser.Scene {
     if (p.warping) {
       const f = Math.min(1, p.warpDist / TUNE.warp.distance);
       g.fillStyle(0x7fe9ff, 0.35);
-      g.fillRoundedRect(x - bw / 2 + 3, y - bh / 2 + 3, (bw - 6) * f, bh - 6, 4);
+      const fill=(bw-6)*f,left=x-bw/2+3;
+      if(fill>1)g.fillRoundedRect(left,y-bh/2+3,fill,bh-6,Math.min(4,fill/2));
+      // Bright running edge stays below the cancel label.
+      g.fillStyle(0x74edff,.9);g.fillRect(left,y+bh/2-6,fill,2);
+      g.fillStyle(0xffffff,.86);g.fillRect(left+fill-2,y+bh/2-7,4,3);
     }
     const key = intents.label(' [R]', ' [Y]');
     const m = Math.floor(p.lockdown / 60);
@@ -3047,11 +3068,11 @@ export class FlightScene extends Phaser.Scene {
     for(const id of this.missileTrails.keys())if(!this.net.ordnance.has(id))this.missileTrails.delete(id);
     for(const id of this.mineMotion.keys())if(!this.net.ordnance.has(id))this.mineMotion.delete(id);
 
-    // Warping ships (everyone sees them, so they can give chase): a cyan ring that fills with progress.
+    // Follow the same smoothed position as the ship, including network corrections.
     {
       const warping: ShipState[] = this.net.remoteRender().map((r) => r.s);
-      const own = this.net.predicted;
-      if (own && !this.net.death && !this.net.extracted) warping.push(own);
+      const own = this.net.ownRender();
+      if (own && this.orbit.phase==='flight' && !this.net.death && !this.net.extracted) warping.push(own);
       for (const s of warping) {
         if (!s.warping) continue;
         const at = this.toScreen(s.x, s.y);

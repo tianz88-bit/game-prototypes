@@ -87,6 +87,7 @@ export interface ShipPlacement {
   crash?: { pitch: number; bank: number; blown: readonly BlownPart[] };
   /** Keep the pilot above the temporary hyperspace background, below the existing UI. */
   warpForeground?: boolean;
+  warpDrive?: number;
   /** Draw the ship as a white silhouette this frame: one of our shots just hit it. */
   flash?: boolean;
 }
@@ -482,15 +483,35 @@ export class ShipView {
           n.width*s*(hot?1.26:slow?.46:.75), a+Math.PI/2, lag, colour,
           (hot?.95:slow?.36:.50)*(cel?.enabled?.31:1)*(at.opacity??1), hot);
       }
-      if (!cel) {
-        g.fillStyle((hot && this.exhaust.palette)?this.exhaust.palette[2]:0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
+      // Keep the bright core attached to the nozzle in both the flight and hyperspace layers.
+      if (hot || at.warpForeground || at.warpDrive) {
+        const drive=at.warpDrive??0, pulse=Math.sin(timeMs*.033+i*2.2);
+        const w=n.width*s,reach=w*(boosting?6.8:3.7+drive*4.6)*(1+.065*pulse);
+        const tint=this.exhaust.palette?.[2]??0x28aaff;
+        const edge=this.exhaust.palette===PRISMATIC?spectrum[1+Math.floor(timeMs/90+i)%8]:tint;
+        const alpha=hot||at.warpForeground?1:drive;
+        g.save();g.translateCanvas(at.x+n.x*s,at.y+n.y*s);g.rotateCanvas(a);
+        const bend=-Math.sin(lag)*reach*.48;
+        if(drive>0 || boosting){
+          const wake=boosting?1:drive;
+          g.fillStyle(edge,.18*wake);
+          g.fillTriangle(-w,0,w,0,bend,reach*2.15);
+          g.fillStyle(edge,.52*wake);
+          g.fillTriangle(-w*.2,0,w*.2,0,bend,reach*1.85);
+        }
+        g.fillStyle(edge,.23*alpha);g.fillTriangle(-w*.85,0,w*.85,0,bend,reach*1.25);
+        g.fillStyle(tint,.72*alpha);g.fillTriangle(-w*.51,0,w*.51,0,bend,reach);
+        g.fillStyle(0xf1ffff,.95*alpha);g.fillTriangle(-w*.31,0,w*.31,0,bend*.34,reach*.56);
+        for(let j=0;j<2;j++){
+          const u=(timeMs*.004+j*.5+i*.23)%1,x=bend*u,y=reach*u;
+          g.fillStyle(0xffffff,alpha*(1-u)*.88);
+          g.fillTriangle(x-w*.2,y,x+w*.2,y,x+bend*.18,y+reach*.18);
+        }
+        g.restore();
+      } else if (!cel) {
+        g.fillStyle(0x73d9ff,.25);rect(n.x,n.y,n.width*(demand.speedBand==='slow'?.3:.65),len,a,len*.4);
         g.fillStyle(0xe8fdff,.85);rect(n.x,n.y,n.width*.24,n.width*.38,a,n.width*.12);
       }
-    }
-    if(boosting){const a=angle*Math.PI/180,dx=-Math.sin(a),dy=Math.cos(a),sx=Math.cos(a),sy=Math.sin(a);
-      g.lineStyle(Math.max(1,s*2),0x9befff,.4);
-      for(const side of [-1,1])for(let i=0;i<3;i++){const start=20+i*14,end=start+24-i*4,off=side*(16+i*7);
-        g.lineBetween(at.x+(dx*start+sx*off)*s,at.y+(dy*start+sy*off)*s,at.x+(dx*end+sx*off)*s,at.y+(dy*end+sy*off)*s);}
     }
     const prism = this.exhaust.palette === PRISMATIC;
     for (const p of this.exhaust.particles) {

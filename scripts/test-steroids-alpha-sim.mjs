@@ -120,6 +120,17 @@ const near = (a, b, eps, what) => assert(Math.abs(a - b) <= eps, `${what}: ${a} 
     const exit=leave.update(t.warp.departureSeconds*1000*(1-p),false,true,false);
     if(p>0){near(entry.zoom,exit.zoom,1e-6,'departure reverses globe zoom');near(entry.spaceAlpha,exit.spaceAlpha,1e-6,'departure reverses hyperspace fade');}
   }
+  // Flight and hyperspace overlap so the planet is already moving when the streaks fade.
+  const reveal=new S.orbital.OrbitalTransition();
+  let prev=reveal.update(0,true,false,false,t.warp.arrivalSeconds);
+  for(let i=1;i<=100;i++){
+    const frame=reveal.update(0,true,false,false,t.warp.arrivalSeconds*(1-i/100));
+    assert(frame.spaceAlpha<=prev.spaceAlpha&&frame.speedlines<=prev.speedlines&&frame.zoom>=prev.zoom);
+    assert(prev.spaceAlpha-frame.spaceAlpha<.04&&prev.speedlines-frame.speedlines<.03);
+    if(i===40)assert(frame.zoom>.2&&frame.speedlines>frame.spaceAlpha&&frame.spaceAlpha>0);
+    prev=frame;
+  }
+  assert.equal(prev.speedlines,0);assert.equal(prev.zoom,1);
   const approach=S.orbital.remoteArrivalPose(t.warp.remoteArrivalSeconds),stop=S.orbital.remoteArrivalPose(0);
   assert.equal(approach.alpha,0);assert(approach.offset<0);assert.equal(stop.alpha,1);assert.equal(stop.offset,0);
   const resume=new S.orbital.OrbitalTransition();assert.equal(resume.update(0,true,false,false,0).phase,'flight','old ships/reconnects do not replay a new entrance');

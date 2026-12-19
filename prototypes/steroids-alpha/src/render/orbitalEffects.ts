@@ -19,22 +19,50 @@ export function drawLandingSpark(g:Phaser.GameObjects.Graphics,x:number,y:number
   }
 }
 
-/** Heading-aligned hyperspace behind the foreground ship. No textures or growing particle pool. */
+// Fixed lanes in ship space. Fade both ends of each pass so wrapping never pops.
+const lanes = Array.from({length:112},(_,i)=>({
+  side:(i%2?1:-1)*(.046+.52*((i*.618034)%1)**1.5),
+  phase:(i*.754878)%1, speed:.52+.91*((i*.414214)%1),
+  tint:i%13===0?0xffbf88:i%5===0?0xb89aff:i%3===0?0xe5ffff:0x56cdff
+}));
+
+/** Layered slipstream behind the pilot. The world is revealed while the streaks are still moving. */
 export function drawOrbitalEffects(g:Phaser.GameObjects.Graphics,pose:OrbitalPose,w:number,h:number,heading=0,time=0):void {
   g.clear();if(pose.phase==='flight')return;
-  const strength=pose.speedlines;
-  g.fillStyle(0x020916,pose.spaceAlpha);g.fillRect(0,0,w,h);
-  const dx=Math.cos(heading),dy=Math.sin(heading),span=Math.hypot(w,h),k=Math.max(.9,h/720);
-  const hash=(n:number):number=>{const v=Math.sin(n*127.1+311.7)*43758.5453;return v-Math.floor(v);};
-  for(let i=0;i<80;i++){
-    const lateral=(hash(i)-.5)*span;
-    const t=((hash(i+97)+time*.0011)%1-.5)*span;
-    const x=w/2-dx*t-dy*lateral,y=h/2-dy*t+dx*lateral;
-    if(Math.hypot(x-w/2,y-h/2)<60*k)continue;
-    const length=(45+(i%7)*22)*k*(.2+strength),alpha=strength*(.18+(i%5)*.13);
-    g.lineStyle((i%9===0?2:1)*k,i%11===0?0xffba7c:i%3===0?0xe8fbff:0x68d4f3,alpha);
-    g.lineBetween(x,y,x-dx*length,y-dy*length);
+  const strength=pose.speedlines,space=pose.spaceAlpha;
+  if(space>0){g.fillStyle(0x03091e,space);g.fillRect(0,0,w,h);}
+  if(strength<=0)return;
+  const span=Math.hypot(w,h),k=Math.max(.7,Math.min(w,h)/680);
+  g.save();g.translateCanvas(w/2,h/2);g.rotateCanvas(heading);
+  // Off-axis bands frame a dark corridor. Thin bright edges separate the near and far flows.
+  for(const sign of [-1,1]){
+    for(let j=0;j<6;j++){
+      const y=sign*span*(.09+j*.043+.014*Math.sin(time*.002+j+sign));
+      const depth=sign*span*(.035+j*.022);
+      g.fillStyle(j%2?0x5544df:0x127bf4,.16*strength);
+      g.fillTriangle(span*.65,y*.62,-span*.65,y,-span*.65,y+depth);
+      g.fillStyle(0x51dfff,.16*strength);
+      g.fillTriangle(span*.56,y*.64,-span*.65,y,-span*.65,y+sign*3*k);
+    }
   }
+  // A diffuse wake in the centre keeps the ship readable against the moving outer bands.
+  for(let j=1;j<=10;j++){
+    g.fillStyle(j<5?0x22baff:0x463ef4,.046*strength);
+    g.fillEllipse(-span*.14,0,span*(.38+j*.058),k*(20+j*12),24);
+  }
+  for(const lane of lanes){
+    const u=(lane.phase+time*.001*lane.speed)%1;
+    const x=(.68-1.36*u)*span,y=lane.side*span*(.74+.52*u);
+    const len=span*(.024+.15*strength)*lane.speed,tail=y+lane.side*len*.38;
+    const alpha=strength*Math.min(1,u*6,(1-u)*6),width=k*lane.speed**2;
+    if(lane.speed>1){
+      g.fillStyle(0x388aff,.24*alpha);
+      g.fillTriangle(x,y-4*width,x,y+4*width,x-len*1.25,y+(tail-y)*1.25);
+    }
+    g.fillStyle(lane.tint,.78*alpha);
+    g.fillTriangle(x,y-width,x,y+width,x-len,tail);
+  }
+  g.restore();
 }
 
 /** Sparse square residuals follow the visitor's bearing and expire with a bounded presentation window. */
