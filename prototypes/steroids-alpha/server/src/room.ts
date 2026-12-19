@@ -695,6 +695,8 @@ export class Room {
    */
   private manualBots = false;
   private tutorial=false;
+  /** Local Survival only. Hosted rooms never install a pilot controller. */
+  localPilot?: (id:number,ship:ShipState)=>ShipInput;
   onTutorialTick?: (id: number, ship: ShipState, events: WorldEvents) => void;
   private tutorialShop=false;
   private tutorialFire=true;
@@ -757,7 +759,7 @@ export class Room {
       for (const b of this.bots.values()) {
         if(b.brain.tutorial==='target'){b.ship.speed=0;continue;}
         if (b.brain.tutorial) {
-          this.world.stepShip(b.id, tutorialBotThink(b.id, b.ship, this.world, b.brain, this.tune, Math.random));
+          this.world.stepShip(b.id, this.localPilot?.(b.id,b.ship) ?? tutorialBotThink(b.id, b.ship, this.world, b.brain, this.tune, Math.random));
           continue;
         }
         // Warzone bots: the ordinary bot brain, which fights the other clan at war (sim/bots.ts).

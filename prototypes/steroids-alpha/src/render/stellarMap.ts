@@ -1,3 +1,4 @@
+import { survivalBest } from '../tutorial/survival';
 import Phaser from 'phaser';
 import { PLANETS, CLANS } from '../../sim/planets';
 import { Station3D, STATION_REACH } from './station3d';
@@ -10,7 +11,7 @@ import { metal, metalPanel, UI, css } from './ui';
 
 interface Rect { x: number; y: number; w: number; h: number; }
 interface Globe extends Rect { id: PlanetId; radius: number; ground: PlanetGround | null; station: Station3D | null; }
-export type MapAction = { kind: 'close' } | { kind: 'select' | 'warp'; planet: PlanetId } | { kind: 'joinAs' | 'chooseSide'; clan: number } | { kind: 'notify' };
+export type MapAction = {kind:'survival'|'inspectSurvival'} | { kind: 'close' } | { kind: 'select' | 'warp'; planet: PlanetId } | { kind: 'joinAs' | 'chooseSide'; clan: number } | { kind: 'notify' };
 /** Warzone round state from the server's planet list (owner, 17 November 2026). */
 export interface WarStatus { phase: string; left: number }
 
@@ -49,6 +50,7 @@ export function planetIntel(id: PlanetId, clan: number): { relation: string; col
 
 /** Five bounded uses of the actual terrain shader; shared textures, no per-frame canvas uploads. */
 export class StellarMap {
+  readonly mystery:Rect;
   readonly planets: Globe[] = [];
   readonly closeButton: Rect;
   private orbit: Phaser.GameObjects.Graphics;
@@ -68,7 +70,7 @@ export class StellarMap {
   private bounds: Rect;
 
   constructor(private scene: Phaser.Scene, w: number, h: number, private clan: number,
-    public selected: PlanetId | null, private counts: Record<string, number> | null, private war: WarStatus | null = null, public notify = false) {
+    public selected: PlanetId | 'survival' | null, private counts: Record<string, number> | null, private war: WarStatus | null = null, public notify = false) {
     const width = Math.min(960, w - 24), height = Math.min(610, h - 24);
     const left = (w - width) / 2, top = (h - height) / 2;
     const compact=height<420,narrow=width<560&&!compact;
@@ -98,14 +100,12 @@ export class StellarMap {
     this.orbit = scene.add.graphics().setDepth(201);
     this.selection = scene.add.graphics().setDepth(203);
     const bodyTop = top + 56, bodyHeight = height - 56 - detailHeight;
-    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?10:3.2),width/17));
+    const radius=Math.max(14,Math.min(compact?34:48,bodyHeight/(narrow?10:3.2),width/20));
     this.orbit.lineStyle(1, metal.steel, .13);
     this.orbit.strokeEllipse(w / 2, bodyTop + bodyHeight * .48, width * .85, bodyHeight * .55);
     PLANETS.forEach((p, i) => {
-      // Seven destinations (Arena 29 November, Space Tavern 18 December 2026): a row of seven, or a
-      // 2-2-2-1 grid when narrow (the Tavern alone in the middle of the last row).
-      const x = narrow ? left + width * (i === 6 ? .5 : i % 2 ? .73 : .27) : left + width * [.08, .22, .36, .5, .64, .78, .92][i];
-      const y = narrow ? bodyTop + bodyHeight * [.08,.08,.33,.33,.58,.58,.83][i] : bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3,.52][i]);
+      const x=narrow?left+width*(i%2?.73:.27):left+width*(i+.5)/8;
+      const y=narrow?bodyTop+bodyHeight*(.085+.242*Math.floor(i/2)):bodyTop+bodyHeight*(compact?.37:[.48,.29,.56,.36,.5,.3,.52][i]);
       const tint: [number, number, number] = p.id === 'arena' ? [1.15, .8, 1.45] : p.id === 'warzone' ? [1.4, .78, .5] : p.clan === 1 ? [1.35, .72, .74] : p.clan === 2 ? [.55, .82, 1.55] : p.id === 'alpha' ? [.8, .95, 1.08] : [1, .84, 1];
       // The Tavern uses a floating model or a flat station marker.
       const tavern = p.id === 'tavern';
@@ -116,6 +116,16 @@ export class StellarMap {
       text(scene, x, y + radius + 14, (width<560&&!narrow&&p.clan&&p.id!=='warzone'?CLANS.find(c=>c.id===p.clan)!.name:p.id==='tavern'&&width<760?'Tavern':p.label).toUpperCase(), short?11:compact?12:14, css(UI.uiText)).setOrigin(.5, 0).setDepth(204);
       this.populations.set(p.id, text(scene, x, y + radius + (compact?26:30), '', 10, '#a5bdcf').setOrigin(.5, 0).setDepth(204).setVisible(bodyHeight>128));
     });
+    // Solo runs never enter PLANETS or multiplayer matchmaking.
+    const mx=left+width*(narrow?.73:7.5/8),my=bodyTop+bodyHeight*(narrow?.811:compact?.37:.32);
+    this.mystery={x:mx,y:my,w:narrow?width*.43:width/8,h:radius*2+32};
+    const orb=scene.add.graphics().setDepth(202);
+    orb.fillStyle(0x483679).fillCircle(mx,my,radius);
+    orb.fillStyle(0x17142e).fillCircle(mx+radius*.09,my+radius*.05,radius*.94);
+    orb.lineStyle(1.5,0xb18ffe,.9).strokeCircle(mx,my,radius);
+    orb.lineStyle(1,0x9172ff,.6).strokeEllipse(mx,my,2.5*radius,radius*.55);
+    titleType(text(scene,mx,my,'?',Math.round(radius*1.42),'#f9efff')).setOrigin(.5).setDepth(204);
+    text(scene,mx,my+radius+14,'SURVIVAL',short?11:compact?12:14,'#d6baff').setOrigin(.5,0).setDepth(204);
     const dy=this.detailTop=top+height-detailHeight;
     g.lineStyle(1,metal.steel,.4).lineBetween(left+8,dy,left+width-8,dy);
     this.detail=text(scene,left+16,dy+(short?6:8),'',short?16:compact?18:20).setWordWrapWidth(width-100).setDepth(204);
@@ -154,7 +164,10 @@ export class StellarMap {
       this.buttonTexts.push(text(this.scene,x,y,label,primary?16:13,css(colour)).setOrigin(.5).setDepth(206));
       this.buttons.push({action,x,y,w,h:44});
     };
-    if(this.selected!=='warzone'||(this.clan&&open)){
+    if(this.selected==='survival'){
+      const width=Math.min(170,b.w-32);
+      add('START RUN',b.x+b.w/2-16-width/2,width,{kind:'survival'},true);
+    }else if(this.selected!=='warzone'||(this.clan&&open)){
       const width=Math.min(164,b.w*.34);
       add('WARP IN',b.x+b.w/2-16-width/2,width,{kind:'warp',planet:this.selected},true);
     }else if(!this.clan){
@@ -165,6 +178,13 @@ export class StellarMap {
   }
   private showDetails():void{
     if(!this.selected){this.detail.setText('Select a destination');this.meta.setText('');this.resource.setText('');this.note.setText('');this.prompt.setText('');this.drawButtons();return;}
+    if(this.selected==='survival'){
+      this.detail.setText('Survival').setColor('#e1ccff');
+      this.meta.setText('SOLO  ·  20:00  ·  BEST '+survivalBest().toLocaleString()).setColor('#c3adff');
+      this.resource.setText('Random world · No warp or rewards');
+      this.note.setText('Aim to fire. Collect minerals to upgrade.');
+      this.prompt.setText('');this.drawButtons();if(this.infoOpen)this.drawInfo();return;
+    }
     const p=PLANETS.find(p=>p.id===this.selected)!,intel=planetIntel(p.id,this.clan),war=p.id==='warzone'?warLabel(this.war):null;
     this.detail.setText(p.label).setColor(css(UI.uiText));this.meta.setText(`${intel.relation} · ${this.population(p.id).split('\n')[0]}`).setColor(css(intel.colour));if(this.short&&war)this.meta.setText(`${war.open?'OPEN':'CLOSED'} · ${this.population(p.id).split('\n')[0]}`);this.resource.setText(intel.resources);
     this.note.setText(war?war.text:'');
@@ -176,8 +196,8 @@ export class StellarMap {
     const b=this.bounds,left=b.x-b.w/2+12,top=b.y-b.h/2+54,w=b.w-24,h=b.h-66,g=this.scene.add.graphics().setDepth(208);
     metalPanel(g,left,top,w,h,'standard');this.infoObjects.push(g);
     const add=(x:number,y:number,s:string,size=12)=>{const t=text(this.scene,x,y,s,size,'#dfe8ff').setDepth(209);this.infoObjects.push(t);return t;};
-    add(left+16,top+14,this.selected?PLANETS.find(p=>p.id===this.selected)!.label:'Planet map',18);
-    const message=this.selected?planetIntel(this.selected,this.clan).note:'Choose a planet to inspect its danger, players and resources. Tap it again to warp in.';
+    add(left+16,top+14,this.selected==='survival'?'Survival':this.selected?PLANETS.find(p=>p.id===this.selected)!.label:'Planet map',18);
+    const message=this.selected==='survival'?'Survive 20 waves. Aim to fire and collect minerals to pick upgrades. Destroy Primes for repairs. All three worlds play alike. Scores stay on this device.':this.selected?planetIntel(this.selected,this.clan).note:'Choose a planet to inspect its danger, players and resources. Tap it again to warp in.';
     const rules=add(left+16,top+48,message,this.short?10:12).setWordWrapWidth(w-32);
     if(this.selected==='warzone'&&!this.short)add(left+16,top+56+rules.height,'No banked rewards. Auto-join waits here until it opens.',11).setWordWrapWidth(w-32);
     this.infoClose={x:left+w/2,y:top+h-28,w:Math.min(180,w-32),h:44};metalPanel(g,this.infoClose.x-this.infoClose.w/2,this.infoClose.y-22,this.infoClose.w,44);add(this.infoClose.x,this.infoClose.y,'Back to map',12).setOrigin(.5);
@@ -185,7 +205,7 @@ export class StellarMap {
   /** What a gamepad cursor snaps between (padFocus.ts): the open info card's button, else the map's controls and planets. */
   focusTargets():Rect[]{
     if(this.infoOpen)return this.infoClose?[this.infoClose]:[];
-    return [this.closeButton,this.infoButton,...this.buttons,...this.planets.map(p=>({x:p.x,y:p.y,w:p.w,h:p.radius*2}))];
+    return [this.closeButton,this.infoButton,this.mystery,...this.buttons,...this.planets.map(p=>({x:p.x,y:p.y,w:p.w,h:p.radius*2}))];
   }
   tap(x:number,y:number):MapAction|null{
     const hit=(r:Rect)=>Math.abs(x-r.x)<=r.w/2&&Math.abs(y-r.y)<=r.h/2;
@@ -193,6 +213,10 @@ export class StellarMap {
     if(this.infoOpen){if(this.infoClose&&hit(this.infoClose))this.dismissInfo();return null;}
     if(hit(this.infoButton)){this.infoOpen=true;this.drawInfo();return null;}
     const button=this.buttons.find(hit);if(button)return button.action;
+    if(hit({...this.mystery,y:this.mystery.y+10})){
+      if(this.selected==='survival')return {kind:'survival'};
+      this.selected='survival';this.showDetails();return {kind:'inspectSurvival'};
+    }
     const p=this.planets.find(p=>Math.abs(x-p.x)<=p.w/2&&y>=p.y-p.radius-8&&y<=p.y+p.radius+40);if(!p)return null;
     if(this.selected===p.id){if(p.id==='warzone'&&(!warLabel(this.war).open||!this.clan))return null;return{kind:'warp',planet:p.id};}
     this.selected=p.id;this.showDetails();return{kind:'select',planet:p.id};
@@ -201,6 +225,11 @@ export class StellarMap {
 
   update(time: number): void {
     this.selection.clear();
+    const {x,y,h}=this.mystery;
+    const r=(h-32)*.5+6;
+    this.selection.lineStyle(this.selected==='survival'?3:1,0xc5a2ff,.7+.25*Math.sin(time*.004));
+    if(this.selected==='survival')this.selection.strokeCircle(x,y,r);
+    for(const a of [0,Math.PI])this.selection.beginPath().arc(x,y,r+3,a+time*.0008,a+time*.0008+.88).strokePath();
     this.planets.forEach((p, i) => {
       const size = Math.ceil(p.radius * 2.3), turn = time * .07 + i * 710;
       if (p.station) {
