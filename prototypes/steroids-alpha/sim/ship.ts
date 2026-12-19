@@ -245,10 +245,20 @@ export function gripHeading(s:ShipState,previousSpeed:number,dt:number,tune:Tune
   const clamp=(n:number)=>Math.max(0,Math.min(1,n)),mix=(a:number,b:number,f:number)=>a+(b-a)*clamp(f);
   const fast=clamp((s.speed-cruise)/Math.max(1,top-cruise));
   let tau=s.speed<=cruise?mix(g.slowTau,g.cruiseTau,(s.speed-m.minSpeed)/Math.max(1,cruise-m.minSpeed)):mix(g.cruiseTau,g.fastTau,fast);
+  // Drift window (owner, 19 December 2026): between cruise and top speed the ship slides on its old
+  // line while the nose swings round, most halfway (grip.driftTau, grip.driftMaxSlipDeg).
+  const drift=s.speed>cruise&&s.dashTime<=0?driftWindow(fast):0;
+  tau=mix(tau,g.driftTau??tau,drift);
+  const capDeg=mix(g.maxSlipDeg,g.driftMaxSlipDeg??g.maxSlipDeg,drift);
   if(s.dashTime>0)tau=g.dashTau;
-  else if(s.speed<previousSpeed-g.decelerationEpsilon)tau=Math.min(tau,g.brakeTau);
+  // Braking restores grip; coasting down through the drift window (letting go of thrust, at the
+  // ship.driftCoastSeconds rate) does not, so the ship keeps sliding as it loses its boost.
+  else{
+    const slowed=previousSpeed-s.speed,coast=tune.ship.driftCoastSeconds>0?(top-cruise)/tune.ship.driftCoastSeconds*dt:0;
+    if(slowed>g.decelerationEpsilon&&!(drift>0&&slowed<=coast*1.5+1e-9))tau=Math.min(tau,g.brakeTau);
+  }
   const before=s.travelHeading??s.heading,eased=before+angleDelta(s.heading,before)*(1-Math.exp(-dt/tau));
-  const cap=g.maxSlipDeg*Math.PI/180,slip=Math.max(-cap,Math.min(cap,angleDelta(s.heading,eased)));
+  const cap=capDeg*Math.PI/180,slip=Math.max(-cap,Math.min(cap,angleDelta(s.heading,eased)));
   return angleDelta(s.heading-slip,0);
 }
 
@@ -279,8 +289,16 @@ export function cornerFactor(s: ShipState, tune: Tune): number {
     const span = Math.max(1, cruise - m.minSpeed);
     return t.turnAtMinSpeed + (1 - t.turnAtMinSpeed) * Math.max(0, Math.min(1, (v - m.minSpeed) / span));
   }
-  const span = Math.max(1, top - cruise);
-  return 1 - (1 - t.turnAtMaxSpeed) * Math.min(1, (v - cruise) / span);
+  const span = Math.max(1, top - cruise), f = Math.min(1, (v - cruise) / span);
+  // Drift window (owner, 19 December 2026): between cruise and top speed the nose turns sharper,
+  // up to ship.driftTurnFactor halfway, easing back to the corner-speed values at both ends.
+  const base = 1 - (1 - t.turnAtMaxSpeed) * f;
+  return base + ((t.driftTurnFactor ?? 1) - base) * driftWindow(f);
+}
+
+/** 0 at cruise and at top speed, 1 halfway: how deep a ship is in the drift window (f = 0..1 across it). */
+export function driftWindow(f: number): number {
+  return f <= 0 || f >= 1 ? 0 : Math.sin(Math.PI * f);
 }
 
 /** Advance one fixed step. Mutates and returns s. */
@@ -353,7 +371,10 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
     if (s.speed > top) s.speed = Math.max(top, s.speed - motion.braking * dt + Math.min(0, thrust) * motion.braking * dt);
     else if(thrust===0){
       const cruise=Math.max(motion.minSpeed,top*motion.cruiseSpeed/motion.maxSpeed);
-      s.speed=s.speed<cruise?Math.min(cruise,s.speed+motion.acceleration*dt):Math.max(cruise,s.speed-motion.braking*dt);
+      // Above cruise the ship coasts down through the drift window instead of dropping straight back
+      // (owner, 19 December 2026: "drifting and momentum"): top to cruise takes ship.driftCoastSeconds.
+      const coast=tune.ship.driftCoastSeconds>0?(top-cruise)/tune.ship.driftCoastSeconds:motion.braking;
+      s.speed=s.speed<cruise?Math.min(cruise,s.speed+motion.acceleration*dt):Math.max(cruise,s.speed-Math.min(motion.braking,coast)*dt);
     } else s.speed = Math.max(floor, Math.min(top, s.speed + thrust * (thrust > 0 ? motion.acceleration : motion.braking) * dt));
   }
   const speed = s.speed;

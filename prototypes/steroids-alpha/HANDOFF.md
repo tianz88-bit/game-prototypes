@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/gifted-edison-cjlt3m drift, turrets, growing meters
+DID: Owner: drift window between cruise and top speed (cornerFactor peaks at ship.driftTurnFactor halfway; gripHeading slides up to grip.driftMaxSlipDeg with grip.driftTau; coasting there keeps the slide); letting go at top coasts to cruise over ship.driftCoastSeconds. Turrets stronger (tune.json turret, ciws). Drone shot flash, recoil and eye glow (drawDrone sinceFire); brighter turret tracers. CombatHud shield and heat arcs grow on capacity increases (heat gains a notch per shot).
+FILES: sim/{ship,liveConfig}.ts, tune.json, client.tune.json, src/render/{combatHud,worldArt,energyFx}.ts, src/scenes/flight.ts, src/tutorial/guide.ts, BRIEF.md, scripts/test-steroids-{live-grip,capital-evolution}.mjs.
+SEAM: sim change (turning and grip) runs on server and client alike; no protocol change. New tune keys ship.driftTurnFactor, ship.driftCoastSeconds, grip.driftTau, grip.driftMaxSlipDeg (validated, upgraded into live records).
+CROSS: render lane (owner request): drawDrone gains an optional sinceFire argument; drawBullet small tracers and energyFx small bolts are bigger; client.tune.json render gains meterGrowHoldMs, meterGrowMs, meterGrowGlowMs.
+FOR codex: restyle the drone muzzle burst and the growing meter glow freely; keep the timings in client.tune.json.
+
 ## 2026-12-19 claude claude/gifted-edison-cjlt3m netcode follow-ups
 DID: Owner: roll out netcode optimisations and buffer refill. Snapshot reports queued (fewest inputs waiting at a step since the last snapshot); client scales its step period (clockRate) to keep it at net.inputBufferSteps. rewind() fires late gun shots (World.fireLate) and carries heat; guesses become the real inputs after each rewind (fixes double-applied trickle fills). Message cap is a token bucket (120/s, burst 240; close only over 1000 in a second).
 FILES: server/src/room.ts, sim/{protocol,world}.ts, src/net/client.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
@@ -98,11 +105,4 @@ FILES: src/input/intents.ts, src/render/{runResults,killFeed}.ts, src/scenes/{fl
 SEAM: RunSummary.saved {text, ok}. killFeed.height(). FlightScene.boardShift eases the board top. landingLayout gets touchScreen() (pointer: coarse). tune.json change redeploys the Worker; a published live config would still hold 750.
 CROSS: killFeed.ts and runResults.ts are in the render lane (owner asked).
 FOR codex: nothing.
-
-## 2026-12-17 claude claude/steroids-freeze-fix
-DID: Fixed the warp freeze: objective tag texts were kept across build() and setText on a destroyed Text threw, which stops Phaser's loop. FlightScene.update now catches and reports a throw. A server update (room restarted) or an outdated client now ends the run and shows a notice over the hangar. /health sends CORS and no-store.
-FILES: src/scenes/{flight,menu}.ts, src/net/{client,errorReport}.ts, server/src/{room,index}.ts, sim/protocol.ts (SERVER_RESTARTED), scripts/test-steroids-alpha-bank.mjs.
-SEAM: Resume token is `<instance>.<uuid>`; an unknown token from another instance closes RESUME_LOST with reason 'server restarted' (old clients still read it as lost). NetStatus adds 'restarted' and 'outdated' (after a failed connect, /health protocol differs). menu init({notice}). No tune change; protocol stays 38.
-CROSS: flight.ts (shared).
-FOR codex: The hangar notice is a plain banner at the top centre (drawNotice in menu.ts); restyle freely.
 

@@ -62,8 +62,11 @@ export function drawBullet(g:Phaser.GameObjects.Graphics,head:{x:number;y:number
     g.lineStyle(Math.max(1.5,4.6*k),0xffe6aa,1).lineBetween(rearX+dx*.33,rearY+dy*.33,frontX,frontY);
   }
   else if(small){
-    g.lineStyle(Math.max(.7,k),colour,.8).lineBetween(head.x,head.y,tail.x,tail.y);
-    g.lineStyle(Math.max(.7,.85*k),0xf5fdff,1).lineBetween(head.x,head.y,head.x-dx*.40,head.y-dy*.40);
+    // Turret tracers (owner, 19 December 2026: turrets need to read as a threat): a hot coloured body,
+    // a white core and a bright head.
+    g.lineStyle(Math.max(1.4,2.4*k),colour,.9).lineBetween(head.x,head.y,tail.x,tail.y);
+    g.lineStyle(Math.max(1,1.3*k),0xf5fdff,1).lineBetween(head.x,head.y,head.x-dx*.5,head.y-dy*.5);
+    g.fillStyle(0xffffff,1).fillCircle(head.x,head.y,Math.max(1.2,1.7*k));
   }
   else if(look===1){
     g.lineStyle(Math.max(1,k),colour,1);
@@ -76,18 +79,39 @@ export function drawBullet(g:Phaser.GameObjects.Graphics,head:{x:number;y:number
 }
 
 /** A palette-matched weapon drone floats without a ground light or shadow; its gun axis and muzzle stay at the original mount. */
-export function drawDrone(g:Phaser.GameObjects.Graphics,x:number,y:number,k:number,a:number,now:number,seed:number,light:number,firing:boolean,palette=0):void {
+/**
+ * A fighter's turret drone. sinceFire: ms since its last shot (owner, 19 December 2026: the drones
+ * were not visually stimulating): each shot kicks the barrel back, flares a muzzle burst with a glow
+ * and brightens the drone's eye, all fading within about 160 ms.
+ */
+export function drawDrone(g:Phaser.GameObjects.Graphics,x:number,y:number,k:number,a:number,now:number,seed:number,light:number,firing:boolean,palette=0,sinceFire=firing?0:Infinity):void {
   const colours=PALETTES[palette]??PALETTES[0],primary=parseInt(colours.primary.slice(1),16),accent=parseInt(colours.accent.slice(1),16),glow=parseInt(colours.glow.slice(1),16);
+  const heat=Math.max(0,1-sinceFire/160),kick=Math.max(0,1-sinceFire/120)*2.5*k;
   const r=5.5*k,c=Math.cos(a),s=Math.sin(a),bob=Math.sin(now/210+seed)*k;
   const p=(u:number,v:number)=>({x:x+(c*u-s*v)*k,y:y+(s*u+c*v)*k});
   const aft=p(-8,0);g.fillStyle(glow,.65);g.fillEllipse(aft.x,aft.y+2*k,5*k,9*k+bob);
   const hull=[p(6,0),p(2,-5),p(-5,-4),p(-8,0),p(-5,4),p(2,5)];
   g.fillStyle(tint(primary,light),1);g.fillPoints(hull,true);g.lineStyle(Math.max(1,k*1.5),0x253c50,1);g.strokePoints(hull,true);
   for(const side of [-1,1]){const q=p(-2,side*(7+bob/Math.max(.01,k)));g.fillStyle(tint(accent,light),1);g.fillEllipse(q.x,q.y,8*k,4*k);g.fillStyle(glow,.9);g.fillCircle(q.x,q.y,1.3*k);}
-  g.lineStyle(Math.max(3,5*k),0x1a2638,1);g.lineBetween(x,y,x+c*r*2,y+s*r*2);
-  g.lineStyle(Math.max(1,2*k),tint(0xdce8e1,light),1);g.lineBetween(x,y,x+c*r*2,y+s*r*2);
-  g.fillStyle(0x235c75,1);g.fillCircle(x,y,3*k);g.fillStyle(glow,.95);g.fillCircle(x+c*k,y+s*k,1.6*k);
-  if(firing){const q=p(14,0),l=p(10,-3),rr=p(10,3);g.fillStyle(0xf8ffd9,1);g.fillTriangle(q.x,q.y,l.x,l.y,rr.x,rr.y);}
+  const bx=x-c*kick,by=y-s*kick,tipX=bx+c*r*2,tipY=by+s*r*2;
+  g.lineStyle(Math.max(3,5*k),0x1a2638,1);g.lineBetween(bx,by,tipX,tipY);
+  g.lineStyle(Math.max(1,2*k),tint(0xdce8e1,light),1);g.lineBetween(bx,by,tipX,tipY);
+  if(heat>0){g.lineStyle(Math.max(1,2*k),0xffc36b,heat);g.lineBetween(tipX-c*r*.8,tipY-s*r*.8,tipX,tipY);}
+  g.fillStyle(0x235c75,1);g.fillCircle(x,y,3*k);
+  if(heat>0){g.fillStyle(glow,.35*heat);g.fillCircle(x+c*k,y+s*k,(2.6+3*heat)*k);}
+  g.fillStyle(heat>.5?0xf8ffd9:glow,.95);g.fillCircle(x+c*k,y+s*k,(1.6+.8*heat)*k);
+  if(heat>0){
+    // Muzzle burst: a soft glow, a four-point star turned a little each shot, and a hot core.
+    const mx=tipX+c*2*k,my=tipY+s*2*k,size=(7+7*heat)*k,spin=a+seed*.7;
+    g.fillStyle(0xffb45a,.4*heat);g.fillCircle(mx,my,size*.9);
+    g.fillStyle(0xfff4c8,heat);
+    for(const arm of [0,1,2,3]){
+      const t=spin+arm*Math.PI/2,len=size*(arm%2?0.75:1.35),w=size*.22;
+      const ox=Math.cos(t),oy=Math.sin(t);
+      g.fillTriangle(mx+ox*len,my+oy*len,mx-oy*w,my+ox*w,mx+oy*w,my-ox*w);
+    }
+    g.fillStyle(0xffffff,heat);g.fillCircle(mx,my,size*.28);
+  }
 }
 
 export function drawHitSpark(g:Phaser.GameObjects.Graphics,at:{x:number;y:number;scale:number},t:number,angle:number,seed:number):void { drawImpactSpark(g,at,t,angle,seed); }

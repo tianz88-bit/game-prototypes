@@ -1,6 +1,8 @@
 ## Current milestone
 
-Netcode follow-ups after the playtest (owner, 19 December 2026: "Let's go roll out the optimisations for netcode and buffer change"; branch claude/gifted-edison-cjlt3m). Buffer refill (Overwatch): the server tells each client how many of its inputs were waiting, and the client runs its input clock 8% fast when the server ran dry, or 4% slow when it always held more than 2, so after a stall the cushion comes back instead of the server guessing every step. Late shot replay: gun shots fired during a stall are fired when the backlog arrives, from where the ship really was and already flown on, and the guns' heat counts them. A fix: a backlog arriving in pieces moved the ship by earlier pieces again (a 520 px jump in a test). The server's message cap is now a token bucket (120 a second on average, 240 at once), so a stall's backlog no longer drops the fresh inputs behind it. Protocol 41.
+Drift, turrets and growing meters (owner, 19 December 2026, branch claude/gifted-edison-cjlt3m, draft PR for visual review, not live). Drift window: between cruise and top speed the nose turns up to 1.5 times sharper (peaking halfway) while the ship slides on its old line, up to 45 degrees off it. Letting go of thrust at top speed now coasts back to cruise over 1.5 s, which is when a ship is in the window: boost, let go, drift. Turrets hit harder and fire faster: fighter drones 2 damage every 9 steps (was 1.2 every 12, about 2.2 times the damage per second), capital CIWS 3.5 damage a round with a 0.8 s pause (was 2.5 and 1.15 s, about 1.8 times). Drones kick back, flare a muzzle burst and light their eye on each shot, and all turret tracers are longer, thicker and brighter. On a level-up the shield arc and the gun heat arc (now with a notch per shot) show, drop to the old capacity as a shorter arc and grow back out, the new part glowing.
+
+Netcode follow-ups after the playtest (owner, 19 December 2026: "Let's go roll out the optimisations for netcode and buffer change"; PR 843, merged and deployed 19 December, version 191226r0183). Buffer refill (Overwatch): the server tells each client how many of its inputs were waiting, and the client runs its input clock 8% fast when the server ran dry, or 4% slow when it always held more than 2, so after a stall the cushion comes back instead of the server guessing every step. Late shot replay: gun shots fired during a stall are fired when the backlog arrives, from where the ship really was and already flown on, and the guns' heat counts them. A fix: a backlog arriving in pieces moved the ship by earlier pieces again (a 520 px jump in a test). The server's message cap is now a token bucket (120 a second on average, 240 at once), so a stall's backlog no longer drops the fresh inputs behind it. Protocol 41.
 
 Stall netcode (owner, 19 December 2026: "we need a solution for the twitching and freezing", then "build both" and "go live when done"; branch claude/steroids-stall-rewind, on top of the playtest follow-ups). When a pilot's inputs stop reaching the server, the server still guesses, but when the late inputs arrive within 1.5 s it flies the ship again with them, so short stalls lose no steering and nothing snaps. A longer stall keeps the guesses; the client then flies the ship hands-off the way the server does, so the two agree and the ship does not snap when the link comes back. Protocol 40.
 
@@ -207,6 +209,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Drift: the owner asked for a sharp-turning window between cruise and boost speed. Ships only passed through that band (about 0.2 s), so Claude added a 1.5 s coast from top speed down to cruise on letting go of thrust (ship.driftCoastSeconds). BRIEF.md now says so; owner to confirm that reading of "momentum".
+- Turret strength: the owner asked for harder-hitting, faster turrets without numbers; Claude chose about 2x. The progression balance index rose from 2.0 to 2.36 (the test allows up to 2.4). Owner to judge in play; all are in tune.json (turret, ciws) and live-tunable.
+
 - The LEVEL UP text now shows every time cards wait, not only for a browser's first picks; owner to confirm that is wanted.
 - WEAK CONNECTION shows after 800 ms of silence and the client reconnects after 5 s; owner to judge both in the playtest. The server's input handling during a stall (repeat the last input, then hands-off after 0.5 s) is unchanged; an adaptive input buffer for jittery links is a possible next step.
 - BRIEF.md does not describe the ammo display, the level-up prompt or the connection pill; it may need updating to cover them.
@@ -270,6 +275,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+- Drift, turret and meter changes checked in Node tests and headless Chromium only; not flown by hand or on a phone.
 - A stall longer than 1.5 s still ends the replay with one correction at the 1.5 s mark (373 px in a local test while turning): the server only has its guess by then. After that the ship flies hands-off and nothing snaps when the link returns.
 - Late gun shots within 1.5 s are fired when the backlog arrives; past 1.5 s they are dropped. Dash, missile, mine and warp presses are still owed and land on the next live step. If the pilot let go of fire during the stall, the guess may have fired extra shots, which stand.
 - Buffer refill checked with the local server and headless Chromium: after a 2.5 s held upload, zero guessed steps afterwards and the cushion back to 2 within about a second (one step over for about a second, then eased back). Before, it settled at one guess every step. Not checked on a real phone network; the 8% and 4% rates are in client.tune.json net (bufferCatchUp, bufferEaseOff) for the owner to judge.
@@ -329,7 +335,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Next proposed step
 
-Owner says when to deploy the netcode follow-ups (protocol 41: client and Worker together). Then drift and momentum (owner, 19 December 2026: a window of very sharp turning between cruise and boost speed) after a BRIEF.md entry; stronger turrets for fighters and capital ships with better fighter turret visuals; shield and weapon-heat bars that animate their new segments on level up.
+Owner reviews the drift, turret and growing-meter draft (fly it: boost, let go and turn); merge and deploy on the owner's word. Then the counterplay discussion (lock-on telegraph, asteroid line of sight, flares).
 
 Watch GET /netstats and playtest feedback for stalls after the release; if long stalls are common, consider a longer window or a better server guess.
 
