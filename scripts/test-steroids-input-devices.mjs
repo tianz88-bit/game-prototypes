@@ -25,8 +25,8 @@ performance.now = () => clock;
 const later = (ms) => { clock += ms; };
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
 
-const r = await build({ stdin: { contents: "export { intents } from './prototypes/steroids-alpha/src/input/intents';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
-const { intents } = await import('data:text/javascript;base64,' + Buffer.from(r.outputFiles[0].text).toString('base64'));
+const r = await build({ stdin: { contents: "export { intents } from './prototypes/steroids-alpha/src/input/intents'; export { padLayoutOf } from './prototypes/steroids-alpha/src/input/padLayouts';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
+const { intents, padLayoutOf } = await import('data:text/javascript;base64,' + Buffer.from(r.outputFiles[0].text).toString('base64'));
 
 const canvas = new EventTarget();
 intents.attach(canvas);
@@ -122,46 +122,46 @@ intents.setFocus(boxes); poll(pad([0]));
 assert.equal(intents.drainTaps().length, 1, 'A presses the snapped button');
 intents.setFocus([]); poll(pad());
 
-// Flight, Tank layout by default (owner, 17 December 2026): left stick steers and sets the speed,
-// RT fires, RB fires missiles, so the right hand only shoots.
+// Flight, Directional by default (owner, 19 December 2026): the ship flies the way the left stick
+// points, like the phone stick. LT boosts, LB docks, RT fires, RB fires missiles.
 intents.padMenu = false;
-assert.equal(intents.padLayout, 'tank');
+assert.equal(intents.padLayout, 'direct');
 poll(pad([], [0, -1, 0, 0]));
 let move = intents.flight(300);
+assert(Math.abs(move.aim - -Math.PI / 2) < 1e-6, 'directional: stick up flies up the screen');
 assert.equal(move.turn, 0);
-assert(Number.isNaN(move.aim), 'tank never aims');
-assert.equal(move.thrust, 1, 'stick up speeds up');
-poll(pad([], [0, 1, 0, 0])); assert.equal(intents.flight(300).thrust, -1, 'stick down brakes');
-poll(pad([], [-1, 0, 0, 0])); assert.equal(intents.flight(300).turn, -1, 'stick left turns left');
-poll(pad([], [0, 0, 0, 0])); move = intents.flight(300);
-assert.equal(move.turn, 0); assert.equal(move.thrust, 0, 'released: cruise straight on');
-poll(pad([5])); assert(intents.consume('missile'), 'RB missile');
-poll(pad());
-// Racing: LT speeds up (analog), LB brakes.
-intents.setPadLayout('racing');
-poll(pad([], [0, 0, 0, 0], { 6: 1 })); assert.equal(intents.flight(300).thrust, 1, 'racing: LT speeds up');
-poll(pad([4])); assert.equal(intents.flight(300).thrust, -1, 'racing: LB brakes');
-poll(pad([], [1, 0, 0, 0])); assert.equal(intents.flight(300).turn, 1, 'racing: left stick steers');
-// Twin-stick: the ship points where the stick points; the right stick aims; LT boosts.
-intents.setPadLayout('twin');
-poll(pad([], [0, -1, 0, 0]));
-move = intents.flight(300);
-assert(Math.abs(move.aim - -Math.PI / 2) < 1e-6, 'twin: stick up aims up the screen');
-assert.equal(move.thrust, 0, 'twin: no trigger, cruise');
+assert.equal(move.thrust, 0, 'directional: no trigger, cruise');
+poll(pad([], [1, 0, 0, 0]));
+assert(Math.abs(intents.flight(300).aim) < 1e-6, 'directional: stick right flies right');
 poll(pad([], [0, 0, 0, 0]));
 assert(Number.isNaN(intents.flight(300).aim), 'a released stick holds the heading');
-poll(pad([], [0.3, 0, 0, 1]));
-assert(Math.abs(intents.flight(300).aim - Math.PI / 2) < 1e-6, 'twin: the right stick aims');
-poll(pad([], [0, 0, 0, 0], { 6: 1 })); assert.equal(intents.flight(300).thrust, 1, 'twin: LT boosts');
-poll(pad([4])); assert.equal(intents.flight(300).thrust, -1, 'twin: LB brakes');
-assert.equal(JSON.parse(store.get('steroids-alpha:save:v1')).padLayout, 'twin', 'the layout is saved');
+poll(pad([], [0.1, 0.1, 0, 0]));
+assert(Number.isNaN(intents.flight(300).aim), 'stick drift inside the dead zone does not steer');
+poll(pad([], [0, 0, 0, 0], { 6: 1 })); assert.equal(intents.flight(300).thrust, 1, 'directional: LT boosts');
+poll(pad([4])); assert.equal(intents.flight(300).thrust, -1, 'directional: LB docks');
+poll(pad([5])); assert(intents.consume('missile'), 'RB missile');
+poll(pad());
+// Old saves with the retired Racing or Twin layouts fly Directional.
+assert.equal(padLayoutOf('twin'), 'direct'); assert.equal(padLayoutOf('racing'), 'direct'); assert.equal(padLayoutOf(undefined), 'direct');
+// Tank: left stick turns and sets the speed.
 intents.setPadLayout('tank');
+assert.equal(JSON.parse(store.get('steroids-alpha:save:v1')).padLayout, 'tank', 'the layout is saved');
+poll(pad([], [0, -1, 0, 0]));
+move = intents.flight(300);
+assert.equal(move.turn, 0);
+assert(Number.isNaN(move.aim), 'tank never aims');
+assert.equal(move.thrust, 1, 'tank: stick up speeds up');
+poll(pad([], [0, 1, 0, 0])); assert.equal(intents.flight(300).thrust, -1, 'tank: stick down docks');
+poll(pad([], [-1, 0, 0, 0])); assert.equal(intents.flight(300).turn, -1, 'tank: stick left turns left');
+poll(pad([], [0, 0, 0, 0])); move = intents.flight(300);
+assert.equal(move.turn, 0); assert.equal(move.thrust, 0, 'released: cruise straight on');
+poll(pad([6])); assert(intents.consume('missile') && intents.missileHeld, 'tank: LT missile too'); poll(pad());
+intents.setPadLayout('direct');
 poll(pad([], [0, 0, 0, 0], { 7: 0.2 })); assert.equal(intents.fire, false, 'a light trigger touch does not fire');
 poll(pad([7])); assert.equal(intents.fire, true, 'RT fires');
 poll(pad([0])); assert(intents.consume('secondary'), 'A dashes');
 poll(pad([0])); assert(!intents.consume('secondary'), 'a held button presses once');
 poll(pad([1])); assert(intents.consume('mine'), 'B mines');
-poll(pad([6])); assert(intents.consume('missile') && intents.missileHeld, 'tank: LT missile too'); poll(pad());
 poll(pad([2])); assert(intents.consume('missile'), 'X missile');
 poll(pad([3])); assert(intents.consume('warp'), 'Y warps');
 poll(pad([9])); assert(intents.consume('pause'), 'MENU is back');
@@ -169,78 +169,65 @@ poll(pad([8])); assert(intents.consume('board'), 'VIEW shows pilots');
 poll(pad([10])); assert(intents.helpHeld, 'left stick click shows the controls');
 poll(pad()); poll(pad([14])); poll(pad()); poll(pad([12])); poll(pad()); poll(pad([15])); poll(pad());
 assert.deepEqual(intents.consumeBuys(), [0, 1, 2], 'D-pad left, up, right pick level cards 1-3');
+
+// The controller lock (owner, 19 December 2026): once the pad is in use, stray keys, mouse moves,
+// clicks and screen taps never take the controls away, whether the pad is held or at rest.
 poll(pad([7], [0, -1, 0, 0]));
 assert.equal(intents.fire, true);
-
-// Mouse: a nudge does not take over, and nothing does while the pad is held (owner, 19 December 2026:
-// the controls fought each other and a held stick went dead).
-pointer('pointermove', { pointerType: 'mouse', movementX: 3, movementY: 2 });
-assert.equal(intents.device, 'pad', 'a nudged mouse does not take over');
-pointer('pointermove', { pointerType: 'mouse', movementX: 15, movementY: 0 });
+pointer('pointermove', { pointerType: 'mouse', movementX: 40, movementY: 0 });
 assert.equal(intents.device, 'pad', 'a moved mouse does not take over while the pad is held');
+key('a'); key('w');
+assert.equal(intents.device, 'pad', 'keys do not take over');
 poll(pad([7], [0, -1, 0, 0]));
 assert.equal(intents.fire, true, 'the held trigger still fires');
-// Let go, then a slow drift of a pixel at a time over minutes does not add up to a switch.
+assert(Math.abs(intents.flight(300).aim - -Math.PI / 2) < 1e-6, 'the held stick still steers');
+assert.equal(intents.consume('primary'), false, 'keys pressed under the pad do nothing');
+key('a', false); key('w', false);
 poll(pad());
-later(2000);
-for (let i = 0; i < 40; i++) { later(1000); pointer('pointermove', { pointerType: 'mouse', movementX: 1, movementY: 0 }); }
-assert.equal(intents.device, 'pad', 'a slow mouse drift does not take over');
-// Real movement in one go, with the pad at rest, does, and the pad lets go of everything.
-pointer('pointermove', { pointerType: 'mouse', movementX: 15, movementY: 0 });
-assert.equal(intents.device, 'kbm', 'a moved mouse takes over from a resting pad');
-assert.equal(intents.fire, false);
-// A pad at rest does not pull back; a fresh push does.
-for (let i = 0; i < 5; i++) poll(pad());
-assert.equal(intents.device, 'kbm', 'a pad at rest does not take back over');
-poll(pad([7], [0, -1, 0, 0]));
-assert.equal(intents.device, 'pad', 'a fresh push takes over again');
+for (let i = 0; i < 20; i++) { later(5000); poll(pad()); }
+pointer('pointermove', { pointerType: 'mouse', movementX: 40, movementY: 0 });
+key(' '); key(' ', false);
+pointer('pointerdown', { pointerType: 'mouse', pointerId: 2 });
+pointer('pointerup', { pointerType: 'mouse', pointerId: 2 });
+pointer('pointerdown', { pointerType: 'touch', pointerId: 3, clientX: 640, clientY: 650 });
+pointer('pointerup', { pointerType: 'touch', pointerId: 3 });
 poll(pad());
-
-// A key switches back too; typing into the name field does not.
-key('w');
-assert.equal(intents.device, 'kbm');
-poll(pad([0]));
-assert.equal(intents.device, 'pad');
-// The event is dispatched on the window, so make the window read as the name field for this one key.
+assert.equal(intents.device, 'pad', 'a resting pad keeps the controls through keys, mouse and taps');
+assert.equal(intents.drainTaps().length, 2, 'clicks and taps still press menu buttons');
+// Typing into the name field is still text.
 Object.defineProperty(globalThis.HTMLInputElement, Symbol.hasInstance, { value: (o) => o === win, configurable: true });
-key('a');
+key('a'); key('a', false);
 Object.defineProperty(globalThis.HTMLInputElement, Symbol.hasInstance, { value: () => false, configurable: true });
-assert.equal(intents.device, 'pad', 'typing a name is not picking up the keyboard');
-key('Unidentified');
-assert.equal(intents.device, 'pad', 'stray gamepad key events do not switch');
-key('w', false);
-
-// Touch: a finger takes over, the touch layout and marker steering come back; a mouse click leaves it.
-pointer('pointerdown', { pointerType: 'touch', clientX: 200, clientY: 400 });
-assert.equal(intents.device, 'touch');
-assert.equal(intents.touch, true);
-assert.equal(intents.scheme, 'marker');
-assert.equal(intents.label('Q', 'LT'), '', 'touch shows buttons, not keys');
-pointer('pointerup', { pointerType: 'touch' });
-store.set('steroids-alpha:save:v1', JSON.stringify({ steer: 'craft' }));
-pointer('pointerdown', { pointerType: 'mouse', pointerId: 2 });
-assert.equal(intents.device, 'kbm');
-assert.equal(intents.scheme, 'craft', 'the saved PC scheme comes back with the mouse');
-pointer('pointerup', { pointerType: 'mouse', pointerId: 2 });
-
-// A pad held on a phone: tapping the screen (a level card) while the stick and trigger stay held must
-// not leave the ship unable to turn or shoot until they are let go (owner, 18 December 2026).
-intents.padMenu = false;
-poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
 assert.equal(intents.device, 'pad');
-pointer('pointerdown', { pointerType: 'touch', pointerId: 3, clientX: 640, clientY: 650 });
-pointer('pointerup', { pointerType: 'touch', pointerId: 3 });
+
+// Settings > Controls hands the controls back; a fresh pad press takes them again.
 poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
-assert.equal(intents.device, 'pad', 'a held stick takes the ship back after a screen tap');
-assert.equal(intents.flight(187, 140).turn, -1, 'the held stick still turns');
-assert.equal(intents.fire, true, 'the held trigger still fires');
+intents.useDeviceInput();
+assert.equal(intents.device, 'kbm', 'Settings hands the controls to keyboard and mouse');
+assert.equal(intents.fire, false, 'nothing the pad held stays held');
+poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
+assert.equal(intents.device, 'kbm', 'a pad still held from before does not take straight back');
+key('d');
+assert.equal(intents.turn, 1, 'the keyboard flies the ship');
+key('d', false);
+assert.equal(intents.turn, 0);
 poll(pad());
-pointer('pointerdown', { pointerType: 'touch', pointerId: 3, clientX: 640, clientY: 650 });
-pointer('pointerup', { pointerType: 'touch', pointerId: 3 });
-poll(pad());
-assert.equal(intents.device, 'touch', 'an idle pad leaves the phone to touch');
+poll(pad([0]));
+assert.equal(intents.device, 'pad', 'a fresh pad press takes the controls again');
+// A key held before the pad took over and let go under it is not stuck down afterwards.
+intents.useDeviceInput(); key('a'); poll(pad()); poll(pad([0]));
+assert.equal(intents.device, 'pad');
+key('a', false); intents.useDeviceInput();
+assert.equal(intents.turn, 0, 'a key let go under the pad is not stuck');
+poll(pad()); poll(pad([0]));
+// On a phone the hand-back goes to touch.
+globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+intents.useDeviceInput();
+assert.equal(intents.device, 'touch', 'on a phone Settings hands the controls to touch');
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 pointer('pointerdown', { pointerType: 'mouse', pointerId: 2 });
 pointer('pointerup', { pointerType: 'mouse', pointerId: 2 });
+assert.equal(intents.device, 'kbm');
 intents.padMenu = true;
 
 // Unplugging the gamepad while it is in use drops back to this device's own input.
@@ -255,11 +242,11 @@ poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
 poll(null);
 assert.equal(intents.device, 'pad', 'a short drop keeps the pad');
 assert.equal(intents.fire, false, 'a dropped pad does not keep firing');
-assert.equal(intents.flight(187, 140).turn, 0, 'a dropped pad does not keep turning');
+assert(Number.isNaN(intents.flight(187, 140).aim), 'a dropped pad does not keep steering');
 poll(null, 500);
 poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
 assert.equal(intents.device, 'pad');
-assert.equal(intents.flight(187, 140).turn, -1, 'the stick steers again after the drop');
+assert(Math.abs(Math.abs(intents.flight(187, 140).aim) - Math.PI) < 1e-6, 'the stick steers again after the drop');
 assert.equal(intents.fire, true, 'the trigger fires again after the drop');
 poll(pad());
 intents.padMenu = true;
@@ -271,4 +258,4 @@ poll(null, 1500);
 assert.equal(intents.device, 'kbm', 'unplugged: keyboard and mouse again');
 assert.equal(intents.fire, false);
 
-console.log('PASS input devices: gamepad menu cursor, button snap, Tank, Racing and Twin-stick layouts, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, held pad after a screen tap and a stray mouse, slow mouse drift, short pad drops, unplug fallback');
+console.log('PASS input devices: gamepad menu cursor, button snap, Directional (default) and Tank layouts, dead zones, edge presses, the controller lock against keys, mouse and taps, Settings hand-back to keyboard or touch, short pad drops, unplug fallback');

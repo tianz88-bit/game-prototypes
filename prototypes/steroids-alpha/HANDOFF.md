@@ -1,5 +1,13 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-playtest-fixes playtest fixes
+DID: Owner: UI scales up past 1280x720 (client.tune.json ui); no braking in open flight, the brake only docks (tune.json ship.flightBrake 0); a controller in use keeps the controls until unplugged or handed back in Settings > Controls, Directional is the default layout and Tank the option (Racing and Twin removed); ammo shows as charges/max with the key on its own cap.
+FILES: src/base.ts, src/scenes/common.ts, src/main.ts, src/scenes/{flight,feedback,menu,settingsPanel}.ts, sim/ship.ts, src/input/{intents,padLayouts}.ts, src/save.ts, src/tutorial/guide.ts, client.tune.json, tune.json, scripts/test-steroids-{input-devices,alpha-sim,capital-evolution,live-grip}.mjs.
+SEAM: sim change (stepShip ignores reverse thrust above the speed floor unless ship.flightBrake) runs on server and client alike; no protocol change. padKeepMs removed from client.tune.json; saved live configs drop it via upgradeConfig.
+CROSS: logical screen size is now window/UI; anything converting to CSS pixels uses toCss().
+FOR codex: none.
+LATER: Arena deaths respawn in place (client.ts); server drops message bursts over 120/s instead of closing (1008 only over 1000) and resets input seq after a reconnect (room.ts reseq); predicted shots keep the fire interval; LEVEL UP nudge (flight.ts drawLevelNudge, client.tune.json levelNudge); touch screens keep UI scale 1.
+
 ## 2026-12-19 claude claude/steroids-gamepad-freeze controller hold
 DID: Owner: the controller froze sometimes and the controls fought. A held pad now keeps the ship: mouse moves cannot switch away while it is held (padKeepMs), mouse travel only counts within mouseSwitchWindowMs, and a short gamepad drop keeps pad mode for padLostMs with held inputs released.
 FILES: src/input/intents.ts, client.tune.json (three new pad keys), scripts/test-steroids-input-devices.mjs; sound: src/audio/sfx.ts, src/main.ts, src/scenes/padCursor.ts (pad press tries to start audio; hint to click once).
@@ -97,10 +105,3 @@ FILES: src/render/{buildings3d,buildingRig,rocks3d}.ts, client.tune.json (render
 SEAM: BuildingRigs API unchanged (mode() test hook added). Same pose, depth 16, ground shadows, health bar, flashes and debris. rocks3d exports bands and outlineMaterial. No sim, protocol or tune.json change.
 CROSS: Owner decision 17 Dec ("3D models you build them"): Claude builds these in Codex's render lane; recorded in COLLAB.md.
 FOR codex: Shapes and colours are a first pass from the painted kit's layout. Tune the look in buildings3d.ts; keep the lifts (TOWER_HEAD_LIFT/BARREL_LIFT) and the fallback.
-
-## 2026-12-17 claude/steroids-hit-polish
-DID: Mineral zone ring now draws on the ground (own layer at depth 2, under rocks, buildings and ships). Shots that run out of range break into a small fading puff in their own colour. Missile and mine blasts are bigger and longer: flash, layered fireball, shock ring, debris, embers, smoke, light shake when close. Shield hit sounds are quieter and stay silent when one tick's shield damage is under 10 (drone turrets, CIWS, base turrets).
-FILES: src/scenes/flight.ts, src/net/client.ts, src/render/combatEffects.ts.
-SEAM: New client-only Fx kind `fizzle` (bullet life ended). Client reads the existing `dmg` field on server hits for shield and landed Fx. No sim, server, protocol or tune change.
-CROSS: src/render/combatEffects.ts gains drawOrdnanceBlast and drawShotFizzle (death blasts still use drawCombatImpact).
-FOR codex: Feel free to repaint the two new effects; values live in combatEffects.ts and the blast push in flight.ts.

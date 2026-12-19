@@ -54,7 +54,7 @@ import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
 import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
 import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
-import { DEBUG, DEBUG_ROTATION, logicalSize } from '../base';
+import { DEBUG, DEBUG_ROTATION, logicalSize, toCss } from '../base';
 import { clientTune } from '../clientTune';
 import { intents } from '../input/intents';
 import { NetClient, closeReason } from '../net/client';
@@ -267,6 +267,8 @@ export class FlightScene extends Phaser.Scene {
   /** Charge counts on the missile and mine buttons. */
   private lastCast = [-Infinity, -Infinity];
   private weaponTexts: Phaser.GameObjects.Text[] = [];
+  /** The key or button for each weapon slot, on its own cap above the slot so it never reads as part of the count. */
+  private weaponKeys: Phaser.GameObjects.Text[] = [];
   /** Bounty label: over the holder's ship, at the edge tracker, or "BOUNTY ON YOU". */
   private bountyText!: Phaser.GameObjects.Text;
   /** Label on the warp button: lockdown countdown, WARP, or warp progress and CANCEL. */
@@ -295,6 +297,10 @@ export class FlightScene extends Phaser.Scene {
   /** Top of the bottom-centre level-card row while it shows (hints sit above it), else null. */
   private cardRowTop: number | null = null;
   private lastCardPick = -1;
+  /** When the level cards last appeared (scene time), for the level-up nudge. */
+  private cardsShownAt: number | null = null;
+  private nudgeTitle!: Phaser.GameObjects.Text;
+  private nudgeHint!: Phaser.GameObjects.Text;
   private pendingCardFace: { face: CardFace; pick: number; evolution: boolean } | null = null;
   private shopTexts: { title: Phaser.GameObjects.Text; sub: Phaser.GameObjects.Text }[] = [];
   /** Turrets, drawn over the ships. Aim per ship and turret comes from the shots the server reports. */
@@ -483,7 +489,10 @@ export class FlightScene extends Phaser.Scene {
     this.bountyText = text(this, 0, 0, '', 11, '#ffd23a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.lockText = text(this, 0, 0, 'INCOMING MISSILE', 12, '#ff5a3a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
+    this.weaponKeys = [0, 1].map(() => text(this, 0, 0, '', 11, '#cfdbe6').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.shopHeader=text(this,0,0,'',11,'#dfe8ff').setDepth(954).setVisible(false);
+    this.nudgeTitle=text(this,0,0,'LEVEL UP · PICK AN UPGRADE',15,'#fff1b8').setFontStyle('bold').setOrigin(.5).setDepth(954).setVisible(false);
+    this.nudgeHint=text(this,0,0,'',12,'#d7f6ff').setFontStyle('bold').setOrigin(.5).setDepth(954).setVisible(false);
     this.combatState=text(this,0,0,'',11,'#ffb28c').setOrigin(.5).setDepth(956).setVisible(false);
     this.combatHud = new CombatHud(this);
     this.contextTips=new ContextTips(this,this.contextTips?.model);
@@ -1910,7 +1919,7 @@ export class FlightScene extends Phaser.Scene {
   private drawKeyHints(p:ShipState|null,_w:number,h:number):void{
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
-    const pn=intents.padNames,lines=intents.pad?[`${pn.name}: ${pn.steer} steer · ${pn.faster} faster · ${pn.brake} brake`,`${pn.fire} fire · ${pn.missile} alt · ${pn.dash} dash`,`${pn.mine} deploy · ${pn.warp} warp · MENU menu`,'D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
+    const pn=intents.padNames,lines=intents.pad?[`${pn.name}: ${pn.steer} steer · ${pn.faster} faster · ${pn.brake} dock`,`${pn.fire} fire · ${pn.missile} alt · ${pn.dash} dash`,`${pn.mine} deploy · ${pn.warp} warp · MENU menu`,'D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S dock on a pad','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W boost · S dock on a pad','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
     if(this.survival){this.keyHints.setText('AIM TO FIRE  ·  1–3 PICK UPGRADE').setPosition(12,h-12);return;}
     this.keyHints.setText(full?lines.join('\n'):intents.label('1–3 level cards · TAB pilots · H controls','D-PAD level cards · VIEW pilots · L-STICK CLICK controls')).setPosition(12,h-12);
   }
@@ -2117,6 +2126,7 @@ export class FlightScene extends Phaser.Scene {
     intents.mineButton = null;
     const show = !!p && !this.net.death && !this.net.extracted && !isTavern(this.planet);
     this.weaponTexts.forEach((t) => t.setVisible(false));
+    this.weaponKeys.forEach((t) => t.setVisible(false));
     if (!p || !show) return;
     const touch = intents.touch;
     const m = clientTune.touch.dashButtonMargin;
@@ -2140,8 +2150,16 @@ export class FlightScene extends Phaser.Scene {
       pad(g,mark(slot,weaponIn(p,slot)),x,y,r,colour,this.time.now-this.lastCast[i]<135,ready,progress);
       const label=chargePlate(g,x,y,r,ready?colour:0x697884,touch);
       this.weaponTexts[i].setVisible(true).setFontSize(touch?14:16)
-        .setOrigin(.5).setPosition(label.x,label.y).setText(touch?String(sl.charges):sl.key+'  '+sl.charges)
+        .setOrigin(.5).setPosition(label.x,label.y).setText(touch?String(sl.charges):`${sl.charges}/${sl.tier}`)
         .setColor(ready?'#ffffff':'#9aabba');
+      // Ammo is a plain number; the key that fires it sits on a small cap above the slot (owner,
+      // 19 December 2026: "Q 3" in one plate read as a code, not a count).
+      if (!touch && sl.key) {
+        const cap = this.weaponKeys[i].setVisible(true).setText(sl.key).setPosition(x, y-r-12);
+        const cw = Math.max(20, cap.width+10);
+        g.fillStyle(0x0b141c,.92).fillRoundedRect(x-cw/2,y-r-21,cw,18,4);
+        g.lineStyle(1,0x8fa2b4,.7).strokeRoundedRect(x-cw/2,y-r-21,cw,18,4);
+      }
       const zone = { x:touch?x:x+28, y, hw:touch?r*1.25:56, hh:r*1.25 };
       if (sl.kind === 'missile') intents.missileButton = zone;
       else intents.mineButton = zone;
@@ -2173,6 +2191,7 @@ export class FlightScene extends Phaser.Scene {
       this.pendingCardFace = null;
     }
     if (picks < this.lastCardPick) this.pendingCardFace = null;
+    if (picks > this.lastCardPick && this.lastCardPick >= 0) writeSave({ levelPicks: (loadSave().levelPicks ?? 0) + 1 });
     this.levelCardArt.begin(now, show, picks !== this.lastCardPick);
     this.lastCardPick = picks;
     this.cardRowTop = null;
@@ -2220,6 +2239,46 @@ export class FlightScene extends Phaser.Scene {
       });
     }
     this.levelCardArt.finish(g, now);
+  }
+
+  /**
+   * Level-up nudge (owner, 19 December 2026: "first time players just let it float"): a callout
+   * under the ship, where new pilots are looking, with an arrow bouncing down to the cards and how to
+   * pick. Shown for a browser's first levelNudge.firstPicks picks, and after that only when the
+   * cards have waited levelNudge.ignoredSeconds. It draws only and never takes input.
+   */
+  private drawLevelNudge(p: ShipState | null): void {
+    const top = this.cardRowTop, now = this.time.now, t = clientTune.levelNudge;
+    if (top === null) this.cardsShownAt = null;
+    else this.cardsShownAt ??= now;
+    const waited = this.cardsShownAt === null ? 0 : (now - this.cardsShownAt) / 1000;
+    const due = (loadSave().levelPicks ?? 0) < t.firstPicks || waited >= t.ignoredSeconds;
+    const at = p && top !== null ? this.toScreen(p.x, p.y) : null;
+    const show = !!at && at.visible && due && this.planet !== TUTORIAL && !this.chatOpen && !intents.helpHeld && !this.net.warDown;
+    this.nudgeTitle.setVisible(show);
+    this.nudgeHint.setVisible(show);
+    if (!show || !at || top === null) return;
+    const g = this.overlay, pulse = .5 + .5 * Math.sin(now / 180), bob = 5 * Math.abs(Math.sin(now / 260));
+    const hint = intents.touch ? 'TAP A CARD' : intents.pad ? 'D-PAD ◀ ▲ ▶' : 'PRESS 1 · 2 · 3';
+    if (top - at.y < 150) {
+      // Short screens (phones): no room between the ship and the cards, so a slim tab sits on the tray.
+      const { w } = logicalSize(), ty = top - 34;
+      this.nudgeHint.setVisible(false);
+      this.nudgeTitle.setText(`▼  LEVEL UP · ${hint}  ▼`).setFontSize(13).setPosition(w / 2, ty).setAlpha(.8 + .2 * pulse);
+      const bw = this.nudgeTitle.width + 24;
+      g.fillStyle(0x070f1b, .86).fillRoundedRect(w / 2 - bw / 2, ty - 12, bw, 24, 12);
+      g.lineStyle(1.5, 0xffd66b, .55 + .45 * pulse).strokeRoundedRect(w / 2 - bw / 2, ty - 12, bw, 24, 12);
+      return;
+    }
+    const y = Math.min(at.y + 74, top - 74);
+    this.nudgeTitle.setText('LEVEL UP · PICK AN UPGRADE').setFontSize(15).setPosition(at.x, y).setAlpha(.8 + .2 * pulse);
+    this.nudgeHint.setText(hint).setPosition(at.x, y + 20);
+    const bw = Math.max(this.nudgeTitle.width, this.nudgeHint.width) + 28;
+    g.fillStyle(0x070f1b, .82).fillRoundedRect(at.x - bw / 2, y - 15, bw, 46, 8);
+    g.lineStyle(1.5, 0xffd66b, .55 + .45 * pulse).strokeRoundedRect(at.x - bw / 2, y - 15, bw, 46, 8);
+    // The arrow points from the callout down to the card row.
+    const ay = Math.min(y + 40 + bob, top - 18);
+    g.fillStyle(0xffd66b, .7 + .3 * pulse).fillTriangle(at.x - 11, ay, at.x + 11, ay, at.x, ay + 12);
   }
 
   /** Both devices can open the compact upgrade and scoreboard drawers. */
@@ -2321,7 +2380,7 @@ export class FlightScene extends Phaser.Scene {
       intents.uiZones.push({ x: lay.x + lay.w / 2, y: lay.y + lay.h / 2, hw: lay.w / 2, hh: lay.h / 2 });
       if (lay.input) {
         const b = lay.input;
-        Object.assign(field.style, { display: 'block', left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+        Object.assign(field.style, { display: 'block', left: `${toCss(b.x)}px`, top: `${toCss(b.y)}px`, width: `${toCss(b.w)}px`, height: `${toCss(b.h)}px` });
         intents.textBox = { zone: { x: b.x + b.w / 2, y: b.y + b.h / 2, hw: b.w / 2, hh: b.h / 2 }, field };
         focus.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
         if (lay.send) focus.push({ x: lay.send.x + lay.send.w / 2, y: lay.send.y + lay.send.h / 2, w: lay.send.w, h: lay.send.h });
@@ -2400,6 +2459,7 @@ export class FlightScene extends Phaser.Scene {
     this.drawQuickChat(p, w, h);
     this.drawMobileNav(p,w,h);
     this.drawShop(p);
+    this.drawLevelNudge(p);
     this.drawKeyHints(p, w, h);
     this.drawWeapons(p, w, h);
     this.drawBounty(p, w, h);

@@ -11,7 +11,7 @@ import { PALETTES } from '../render/palette';
 import Phaser from 'phaser';
 import { CLANS, PLANETS } from '../../sim/planets';
 import type { PlanetId } from '../../sim/planets';
-import { SHARE_URL, logicalSize, serverOrigin } from '../base';
+import { SHARE_URL, logicalSize, serverOrigin, toCss } from '../base';
 import QRCode from 'qrcode';
 import { goImmersive } from '../input/immersive';
 import { intents } from '../input/intents';
@@ -207,7 +207,7 @@ export class MenuScene extends Phaser.Scene {
     this.nameText=text(this,x-w/2+(inline?46:10),y,'',inline?Math.round(17*height/40):16).setOrigin(0,.5).setDepth(depth+1);
     if(document.activeElement!==f&&!this.codeMode)f.value=loadSave().name??'';
     f.maxLength=this.codeMode?64:16;f.setAttribute('aria-label',this.codeMode?'Recovery code':'Pilot name');
-    Object.assign(f.style,{display:'block',left:`${x-w/2}px`,top:`${y-height/2}px`,width:`${w}px`,height:`${height}px`});
+    Object.assign(f.style,{display:'block',left:`${toCss(x-w/2)}px`,top:`${toCss(y-height/2)}px`,width:`${toCss(w)}px`,height:`${toCss(height)}px`});
     intents.textBox={zone:{x,y,hw:w/2,hh:height/2},field:f};
   }
 

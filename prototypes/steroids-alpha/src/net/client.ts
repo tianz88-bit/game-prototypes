@@ -26,7 +26,7 @@ import { quickText } from '../../sim/quickChat';
 import { cleanChat } from '../../sim/chat';
 import type { ChatLine } from '../../sim/chat';
 import { NetStats } from './netStats';
-import { TUTORIAL } from '../../sim/planets';
+import { TUTORIAL, isArenaPlanet } from '../../sim/planets';
 import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../../sim/protocol';
 import { angleDelta, wrap, wrapDelta } from '../../sim/wrap';
 import { KILL_WEAPONS } from '../../sim/killWeapons';
@@ -543,9 +543,13 @@ export class NetClient {
         const state=d.id===this.myId?this.predicted:buf?.[buf.length-1]?.s;
         this.fx.push({ kind: 'explosion',id:d.id,ship:state?copyShip(state):undefined, x: d.x, y: d.y, killer: d.killer });
         this.remotes.delete(d.id);
-        // At war the pilot stays on the planet and respawns in place (Warzone): no death screen.
+        // At war (Warzone) and in the Arena the pilot keeps the seat and respawns: no death screen.
+        // The Arena sends no siege state, so it once fell through to the death screen, whose RESPAWN
+        // asked for a seat the match had already used up (owner, 19 December 2026: "I died once on
+        // arena and I got booted"). The server's warDown, sent the same tick, sets the real countdown.
         const atWar = this.siege?.phase === 'war' || this.siege?.phase === 'release';
-        if (d.id === this.myId && atWar) this.warDown = { until: performance.now() + 15000 };
+        const respawns = atWar || isArenaPlanet(this.planet);
+        if (d.id === this.myId && respawns) this.warDown ??= { until: performance.now() + (atWar ? 15000 : TUNE.arena.respawnSeconds * 1000) };
         else if (d.id === this.myId) this.death = { x: d.x, y: d.y, killer: d.killer, killerName: this.roster.get(d.killer)?.name ?? '' };
       }
     } else if (msg.type === 'hits' && Array.isArray(msg.hits)) {
@@ -795,7 +799,13 @@ export class NetClient {
         const was = { x: this.predicted.x, y: this.predicted.y, heading: this.predicted.heading, travel: this.predicted.travelHeading ?? this.predicted.heading };
         this.predictStep(this.predicted,cmd);
         this.noteStep(was, this.predicted);
-        if (this.predicted.shots !== shots) {
+        // Our own bullets keep the gun's own rhythm. A snapshot rebuilds the prediction from the
+        // server's ship, and while our inputs are not reaching the server (a stalled upload) that ship
+        // is not firing, so its cooldown reads ready every step: without this gate every step drew a
+        // shot (owner, 19 December 2026: "it can shoot without CD for a while").
+        const gunReady = this.seq >= this.nextLocalShot;
+        if (this.predicted.shots !== shots && gunReady) this.nextLocalShot = this.seq + Math.max(1, this.predicted.fireCd);
+        if (this.predicted.shots !== shots && gunReady) {
           // Our own bullet appears at once; the server fires its real one when this input arrives.
           // Same aim assist as the server, against where this client sees the targets.
           // Ships where we see them: the server checks our shots there too (lag compensation).
@@ -819,6 +829,8 @@ export class NetClient {
     for (const [id, at] of this.recentlyDead) if (now - at > clientTune.net.deadIgnoreMs) this.recentlyDead.delete(id);
   }
 
+  /** The first input step at which our own predicted gun may draw another shot. */
+  private nextLocalShot = 0;
   private dashQueued = false;
   private missileQueued = false;
   private mineQueued = false;

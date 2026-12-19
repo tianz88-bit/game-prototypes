@@ -7,11 +7,33 @@ export const DEBUG = params.get('debug') === '1';
 /** Backing-store scale: the game buffer is logical size times this, undone by camera zoom. */
 export let DPR = Math.min(window.devicePixelRatio || 1, clientTune.dpr.max);
 
-/** Re-read devicePixelRatio (browser zoom, another monitor). Returns true if it changed. */
+/**
+ * Interface scale (owner, 19 December 2026: text too small to read on PC and bigger screens). A window
+ * larger than the reference size (client.tune.json ui) lays out as if it were the reference size and is
+ * drawn that much bigger, so text, buttons and the HUD grow with the screen. The world view already
+ * scales with screen height, so it looks the same. Phones and small windows keep 1.
+ *
+ * Touch screens always keep 1 (owner, 19 December 2026: on an upright phone the UI was readable as it
+ * was). Browsers do not report a screen's PPI, but a touch screen's CSS pixel is already sized for
+ * reading at hand distance (about 1/160 inch against a monitor's 1/96), so only mouse screens, read
+ * from further away, grow.
+ */
+export let UI = uiFor(window.innerWidth, window.innerHeight);
+function uiFor(w: number, h: number): number {
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return 1;
+  const t = clientTune.ui, s = Math.min(w / t.referenceWidth, h / t.referenceHeight);
+  return Number.isFinite(s) ? Math.max(1, Math.min(t.maxScale, s)) : 1;
+}
+/** Logical pixels to buffer pixels: the camera zoom (DPR times the interface scale). */
+export let PX = DPR * UI;
+
+/** Re-read devicePixelRatio (browser zoom, another monitor) and the interface scale. Returns true if either changed. */
 export function refreshDpr(): boolean {
-  const next = Math.min(window.devicePixelRatio || 1, clientTune.dpr.max);
-  if (Math.abs(next - DPR) < 1e-6) return false;
+  const next = Math.min(window.devicePixelRatio || 1, clientTune.dpr.max), ui = uiFor(window.innerWidth, window.innerHeight);
+  if (Math.abs(next - DPR) < 1e-6 && Math.abs(ui - UI) < 1e-6) return false;
   DPR = next;
+  UI = ui;
+  PX = DPR * UI;
   return true;
 }
 
@@ -42,12 +64,15 @@ refreshSideways();
 
 /** Logical (CSS pixel) size every scene lays out in (landscape when drawn sideways). */
 export function logicalSize(): { w: number; h: number } {
-  return sidewaysNow ? { w: window.innerHeight, h: window.innerWidth } : { w: window.innerWidth, h: window.innerHeight };
+  return sidewaysNow ? { w: window.innerHeight / UI, h: window.innerWidth / UI } : { w: window.innerWidth / UI, h: window.innerHeight / UI };
 }
+
+/** Logical pixels to CSS pixels, for the text fields laid over the canvas. */
+export const toCss = (n: number): number => n * UI;
 
 /** A pointer's window position in logical coordinates (undoes the quarter turn). */
 export function toLogical(cx: number, cy: number): { x: number; y: number } {
-  return sidewaysNow ? { x: window.innerHeight - cy, y: cx } : { x: cx, y: cy };
+  return sidewaysNow ? { x: (window.innerHeight - cy) / UI, y: cx / UI } : { x: cx / UI, y: cy / UI };
 }
 
 /**
@@ -55,9 +80,9 @@ export function toLogical(cx: number, cy: number): { x: number; y: number } {
  * landscape game's top runs along the screen's left edge.
  */
 export function placeContainer(el: HTMLElement): void {
-  const { w, h } = logicalSize();
+  const w = toCss(logicalSize().w);
   Object.assign(el.style, sidewaysNow
-    ? { inset: 'auto', left: '0px', top: '0px', width: `${w}px`, height: `${h}px`, transformOrigin: '0 0', transform: `translateY(${w}px) rotate(-90deg)` }
+    ? { inset: 'auto', left: '0px', top: '0px', width: `${w}px`, height: `${toCss(logicalSize().h)}px`, transformOrigin: '0 0', transform: `translateY(${w}px) rotate(-90deg)` }
     : { inset: '0px', left: '', top: '', width: '', height: '', transformOrigin: '', transform: '' });
 }
 

@@ -35,13 +35,13 @@ const WHY_MS = 2800;
 const ahead = (s: ShipState, d: number, turn = 0): Point => ({ x: wrap(s.x + Math.cos(s.heading + turn) * d, W), y: wrap(s.y + Math.sin(s.heading + turn) * d, H) });
 const dist = (a: Point, b: Point) => Math.hypot(wrapDelta(a.x, b.x, W), wrapDelta(a.y, b.y, H));
 function controls() {
- if (intents.touch) return { steer: 'Drag the stick to steer', brake: 'pull the stick back to brake', fire: 'Hold FIRE', dash: 'tap DASH', mine: 'tap MINE', buy: 'Tap a level card', warp: 'Tap WARP' };
+ if (intents.touch) return { steer: 'Drag the stick to steer', brake: 'pull the stick back over a pad to dock', fire: 'Hold FIRE', dash: 'tap DASH', mine: 'tap MINE', buy: 'Tap a level card', warp: 'Tap WARP' };
  if (intents.pad) {
   const n = intents.padNames, tank = intents.padLayout === 'tank';
-  return { steer: tank ? 'Push the left stick left or right to turn' : intents.padLayout === 'racing' ? 'Steer with the left stick, LT for speed' : 'Point the left stick to steer', brake: tank ? 'pull the left stick back to brake' : `hold ${n.brake} to brake`, fire: `Hold ${n.fire}`, dash: `${n.dash} to dash`, mine: `${n.mine} drops a mine`, buy: 'Pick a level card with the D-pad', warp: `Press ${n.warp}` };
+  return { steer: tank ? 'Push the left stick left or right to turn' : 'Push the left stick the way you want to fly', brake: tank ? 'pull the left stick back over a pad to dock' : `hold ${n.brake} over a pad to dock`, fire: `Hold ${n.fire}`, dash: `${n.dash} to dash`, mine: `${n.mine} drops a mine`, buy: 'Pick a level card with the D-pad', warp: `Press ${n.warp}` };
  }
  const marker = intents.scheme === 'marker';
- return { steer: marker ? 'Point the mouse to steer' : 'Use A/D to steer', brake: 'hold S to brake', fire: 'Hold SPACE or left click', dash: 'SHIFT to dash', mine: 'E drops a mine', buy: 'Click a level card, or press 1–3', warp: 'Press R' };
+ return { steer: marker ? 'Point the mouse to steer' : 'Use A/D to steer', brake: 'hold S over a pad to dock', fire: 'Hold SPACE or left click', dash: 'SHIFT to dash', mine: 'E drops a mine', buy: 'Click a level card, or press 1–3', warp: 'Press R' };
 }
 const METHOD: Record<Exclude<MissileOutcome, 'hit'>, [string, string]> = {
  shot: ['SHOT DOWN', 'Missiles are fragile: one gun hit destroys one before it reaches you.'],
@@ -223,7 +223,7 @@ export class TutorialGuide {
    if (crossedTutorialGate(previous, s, this.ring, W, H, 75)) {
     if (++this.rings >= 2) this.succeed(['TURNING', 'Braking tightens your turn. Full throttle swings wide.']);
     else this.placeRing(s);
-   } else if (dist(s, this.ring) > 900) { this.note = 'Missed. Brake earlier to turn inside it.'; this.noteUntil = now + 2600; this.placeRing(s); }
+   } else if (dist(s, this.ring) > 900) { this.note = 'Missed. Turn earlier to fly inside it.'; this.noteUntil = now + 2600; this.placeRing(s); }
   } else if (L === 1) {
    if (s.overheated) this.overheatSeen = true;
    if (s.hp < hullCapacity(s, TUNE) * .5) this.heal(s);
@@ -273,7 +273,7 @@ export class TutorialGuide {
 
  private prompt(s: ShipState): string {
   const k = controls(), L = this.lesson;
-  if (L === 0) return `${k.steer} into the ring. Turning hard? ${k.brake[0].toUpperCase() + k.brake.slice(1)} to turn tighter.`;
+  if (L === 0) return `${k.steer} into the ring. Start your turn early: ships can't brake in flight.`;
   if (L === 1) return s.overheated || (this.overheatSeen && s.heat > .5) ? 'Overheated! Let go of fire to cool the gun.' : `Aim at the white diamond ahead of the enemy. ${k.fire} in short bursts.`;
   if (L === 2) return this.cardsReady() ? `Level up! ${k.buy}.` : 'Fly through the gold minerals to collect them.';
   if (L === 3) return this.missile ? `Missile! Shoot it, ${k.mine}, or ${k.dash} aside.` : `A missile is coming from behind. Turn to face it and shoot, ${k.mine}, or ${k.dash} aside.`;

@@ -2,6 +2,11 @@
   "dpr": {
     "max": 2
   },
+  "ui": {
+    "referenceWidth": 1280,
+    "referenceHeight": 720,
+    "maxScale": 2
+  },
   "net": {
     "interpDelayMs": 60,
     "interpDelayMaxMs": 220,
@@ -39,8 +44,11 @@
     "dpadCursorSpeed": 520,
     "mouseSwitchPx": 12,
     "mouseSwitchWindowMs": 400,
-    "padKeepMs": 1500,
     "padLostMs": 1500
+  },
+  "levelNudge": {
+    "firstPicks": 3,
+    "ignoredSeconds": 8
   },
   "camera": {
     "lookAhead": 110,

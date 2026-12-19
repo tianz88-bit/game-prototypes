@@ -35,6 +35,10 @@ await build({ stdin: { contents: entry, resolveDir: sim, loader: 'ts' }, bundle:
 const S = await import(pathToFileURL(path.join(tmp, 'sim.mjs')).href);
 rmSync(tmp, { recursive: true, force: true });
 const tune = JSON.parse(readFileSync(path.join(root, 'prototypes/steroids-alpha/tune.json'), 'utf8'));
+// The braking physics below are checked with flight braking switched back on (owner, 19 December 2026:
+// the game ships with tune.ship.flightBrake 0); the default is checked separately.
+assert.equal(tune.ship.flightBrake, 0, 'flight braking is off by default');
+tune.ship.flightBrake = 1;
 // Cell broad phase must never omit a neighbour or duplicate it across wrapped seams.
 {
   const grid = new S.MapCells(4000,3200,12);
@@ -136,6 +140,16 @@ const near = (a, b, eps, what) => assert(Math.abs(a - b) <= eps, `${what}: ${a} 
   const resume=new S.orbital.OrbitalTransition();assert.equal(resume.update(0,true,false,false,0).phase,'flight','old ships/reconnects do not replay a new entrance');
 }
 
+// --- No flight braking by default (owner, 19 December 2026): a held brake returns to cruise, and
+// only over one's own landing pad (speed floor 0) does it slow the ship, so docking still works. ---
+{
+  const off = structuredClone(tune); off.ship.flightBrake = 0;
+  const s = falcon(100, 100, 0, off.ship.maxSpeed);
+  for (let i = 0; i < 120; i++) S.stepShip(s, { ...idle, thrust: -1 }, dt, off);
+  assert.equal(s.speed, off.ship.cruiseSpeed, 'a held brake in open flight settles at cruise, not below');
+  for (let i = 0; i < 120; i++) S.stepShip(s, { ...idle, thrust: -1 }, dt, off, 0);
+  assert.equal(s.speed, 0, 'over a landing pad the brake still stops the ship to dock');
+}
 // --- Throttle: accelerate to the maximum, brake to the minimum, never stop. ---
 {
   const s = falcon(100, 100, 0, tune.ship.cruiseSpeed);
@@ -1386,6 +1400,30 @@ assert.equal(S.cleanName(null), '');
   assert(room.join(a2, 'A', token), 'the new tab resumes the same ship');
   assert.equal(a.code, S.CLOSE.SUPERSEDED, 'the old tab hears the run continued elsewhere');
   assert.equal([...room.players.values()].length, 1, 'still one ship');
+  // The new tab counts its inputs from 1 again; the room must fly on them, not wait for the old count
+  // (owner, 19 December 2026: the ship locked in a tiny rotation for a while).
+  const input = (seq, turn) => a2.dispatchEvent(new MessageEvent('message', { data: S.encodeInput({ seq, turn, aim: NaN, thrust: 0, dash: false, fire: false, missile: false, mine: false, warp: false }) }));
+  pa.last = { ...pa.last, seq: 5000 };
+  for (let i = 1; i <= 4; i++) input(i, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  steps(3);
+  assert(pa.last.seq >= 1 && pa.last.seq <= 4 && pa.last.turn === 1, 'a resumed tab counting from 1 is flown, not ignored');
+  input(2, -1); await new Promise((r) => setTimeout(r, 0));
+  assert(!pa.queue.some((q) => q.turn === -1), 'replays are still ignored after the fresh start');
+  // A stalled upload that flushes its backlog in one burst is not closed: the extra frames are dropped.
+  for (let i = 5; i < 205; i++) input(i, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(a2.code, 0, 'a burst after a stall does not close the socket');
+  assert(pa.queue.length <= tune.net.maxQueuedInputs, 'the burst stays inside the input queue limit');
+  // One message that throws must not stop the inputs after it.
+  const real = room.handleBuffer; let thrown = false;
+  room.handleBuffer = function (...args) { if (!thrown) { thrown = true; throw new Error('boom'); } return real.apply(this, args); };
+  pa.budgetAt = Date.now(); pa.packets = 0;
+  const before = pa.queue.length ? pa.queue.at(-1).seq : pa.last.seq;
+  input(before + 1, 0); input(before + 2, 0);
+  await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+  room.handleBuffer = real;
+  assert((pa.queue.at(-1)?.seq ?? pa.last.seq) === before + 2, 'inputs after a failed message are still read');
   // A second connection on the same account (a client that did not hand over) retires the older one.
   const b = new Sock(), c = new Sock(), secret = 'k'.repeat(48);
   room.join(b, 'B'); room.join(c, 'C'); steps(1);

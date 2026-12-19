@@ -345,7 +345,11 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
     const ws = warpSpeed(s.hullMax, tune, s.chassis);
     s.speed = s.speed < ws ? Math.min(ws, s.speed + tune.warp.acceleration * dt) : Math.max(ws, s.speed - motion.braking * dt);
   } else {
-    const thrust = Math.max(-1, Math.min(1, input.thrust));
+    // No braking in open flight (owner, 19 December 2026: players kept slowing down to circle each other).
+    // Braking only works over one's own landing pad (floor 0), to dock; elsewhere it holds cruise.
+    // tune.ship.flightBrake 1 brings flight braking back.
+    const asked = Math.max(-1, Math.min(1, input.thrust));
+    const thrust = asked < 0 && floor > 0 && !tune.ship.flightBrake ? 0 : asked;
     if (s.speed > top) s.speed = Math.max(top, s.speed - motion.braking * dt + Math.min(0, thrust) * motion.braking * dt);
     else if(thrust===0){
       const cruise=Math.max(motion.minSpeed,top*motion.cruiseSpeed/motion.maxSpeed);

@@ -57,11 +57,15 @@ export function controlsTab(k: PanelKit): Hit[] {
       hits.push({ ...k.button(left + w - 24 - 74 * (1.5 - i) - 4 * (1 - i), y, 70, on ? 'ON' : 'OFF', (loadSave().objectiveTags !== false) === on), act: () => { writeSave({ objectiveTags: on }); play('tap'); } });
   };
   if (intents.pad) {
-    // Gamepad layout (owner, 17 December 2026): Tank by default; the right hand only shoots.
-    k.label(x, top + 107, 'Controller layout', 10, '#9fb5c7');
-    const bw = (w - 40) / PAD_LAYOUTS.length;
+    // Gamepad layout (owner, 19 December 2026): Directional by default, or Tank.
+    // The controller keeps the controls until it is unplugged or handed back with the last button here
+    // (owner, 19 December 2026), so stray keys and taps never take them away mid-fight.
+    k.label(x, top + 101, 'Controls', 10, '#9fb5c7');
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const bw = (w - 40) / (PAD_LAYOUTS.length + 1);
     for (const [i, id] of PAD_LAYOUTS.entries())
       hits.push({ ...k.button(left + 20 + bw * (i + 0.5), top + 135, bw - 6, PAD_NAMES[id].name, intents.padLayout === id), act: () => { intents.setPadLayout(id); play('tap'); } });
+    hits.push({ ...k.button(left + 20 + bw * (PAD_LAYOUTS.length + 0.5), top + 135, bw - 6, coarse ? 'TOUCH' : 'KEYBOARD'), act: () => { intents.useDeviceInput(); play('tap'); } });
     k.label(x, top + 182, PAD_NAMES[intents.padLayout].summary + '\nA dash · B mine · Y warp · D-pad level cards', 10, '#9fb5c7').setWordWrapWidth(w - 40).setAlign('center');
     objectiveRow(top + 242);
   } else if (intents.touch) {
