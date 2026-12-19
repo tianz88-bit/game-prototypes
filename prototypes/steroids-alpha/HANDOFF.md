@@ -6,6 +6,7 @@ FILES: src/base.ts, src/scenes/common.ts, src/main.ts, src/scenes/{flight,feedba
 SEAM: sim change (stepShip ignores reverse thrust above the speed floor unless ship.flightBrake) runs on server and client alike; no protocol change. padKeepMs removed from client.tune.json; saved live configs drop it via upgradeConfig.
 CROSS: logical screen size is now window/UI; anything converting to CSS pixels uses toCss().
 FOR codex: none.
+LATER: Arena deaths respawn in place (client.ts); server drops message bursts over 120/s instead of closing (1008 only over 1000) and resets input seq after a reconnect (room.ts reseq); predicted shots keep the fire interval; LEVEL UP nudge (flight.ts drawLevelNudge, client.tune.json levelNudge); touch screens keep UI scale 1.
 
 ## 2026-12-19 claude claude/steroids-gamepad-freeze controller hold
 DID: Owner: the controller froze sometimes and the controls fought. A held pad now keeps the ship: mouse moves cannot switch away while it is held (padKeepMs), mouse travel only counts within mouseSwitchWindowMs, and a short gamepad drop keeps pad mode for padLostMs with held inputs released.
