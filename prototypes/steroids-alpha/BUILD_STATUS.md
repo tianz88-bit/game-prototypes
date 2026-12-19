@@ -1,5 +1,7 @@
 ## Current milestone
 
+Playtest fixes (owner, 19 December 2026, branch claude/steroids-playtest-fixes, draft PR, not live; the owner said not to push to live yet): the interface scales up on screens bigger than 1280x720 so text is readable on PC; no braking in open flight (the brake only docks over your own pad), so pilots stop slowing down to circle each other; a controller in use keeps the controls until it is unplugged or handed back in Settings > Controls, and controllers fly Directional by default (left stick points the ship, like the phone stick) with Tank as the option; ammo shows as a count (3/4) with the fire key on its own cap above the slot.
+
 Controller hold fix (owner, 19 December 2026, playtest day): the gamepad no longer loses the ship to a stray mouse move or a short wireless drop. Client only, on its own PR. Also: sound on a controller alone. Browsers start audio only after a click, tap or key, and a gamepad press is not one in most browsers, so controller-only players heard nothing; a pad press now tries to start sound, and a small hint (bottom centre, never takes input) says to click, tap or press a key once.
 
 Combat lighting draft for visual review on top of the merged Tavern update (#831). No live release.
@@ -99,7 +101,11 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 - Controller sound (src/audio/sfx.ts unlockAudio/audioWaiting, src/main.ts, src/scenes/padCursor.ts): a fresh pad press calls unlockAudio(); while the pad is in use and sound is on but not started, the pad cursor scene shows 'Sound is off until you click, tap or press a key once'. Checked in headless Chromium with an AudioContext that refuses to start without a gesture.
-- Controller hold (src/input/intents.ts, client.tune.json pad): while the pad has a stick past the dead zone or a button down, and for padKeepMs (1500) after, mouse movement cannot switch to keyboard and mouse. A mouse click or a typed key still switches. Mouse travel must reach mouseSwitchPx (12, unchanged) within mouseSwitchWindowMs (400) instead of adding up over minutes. An empty gamepad list releases what the pad held at once but keeps pad mode for padLostMs (1500), so a brief wireless drop resumes with the stick still held. Covered by scripts/test-steroids-input-devices.mjs.
+- UI scale (client.tune.json ui, src/base.ts UI and PX, src/scenes/common.ts fitCamera, src/main.ts): UI = clamp(min(w/1280, h/720), 1, 2). The logical space is the window divided by UI, and the camera zoom and buffer use DPR*UI, so every scene grows together; overlay text fields (chat, feedback, pilot name) convert with toCss(). Phones (below 1280x720) are unchanged.
+- No braking in flight (tune.json ship.flightBrake 0, sim/ship.ts stepShip): a reverse thrust does nothing while the speed floor is above 0; over your own clan's pad (floor 0) the brake still stops you to dock. The tutorial says ships cannot brake in flight. flightBrake 1 brings braking back. Sim tests set it to 1 where they test braking.
+- Controller lock (src/input/intents.ts): with the pad in use, keys, mouse moves, clicks and screen taps never take over (clicks and taps still press menu buttons; a key let go still counts as released). Only unplugging (padLostMs 1500 after an empty gamepad list) or the third button in Settings > Controls (KEYBOARD, or TOUCH on a phone, intents.useDeviceInput) hands control back; a fresh pad press takes it again. padKeepMs is gone. Short wireless drops still keep pad mode and release held inputs. Covered by scripts/test-steroids-input-devices.mjs.
+- Controller layouts (src/input/padLayouts.ts): Directional (default) and Tank. Directional: left stick aims the ship, LT boost, LB docks, RT fire, RB missile. Old saves with Racing or Twin fly Directional.
+- Ammo count (src/scenes/flight.ts drawWeapons): on PC the plate shows charges/max, and the key or button sits on a small cap above the slot; phones keep the bare count.
 
 - Shield energy travels from the point of contact across the dome. Boosted flames show compression diamonds. Plasma rounds taper behind the leading bead. Explosions have curling fire, pointed embers and a brief high-quality pressure ring.
 
@@ -174,6 +180,9 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Removing flight braking also removed braking as a way to tighten turns; owner to judge in the playtest. BRIEF.md may need updating to say ships cannot brake in flight.
+- Controllers now default to Directional and Racing and Twin are gone, per the owner; BRIEF.md may need updating to list Directional and Tank as the controller layouts and the controller lock rule.
+
 - Text chat is ON by default with an off switch. The owner asked for chat "that can be toggled"; BRIEF.md had said opt-in and off by default. Claude chose on by default so the playtest sees it; owner to confirm, and BRIEF.md may need updating if not.
 - Mute is per browser and by pilot name; there is no server-side block list yet. The word list in sim/chat.ts is a short first list; owner to extend.
 - The station has no collision: ships fly over it like over a planet surface. Docking would need sim positions; owner to decide whether it should.
@@ -230,6 +239,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+- The controller lock and layouts were checked in Node (scripted pad, fake clock) and headless Chromium at 1920x1080 and a 740x360 phone with a scripted pad: stray keys, mouse, clicks and taps left the pad in charge, KEYBOARD/TOUCH handed it back, Directional steered. Not checked with a real controller.
+- Two lab-only tests (test-steroids-duel-lab, test-steroids-speed-grip) already fail on main; unrelated to these changes.
 - Controller freezes: the cause found in code was a mouse switch (12 px of mouse travel added up over any length of time) leaving a held stick dead until let go. Fixed and checked in Node and headless Chromium with a scripted pad. Not checked with a real controller. If it still freezes, the browser itself may be stalling the pad's data, which the game cannot see.
 
 - Desktop and phone viewport checks used headless Brave. Physical phone thermals and sustained frame rates still need a playtest.
@@ -276,6 +287,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Owner reviews the draft PR (UI scale, no flight braking, controller lock and Directional default, ammo count); merge and deploy only on the owner's word.
 
 Compare the same volley on bright terrain and in shade. Review at phone scale before approving the draft. Keep the current game live until approval.
 
