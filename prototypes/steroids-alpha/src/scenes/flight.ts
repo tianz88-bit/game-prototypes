@@ -1819,7 +1819,9 @@ export class FlightScene extends Phaser.Scene {
         repair(g,x,y,at,k,now+173*i,!s.warping && !s.arrival && s.hp<hullCapacity(s,TUNE));
         continue;
       }
-      if (!mounted) (isCapital(s.chassis)?drawCapitalEscort:drawDrone)(g,x,y,k,a,now,id+i,light,now-(aim.firedAt[i]??-1e9)<70,unlockById(this.net.roster.get(id)?.look?.palette)?.index??0);
+      const since=now-(aim.firedAt[i]??-1e9),palette=unlockById(this.net.roster.get(id)?.look?.palette)?.index??0;
+      if (!mounted&&isCapital(s.chassis)) drawCapitalEscort(g,x,y,k,a,now,id+i,light,since<70,palette);
+      else if (!mounted) drawDrone(g,x,y,k,a,now,id+i,light,since<70,palette,since);
     }
   }
 
@@ -3070,7 +3072,7 @@ export class FlightScene extends Phaser.Scene {
     const bulletScale = clientTune.render.bulletScale;
     for (const b of this.net.bullets) {
       const size=bulletScale*(b.tower?.45:1);
-      const len = (b.tower?.006:b.small ? 0.012 : 0.018) * size;
+      const len = (b.tower?.006:b.small ? 0.02 : 0.018) * size;
       const head = this.toScreen(b.x, b.y);
       const tail = this.toScreen(b.x - b.vx * len, b.y - b.vy * len);
       if (!head.visible || !tail.visible) continue;

@@ -34,6 +34,8 @@
     "turnRate": 2.7,
     "turnAtMinSpeed": 0.7,
     "turnAtMaxSpeed": 0.85,
+    "driftTurnFactor": 1.5,
+    "driftCoastSeconds": 1.5,
     "dashSteerFactor": 0.25,
     "dashSpeedFactor": 1.8,
     "dashChargeSeconds": 0.4,
@@ -100,8 +102,8 @@
     "range": 380,
     "turnRate": 4,
     "aimTolerance": 0.12,
-    "fireIntervalSteps": 12,
-    "damage": 1.2,
+    "fireIntervalSteps": 9,
+    "damage": 2,
     "bulletSpeed": 1100,
     "ordnanceDamage": 12
   },
@@ -439,6 +441,8 @@
     "dashTau": 0.3,
     "brakeTau": 0.025,
     "maxSlipDeg": 24,
+    "driftTau": 0.45,
+    "driftMaxSlipDeg": 45,
     "decelerationEpsilon": 0.1
   },
   "missileCruiser": {
@@ -475,10 +479,10 @@
   "ciws": {
     "shots": 7,
     "intervalSeconds": 0.067,
-    "pauseSeconds": 1.15,
+    "pauseSeconds": 0.8,
     "range": 520,
     "speed": 1050,
-    "damage": 2.5,
+    "damage": 3.5,
     "turnRate": 18,
     "ordnanceDamage": 9
   },

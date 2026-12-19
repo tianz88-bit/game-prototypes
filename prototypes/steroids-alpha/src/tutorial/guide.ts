@@ -222,7 +222,7 @@ export class TutorialGuide {
   if (L === 0) {
    if (!this.ring) return;
    if (crossedTutorialGate(previous, s, this.ring, W, H, 75)) {
-    if (++this.rings >= 2) this.succeed(['TURNING', 'No brakes in flight: start turns early. Boosting swings you wider.']);
+    if (++this.rings >= 2) this.succeed(['TURNING', 'No brakes: turn early. Boost, then let go to drift: the nose swings round fast.']);
     else this.placeRing(s);
    } else if (dist(s, this.ring) > 900) { this.note = 'Missed. Turn earlier to fly inside it.'; this.noteUntil = now + 2600; this.placeRing(s); }
   } else if (L === 1) {

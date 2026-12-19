@@ -2,7 +2,7 @@ import {RESOURCE_ART,resourceGlyph} from './resources';
 import type {PickupKind} from '../../sim/pickups';
 import type Phaser from 'phaser';
 import type { ShipState } from '../../sim/ship';
-import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext } from '../../sim/ship';
+import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext, shotHeat } from '../../sim/ship';
 import { levelsEarned, xpForLevel, pendingPicks } from '../../sim/levels';
 import { TUNE } from '../../sim/tune';
 import { text } from '../scenes/common';
@@ -27,6 +27,21 @@ export class CombatHud {
   private busyAt={hull:-1e9,heat:-1e9,dash:-1e9};
   /** XP bar: the fraction drawn (eases toward the real one), the level it belongs to, and when it last grew. */
   private xpShown=-1;private xpLevel=-1;private xpGainAt=-1e9;private xpLastNow=0;
+  /**
+   * Capacity growth (owner, 19 December 2026): when a level raises the shield's capacity or the guns'
+   * shots, the meter shows, drops to the old capacity as a shorter arc, then grows back out to its full
+   * length, the gained part glowing. cap: the capacity last seen; from: old/new share; at: growth start.
+   */
+  private grow={shield:{cap:-1,from:1,at:-1e9},heat:{cap:-1,from:1,at:-1e9}};
+  private growth(kind:'shield'|'heat',cap:number,now:number):{span:number;from:number;glow:number;active:boolean}{
+    const g=this.grow[kind],t=clientTune.render;
+    if(g.cap>0&&cap>g.cap+1e-6){g.from=g.cap/cap;g.at=now;}
+    g.cap=cap;
+    const age=now-g.at,hold=t.meterGrowHoldMs,run=Math.max(1,t.meterGrowMs),glowMs=Math.max(1,t.meterGrowGlowMs);
+    if(age>hold+run+glowMs)return{span:1,from:1,glow:0,active:false};
+    const k=clamp((age-hold)/run),ease=1-Math.pow(1-k,3);
+    return{span:g.from+(1-g.from)*ease,from:g.from,glow:age<=hold+run?1:1-(age-hold-run)/glowMs,active:true};
+  }
   private meterAlpha(group:'hull'|'heat'|'dash',busy:boolean,now:number):number{
     if(busy)this.busyAt[group]=now;
     const t=clientTune.render,idle=now-this.busyAt[group]-t.hudMeterHoldMs;
@@ -48,8 +63,10 @@ export class CombatHud {
       const down=p.shield<=.001,critical=hull<=.5,flash=critical&&Math.sin(now/140)>0;
       // Group fade, set before each instrument is drawn.
       let fade=1;
-      const busyHull=p.shield<maxShield(p,TUNE)-.01||p.hp<hullCapacity(p,TUNE)-.01||p.shieldCd>0;
-      const busyHeat=p.heat>.005||p.overheated;
+      const shots=Math.max(1,Math.round(1/Math.max(1e-6,shotHeat(p,TUNE))));
+      const shieldGrow=this.growth('shield',maxShield(p,TUNE),now),heatGrow=this.growth('heat',shots,now);
+      const busyHull=p.shield<maxShield(p,TUNE)-.01||p.hp<hullCapacity(p,TUNE)-.01||p.shieldCd>0||shieldGrow.active;
+      const busyHeat=p.heat>.005||p.overheated||heatGrow.active;
       const busyDash=p.dashCharge>0||p.dashTime>0||p.dashCd>0;
       const fades={hull:this.meterAlpha('hull',busyHull,now),heat:this.meterAlpha('heat',busyHeat,now),dash:this.meterAlpha('dash',busyDash,now)};
       const arc=(radius:number,start:number,end:number,width:number,colour:number,alpha=1)=>{
@@ -58,14 +75,24 @@ export class CombatHud {
       };
       // Light segmented arcs borrow the quiet instrument feel of the original GoldenEye HUD.
       // Each right-hand instrument has its own full semicircle, thinner than the shield/hull.
-      const meter=(radius:number,start:number,end:number,value:number,colour:number,width:number,fromBottom=false,notchCapacity=0)=>{
-        const f=clamp(value),a=fromBottom?end-(end-start)*f:start,b=fromBottom?end:start+(end-start)*f;
-        arc(radius,start,end,width+2*k,0x071321,classicCombatHud ? .4 : .82);
-        arc(radius,start,end,width,0x7a929b,.2);
+      // grow: the meter's capacity growth (see growth()): only span of its length is drawn, and the part
+      // past from glows. notchEvery: a notch per that much capacity (shield 10, guns one per shot).
+      const meter=(radius:number,start:number,end:number,value:number,colour:number,width:number,fromBottom=false,notchCapacity=0,grow?:{span:number;from:number;glow:number},notchEvery=10)=>{
+        const L=end-start,span=grow?.span??1,from=grow?.from??1;
+        const lo=fromBottom?end-L*span:start,hi=fromBottom?end:start+L*span;
+        const f=clamp(value)*span,a=fromBottom?end-L*f:start,b=fromBottom?end:start+L*f;
+        arc(radius,lo,hi,width+2*k,0x071321,classicCombatHud ? .4 : .82);
+        arc(radius,lo,hi,width,0x7a929b,.2);
         arc(radius,a,b,width,colour,classicCombatHud ? .68 : .9);
         arc(radius-width*.3,a,b,.55*k,0xf3e5c9,.3);
-        for(let capacity=10;capacity<=notchCapacity&&fade>.001;capacity+=10){
-          const angle=start+(end-start)*capacity/notchCapacity,c=Math.cos(angle),sn=Math.sin(angle);
+        if(grow&&grow.glow>0&&span>from){
+          // The newly gained part: bright, with a soft halo, until the growth settles.
+          const g0=fromBottom?end-L*span:start+L*from,g1=fromBottom?end-L*from:start+L*span;
+          arc(radius,g0,g1,width+3*k,0xfff1c4,.28*grow.glow);
+          arc(radius,g0,g1,width,0xfff6dc,.85*grow.glow);
+        }
+        for(let capacity=notchEvery;capacity<=notchCapacity+1e-6&&fade>.001;capacity+=notchEvery){
+          const share=capacity/notchCapacity*span,angle=fromBottom?end-L*share:start+L*share,c=Math.cos(angle),sn=Math.sin(angle);
           g.lineStyle(.85*k,0x081522,.58*fade);g.lineBetween(x+c*(radius-width*.65),y+sn*(radius-width*.65),x+c*(radius+width*.65),y+sn*(radius+width*.65));
         }
       };
@@ -87,7 +114,7 @@ export class CombatHud {
       const leftBase=Math.PI/2+gap,leftStart=leftBase+.15,leftEnd=Math.PI*1.5-gap;
       const shieldColour=down?(critical?(flash?0xff4a3d:0xf17d68):0xf2bc6c):0x61d7ed;
       fade=fades.hull;
-      meter(r,leftStart,leftEnd,down?hull:shield,shieldColour,4.5*k,false,down?hullCapacity(p,TUNE):maxShield(p,TUNE));
+      meter(r,leftStart,leftEnd,down?hull:shield,shieldColour,4.5*k,false,down?hullCapacity(p,TUNE):maxShield(p,TUNE),down?undefined:shieldGrow);
       const hullColour=critical?(flash?0xff4a3d:0xf17d68):0xf2bc6c;
       meter(r-4.8*k,leftStart,leftEnd,hull,hullColour,1.15*k);
       baseSymbol(r,leftBase+.07,shieldColour,'shield');
@@ -100,7 +127,7 @@ export class CombatHud {
       const dashRadius=r,weaponRadius=r+2.3*k,weaponEnd=rightEnd-.24;
       const weaponColour=p.overheated?0xf18d73:classicCombatHud?0xf2bc6c:0xe3e9ef;
       fade=fades.heat;
-      meter(weaponRadius,rightStart,weaponEnd,1-clamp(p.heat),weaponColour,2.3*k,true);
+      meter(weaponRadius,rightStart,weaponEnd,1-clamp(p.heat),weaponColour,2.3*k,true,shots<=30?shots:0,heatGrow,1);
       baseSymbol(weaponRadius,weaponEnd+.08,weaponColour,'weapon');
       const charging=p.dashCharge>0,active=p.dashTime>0;
       const dash=charging?1-p.dashCharge/TUNE.ship.dashChargeSeconds:active?1:1-p.dashCd/TUNE.ship.dashCooldown;

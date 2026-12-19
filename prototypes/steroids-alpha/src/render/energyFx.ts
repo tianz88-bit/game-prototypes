@@ -159,8 +159,8 @@ export class EnergyFx {
     // Place the bead just behind the shot head, even at the minimum sprite size.
     const offset = length * .30 / Math.max(.001,distance);
     this.draw(0, head.x - dx*offset, head.y - dy*offset,
-      length, Math.max(4, (tower ? 22 : small ? 6 : 19)*k), angle, colour,
-      small ? .56*strength : Math.min(.95, strength*1.85));
+      length, Math.max(4, (tower ? 22 : small ? 10 : 19)*k), angle, colour,
+      small ? Math.min(.95, .85*strength) : Math.min(.95, strength*1.85));
   }
 
   exhaust(x: number, y: number, length: number, width: number, angle: number, lag: number, colour: number, alpha: number, hot = false): void {

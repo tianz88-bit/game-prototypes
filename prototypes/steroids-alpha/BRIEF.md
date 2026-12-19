@@ -421,6 +421,18 @@ then the playable planet (both done, 16 November 2026).
   faster: 70% of the turn rate at minimum speed (`ship.turnAtMinSpeed`) and 85% at the ship's own
   top speed (`ship.turnAtMaxSpeed`). Slowing right down no longer wins a turn fight, which breaks
   up circling stalemates.
+- Drift window (owner, 19 December 2026: "I also prefer some drifting and momentum. So between
+  cruise and boost speed there is a window of super sharp turning"). Between a ship's own cruise
+  and top speed the nose turns sharper, peaking at 1.5 times the cruise turn rate halfway between
+  the two (`ship.driftTurnFactor`) and easing back to the corner-speed values at either end. In
+  the same window the ship slides: the nose and guns swing round while the ship keeps moving
+  along its old line and then catches up (`grip.driftTau`, `grip.driftMaxSlipDeg`), so a pilot at
+  speed can aim back at a chaser while sliding. Holding speed above cruise is the cost; dash
+  boost is above the window and keeps its own steering.
+  Momentum: thrust reaches top speed in a fraction of a second, so on letting go a ship coasts
+  from top speed down to cruise over `ship.driftCoastSeconds` (1.5 s) instead of dropping straight
+  back, which is when it is in the window. Boost, let go, and drift. (Claude's reading of
+  "momentum"; owner to confirm.)
 - Repair pods (owner, 16 November): drawn near their collection size (`render.healDropScale` of
   the pickup radius) so they read clearly.
 - Hull damage feedback (owner, 16 November): a subtle red flash at the screen edges when your hull

@@ -63,4 +63,19 @@ for(const c of[0,1,2,3]){
  assert(S.shipStatBars(c,t).every(r=>r.fill>=0&&r.fill<=1));
 }
 for(const field of['slowTau','maxSlipDeg','enabled']){const bad=S.defaultConfig();bad.tune.grip[field]=field==='slowTau'?0:100;assert.throws(()=>S.validateConfig(bad));}
+// Drift window (owner, 19 December 2026): sharpest turning halfway between cruise and top speed, with
+// a slide, reached by letting go of thrust at top speed (a 1.5 s coast down to cruise).
+{
+ const live=S.TUNE,top=S.topSpeed(live.ship.maxHp,live,0),m=S.shipMotion(0,live),cruise=Math.max(m.minSpeed,top*m.cruiseSpeed/m.maxSpeed);
+ const at=(v)=>S.cornerFactor(Object.assign(S.newShip(0,0,0,v),{chassis:0,hp:live.ship.maxHp,hullMax:live.ship.maxHp}),live);
+ near(at(cruise),1,1e-9);near(at(top),live.ship.turnAtMaxSpeed,1e-9);
+ near(at((cruise+top)/2),live.ship.driftTurnFactor,1e-9);
+ assert(at(cruise+(top-cruise)*0.25)>1.2&&at(cruise+(top-cruise)*0.75)>1.2,'the whole band turns sharper');
+ const s=Object.assign(S.newShip(2000,2000,0,top),{chassis:0,hp:live.ship.maxHp,hullMax:live.ship.maxHp});
+ let steps=0,slip=0,turned=0;
+ while(s.speed>cruise+1e-6&&steps<300){const h=s.heading;S.stepShip(s,{...idle,turn:1},dt,live);steps++;turned+=Math.abs(S.angleDelta(s.heading,h));slip=Math.max(slip,Math.abs(S.angleDelta(s.heading,s.travelHeading)));}
+ near(steps*dt,live.ship.driftCoastSeconds,2*dt);
+ assert(slip*180/Math.PI>live.grip.maxSlipDeg+10,`the ship slides in the window (${(slip*180/Math.PI).toFixed(0)} degrees)`);
+ assert(turned>live.ship.turnRate*live.ship.driftCoastSeconds*1.2,'and the nose turns well past the cruise turn');
+}
 console.log(JSON.stringify(evidence));console.log('PASS live grip: 8 chassis/power cases, unchanged aiming/speed, lab travel parity, brake recovery, snapshot replay, muzzle/lead, arrival/warp/dock/knockback; shield caps, evolution gates, config upgrade and actual Hangar ammo.');
