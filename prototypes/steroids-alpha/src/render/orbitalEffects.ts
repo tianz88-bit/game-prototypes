@@ -66,13 +66,27 @@ export function drawOrbitalEffects(g:Phaser.GameObjects.Graphics,pose:OrbitalPos
 }
 
 /** Sparse square residuals follow the visitor's bearing and expire with a bounded presentation window. */
-export function drawArrivalTrail(g:Phaser.GameObjects.Graphics,x:number,y:number,angle:number,scale:number,strength:number,time:number,seed:number):void {
+export function drawArrivalTrail(g:Phaser.GameObjects.Graphics,x:number,y:number,angle:number,scale:number,strength:number,time:number,seed:number,remaining=0,alien=false):void {
   if(strength<=0)return;
   const dx=Math.cos(angle),dy=Math.sin(angle);
+  const tint=alien?0xdb84ff:0x76eaff;
+  if(remaining>0){
+    // Streamers contract along the projected flight axis. Brake flare peaks at the overshoot.
+    const brake=Math.exp(-100*(remaining-.28)**2);
+    g.save();g.translateCanvas(x,y);g.rotateCanvas(angle);g.scaleCanvas(scale,scale);
+    for(let i=-2;i<=2;i++){
+      const side=i*9,reach=(110+205*remaining)*(1-.22*Math.abs(i));
+      g.fillStyle(tint,.28*strength).fillTriangle(-5,side-6,-5,side+6,-reach,side*1.6);
+      g.fillStyle(0xf7ffff,.84*strength).fillTriangle(-8,side-2,-8,side+2,-reach*.8,side*1.5);
+    }
+    g.lineStyle(4,tint,.86*brake).strokeEllipse(3,0,44+brake*32,70+brake*55);
+    g.fillStyle(0xffffff,.82*brake).fillEllipse(21,0,5,110*brake);
+    g.restore();
+  }
   for(let i=0;i<18;i++){
     const p=(i*.618+time*.0005)%1,behind=(18+p*110)*scale,side=Math.sin(i*17+seed)*14*scale;
     const size=(i%3===0?4:2)*scale;
-    g.fillStyle(i%7===0?0xffb278:i%3===0?0xedfcff:0x76dfff,strength*(1-p)*.75);
+    g.fillStyle(i%7===0?0xffb278:i%3===0?0xedfcff:tint,strength*(1-p)*.75);
     g.fillRect(x-dx*behind-dy*side,y-dy*behind+dx*side,size*(i%2?2:1),size);
   }
 }

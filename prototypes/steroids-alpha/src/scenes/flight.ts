@@ -36,6 +36,8 @@ import { CLOSE } from '../../sim/protocol';
 import { engineSound, flightMusic, isMuted, play, setMuted, spatial } from '../audio/sfx';
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
+import { SurvivalRun, clockText } from '../tutorial/survival';
+import { veyrProfile } from '../render/veyr';
 import { localTransport } from '../tutorial/localServer';
 import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick, mineralBalance } from '../../sim/ship';
 import { TURRET_MOUNTS, turretCount } from '../../sim/turrets';
@@ -242,6 +244,7 @@ export class FlightScene extends Phaser.Scene {
   private orbit:OrbitalPose=this.orbital.update(0,false,false,false);
   private remoteArrivals=new Map<number,{settledAt:number}>();
   private orbitalUi=new Map<Phaser.GameObjects.GameObject & {alpha:number;setAlpha(v:number):unknown},number>();
+  private survival?: SurvivalRun;
   private orbitGfx!:Phaser.GameObjects.Graphics;
   private landingGfx!:Phaser.GameObjects.Graphics;
   /** Pickup readability (owner, 10 December 2026): glints over the drops, last positions for the magnet streak, and "+N" pops. */
@@ -323,8 +326,9 @@ export class FlightScene extends Phaser.Scene {
   private displayBearing = 0;
   /** A run handed over from another tab of this browser (src/net/tabRun.ts). */
   private takeOverToken: string | null = null;
-  init(data: { planet: PlanetId; match?: string; ticket?: string; side?: number; resume?: string; launch?: number }): void {
+  init(data: { planet: PlanetId; survival?:boolean; match?: string; ticket?: string; side?: number; resume?: string; launch?: number }): void {
     this.planet = data.planet;
+    this.survival=data.survival ? new SurvivalRun() : undefined;
     this.chatReadAt = -Infinity;
     this.chatUnread = false;
     this.launchHeading = typeof data.launch === 'number' && Number.isFinite(data.launch) ? data.launch : null;
@@ -354,14 +358,14 @@ export class FlightScene extends Phaser.Scene {
     this.mobilePanel = null;
     this.ships.clear();
     // The tutorial planet plays against a room running in this page (src/tutorial).
-    this.net = this.planet === TUTORIAL ? new NetClient(this.planet, pilotName(), 0, localTransport) : this.arenaSeat ? new NetClient(this.planet, pilotName(), this.arenaSeat.side, undefined, this.arenaSeat) : new NetClient(this.planet, pilotName(), loadSave().clan ?? 0);
+    this.net = this.survival ? new NetClient(TUTORIAL, pilotName(), 0, this.survival.connect) : this.planet === TUTORIAL ? new NetClient(this.planet, pilotName(), 0, localTransport) : this.arenaSeat ? new NetClient(this.planet, pilotName(), this.arenaSeat.side, undefined, this.arenaSeat) : new NetClient(this.planet, pilotName(), loadSave().clan ?? 0);
     this.explosions = [];
     this.effects = [];
     this.hullHitAt=-1e9;
     this.deathShownAt = 0;
     // One live run per browser: before joining, ask the other tabs whether one is already flying and,
     // if so, take that run over here (owner, 12 December 2026). Tutorial and Arena are not shared.
-    const net = this.net, shared = this.planet !== TUTORIAL && !this.arenaSeat;
+    const net = this.net, shared = !this.survival && this.planet !== TUTORIAL && !this.arenaSeat;
     net.shareRun = shared;
     if (this.takeOverToken) net.takeOver(this.takeOverToken);
     else if (!shared) net.connect();
@@ -429,7 +433,7 @@ export class FlightScene extends Phaser.Scene {
     this.killFeed = new KillFeed(this);
     this.quickChat = new QuickChatView(this);
     this.cameras.main.setBackgroundColor(SPACE);
-    this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isTavern(this.planet)?'station':isWarPlanet(this.planet)?'warzone':undefined);
+    this.ground = new PlanetGround(this, 1, PLANET_TINT[planetClan(this.planet)] ?? [1, 1, 1], isTavern(this.planet)?'station':isWarPlanet(this.planet)?'warzone':undefined,this.survival?.biome);
     this.world = this.add.graphics().setDepth(15);
     this.zoneGround = this.add.graphics().setDepth(2);
     this.energyFx = new EnergyFx(this);
@@ -504,7 +508,7 @@ export class FlightScene extends Phaser.Scene {
     }));
     versionStamp(this);
     for(const [id,d] of falling){
-      const ship=shipArtStatus==='ready'?new RigShip(this,id===this.net.myId,d.state.chassis,d.ship.palette):new PlaceholderShip(this,id===this.net.myId,d.state.chassis,d.ship.palette);
+      const ship=this.makeShip(id,id===this.net.myId,d.state.chassis,d.ship.palette);
       ship.setLook(this.net.roster.get(id)?.look??{});
       this.dyingShips.set(id,{...d,ship});
     }
@@ -521,6 +525,15 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private updateFrame(): void {
+    if(this.survival?.won){
+      intents.padMenu=true;
+      if(this.menuOpen)this.closeMenu();
+      this.overlay.clear();
+      this.status.setVisible(false);
+      const {w,h}=logicalSize();
+      this.deathScreen(w,h);
+      return;
+    }
     quality.sample(this.game.loop.delta);
     // The server was updated under this run (or the game is out of date): back to the hangar with why.
     if (this.net.status === 'restarted' || this.net.status === 'outdated') {
@@ -542,7 +555,7 @@ export class FlightScene extends Phaser.Scene {
     intents.padMenu = menuOpen || this.chatOpen || over || this.stuck || this.net.status === 'lost' || this.net.status === 'closed' || this.net.status === 'full';
     // R is Warp in flight and Respawn on the death screen, which reads it itself.
     const warpPressed=!over&&intents.consume('warp')&&!menuOpen;
-    const warp=warpPressed&&(this.planet!==TUTORIAL||guide.policy.warp);
+    const warp=!this.survival&&warpPressed&&(this.planet!==TUTORIAL||guide.policy.warp);
     // The in-flight menu reads Esc, Start and B itself while it shows (flightMenu.ts).
     if (!over && !menuOpen) {
       intents.consume('primary');
@@ -559,7 +572,7 @@ export class FlightScene extends Phaser.Scene {
     if (this.chatOpen && (over || menuOpen || !this.quickChatAllowed())) this.closeChat();
     if (intents.consume('scheme')) intents.toggleScheme();
     intents.consume('shop');
-    if(intents.consume('board'))this.mobilePanel=this.mobilePanel==='board'?null:'board';
+    if(intents.consume('board')&&!this.survival)this.mobilePanel=this.mobilePanel==='board'?null:'board';
     const heading = this.net.predicted?.heading ?? 0;
     // The mouse marker steers from where our ship is on screen (last frame's projection).
     const shipAt = this.net.predicted && !over ? this.toScreen(this.net.predicted.x, this.net.predicted.y) : null;
@@ -567,7 +580,9 @@ export class FlightScene extends Phaser.Scene {
     const move = menuOpen ? { turn: 0, aim: NaN, thrust: 0 } : intents.flight(this.net.predicted?.speed ?? TUNE.ship.cruiseSpeed, this.net.speedFloorNow);
     const weaponsOnline = !menuOpen && !isTavern(this.planet)
       && (this.planet !== TUTORIAL || guide.policy.fire) && !this.shieldBlocksFire(this.net.predicted);
-    this.net.update({ ...move, dash: dash && !menuOpen, fire: weaponsOnline && intents.fire, missile: weaponsOnline && missile, mine: weaponsOnline && mine, warp });
+    // The in-memory room advances only on input. Hold both prediction and simulation while choosing.
+    if(this.survival && (menuOpen || this.net.shownCards.length>0)) this.net.holdLocalFrame();
+    else this.net.update({ ...move, dash: dash && !menuOpen, fire: weaponsOnline && (intents.fire || (!!this.survival && intents.autoFireReady && (this.net.predicted?.heat??0)<.87)), missile: weaponsOnline && missile, mine: weaponsOnline && mine, warp });
     // Level cards: a tap or 1/2/3 picks that card; the server checks it is still on offer.
     for (const i of intents.consumeBuys()) {
       if((this.planet===TUTORIAL&&!guide.policy.shop)||menuOpen)continue;
@@ -761,7 +776,13 @@ export class FlightScene extends Phaser.Scene {
     this.drawTouch(w, h);
     this.drawHullBorder(w,h);
     this.drawStatus(own);
-    this.drawBoard(w);
+    if(!this.survival)this.drawBoard(w);
+    if(this.survival&&!dead&&this.orbit.phase==='flight'){
+      const run=this.survival;
+      this.status.setVisible(true).setOrigin(.5,0).setPosition(w/2,52).setFontSize(intents.touch?12:15)
+        .setBackgroundColor('#101527').setPadding(8,3)
+        .setText(this.net.shownCards.length?'PAUSED  ·  CHOOSE AN UPGRADE':'W'+run.wave+' / 20    '+clockText(run.seconds)+'    '+run.score+' PTS    '+(run.chain>1?'CHAIN '+run.chain:'BEST '+Math.max(run.score,run.record)));
+    }
     // A refused or closed connection (planet full, war lockdown) must show its message, never an endless hyperspace.
     const refused=this.net.status==='closed'||this.net.status==='full'||this.net.status==='lost';
     this.maskOrbitalUi(!refused&&!this.stuck&&(this.orbit.phase==='entry'||this.orbit.phase==='exit'||this.orbit.phase==='waiting'));
@@ -778,7 +799,7 @@ export class FlightScene extends Phaser.Scene {
         const hit = btns.find((b) => Math.abs(t.x - b.x) <= bw / 2 && Math.abs(t.y - by) <= 20);
         if (!hit) continue;
         this.net.close();
-        if (hit.id === 'retry') this.scene.restart({ planet: this.planet });
+        if (hit.id === 'retry') this.scene.restart({ planet: this.planet, survival:!!this.survival });
         else this.scene.start(this.planet === TUTORIAL ? 'lessons' : 'menu');
         return;
       }
@@ -794,7 +815,7 @@ export class FlightScene extends Phaser.Scene {
       if (intents.consume('primary') || intents.consume('warp') || intents.drainTaps().length) {
         // An Arena seat is single use: a lost Arena ship goes back to the lobby instead.
         if (isArenaPlanet(this.planet)) this.scene.start('arena-lobby');
-        else this.scene.restart({ planet: this.planet });
+        else this.scene.restart({ planet: this.planet, survival:!!this.survival });
         return;
       }
     } else if (isArenaPlanet(this.planet) && (this.net.status === 'closed' || this.net.status === 'full')) {
@@ -1122,7 +1143,7 @@ export class FlightScene extends Phaser.Scene {
     if (this.menuOpen) return;
     this.menuOpen = true;
     play('tap');
-    const leave = this.planet === TUTORIAL ? { label: 'LEAVE LESSON', confirm: false, run: () => { this.net.close(); this.scene.start('lessons'); } }
+    const leave = this.survival ? {label:'END RUN',confirm:true,run:()=>{this.net.close();this.scene.start('menu');}} : this.planet === TUTORIAL ? { label: 'LEAVE LESSON', confirm: false, run: () => { this.net.close(); this.scene.start('lessons'); } }
       : isArenaPlanet(this.planet) ? { label: 'LEAVE MATCH', confirm: true, run: () => { this.net.close(); this.scene.start('arena-lobby'); } }
       : isTavern(this.planet) ? { label: 'LEAVE TAVERN', confirm: false, run: () => { this.net.close(); this.scene.start('menu'); } }
       : undefined;
@@ -1286,6 +1307,7 @@ export class FlightScene extends Phaser.Scene {
 
   /** Arrival warning (owner): what kind of planet this is and what to expect. */
   private arrivalNote(): string {
+    if(this.survival)return 'SURVIVAL · '+this.survival.biome.toUpperCase()+'\nSurvive 20 minutes. Aim to auto-fire.';
     const home = planetClan(this.planet);
     if (this.planet === TUTORIAL) return '';
     if (isArenaPlanet(this.planet)) return `ARENA · TEAM DEATHMATCH · ${clanName(this.net.clan).toUpperCase()}\nMost kills when the timer ends wins. Nothing banks here`;
@@ -1535,6 +1557,11 @@ export class FlightScene extends Phaser.Scene {
     this.ground.setRings(rings, rt.groundRipples === 1 && !low ? rt.groundRippleAmp : 0);
   }
 
+  private makeShip(id:number,mine:boolean,chassis:number,palette:number):DrawnShip {
+    if(this.survival&&!mine) return new RigShip(this,false,chassis,palette,veyrProfile(this,this.net.roster.get(id)?.name==='Veyr Prime'));
+    return shipArtStatus==='ready'?new RigShip(this,mine,chassis,palette):new PlaceholderShip(this,mine,chassis,palette);
+  }
+
   private startShipDeath(f:Extract<NetFx,{kind:'explosion'}>):void {
     const now=this.time.now,last=this.deathSeen.get(f.id);
     if(last!==undefined&&now-last<3000)return;
@@ -1546,7 +1573,7 @@ export class FlightScene extends Phaser.Scene {
       play('explosion', f.id === this.net.myId ? {} : spatial(at.x, at.y, w, h, at.visible));
       this.explosions.push(new Explosion(f.x,f.y));return;}
     const palette=unlockById(this.net.roster.get(f.id)?.look?.palette)?.index??0;
-    const ship=this.ships.get(f.id)??(shipArtStatus==='ready'?new RigShip(this,f.id===this.net.myId,state.chassis,palette):new PlaceholderShip(this,f.id===this.net.myId,state.chassis,palette));
+    const ship=this.ships.get(f.id)??this.makeShip(f.id,f.id===this.net.myId,state.chassis,palette);
     this.ships.delete(f.id);
     (ship as DrawnShip).setOutline?.(null); // a wreck is dark, with no side highlight
     this.tags.get(f.id)?.destroy();this.tags.delete(f.id);
@@ -1640,7 +1667,7 @@ export class FlightScene extends Phaser.Scene {
       ship = undefined;
     }
     if (!ship) {
-      ship = shipArtStatus === 'ready' ? new RigShip(this, mine, s.chassis, palette) : new PlaceholderShip(this, mine, s.chassis, palette);
+      ship = this.makeShip(id,mine,s.chassis,palette);
       this.ships.set(id, ship);
     }
     this.shipAt.set(id, { x: s.x, y: s.y, chassis: s.chassis });
@@ -1671,17 +1698,18 @@ export class FlightScene extends Phaser.Scene {
       if(release<1)drawWarpCharge(this.orbitGfx,at,50*at.scale*chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius,1,this.time.now,release);
     }
     if(!mine){
+      let entryAngle=s.heading;
       if((s.arrival??0)>0){
         if(!this.remoteArrivals.has(id))this.remoteArrivals.set(id,{settledAt:-1});
         const arrival=remoteArrivalPose(s.arrival??0);opacity=arrival.alpha;trail=arrival.alpha*arrival.trail;
         const ahead=this.toScreen(s.x+Math.cos(s.heading)*30,s.y+Math.sin(s.heading)*30);
-        const angle=Math.atan2(ahead.y-at.y,ahead.x-at.x);
+        const angle=entryAngle=Math.atan2(ahead.y-at.y,ahead.x-at.x);
         at.x+=Math.cos(angle)*arrival.offset*at.scale;at.y+=Math.sin(angle)*arrival.offset*at.scale;
       }else{
         const arrival=this.remoteArrivals.get(id);
         if(arrival){if(arrival.settledAt<0){arrival.settledAt=this.time.now;this.landingSpark(s);}trail=Math.max(0,1-(this.time.now-arrival.settledAt)/650);if(!trail)this.remoteArrivals.delete(id);}
       }
-      if(trail&&at.visible)drawArrivalTrail(this.turretGfx,at.x,at.y,s.heading,at.scale,trail,this.time.now,id);
+      if(trail&&at.visible)drawArrivalTrail(this.turretGfx,at.x,at.y,entryAngle,at.scale,trail,this.time.now,id,(s.arrival??0)/TUNE.warp.remoteArrivalSeconds,!!this.survival);
     }
     if(mine){
       const size=chassisStats(s.chassis,TUNE).radius/TUNE.ship.radius;
@@ -1883,6 +1911,7 @@ export class FlightScene extends Phaser.Scene {
     const full=intents.helpHeld,show=!intents.touch&&!!p&&!this.net.death&&!this.net.extracted&&(full||(this.keyHintsOn&&this.planet!==TUTORIAL));
     this.keyHints.setVisible(show);if(!show)return;
     const pn=intents.padNames,lines=intents.pad?[`${pn.name}: ${pn.steer} steer · ${pn.faster} faster · ${pn.brake} brake`,`${pn.fire} fire · ${pn.missile} alt · ${pn.dash} dash`,`${pn.mine} deploy · ${pn.warp} warp · MENU menu`,'D-PAD ◀ ▲ ▶ level cards · VIEW pilots']:intents.scheme==='marker'?['MOUSE steer · W boosters · S brake','LEFT CLICK fire · RIGHT CLICK / Q alt','SHIFT dash · E deploy · R warp','1–3 pick level card · TAB pilots']:['A/D steer · W/S throttle','SPACE fire · SHIFT dash','Q alt · E deploy · R warp','1–3 pick level card · TAB pilots'];
+    if(this.survival){this.keyHints.setText('AIM TO FIRE  ·  1–3 PICK UPGRADE').setPosition(12,h-12);return;}
     this.keyHints.setText(full?lines.join('\n'):intents.label('1–3 level cards · TAB pilots · H controls','D-PAD level cards · VIEW pilots · L-STICK CLICK controls')).setPosition(12,h-12);
   }
 
@@ -1934,7 +1963,7 @@ export class FlightScene extends Phaser.Scene {
     const g = this.overlay;
     intents.warpButton = null;
     // The Arena has no warp: the match ends on the timer and everyone returns to the lobby.
-    const alive = !!p && !this.net.death && !this.net.extracted && this.net.status === 'open' && !isArenaPlanet(this.planet);
+    const alive = !this.survival && !!p && !this.net.death && !this.net.extracted && this.net.status === 'open' && !isArenaPlanet(this.planet);
     this.warpText.setVisible(alive);
     if (!p || !alive) return;
     const header = flightHeader(w,intents.touch);
@@ -2207,7 +2236,7 @@ export class FlightScene extends Phaser.Scene {
       {action:'menu' as const,rect:header.menu,label:intents.touch||header.tight?'MENU':'MENU ['+intents.label('ESC','START')+']'},
       ...(!touchChat && this.quickChatAllowed()?[{action:'chat' as const,rect:header.chat,label:header.tight?'CHAT':'CHAT ['+intents.label('C','R3')+']'}]:[]),
     ];
-    entries.forEach(({action,rect,label},i)=>{
+    entries.filter(e=>!this.survival||e.action!=='board').forEach(({action,rect,label},i)=>{
       const open=action==='chat'?this.chatOpen:action!=='menu'&&this.mobilePanel===action;
       flightButton(this.overlay,rect.x-rect.w/2,rect.y-18,rect.w,36,open);
       this.mobileNavLabels[i].setFontStyle('bold').setVisible(true).setPosition(rect.x,rect.y).setFontSize(header.tight?10:11).setText(open?'CLOSE':label);
@@ -2223,7 +2252,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   /** Quick chat needs other pilots: not in lessons. */
-  private quickChatAllowed(): boolean { return this.planet !== TUTORIAL; }
+  private quickChatAllowed(): boolean { return !this.survival && this.planet !== TUTORIAL; }
 
   /** Debug hook (main.ts): the chat panel's boxes for a Playwright check. */
   chatDebug(): { open: boolean; box: Rect | null; send: Rect | null; hits: FeedHit[]; popup: PopupButton[]; picks: QuickPick[] } {
@@ -2367,7 +2396,7 @@ export class FlightScene extends Phaser.Scene {
     g.clear();
     intents.uiZones = [];
     const p = this.net.predicted;
-    this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
+    this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.survival || this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
     this.drawQuickChat(p, w, h);
     this.drawMobileNav(p,w,h);
     this.drawShop(p);
@@ -2379,11 +2408,11 @@ export class FlightScene extends Phaser.Scene {
     this.drawHotZone(p, w, h);
     this.drawBaseMarkers(p, w, h);
     this.objectiveTexts.forEach((t) => t.setVisible(false));
-    if (!isTeamPlanet(this.planet)) { const box = objectiveBox(w, intents.touch, this.mobilePanel); this.drawObjectiveTag(box.x, box.y, box.w); }
+    if (!this.survival && !isTeamPlanet(this.planet)) { const box = objectiveBox(w, intents.touch, this.mobilePanel); this.drawObjectiveTag(box.x, box.y, box.w); }
     this.drawSiege(w, h);
     this.drawArena(w, h);
     this.drawDogfightAids(w, h);
-    const tip=this.contextTips?.update(g,p,w,h,this.time.now,!!p&&this.cardRowTop===null&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution,this.cardRowTop);
+    const tip=!this.survival&&this.contextTips?.update(g,p,w,h,this.time.now,!!p&&this.cardRowTop===null&&!intents.helpHeld&&!this.urgentMessage&&!p.warping&&!this.net.warDown&&!this.net.death&&!this.net.extracted&&this.net.status==='open'&&!(p.arrival??0)&&this.planet!==TUTORIAL,this.planet===TUTORIAL,this.net.equippedEvolution,this.cardRowTop);
     this.tipActive=!!tip;
     if (this.planet === TUTORIAL && guide.wantsExit) {
       guide.wantsExit = false;
@@ -2672,11 +2701,11 @@ export class FlightScene extends Phaser.Scene {
   private deathScreen(w: number, h: number, extracted = false): boolean {
     if(!extracted){const began=this.deathSeen.get(this.net.myId);if(began!==undefined&&this.time.now-began<SHIP_DESTRUCTION_MS+200)return false;}
     // Results screen for real runs; the tutorial and the Arena keep their own endings.
-    if (this.planet !== TUTORIAL && !isArenaPlanet(this.planet)) return this.resultsScreen(w, h, extracted);
+    if (!this.survival && this.planet !== TUTORIAL && !isArenaPlanet(this.planet)) return this.resultsScreen(w, h, extracted);
     if (!this.deathShownAt) {
       this.deathShownAt = this.time.now;
       // Run history (always recorded; shown in the hangar with the Run history unlock).
-      recordRun({
+      if(!this.survival)recordRun({
         at: Date.now(),
         planet: this.planet,
         outcome: extracted ? 'extracted' : 'destroyed',
@@ -2686,11 +2715,11 @@ export class FlightScene extends Phaser.Scene {
         level: this.peakLevel,
         rank: Number.isFinite(this.peakRank) ? this.peakRank : undefined,
       });
-      const by = this.net.death?.killer ? `Destroyed by ${this.net.death.killerName || 'another pilot'}` : 'Your ship was destroyed';
+      const by = this.survival ? (this.survival.won?'SURVIVED 20:00':'DOWN · '+clockText(1200-this.survival.seconds))+'   ·   '+this.survival.score+' PTS\n'+this.survival.kills+' Veyr   ·   '+this.survival.rocks+ (this.survival.rocks===1?' rock':' rocks')+'   ·   '+(this.survival.saved?'Best '+this.survival.record:'Not saved') : this.net.death?.killer ? `Destroyed by ${this.net.death.killerName || 'another pilot'}` : 'Your ship was destroyed';
       const x = this.net.extracted;
       // Extracted: the run's result. Banking the haul as currency comes with the bank milestone.
       this.message.setAlign('center').setText(extracted && this.planet === TUTORIAL ? `✓ BANKING\n${guide.endLine}` : extracted ? `EXTRACTED\nMinerals ${x?.salvage ?? 0}  ·  ${x?.kills ?? 0} KO` : by);
-      this.message.setFontSize(18).setWordWrapWidth(0);
+      this.message.setFontSize(this.survival?15:18).setWordWrapWidth(0);
       const bw = 140;
       const bh = 44;
       // After warping out there is no drop-in again (owner, 16 November 2026): the menu only.
@@ -2700,7 +2729,7 @@ export class FlightScene extends Phaser.Scene {
         const y = h * 0.3 + 56;
         // Keyboard shortcuts shown on the buttons (owner): R respawns, Esc goes to the menu. Not on touch.
         const key = id === 'respawn' ? intents.label(' (R)', ' (Y)') : intents.label(' (Esc)', ' (B)');
-        return { id, x, y, w: bw, h: bh, label: text(this, x, y, (id === 'respawn' ? (extracted ? 'DROP IN' : 'RESPAWN') : 'MENU') + key, 16).setOrigin(0.5).setDepth(961) };
+        return { id, x, y, w: bw, h: bh, label: text(this, x, y, (id === 'respawn' ? (this.survival ? 'NEW RUN' : extracted ? 'DROP IN' : 'RESPAWN') : 'MENU') + key, 16).setOrigin(0.5).setDepth(961) };
       });
     }
     // Extracted: the bank's answer arrives a moment later (not in the tutorial, which banks nothing).
@@ -2714,7 +2743,7 @@ export class FlightScene extends Phaser.Scene {
     // The buttons appear after the explosion has had a moment.
     const ready = this.time.now - this.deathShownAt > 700;
     const g = this.overlay;
-    if(ready){g.fillStyle(0x050b15,.55);g.fillRect(0,0,w,h);panel(g,w/2-165,h*.3-28,330,116,extracted?UI.uiAccent:UI.uiDanger);}
+    if(ready){g.fillStyle(0x050b15,.55);g.fillRect(0,0,w,h);panel(g,w/2-165,h*.3-28,330,116,extracted||this.survival?.won?UI.uiAccent:UI.uiDanger);}
     for (const b of this.deathButtons) {
       b.label.setVisible(ready);
       if (!ready) continue;
@@ -2732,7 +2761,7 @@ export class FlightScene extends Phaser.Scene {
     if (ready && (intents.consume('primary') || intents.consume('warp'))) choice = extracted ? 'menu' : 'respawn';
     if (ready && intents.consume('pause')) choice = 'menu';
     if (choice === 'respawn') {
-      this.scene.restart({ planet: this.planet });
+      this.scene.restart({ planet: this.planet, survival:!!this.survival });
       return true;
     }
     if (choice === 'menu') {
@@ -2817,7 +2846,7 @@ export class FlightScene extends Phaser.Scene {
     if (!ready) for (const p of ['primary', 'warp', 'pause'] as const) intents.consume(p);
     if (ready && (intents.consume('primary') || intents.consume('warp'))) choice = 'respawn';
     if (ready && intents.consume('pause')) choice = 'menu';
-    if (choice === 'respawn') { this.scene.restart({ planet: this.planet }); return true; }
+    if (choice === 'respawn') { this.scene.restart({ planet: this.planet, survival:!!this.survival }); return true; }
     if (choice === 'menu') { this.scene.start('menu'); return true; }
     return false;
   }
@@ -3213,8 +3242,8 @@ class RigShip implements DrawnShip {
     return this.view.setTurrets(count, angles, firedAt);
   }
 
-  constructor(scene: Phaser.Scene, mine: boolean, readonly chassis = 0, readonly palette = 0) {
-    this.view = new ShipView(scene, mine, chassis, palette);
+  constructor(scene: Phaser.Scene, mine: boolean, readonly chassis = 0, readonly palette = 0, profile?: ReturnType<typeof veyrProfile>) {
+    this.view = new ShipView(scene, mine, chassis, palette, profile);
   }
 
   setLook(look: Look): void {

@@ -767,6 +767,8 @@ export class NetClient {
    * engine's frame delta: Phaser smooths its delta and under-reports time when the frame rate drops,
    * which made a 37 fps client send 22 inputs a second to a server consuming 30.
    */
+  holdLocalFrame():void { this.lastFrameAt=performance.now(); }
+
   update(input: { turn: number; aim: number; thrust: number; dash: boolean; fire: boolean; missile: boolean; mine: boolean; warp: boolean }): void {
     const now = performance.now();
     const deltaMs = this.lastFrameAt ? now - this.lastFrameAt : 0;

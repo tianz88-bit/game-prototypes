@@ -330,6 +330,9 @@ export class World {
     this.endPeace();
   }
   private tutorial=false;
+  /** Disabled only in the solo Survival mode. Lessons retain their last hull point. */
+  lessonProtection=true;
+  onLocalRockBreak?: (by:number)=>void;
   /** Space Tavern (owner, 18 December 2026): nobody can shoot or be hurt, and there are no rocks. */
   peaceful=false;
   private tutorialMinerals=true;
@@ -1364,7 +1367,7 @@ export class World {
     const before = s.hp;
     s.hp = Math.max(0, s.hp - toHull);
     // Tutorial lessons never kill the learner: the lesson restarts the moment instead (owner, 6 December 2026).
-    if (this.tutorial && s.hp === 0 && !this.botIds.has(id)) s.hp = 1;
+    if (this.tutorial && this.lessonProtection && s.hp === 0 && !this.botIds.has(id)) s.hp = 1;
     // Hull damage spills some carried minerals, bounded by the wallet; starting HP is never loot.
     // A destroyed ship drops a share of its wallet (deathSpillFraction); the rest burns with it (owner, 10 December 2026).
     const purse=mineralBalance(s,t);
@@ -1491,6 +1494,7 @@ export class World {
       return;
     }
     this.asteroids.delete(a.id);
+    this.onLocalRockBreak?.(by);
     pos.delete(a.id);
     this.events.gone.push({ id: a.id, x: at.x, y: at.y });
     if (practice) {

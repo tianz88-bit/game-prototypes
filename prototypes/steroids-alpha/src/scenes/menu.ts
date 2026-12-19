@@ -69,14 +69,12 @@ function nameField(): HTMLInputElement {
 }
 
 /** What's new (owner, 6 December 2026): one short card per update; bump NEWS_ID to show it again. */
-const NEWS_ID = '2026-12-08';
+const NEWS_ID = 'survival-1';
 const NEWS: [string, string][] = [
-  ['LESSONS', 'Learn to fly is now five short lessons. Replay any one from the list.'],
-  ['HITS', 'Shots count where you saw the enemy. Every hit flashes and bursts, with new sounds.'],
-  ['AIMING', 'White diamond: where to aim at the enemy ahead. Red edge arrows: enemies just off screen.'],
-  ['LAWLESS', 'Bots sharpen as the top pilot levels up. Evolve, and three of them hunt you together.'],
-  ['HANGAR', `Ships, Style and Extras. Your first additional fighter costs ${TUNE.unlockPrices.firstShip.toLocaleString('en-US')} credits.`],
-  ['ARENA', '5v5 team deathmatch on the Warp map. Most kills in 5:00 wins. Nothing banks.'],
+  ['SURVIVAL', 'Find the ? on the Warp map. Survive 20 minutes alone against the Veyr.'],
+  ['FLIGHT', 'Aim to auto-fire. Collect minerals to level up. Time stops while you pick a card.'],
+  ['PRIMES', 'Every fifth wave, hunt the orange ships for repairs.'],
+  ['SCORE', 'Chain kills within 8 seconds. Beat your best on this device. No warp or bank rewards.'],
 ];
 
 /** A phone or tablet screen (coarse primary pointer), whichever device was used last. */
@@ -91,7 +89,7 @@ export class MenuScene extends Phaser.Scene {
   warpButton: { x: number; y: number; w: number; h: number } | null = null;
   stellarMap: StellarMap | null = null;
   private mapOpen = false;
-  private selectedPlanet: PlanetId | null = null;
+  private selectedPlanet: PlanetId | 'survival' | null = null;
   /** Tutorial planet (owner, 16 November 2026): single player, from the menu only. */
   private tutorialButton: { x: number; y: number; w: number; h: number } | null = null;
   utility:'settings'|'account'|'share'|'news'|null=null;
@@ -555,6 +553,8 @@ export class MenuScene extends Phaser.Scene {
       if (this.stellarMap) {
         const action = this.stellarMap.tap(t.x, t.y);
         if (action?.kind === 'close') { this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
+        if(action?.kind==='inspectSurvival'){this.selectedPlanet='survival';this.notifyWar=false;this.stellarMap.notify=false;continue;}
+        if(action?.kind==='survival'){writeSave({name});goImmersive(intents.touch);this.scene.start('flight',{planet:'alpha',survival:true});return;}
         if (action?.kind === 'select'){this.selectedPlanet=action.planet;if(action.planet!=='warzone'){this.notifyWar=false;this.stellarMap.notify=false;}}
         if(action?.kind==='chooseSide'){writeSave({name,clan:action.clan});this.layout();return;}
         if (action?.kind === 'joinAs') {

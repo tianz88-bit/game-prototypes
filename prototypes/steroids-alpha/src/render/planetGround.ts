@@ -17,12 +17,16 @@ export function queueTerrain(scene: Phaser.Scene): void {
 }
 
 // One map-wide relief texture, shared between flight and Warp map previews.
-export function prepareTerrain(scene: Phaser.Scene): void {
-  if (scene.textures.exists(SURFACE_MAP)) return;
+import { paintBiome, type Biome } from './arcadeSurfaces';
+export function prepareTerrain(scene: Phaser.Scene,biome?:Biome): void {
+  const key=biome?SURFACE_MAP+'-'+biome:SURFACE_MAP;
+  if (scene.textures.exists(key)) return;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1024;
-  paintContinents(canvas.getContext('2d')!);
-  scene.textures.addCanvas(SURFACE_MAP, canvas);
+  if(biome)paintBiome(canvas.getContext('2d')!,biome);
+  else paintContinents(canvas.getContext('2d')!);
+  const surface=scene.textures.addCanvas(key, canvas);
+  if(biome==='ocean')surface?.setFilter(Phaser.Textures.FilterMode.LINEAR);
 }
 
 const rasterCache = new WeakMap<object, Uint8ClampedArray>();
@@ -41,6 +45,8 @@ uniform vec3 sun;
 uniform float flipY;
 uniform vec3 tint;
 uniform float clanSkin;
+uniform float biome;
+uniform float tide;
 // Combat light on the ground (mobile fidelity pass, 18 December 2026): up to 8 point lights and 4
 // blast ripples, all as ground offsets from the view centre (x, y, radius, strength; strength 0 = off).
 uniform vec4 lights[8];
@@ -175,9 +181,26 @@ void main() {
   float lighting = .20 + .84 * max(0., facing);
   // The station is lit from inside: its night side stays readable.
   if (clanSkin > 3.5) lighting = max(lighting, .62);
+  if (biome>.5) lighting=max(lighting,.54);
   vec3 night = vec3(.50, .62, .94);
   vec3 day = vec3(1.07, 1.01, .95);
   colour *= lighting * mix(night, day, smoothstep(-.16, .24, facing));
+  if(biome>.5 && biome<1.5){
+    // Small intersecting wavelets locked to world space, with independent shore wash.
+    vec3 sea=texture2D(iChannel1,fract(uv)).rgb;
+    float water=smoothstep(.01,.12,sea.b-sea.r)*smoothstep(-.07,.015,sea.b-sea.g);
+    float shoal=smoothstep(.53,.96,sea.g);
+    vec2 phase=fract(uv)*6.2831853;
+    float chop=groundNoise(world,112.)*6.;
+    float swell=sin(dot(phase,vec2(31.,92.))+chop-tide*1.6);
+    float crest=sin(dot(phase,vec2(-49.,139.))+1.9*swell+tide*2.2);
+    float crossing=sin(dot(phase,vec2(118.,73.))+chop+tide*1.35);
+    float glint=smoothstep(1.58,1.98,crest+crossing)*smoothstep(.24,.85,groundNoise(world,36.));
+    float foam=shoal*smoothstep(.56,.97,sin(sea.g*36.-tide*2.+swell));
+    colour+=water*vec3(.49,.91,1.)*(.026*swell+.016*crest+.21*glint+.14*foam);
+  } else if(biome>1.5 && biome<2.5){
+    colour+=vec3(.48,.12,.006)*smoothstep(.21,.46,colour.r-colour.b)*(.78+.22*sin(tide+uv.y*50.265));
+  }
   float dusk = (smoothstep(-.22, -.02, facing) - smoothstep(.04, .28, facing));
   colour += vec3(.055, .018, .009) * dusk;
   vec3 glow = vec3(0.);
@@ -209,6 +232,7 @@ export const GROUND_LIGHTS_MAX = 8;
 export const GROUND_RINGS_MAX = 4;
 
 export class PlanetGround {
+  private readonly biome:number;
   private shader: Phaser.GameObjects.Shader | null = null;
   private readonly lights = new Float32Array(GROUND_LIGHTS_MAX * 4);
   private readonly lightTint = new Float32Array(GROUND_LIGHTS_MAX * 4);
@@ -230,10 +254,13 @@ export class PlanetGround {
     private scene: Phaser.Scene,
     depth: number,
     private tint: [number, number, number] = [1, 1, 1],
-    style?:'warzone'|'station',
+    style?:'warzone'|'station', biome?:Biome,
   ) {
+    this.biome=biome?['','ocean','ember','ice'].indexOf(biome):0;
+    if(biome)prepareTerrain(scene,biome);
+    const surfaceKey=biome?SURFACE_MAP+'-'+biome:SURFACE_MAP;
     this.clanSkin = style==='station'?4:style==='warzone'?3:tint[0]>1.1 ? 1 : tint[2]>1.1 ? 2 : 0;
-    if (scene.game.renderer.type === Phaser.WEBGL && scene.textures.exists(GROUND_TILE) && scene.textures.exists(SURFACE_MAP)) {
+    if (scene.game.renderer.type === Phaser.WEBGL && scene.textures.exists(GROUND_TILE) && scene.textures.exists(surfaceKey)) {
       const base = new Phaser.Display.BaseShader('planet-ground', FRAGMENT, undefined, {
         camera: { type: '2f', value: { x: 0, y: 0 } },
         radiusPx: { type: '1f', value: 100 },
@@ -243,6 +270,8 @@ export class PlanetGround {
         sun: { type: '3f', value: { x: 0, y: 0, z: 1 } },
         flipY: { type: '1f', value: 1 },
         tint: { type: '3f', value: { x: tint[0], y: tint[1], z: tint[2] } },
+        biome: {type:'1f',value:this.biome},
+        tide: {type:'1f',value:0},
         clanSkin: { type: '1f', value: this.clanSkin },
         // Arrays are filled in place each frame (setLights/setRings) and uploaded with the draw.
         lights: { type: '4fv', value: this.lights },
@@ -250,10 +279,10 @@ export class PlanetGround {
         rings: { type: '4fv', value: this.rings },
         ringAmp: { type: '1f', value: 0 },
       });
-      this.shader = scene.add.shader(base, 0, 0, 16, 16, [GROUND_TILE, SURFACE_MAP]).setOrigin(0).setDepth(depth);
+      this.shader = scene.add.shader(base, 0, 0, 16, 16, [GROUND_TILE, surfaceKey]).setOrigin(0).setDepth(depth);
     } else {
-      if (scene.textures.exists(SURFACE_MAP)) {
-        const map=scene.textures.get(SURFACE_MAP).getSourceImage() as HTMLCanvasElement;
+      if (scene.textures.exists(surfaceKey)) {
+        const map=scene.textures.get(surfaceKey).getSourceImage() as HTMLCanvasElement;
         this.tile=rasterCache.get(map);
         if(!this.tile){
           this.tile=map.getContext('2d')!.getImageData(0,0,map.width,map.height).data;
@@ -261,6 +290,7 @@ export class PlanetGround {
         }
         const key = 'planet-recovery-' + PlanetGround.next++;
         this.texture = scene.textures.createCanvas(key,1,1)!;
+        if(this.biome===1)this.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
         this.surface = scene.add.image(0,0,key).setOrigin(0).setDepth(depth);
         this.surface.once('destroy',()=>{if(scene.textures.exists(key)) scene.textures.remove(key);});
       }
@@ -333,10 +363,17 @@ export class PlanetGround {
         const d=Math.sqrt(d2), z=Math.sqrt(1-d2), f=d>0?units*Math.asin(d)/d:units;
         const u=Math.floor((camera.x+x*f)*texels)&1023, v=Math.floor((camera.y+y*f)*texels)&1023;
         const idx=(v*1024+u)*4, facing=x*sun.x+y*sun.y+z*sun.z;
-        const light=.21+.84*Math.max(0,facing), rim=Math.max(0,1-z*3)*(.35+light);
+        const light=Math.max(this.biome>0?.54:0,.21+.84*Math.max(0,facing)), rim=Math.max(0,1-z*3)*(.35+light);
         out[i]=tile[idx]*light*tint[0]+19*rim;
         out[i+1]=tile[idx+1]*light*tint[1]+46*rim;
         out[i+2]=tile[idx+2]*(light+.10)*tint[2]+68*rim;
+        if(this.biome===1 && tile[idx+2]>tile[idx] && tile[idx+2]+6>tile[idx+1]){
+          const phase=now*.002;
+          const a=Math.sin((31*u+92*v)*Math.PI/512-phase);
+          const b=Math.sin((-49*u+139*v)*Math.PI/512+1.9*a+phase*1.5);
+          const sparkle=Math.max(0,a+b-1.66)*92+7*a;
+          out[i]+=sparkle*.49;out[i+1]+=sparkle*.91;out[i+2]+=sparkle;
+        }
         out[i+3]=255;
       }
     }
@@ -350,6 +387,7 @@ export class PlanetGround {
     if (this.shader) {
       const s = this.shader;
       if (s.width !== w || s.height !== h) s.setSize(w, h);
+      if(this.biome>0)s.setUniform('tide.value',this.scene.time.now*.0015);
       s.setUniform('camera.value', frame.camera);
       s.setUniform('radiusPx.value', radiusPx);
       s.setUniform('worldRadius.value', clientTune.render.planetRadius);

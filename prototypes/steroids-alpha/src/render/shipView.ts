@@ -178,9 +178,9 @@ export class ShipView {
       : { body: mix(shield, 0x000000, 0.8), rim: shield, flash: mix(shield, 0xffffff, 0.75), cell: mix(shield, 0xffffff, 0.35), edge: mix(shield, 0xffffff, 0.15), edgeHot: mix(shield, 0xffffff, 0.8) };
   }
 
-  constructor(private scene: Phaser.Scene, mine: boolean, readonly chassis = 0, readonly palette = 0) {
+  constructor(private scene: Phaser.Scene, mine: boolean, readonly chassis = 0, readonly palette = 0, profile?: ShipProfile) {
     this.normalDepth = mine ? SHIP_DEPTH + 1 : SHIP_DEPTH;
-    this.profile = profileFor(chassis);
+    this.profile = profile ?? profileFor(chassis);
     const cal = this.profile.calibration;
     const mods = this.profile.modules;
     this.ring = scene.add.graphics().setDepth(SHIP_DEPTH - 2);

@@ -52,7 +52,10 @@ export function tutorialRoom(): Room {
 
 /** A NetClient transport: connects to the local tutorial room instead of the server. */
 export function localTransport(url: string): WebSocket {
-  const r = tutorialRoom();
+  return roomSocket(tutorialRoom(),url);
+}
+
+export function roomSocket(r:Room,url:string):WebSocket {
   const q = new URL(url, 'http://local').searchParams;
   const client = new LocalSocket();
   const server = new LocalSocket();

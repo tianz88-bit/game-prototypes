@@ -153,7 +153,7 @@ export function buildShadow(scene: Phaser.Scene): void {
   });
 }
 
-function buildShadowFor(scene: Phaser.Scene, p: ShipProfile): void {
+export function buildShadowFor(scene: Phaser.Scene, p: ShipProfile): void {
   const key = shadowKey(p.shipId);
   if (scene.textures.exists(key)) scene.textures.remove(key);
   const canvas = document.createElement('canvas');
