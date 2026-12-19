@@ -12,9 +12,15 @@ export let DPR = Math.min(window.devicePixelRatio || 1, clientTune.dpr.max);
  * larger than the reference size (client.tune.json ui) lays out as if it were the reference size and is
  * drawn that much bigger, so text, buttons and the HUD grow with the screen. The world view already
  * scales with screen height, so it looks the same. Phones and small windows keep 1.
+ *
+ * Touch screens always keep 1 (owner, 19 December 2026: on an upright phone the UI was readable as it
+ * was). Browsers do not report a screen's PPI, but a touch screen's CSS pixel is already sized for
+ * reading at hand distance (about 1/160 inch against a monitor's 1/96), so only mouse screens, read
+ * from further away, grow.
  */
 export let UI = uiFor(window.innerWidth, window.innerHeight);
 function uiFor(w: number, h: number): number {
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return 1;
   const t = clientTune.ui, s = Math.min(w / t.referenceWidth, h / t.referenceHeight);
   return Number.isFinite(s) ? Math.max(1, Math.min(t.maxScale, s)) : 1;
 }
