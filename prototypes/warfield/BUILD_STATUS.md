@@ -1,4 +1,21 @@
 ## Current milestone
+Latest (19 Dec 2026, owner: "study Defilade and advise how we can improve our game's visuals and
+effects and game feel", then "make the changes that you suggest, but remember to keep latency and
+browser load managed"): battlefield mess, bigger blasts, lower sun, hit feel. Client only (no sim,
+protocol or server change; new tune keys are client-side).
+- The battlefield keeps its mess for the round: wrecks stay where they died (up to `fx.wreckKeep`
+  40, oldest go first) and burn, then smoulder (`fx.smolderSec`); craters, scorch, tank treads and
+  APC tyre marks, and the dust a building collapse leaves are painted into the ground with no
+  cap and no recycling.
+- Bigger explosions: a shockwave ring and dark jets of thrown earth on ground blasts, dark smoke
+  and missile trails that hang longer (`fx.smokeLinger`, `fx.trailSec`) and drift with a light
+  wind (`fx.windX/Y`).
+- Lower, warmer sun (about 40 degrees up, was about 50): longer shadows.
+- Game feel: a brief white flash on a hit vehicle (`fx.hitFlashSec`), soldiers thrown by nearby
+  blasts (they lie `fx.bodySec`, then sink), a small camera kick on your own cannon and on big
+  shots close by (`camera.fireKick`), and distant blasts heard later and muffled
+  (`audio.soundSpeed`, `audio.muffleFromM`).
+
 Latest (12 Dec 2026, owner: "Do 2,4,5", round 5 of the suggested improvements): test
 reliability. Tests and a test hook only; no gameplay change.
 - The controls test reads the phone buttons' positions from the game (`pads` in the test hook,
@@ -490,6 +507,27 @@ Brief history kept from the owner's notes:
   passive each, 2D portraits (placeholders first), tuning in tune.json.
 
 ## What was implemented
+- (19 Dec) `src/render/groundMarks.ts`: one map-sized marks texture (5.4 px/m on High, half on
+  Low, at most 2048 px), cleared to mid grey each round. Stamps (crater, scorch, tread, tyre, dust
+  from a small atlas drawn in code) are drawn on the GPU in one instanced draw, at most every
+  250 ms. `marksHook` makes every ground and world material multiply its colour by the texture on
+  upward faces under 0.8 m (roofs and walls stay clean); stored at half so dust can lighten.
+- (19 Dec) Wrecks: one instanced batch per vehicle type (hull and turret merged, knocked askew,
+  plus outline), rebuilt only when the set in view changes (camera frustum test per wreck). Heli
+  wrecks drop to the ground. Ground scorch under each.
+- (19 Dec) fx.ts: shockwave `rings` and dirt `jets` instanced meshes (counts scale with the
+  effect budget); the old scorch decal mesh removed (now ground marks); wind drift on rising puffs.
+- (19 Dec) Bodies: killed soldiers become a 48-instance batch with simple ballistic throw from any
+  ground blast in the last 0.5 s within reach, tumble, land, lie, sink.
+- (19 Dec) Hit flash: a vehicle whose hp drops is drawn for a few frames with a white material
+  (stencil refs kept); its shaders are compiled at load.
+- (19 Dec) sfx.ts: `boom` delayed by distance / soundSpeed (capped at 0.2 s) and low-passed and
+  lowered beyond muffleFromM; the crack is dropped when far.
+- (19 Dec) Load: empty effect batches are hidden so they issue no draw; the prewarm shows them
+  while compiling so no shader builds mid-fight. Dev-only hooks `__warfieldScene` and
+  `__warfieldRenderer`; new `scripts/fx-warfield.mjs` plays blasts and kills around you and
+  screenshots them (dev server only).
+
 - Input commands (sim/world.ts `queueCmd`, `runCmds`): online clients send one numbered command
   per client tick (20 Hz); the server applies each exactly once, in order (up to 3 per tick to
   catch up, 8 queued at most), moving the vehicle by one tick per command; weapons still step per
@@ -1195,6 +1233,20 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- (19 Dec) No hit-stop (a freeze on hits). Defilade is single-player; online, a pause in our
+  frames would read as lag and desync the view from the server. The flash and camera kick give
+  the impact without stopping time.
+- (19 Dec) Marks are one texture painted on the GPU, so they cost the same with 5 or 5,000 marks
+  (no per-mark meshes, nothing recycled). Painting is batched to 4 times a second because
+  switching to a map-sized target is costly on phone GPUs.
+- (19 Dec) Wrecks are visuals only: they do not block or give cover (that would be a sim and
+  gameplay change; not asked).
+- (19 Dec) Budget measured (test browser, software GL, phone, 10 s Conquest fight): before 68 draw
+  calls / 101k triangles / 82 ms a frame; after about 82 draw calls / 102k triangles / 89 ms. The
+  frame time difference is within this renderer's noise; the new batches add at most about a
+  dozen draws, fixed. Puffs keep their existing cap (900 x budget), so lingering smoke cannot
+  exceed the old worst case.
+
 - Prediction replays commands rather than smoothing toward the server: the server moves a human
   once per command (not per tick), so the client's replay lands exactly where the server did when
   nothing else interferes (sim test checks this to 1e-6 m). Other vehicles, rams and collapses are
@@ -1369,6 +1421,11 @@ Brief history kept from the owner's notes:
   busy fight, Low about 87.
 
 ## Open questions
+- (19 Dec) The sun moved from codex's approved 50 degree lighting pass to about 40 degrees for longer
+  shadows. Keep it, or go back?
+- (19 Dec) Should wrecks block movement or give cover? They are visual only now. BRIEF.md may
+  need updating to record the lasting battlefield marks and wrecks (from the owner in chat).
+
 - The TDM soak is bots only; a human play test of the six offered arenas is still needed. BRIEF.md needs updating to describe TDM and the private room
   lobby (host, team switch, Start), which came from the owner in chat (10 Dec 2026).
 - Should the heli also face the auto target when only the left stick is used (it would fly
@@ -1512,6 +1569,10 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- (19 Dec) In the test browser (about 1 fps per screenshot) the dirt jets and shockwave ring are
+  mostly hidden by the blast smoke in still frames; they need checking at full frame rate on a
+  device. Smoke does not cast shadows (suggested from the study, not done).
+
 - The controls test failed one check once in six runs on 10 Dec 2026; the name was not captured
   then. It now prints each result at once and saves a screenshot and state on failure, so a repeat
   will say which check and why.
@@ -1635,6 +1696,10 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays a round on a phone and a desktop: do the lasting wrecks, craters and tracks, the
+  bigger blasts and the lower sun read well? Is the camera kick, hit flash or lingering smoke too
+  much (all on the debug panel)? Check the frame rate in a big fight on a real phone.
+
 - Play test TDM on the six arenas with people (the soak is bots only).
 - Measure frame rate on a real phone in a full Conquest fight (the test browser renders in
   software, so only a device shows the GPU cost).

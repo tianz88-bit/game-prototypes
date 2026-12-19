@@ -492,6 +492,7 @@
     "back": 30,
     "lookAhead": 10,
     "follow": 12,
+    "fireKick": 0.5,
     "fov": 34,
     "portraitWiden": 40
   },
@@ -506,12 +507,27 @@
   "fx": {
     "treadDustSec": 0.18,
     "smokeBelowHp": 0.45,
-    "wreckSec": 7
+    "wreckSec": 7,
+    "wreckKeep": 40,
+    "smolderSec": 45,
+    "trackStepM": 0.9,
+    "trackAlpha": 0.16,
+    "craterAlpha": 0.6,
+    "smokeLinger": 1.8,
+    "trailSec": 1.6,
+    "windX": 0.7,
+    "windY": 0.3,
+    "shockwave": 1,
+    "dirtJets": 1,
+    "hitFlashSec": 0.08,
+    "bodySec": 5
   },
   "audio": {
     "volume": 0.7,
     "engine": 0.17,
-    "hearRange": 70
+    "hearRange": 70,
+    "soundSpeed": 340,
+    "muffleFromM": 30
   },
   "props": {
     "wall": {
