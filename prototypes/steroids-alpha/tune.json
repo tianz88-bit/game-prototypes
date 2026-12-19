@@ -40,6 +40,13 @@
     "dashSpeedFactor": 1.8,
     "boostSpeedFactor": 1.25,
     "boostDrainSeconds": 4,
+    "boostDrainByShip": {
+      "sparrow": 5,
+      "scrappy": 3.5,
+      "interceptor": 4,
+      "kestrel": 3,
+      "puffin": 4.5
+    },
     "dashMeterCost": 0.75,
     "dashChargeSeconds": 0.4,
     "dashDuration": 0.8,
@@ -90,6 +97,8 @@
     "spreadCount": 3,
     "spreadDeg": 9,
     "spreadDamageFactor": 0.5,
+    "spreadRangeFactor": 0.55,
+    "spreadFireFactor": 1.5,
     "chainRange": 420,
     "chainJumpRange": 240,
     "chainJumps": 1,
@@ -99,7 +108,14 @@
     "repairPerDronePerSecond": 0.5,
     "wellSeconds": 3,
     "wellSecondsPerTier": 1,
-    "wellReach": 320
+    "wellReach": 320,
+    "fanDamageFactor": 0.4,
+    "fanBlastFactor": 0.7,
+    "fanSeekFactor": 0.5,
+    "fanLifeFactor": 0.6,
+    "fanSpacing": 60,
+    "fanCapFactor": 3,
+    "aegisShieldPerSecond": 2.5
   },
   "turret": {
     "range": 380,
@@ -352,14 +368,15 @@
   },
   "battlecruiser": {
     "radius": 60,
-    "hull": 120,
+    "hull": 460,
     "minSpeed": 140,
     "cruiseSpeed": 187,
     "maxSpeed": 252,
     "acceleration": 264,
     "braking": 600,
     "turnRate": 1.1,
-    "shieldFactor": 1.8,
+    "shieldFactor": 5.1,
+    "durabilityVersion": 1,
     "damageFactor": 0.8,
     "fireIntervalSteps": 5,
     "baseTurrets": 2,
@@ -450,14 +467,14 @@
   },
   "missileCruiser": {
     "radius": 57,
-    "hull": 100,
+    "hull": 445,
     "minSpeed": 90,
     "cruiseSpeed": 170,
     "maxSpeed": 225,
     "acceleration": 230,
     "braking": 600,
     "turnRate": 0.9,
-    "shieldFactor": 1.8,
+    "shieldFactor": 5.0,
     "damageFactor": 1.25,
     "missileDamageFactor": 1.7,
     "fireIntervalSteps": 5,
@@ -478,6 +495,14 @@
     "missileRefillFactor": 0.375,
     "lifeSeconds": 4.5,
     "repeatSeconds": 0.3
+  },
+  "carrier": {
+    "hull": 455,
+    "shieldFactor": 5.0
+  },
+  "hive": {
+    "hull": 520,
+    "shieldFactor": 5.8
   },
   "ciws": {
     "shots": 7,

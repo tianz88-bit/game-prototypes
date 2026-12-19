@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const r=await build({stdin:{contents:`export * from './prototypes/steroids-alpha/sim/ship';export * from './prototypes/steroids-alpha/sim/chassis';export * from './prototypes/steroids-alpha/sim/protocol';export * from './prototypes/steroids-alpha/sim/wrap';export * from './prototypes/steroids-alpha/sim/shop';export {World} from './prototypes/steroids-alpha/sim/world';export {TUNE} from './prototypes/steroids-alpha/sim/tune';export {defaultConfig,validateConfig} from './prototypes/steroids-alpha/sim/liveConfig';export * from './prototypes/steroids-alpha/src/render/hangarStats';export {stepGrip,newGripState} from './prototypes/steroids-alpha-lab/speed-grip';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',write:false});
 const S=await import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text).toString('base64'));
-const t=structuredClone(S.TUNE);t.ship.flightBrake=1;Object.assign(t.ship,{boostSpeedFactor:1,boostDrainSeconds:0,dashMeterCost:1});// the lab grip model predates boost (owner, 19 December 2026)
+const t=structuredClone(S.TUNE);t.ship.flightBrake=1;Object.assign(t.ship,{boostSpeedFactor:1,boostDrainSeconds:0,boostDrainByShip:{},dashMeterCost:1});// the lab grip model predates boost (owner, 19 December 2026)
 const plain=structuredClone(t);plain.grip.enabled=0;
 const dt=1/t.net.tickHz,idle={seq:0,turn:0,aim:NaN,thrust:0,dash:false,fire:false,missile:false,mine:false,warp:false};
 const near=(a,b,eps=1e-8)=>assert(Math.abs(a-b)<eps,`${a} vs ${b}`);
@@ -71,7 +71,11 @@ for(const field of['slowTau','maxSlipDeg','enabled']){const bad=S.defaultConfig(
  const at=(v)=>S.cornerFactor(Object.assign(S.newShip(0,0,0,v),{chassis:0,hp:live.ship.maxHp,hullMax:live.ship.maxHp}),live);
  near(at(cruise),1,1e-9);near(at(top),live.ship.turnAtMaxSpeed,1e-9);
  near(at((cruise+top)/2),live.ship.driftTurnFactor,1e-9);
- assert(at(cruise+(top-cruise)*0.25)>1.2&&at(cruise+(top-cruise)*0.75)>1.2,'the whole band turns sharper');
+ // A gradual curve (owner, 19 December 2026): rises steadily to the middle, falls after, flat at the edges.
+ const f=(k)=>at(cruise+(top-cruise)*k);
+ for(let i=0;i<10;i++)assert(f((i+1)/20)>f(i/20)-1e-9,'turning sharpens toward the middle');
+ for(let i=10;i<20;i++)assert(f((i+1)/20)<f(i/20)+1e-9,'and eases off past it');
+ assert(f(.05)<1.03&&f(.25)>1.15&&f(.75)>1.1,'gentle at the edges, sharp through the band');
  const s=Object.assign(S.newShip(2000,2000,0,top),{chassis:0,hp:live.ship.maxHp,hullMax:live.ship.maxHp});
  let steps=0,slip=0,turned=0;
  while(s.speed>cruise+1e-6&&steps<300){const h=s.heading;S.stepShip(s,{...idle,turn:1},dt,live);steps++;turned+=Math.abs(S.angleDelta(s.heading,h));slip=Math.max(slip,Math.abs(S.angleDelta(s.heading,s.travelHeading)));}

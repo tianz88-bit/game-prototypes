@@ -1,5 +1,19 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-turn-cards gun notches, side-grades, capital durability
+DID: Owner: heat gauge notches equal shots left (ship.shotsLeft/magazine); per-ship boost seconds (ship.boostDrainByShip); Spread Shot shorter range and slower fire; Mine Fan damage/blast/seek/life/spacing/cap factors; capitals about 2x hull and shield (at least 2.5 fresh-fighter volleys at level 6); fighter-specific weapon cards (FIGHTER_WEAPONS).
+FILES: sim/{ship,world,weapons,levels,chassis,liveConfig}.ts, tune.json, src/net/client.ts, src/scenes/flight.ts, src/render/combatHud.ts, BRIEF.md, scripts/test-steroids-{alpha-sim,live-grip}.mjs.
+SEAM: sim and tune change on server and client alike. New tune keys: ship.boostDrainByShip, weapons.spread{Range,Fire}Factor, weapons.fan*, weapons.aegisShieldPerSecond, carrier.{hull,shieldFactor}, hive.{hull,shieldFactor}, battlecruiser.durabilityVersion (one-time live-config upgrade of BC and MC hull and shield). primaryLife now takes loadout. Ordnance gains optional seek.
+CROSS: render lane (owner request): combatHud heat-gauge value and notches, shield notch spacing.
+FOR codex: notch drawing is yours to restyle; keep the count from magazine().
+
+## 2026-12-19 claude claude/steroids-turn-cards drift curve, dash refill, card lines
+DID: Owner: driftWindow is now sin^2 (a bell, flat at both edges, peak halfway between cruise and boost speed); the dash meter does not refill during a dash or its charge; phone card row sits just above the tallest right-hand pad (no half-height target); cards show a 5-word-max line under the title (cardText sub, weapon blurbs).
+FILES: sim/{ship,levels,weapons}.ts, src/render/hudLayout.ts, src/scenes/flight.ts, BRIEF.md, scripts/test-steroids-{alpha-sim,live-grip,landing-layout}.mjs.
+SEAM: sim change (turning, grip and dash meter) on server and client alike; no protocol or tune change. cardText sub strings changed (5 words max, tested).
+CROSS: render lane (owner request): hudLayout.levelStrip touch placement.
+FOR codex: restyle the card description line freely (shopTexts[i].sub, 11 px PC, 9 px phone).
+
 ## 2026-12-19 codex codex/fleet-release
 DID: Release Kestrel, Puffin, Carrier and Veyr fleet, four weapon variants, projectile tiers and movement effects on top of #846. Carrier uses four interceptors and four shootable repair drones. Safe docking halves each craft's cooldown.
 SEAM: Optional server WINGS frame 17 for nearby craft. Compact flags include remote gun and defense variants. Local Survival reads the same sim directly.
@@ -90,17 +104,3 @@ FILES: src/render/{quickChat,station3d,stellarMap,tavernMapMarker}.ts, src/scene
 SEAM: Existing station roll, flat flight fallback and chat input/hit rectangles are retained.
 CROSS: flight.ts fits the log and suppresses local weapon prediction in the peaceful Tavern. settingsPanel.ts draws the Text chat switch.
 FOR claude: Review the local branch for the 19 December playtest. The station roll from PR 827 remains in flight.
-
-## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) Tavern station as the planet
-DID: Owner: the Tavern map has only the station, treated as a planet. The ground (deck shader, halo) is hidden in the Tavern; the station is drawn at the screen centre at planet size (planetRadius x view scale x stationScale / STATION_REACH) and rolls like a globe under the pilot: each frame the view centre's move turns it about the screen axis across that move by distance / planetRadius. Idle spin and the TAVERN edge arrow are gone (it is always in view). Flat 2D stand-in without WebGL2 turns with map position.
-FILES: src/render/station3d.ts (roll, rolledFacing, orientation, draw rolled), src/render/planetGround.ts (setVisible), src/scenes/flight.ts, src/main.ts (__steroids.station), client.tune.json (render.stationSpinSeconds removed), sim/liveConfig.ts, BRIEF.md.
-SEAM: Station3D.roll(sx, sy, angle) and draw({..., rolled:true}); PlanetGround.setVisible(on). FlightScene.stationOrientation() test hook. No protocol or tune.json change.
-CROSS: station3d.ts and planetGround.ts are render lane (owner ask).
-FOR codex: Tavern art can dress the station model; keep roll/draw and the flat fallback. The deck style in planetGround is now unused in flight.
-
-## 2026-12-18 claude claude/gifted-edison-cjlt3m (PR 827) Tavern 3D station
-DID: Space Tavern centrepiece: a scrappy code-built 3D station (hub, dome, neon sign, 20-segment habitat ring, spokes, solar arms, docking arms, mast, beacon) turning at the map centre over the deck shader; flat 2D stand-in without WebGL2. Warp map shows it as a still floating model (three-quarter tilt, slow bob) instead of a globe. Tavern arrivals spawn about 880 units out facing the station (distance derived from the warp arrival flight, so it ends over the station); an edge arrow labelled TAVERN points back to it when off screen.
-FILES: src/render/station3d.ts (new), src/render/stellarMap.ts, src/scenes/flight.ts, server/src/room.ts (tavernSpawn), client.tune.json (render.stationSpinSeconds 90, render.stationScale 1), sim/liveConfig.ts, scripts/test-steroids-chat.mjs, BRIEF.md.
-SEAM: Station3D.create(scene, depth) returns null without WebGL2 (same switch as buildings3d); draw({at, spin, tilt, lean, sun, daylight, brightness}); STATION_AT is the map centre; STATION_REACH 420. FlightScene.stationShown() test hook. New client.tune.json keys validated in liveConfig. No protocol or tune.json change.
-CROSS: station3d.ts and stellarMap.ts are in the render lane (owner asked for a 3D station model by Claude).
-FOR codex: The station is Claude's placeholder model; replace or dress it freely, keep Station3D.create/draw and the flat fallback.

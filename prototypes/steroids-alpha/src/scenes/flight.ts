@@ -1004,7 +1004,7 @@ export class FlightScene extends Phaser.Scene {
     }
     intents.autoFireReady = false;
     if (!alive || !own) return;
-    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * primaryLife(own.chassis,TUNE)) / TUNE.net.tickHz;
+    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * primaryLife(own.chassis,TUNE,own.loadout ?? 0)) / TUNE.net.tickHz;
     // Phone auto-fire: whatever the aim help would lock onto (ships first, then rocks).
     const aimRange=own.chassis===CARRIER?840:own.chassis===8?180:TUNE.weapon.assistRange;
     intents.autoFireReady = !!assistPick(own.x, own.y, own.heading, [...enemies.map((r) => ({ x: r.s.x, y: r.s.y, ship: true })), ...this.net.asteroidRender({x:own.x,y:own.y,radius:aimRange}).map((r) => ({ x: r.x, y: r.y, ship: false }))], TUNE,aimRange,own.chassis===CARRIER?20:undefined);
@@ -2349,8 +2349,10 @@ export class FlightScene extends Phaser.Scene {
           label.setScale(Math.min(1,room/Math.max(1,label.width)),1);
         };
         const short:Record<string,string>={'CHAIN LIGHTNING':'LIGHTNING','REPAIR DRONES':'REPAIR','GRAVITY WELL':'GRAVITY','SPREAD SHOT':'SPREAD','MISSILE CRUISER':'MISSILE CR.','BATTLECRUISER':'BATTLE CR.'};
-        // Title only: what the card is reads at a glance; the tier bar shows how far along it is.
-        fit(t.title,(space<93?short[title]:null)??title,narrow?12:mobile?13:15,face.y+cardHeight*.44,c.evolve?'#ffe2a1':c.weapon?css(SLOTS[c.slot].colour):'#ffffff',space-(mobile?0:22));
+        // Title, then a short line saying what it does (owner, 19 December 2026: "basic descriptions,
+        // 5 words max"); the tier bar shows how far along it is.
+        fit(t.title,(space<93?short[title]:null)??title,narrow?12:mobile?13:15,face.y+cardHeight*.3,c.evolve?'#ffe2a1':c.weapon?css(SLOTS[c.slot].colour):'#ffffff',space-(mobile?0:22));
+        if (c.sub) fit(t.sub,c.sub,mobile?9:11,face.y+cardHeight*.62,'#c9d6f2',space);
         if (!mobile) {
           // Large key badge: keyboard players learn they never need to click.
           const keyX = face.x + face.w - 14, keyY = face.y + 14;

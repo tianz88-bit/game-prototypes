@@ -30,8 +30,8 @@ export function flightControls(w:number,h:number,m:number,dr:number,fr:number){
  * Level cards (owner, 19 December 2026: "make them occupy 75% height from the top so they are closer to
  * the ship and further from the bottom ... for mobile, the 3 buttons appear above the right hand side
  * controls, near the 50% screen height"). PC: one row centred, its middle at 75% of the screen height.
- * Touch: one row right-aligned over the right-hand controls, its middle at half height unless the
- * controls reach higher, then just above them (never under the header buttons). controls: the
+ * Touch: one row right-aligned just above the tallest right-hand control (owner, 19 December 2026:
+ * "just above the tallest weapon buttons and not mid way"), never under the header buttons. controls: the
  * right-hand pads on screen. top is the tray's top edge, for anything that must sit above it.
  */
 export function levelStrip(w: number, h: number, touch: boolean, controls: readonly { x: number; y: number; hw: number; hh: number }[] = []) {
@@ -43,7 +43,7 @@ export function levelStrip(w: number, h: number, touch: boolean, controls: reado
  const right = controls.filter(c => c.x > w / 2);
  const padTop = Math.min(h, ...right.map(c => c.y - c.hh)), edge = Math.min(w - 12, Math.max(0, ...right.map(c => c.x + c.hw)) || w - 12);
  const width = Math.min(330, w * .46, edge - 12);
- const floor = flightHeader(w, true).warp.y + 34, lowest = Math.min(h / 2 + cardHeight / 2, padTop - 12);
+ const floor = flightHeader(w, true).warp.y + 34, lowest = padTop - 10;
  if (lowest - cardHeight >= floor) return { x: edge - width, y: lowest - cardHeight, top: lowest - cardHeight - header, width, cardWidth: (width - gap * 2) / 3, cardHeight, gap };
  // No room above the pads (short screens with every weapon): at half height, just left of the pads beside it.
  const y = Math.max(floor, Math.round(h / 2 - cardHeight / 2));

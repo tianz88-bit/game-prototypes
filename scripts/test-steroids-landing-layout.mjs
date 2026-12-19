@@ -32,8 +32,10 @@ for(const [rawW,rawH,turned] of [[344,848,true],[412,915,true],[500,880,false],[
   const last=strip.x+strip.width;
   assert(strip.cardWidth>=44&&strip.cardHeight>=44,'cards have room to tap');
   assert(strip.x>=12&&last<=w-12&&strip.y>=0&&strip.y+strip.cardHeight<=h-12,'row stays on screen');
-  // Owner, 19 December 2026: above the right-hand controls, near half height.
-  assert(strip.y+strip.cardHeight/2<=h/2+1,'cards sit no lower than half height');
+  // Owner, 19 December 2026: just above the tallest right-hand control.
+  const right=controls.filter(c=>c.x>w/2),padTop=Math.min(...right.map(c=>c.y-c.hh));
+  assert(strip.y+strip.cardHeight<=padTop||strip.x+strip.width<=Math.min(...right.map(c=>c.x-c.hw)),'cards sit above (or beside) the right-hand controls');
+  if(strip.y+strip.cardHeight<=padTop)assert(padTop-(strip.y+strip.cardHeight)<=12,'cards sit just above the tallest control');
   assert(strip.x+strip.width/2>w/2,'cards sit on the right-hand side');
   for(const b of controls){
    assert(b.x-b.hw>=0&&b.x+b.hw<=w&&b.y-b.hh>=0&&b.y+b.hh<=h);

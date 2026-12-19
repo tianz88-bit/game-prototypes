@@ -32,8 +32,8 @@ export interface ChassisStats {
 export function chassisStats(chassis: number, tune: Tune): ChassisStats {
   if(chassis===PUFFIN)return {radius:32,shield:.85,damage:.5,fireIntervalSteps:3,baseTurrets:0};
   if(chassis===KESTREL)return {radius:34,shield:1.55,damage:3.375,fireIntervalSteps:12,baseTurrets:0};
-  if(chassis===CARRIER)return {radius:66,shield:1.9,damage:1,fireIntervalSteps:7,baseTurrets:0};
-  if(chassis===HIVE)return {radius:73,shield:1.8,damage:1.3,fireIntervalSteps:5,baseTurrets:2};
+  if(chassis===CARRIER)return {radius:66,shield:tune.carrier.shieldFactor,damage:1,fireIntervalSteps:7,baseTurrets:0};
+  if(chassis===HIVE)return {radius:73,shield:tune.hive.shieldFactor,damage:1.3,fireIntervalSteps:5,baseTurrets:2};
   if (chassis === INTERCEPTOR || isCapital(chassis)) {
     const c = chassis === INTERCEPTOR ? tune.interceptor : chassis===MISSILE_CRUISER?tune.missileCruiser:tune.battlecruiser;
     return { radius: c.radius, shield: c.shieldFactor, damage: c.damageFactor, fireIntervalSteps: chassis === MISSILE_CRUISER ? tune.sparrow.fireIntervalSteps : c.fireIntervalSteps, baseTurrets: c.baseTurrets };
