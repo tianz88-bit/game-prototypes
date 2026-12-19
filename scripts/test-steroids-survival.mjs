@@ -4,6 +4,8 @@ import {build} from 'esbuild';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const result=await build({stdin:{contents:`
+  export { VeyrRun } from './prototypes/steroids-alpha/src/tutorial/veyrRuns';
+  export { newShip, stepShip } from './prototypes/steroids-alpha/sim/ship';
   export { SurvivalRun } from './prototypes/steroids-alpha/src/tutorial/survival';
   export { encodeInput } from './prototypes/steroids-alpha/sim/protocol';
   export { TUNE } from './prototypes/steroids-alpha/sim/tune';`,resolveDir:process.cwd()},
@@ -13,6 +15,43 @@ globalThis.localStorage={getItem:k=>scores.get(k),setItem:(k,v)=>scores.set(k,v)
 const m={exports:{}};
 new Function('module','exports','require',result.outputFiles[0].text)(m,m.exports,createRequire(import.meta.url));
 const {SurvivalRun,encodeInput,TUNE}=m.exports;
+// Exercise real physics and gun cooldowns across the horizontal seam.
+for(const [kind,rounds] of Object.entries({Dart:3,Fan:3,Hook:4,Prime:6})){
+  const {VeyrRun,newShip,stepShip}=m.exports;
+  function fly(dodge){
+    const ai=new VeyrRun(kind,2),target=newShip(200,2000,0,0);
+    const ship=newShip(TUNE.world.width-330,2000,0,TUNE.ship.maxSpeed);
+    const shots=[],trace=[];
+    for(let i=0;i<12*TUNE.net.tickHz;i++){
+      if(dodge&&i===2)target.y+=420;
+      const input=ai.step(ship,target),before=ship.shots;
+      assert(input.thrust===1&&!(input.dash&&input.fire));
+      if(ai.phase==='bank')assert(!input.fire);
+      stepShip(ship,input,1/TUNE.net.tickHz,TUNE);
+      if(before!==ship.shots)shots.push([i,ship.heading]);
+      if(i<2*TUNE.net.tickHz)trace.push([ship.x,ship.y,input.fire]);
+    }
+    return {shots,trace};
+  }
+  const run=fly(false);
+  assert.deepEqual(run.trace,fly(true).trace,'committed pass tracked a dodge');
+  assert.equal(run.shots.filter(([i])=>i<2*TUNE.net.tickHz).length,rounds);
+  assert(run.trace.at(-1)[0]>200,'ship must cross the target line');
+  const moving=newShip(900,2000,0,TUNE.ship.cruiseSpeed);
+  const bot=newShip(1680,2000,Math.PI,TUNE.ship.maxSpeed),ai=new VeyrRun(kind,3);
+  bot.arrival=TUNE.warp.remoteArrivalSeconds;
+  const passes=[];
+  for(let i=0;i<30*TUNE.net.tickHz;i++){
+    const cmd=ai.step(bot,moving);
+    if(cmd.fire && (!passes.length||i-passes.at(-1)>2*TUNE.net.tickHz))passes.push(i);
+    assert(cmd.thrust>0 && !(cmd.fire && (cmd.dash||bot.arrival||bot.dashTime>0)));
+    stepShip(bot,cmd,1/TUNE.net.tickHz,TUNE);
+    moving.x=(moving.x+moving.speed/TUNE.net.tickHz)%TUNE.world.width;
+  }
+  console.log(kind,'cruise passes',passes);
+  assert(passes.length>=3,'failed to catch a cruising pilot');
+  assert(run.shots.some(([i])=>i>3*TUNE.net.tickHz),'failed to return for a second pass');
+}
 let seed=213;
 Math.random=()=>((seed=seed*16807%2147483647)/2147483647);
 class Sock extends EventTarget {send(){} close(){this.dispatchEvent(new Event('close'));}}
