@@ -12,7 +12,7 @@ import { LessonsScene } from './scenes/lessons';
 import { PadCursorScene } from './scenes/padCursor';
 import { FlightMenuScene } from './scenes/flightMenu';
 import { FeedbackScene } from './scenes/feedback';
-import { installAudioUnlock } from './audio/sfx';
+import { audioWaiting, installAudioUnlock, unlockAudio } from './audio/sfx';
 import { installErrorReporting } from './net/errorReport';
 import { mountDebugPanelIfRequested } from './debug/debugPanel';
 import { quality } from './render/quality';
@@ -66,6 +66,7 @@ function start(): void {
     intents.onDeviceChange(() => { deviceChanged = true; });
   });
   let deviceChanged = false;
+  let padPressSeen = -Infinity;
   game.events.on(Phaser.Core.Events.POST_STEP, () => {
     if (!deviceChanged) return;
     deviceChanged = false;
@@ -76,6 +77,9 @@ function start(): void {
   game.events.on(Phaser.Core.Events.PRE_STEP, (_time: number, delta: number) => {
     if (!game.scene.isActive('flight')) intents.padMenu = true;
     intents.pollPads(Math.min(delta, 100));
+    // A pad press may start sound where the browser counts it as a gesture (owner, 19 December 2026:
+    // no sound on a controller); elsewhere the pad cursor scene shows a hint to click once.
+    if (intents.pad && intents.padPressAt > padPressSeen) { padPressSeen = intents.padPressAt; if (audioWaiting()) unlockAudio(); }
     if (intents.pad && !game.scene.isActive('pad-cursor')) game.scene.run('pad-cursor');
   });
   game.events.on(Phaser.Core.Events.POST_RENDER, reportFirstGameFrame);

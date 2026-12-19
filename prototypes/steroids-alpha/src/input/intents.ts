@@ -273,6 +273,13 @@ export class Intents {
   private padAxisWas: boolean[] = [];
   private padIndex: number | null = null;
   private mouseTravel = 0;
+  /** When the pad last had a fresh press or push (performance.now); main.ts tries to start sound then. */
+  padPressAt = -Infinity;
+  private mouseMovedAt = -Infinity;
+  /** When the pad last had a stick pushed or a button down (performance.now). */
+  private padBusyAt = -Infinity;
+  /** When the gamepad list first came back empty while the pad was in use (a Bluetooth drop). */
+  private padLostAt: number | null = null;
 
   private releasePad(): void {
     this.padFire = this.padMissile = this.padHelp = false;
@@ -288,10 +295,17 @@ export class Intents {
       this.padIndex = null;
       this.padWas = [];
       this.padAxisWas = [];
-      // Unplugged: fall back to what this device has, so no gamepad prompts stay on screen.
-      if (this.pad) this.setDevice(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm');
+      if (!this.pad) return;
+      // The browser can lose a wireless pad for a moment. Let go of what it held, so the ship does not
+      // run away, but stay in pad mode a little while it reconnects (owner, 19 December 2026).
+      this.releasePad();
+      const now = performance.now();
+      this.padLostAt ??= now;
+      // Unplugged for good: fall back to what this device has, so no gamepad prompts stay on screen.
+      if (now - this.padLostAt >= clientTune.pad.padLostMs) { this.padLostAt = null; this.setDevice(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm'); }
       return;
     }
+    this.padLostAt = null;
     const t = clientTune.pad;
     const on = (p: Gamepad, i: number): boolean => { const b = p.buttons[i]; return !!b && (b.pressed || b.value > t.triggerThreshold); };
     const awake = (p: Gamepad): boolean => p.buttons.some((_, i) => on(p, i)) || p.axes.some((a) => Math.abs(a) > t.switchAxis);
@@ -312,6 +326,10 @@ export class Intents {
     const fresh = now.some((b, i) => b && !this.padWas[i]) || axisNow.some((a, i) => a && !this.padAxisWas[i]);
     this.padWas = now;
     this.padAxisWas = axisNow;
+    // Held means in use: a stick past the dead zone or any button down keeps the pad from being swapped
+    // out by a stray mouse move.
+    if (now.some(Boolean) || pad.axes.some((a) => Math.abs(a) > t.deadZone)) this.padBusyAt = performance.now();
+    if (fresh) this.padPressAt = performance.now();
     const picked = fresh && !this.pad;
     if (fresh) this.setDevice('pad');
     if (!this.pad) return;
@@ -553,9 +571,15 @@ export class Intents {
 
   private onMove(e: PointerEvent): void {
     if (e.pointerType === 'mouse' && this.device !== 'kbm') {
-      // A nudged desk or a resting hand is not picking up the mouse: it must travel a little first.
+      // A nudged desk or a resting hand is not picking up the mouse: it must travel a little in one go,
+      // not a pixel at a time over minutes, and never while the pad is being held (owner, 19 December
+      // 2026: the controls fought each other and a held stick went dead).
+      const t = clientTune.pad, at = performance.now();
+      if (at - this.mouseMovedAt > t.mouseSwitchWindowMs) this.mouseTravel = 0;
+      this.mouseMovedAt = at;
+      if (this.pad && at - this.padBusyAt < t.padKeepMs) { this.mouseTravel = 0; return; }
       this.mouseTravel += Math.hypot(e.movementX || 0, e.movementY || 0);
-      if (this.mouseTravel < clientTune.pad.mouseSwitchPx) return;
+      if (this.mouseTravel < t.mouseSwitchPx) return;
       this.setDevice('kbm');
     }
     if (e.pointerType === 'mouse') this.mouseTravel = 0;

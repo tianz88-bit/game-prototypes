@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-gamepad-freeze controller hold
+DID: Owner: the controller froze sometimes and the controls fought. A held pad now keeps the ship: mouse moves cannot switch away while it is held (padKeepMs), mouse travel only counts within mouseSwitchWindowMs, and a short gamepad drop keeps pad mode for padLostMs with held inputs released.
+FILES: src/input/intents.ts, client.tune.json (three new pad keys), scripts/test-steroids-input-devices.mjs; sound: src/audio/sfx.ts, src/main.ts, src/scenes/padCursor.ts (pad press tries to start audio; hint to click once).
+SEAM: Client only. No sim, protocol, server or existing tune value change.
+CROSS: none.
+FOR codex: none.
+
 ## 2026-12-19 codex codex/steroids-combat-lighting
 DID: Shield hits travel across cached facets. Main fire has a tapered plasma wake, boosted flames have shock diamonds and explosions have lit lobes with swept embers.
 FILES: src/render/{celFx,energyFx,laserArt,shipView}.ts, src/scenes/flight.ts, BUILD_STATUS.md.
@@ -97,10 +104,3 @@ FILES: src/scenes/flight.ts, src/net/client.ts, src/render/combatEffects.ts.
 SEAM: New client-only Fx kind `fizzle` (bullet life ended). Client reads the existing `dmg` field on server hits for shield and landed Fx. No sim, server, protocol or tune change.
 CROSS: src/render/combatEffects.ts gains drawOrdnanceBlast and drawShotFizzle (death blasts still use drawCombatImpact).
 FOR codex: Feel free to repaint the two new effects; values live in combatEffects.ts and the blast push in flight.ts.
-
-## 2026-12-17 claude evolution survivability
-DID: Owner 17 Dec (options 1 and 3). Battlecruiser hull 120, Missile Cruiser 100 (was the fighter's 50). Evolving keeps damage taken, adds the extra hull and refills the shield. 3 s with no hull damage of any kind (rams included) after evolving.
-FILES: tune.json (battlecruiser.hull, missileCruiser.hull, ship.evolveGraceSeconds), sim/{ship,shop,levels,world,liveConfig}.ts, scripts/test-steroids-alpha-sim.mjs.
-SEAM: hullCapacity() now depends on chassis. No protocol change. Old live records get the bundled defaults.
-CROSS: none
-FOR codex: HUD hull arc already reads hullCapacity, nothing to do.
