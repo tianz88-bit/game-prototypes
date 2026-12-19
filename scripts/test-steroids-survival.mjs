@@ -10,7 +10,9 @@ const result=await build({stdin:{contents:`
   export { VeyrRun } from './prototypes/steroids-alpha/src/tutorial/veyrRuns';
   export { newShip, stepShip, muzzleShot,maxShield,hullCapacity } from './prototypes/steroids-alpha/sim/ship';
   export { SurvivalRun } from './prototypes/steroids-alpha/src/tutorial/survival';
-  export { encodeInput } from './prototypes/steroids-alpha/sim/protocol';
+  export { Room } from './prototypes/steroids-alpha/server/src/room';
+  export { readWings } from './prototypes/steroids-alpha/sim/wingFrame';
+  export { MSG, encodeInput } from './prototypes/steroids-alpha/sim/protocol';
   export { TUNE } from './prototypes/steroids-alpha/sim/tune';`,resolveDir:process.cwd()},
   bundle:true,format:'cjs',platform:'node',write:false});
 const scores=new Map();
@@ -18,6 +20,35 @@ globalThis.localStorage={getItem:k=>scores.get(k),setItem:(k,v)=>scores.set(k,v)
 const m={exports:{}};
 new Function('module','exports','require',result.outputFiles[0].text)(m,m.exports,createRequire(import.meta.url));
 const {SurvivalRun,encodeInput,TUNE}=m.exports;
+  // Live room fan-out: nearby pilots see both wings and lose them on departure.
+  {
+    const S=m.exports,tune=TUNE;
+    class Sock extends EventTarget { sent = []; send(v){this.sent.push(v);} close(){this.dispatchEvent(new Event('close'));} }
+    const room=new S.Room(7),sock=new Sock(),other=new Sock();
+    room.setBots(false);room.join(sock,'Carrier');room.stop();
+    const p=[...room.players.values()][0];
+    room.sim.asteroids.clear();
+    Object.assign(p.ship,{arrival:0,lockdown:0,x:1000,y:1000,heading:0,travelHeading:0,speed:tune.ship.cruiseSpeed});
+    p.started=true;
+    const t={room,p,sock},tick=t=>t.room.step();
+    t.room.join(other,'Observer');t.room.stop();
+    const viewer=[...t.room.players.values()][1];
+    Object.assign(viewer.ship,{x:1100,y:1300,arrival:0});
+    Object.assign(t.p.ship,{chassis:S.CARRIER,turrets:4,hp:50,shield:0});
+    const latest=socket=>socket.sent.filter(f=>f instanceof ArrayBuffer&&new Uint8Array(f)[0]===S.MSG.WINGS).at(-1);
+    for(let i=0;i<2*tune.net.tickHz;i++)tick(t);
+    for(const socket of [t.sock,other]){
+      const frame=latest(socket);assert(frame);
+      const craft=S.readWings(frame,new Map()).get(t.p.id).fighters;
+      assert.equal(craft.filter(f=>f.phase!=='deck').length,8);
+      assert(craft[4].support&&craft[4].fuel<1);
+      assert(Math.abs(craft[0].x-t.room.sim.wings.get(t.p.id).fighters[0].x)<.04);
+    }
+    Object.assign(viewer.ship,{x:3200,y:3100});
+    tick(t);assert.equal(S.readWings(latest(other),new Map()).size,0);
+    assert(latest(t.sock).byteLength>1);
+    t.room.stop();
+  }
 // Verify that launch stations and weapon mounts match the multipart artwork.
 {
   const {flagship,StrikeWing,CARRIER,HIVE,GUNS,TURRET_MOUNTS_BY_CHASSIS,newShip}=m.exports;
