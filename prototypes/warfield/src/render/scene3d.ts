@@ -436,16 +436,28 @@ export class WarScene {
   /** Build every vehicle model and compile every shader now, so nothing is built mid-fight. */
   prewarm(renderer: THREE.WebGLRenderer) {
     for (const t of VEHICLE_TYPES) for (const side of [1, 2] as Side[]) for (let k = 0; k < SKINS_PER_VEHICLE; k++) vehicleModel(t, side, k);
-    // Empty effect batches are hidden (no draw), and compile skips hidden meshes: show them for it.
+    // Compile skips hidden objects, and much starts hidden (empty effect batches, rubble before the
+    // first collapse, Low-quality outlines): show everything while compiling, then put it back.
     const hidden: THREE.Object3D[] = [];
-    this.scene.traverse((o) => { if (!o.visible && (o as THREE.InstancedMesh).isInstancedMesh) { hidden.push(o); o.visible = true; } });
-    renderer.compile(this.scene, this.camera);
-    for (const o of hidden) o.visible = false;
-    this.marks.prewarm(renderer);
+    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     // The hit-flash materials are only put on a vehicle mid-fight: build their shaders now.
     const warm = new THREE.Scene(), g = vehicleModel('tank', 1, 0).hull;
     warm.add(new THREE.Mesh(g, this.hitMat), new THREE.Mesh(g, this.hitMeMat));
-    renderer.compile(warm, this.camera);
+    // Shaders differ by where they draw: the screen (sRGB output), or an offscreen target (linear
+    // output), which main.ts uses whenever the scene renders below the HUD's resolution (Low, or
+    // adaptive resolution stepping down mid-fight). Build both sets, or every shader compiles
+    // again, all at once, the first time that switch happens.
+    const prev = renderer.getRenderTarget(), offscreen = new THREE.WebGLRenderTarget(4, 4);
+    for (const target of [null, offscreen]) {
+      renderer.setRenderTarget(target);
+      renderer.compile(this.scene, this.camera);
+      renderer.compile(warm, this.camera);
+    }
+    renderer.setRenderTarget(prev);
+    offscreen.dispose();
+    for (const o of hidden) o.visible = false;
+    // Its stamps always draw into the marks texture; it sets that target itself.
+    this.marks.prewarm(renderer);
   }
 
   /**

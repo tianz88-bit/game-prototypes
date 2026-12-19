@@ -1,4 +1,31 @@
 ## Current milestone
+Latest (19 Dec 2026, owner: "Why can't the UI just draw on top of the game and only update on
+change", then "Override the rule is allowed if it's a better solution"): HUD moved to its own
+layer. Client only.
+- The HUD canvas is now a 2D `<canvas>` laid over the WebGL canvas (CLAUDE.md records the
+  exception) instead of a texture re-uploaded on every redraw (a full-screen copy, about 5 MB at 2x
+  on a phone, up to 30 times a second). It still redraws only when something on it changes.
+- Minimap dots and touch sticks, which move every frame over the HUD, are drawn on a thin second
+  2D layer above it, cleared only while something is on it. The red screen edge, your health bar
+  and the world marks stay in the WebGL HUD scene, under the HUD canvas.
+- Both layers ignore pointer events; input still goes to the game canvas, and the controls test
+  (which taps the real buttons) passes. Profile: the HUD texture upload (3.6% of browser time) is
+  gone.
+
+Latest (19 Dec 2026, owner: "The game is getting more chuggy, is it the netcode?" and "The game
+was already chuggy before today"): stutter fix. Client only.
+- Not the netcode: Conquest vs bots on the landing menu is fully local, and a CPU profile shows
+  the sim, bots and networking under 1% of the time; the time is in drawing.
+- Found: the load-time shader compile built every shader for drawing to the screen, but the scene
+  is drawn into an offscreen target whenever it renders below the HUD's resolution (Low quality,
+  or adaptive resolution stepping down on a slow phone). That target needs different shaders, so
+  about 30 shaders compiled all at once mid-fight the first time it happened, plus rubble shaders
+  at the first building collapse. On a phone each compile can freeze a frame for tens to hundreds
+  of milliseconds.
+- Fixed: the prewarm compiles for both the screen and an offscreen target, with every hidden
+  object shown while compiling. Measured in the test browser over 75 s of fighting: shaders built
+  mid-fight went from about 32 (mostly heavy toon and outline shaders) to about 7 small ones.
+
 Latest (19 Dec 2026, owner: "study Defilade and advise how we can improve our game's visuals and
 effects and game feel", then "make the changes that you suggest, but remember to keep latency and
 browser load managed"): battlefield mess, bigger blasts, lower sun, hit feel. Client only (no sim,
@@ -1233,6 +1260,15 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- (19 Dec) HUD as a DOM 2D canvas (owner allowed overriding the WebGL-only UI rule for a better
+  solution): the browser composites it, so a redraw costs only the drawing, with no texture copy.
+  Things that must be above the HUD and move every frame went to a second 2D layer rather than a
+  second WebGL context (no extra GPU context, a handful of shapes per frame).
+
+- (19 Dec) Prewarm compiles twice (screen and offscreen output) rather than always rendering
+  through the offscreen target: the extra compile happens once at load (about 1 s longer to the
+  first vehicle in the software test browser, behind the landing menu) instead of mid-fight.
+
 - (19 Dec) No hit-stop (a freeze on hits). Defilade is single-player; online, a pause in our
   frames would read as lag and desync the view from the server. The flash and camera kick give
   the impact without stopping time.
@@ -1569,6 +1605,13 @@ Brief history kept from the owner's notes:
 - Portrait art: the owner's 2D portraits can replace the placeholder tiles via R2 `loose/`.
 
 ## Known issues
+- (19 Dec) The aim dead-zone ring turns red when a release would cancel; with the sprite art loaded
+  it now swaps to the code-drawn red ring for that moment (the sprite cannot be recoloured cheaply
+  on the 2D layer).
+
+- (19 Dec) About 7 small shader variants still compile mid-fight (basic materials whose instance
+  colour buffer is created on first use, and an outline shader for models added later).
+
 - (19 Dec) In the test browser (about 1 fps per screenshot) the dirt jets and shockwave ring are
   mostly hidden by the blast smoke in still frames; they need checking at full frame rate on a
   device. Smoke does not cast shadows (suggested from the study, not done).
@@ -1696,6 +1739,9 @@ Brief history kept from the owner's notes:
   back to the offline war. Debug panel edits change only the offline war.
 
 ## Next proposed step
+- Tian plays Conquest vs bots on the phone that chugs: are the stutters gone, or is it a steady
+  low frame rate? With ?debug=1, note fps, worstMs and renderScale.
+
 - Tian plays a round on a phone and a desktop: do the lasting wrecks, craters and tracks, the
   bigger blasts and the lower sun read well? Is the camera kick, hit flash or lingering smoke too
   much (all on the debug panel)? Check the frame rate in a big fight on a real phone.

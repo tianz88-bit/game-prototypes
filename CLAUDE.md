@@ -220,6 +220,9 @@ user explicitly chooses it again. Existing code is not force-migrated.
 In Three.js prototypes the same applies: UI is drawn in the WebGL
 canvas (for example an orthographic HUD scene), not a DOM overlay.
 Tweakpane remains the one DOM exception, for the debug panel.
+Warfield exception (owner, 19 December 2026): its HUD is a plain 2D
+`<canvas>` layered over the WebGL canvas (no React or Tailwind), because
+uploading the HUD as a texture cost a full-screen copy on every redraw.
 
 **Firestorm Arena:** all interface elements are drawn in the Phaser canvas.
 Do not use React, Tailwind, @vitejs/plugin-react, or any DOM UI overlay in
