@@ -1,7 +1,8 @@
 import { Room } from '../../server/src/room';
 import { TUTORIAL } from '../../sim/planets';
 import { TUNE } from '../../sim/tune';
-import { wrap,wrapDelta,angleDelta } from '../../sim/wrap';
+import { wrap } from '../../sim/wrap';
+import { flights, VeyrRun } from './veyrRuns';
 import { hullCapacity, maxShield } from '../../sim/ship';
 import type { ShipState } from '../../sim/ship';
 import { roomSocket } from './localServer';
@@ -28,6 +29,8 @@ export class SurvivalRun {
   private pilot?:ShipState;
   private nextRaid=3*hz;
   private nextRock=0;
+  private pilots=new Map<number,VeyrRun>();
+  private nextPattern=0;
   private primes=new Set<number>();
   private primeDue=false;
   private chainUntil=0;
@@ -37,7 +40,8 @@ export class SurvivalRun {
   get seconds(){return Math.ceil((duration-this.ticks)/hz);}
   get won(){return this.ticks>=duration;}
   get score(){return this.bonus+this.rocks*10+this.kills*125+Math.floor(this.ticks/hz)*5+(this.won?5000:0);}
-  get limit(){return 2+Math.floor(this.wave*.55);}
+  // Wave four can still have all four raiders alive. Leave room for the first Prime.
+  get limit(){return this.wave===5 ? 5 : 2+Math.floor(this.wave*.55);}
   connect=(url:string)=>roomSocket(this.room,url);
 
   private finish(){
@@ -57,26 +61,13 @@ export class SurvivalRun {
     w.teamMode=true;
     w.hotZone={x:0,y:0,r:0,until:Number.MAX_SAFE_INTEGER};
     w.onLocalRockBreak=by=>{if(!this.finished&&this.pilot&&w.ships.get(by)===this.pilot)this.rocks++;};
-    r.localPilot=(id,b)=>{
-      const s=this.pilot!;
-      const dx=wrapDelta(s.x,b.x,TUNE.world.width),dy=wrapDelta(s.y,b.y,TUNE.world.height);
-      const d=Math.hypot(dx,dy),n=this.wave;
-      const cycle=(this.ticks+id*41)%Math.max(65,140-4*n);
-      const flank=(id%2?1:-1)*(d<165?1.06:.22);
-      const hunting=cycle<32&&d<620;
-      const lead=hunting?d/TUNE.weapon.bulletSpeed*(.16+.034*n)*s.speed:0;
-      const a=s.travelHeading??s.heading;
-      const aim=Math.atan2(dy+Math.sin(a)*lead,dx+Math.cos(a)*lead)
-        +(hunting?Math.sin(id+this.ticks*.085)*(.21-.008*n):flank);
-      const fire=hunting&&cycle>19&&Math.abs(angleDelta(aim,b.heading))<.24&&!b.arrival;
-      return {seq:0,turn:0,aim,thrust:d>360?1:d<180?-1:0,fire,
-        dash:n>=8&&cycle===40&&d>430&&d<700,missile:false,mine:false,warp:false};
-    };
+    r.localPilot=(id,b)=>this.pilots.get(id)!.step(b,this.pilot!);
     r.onTutorialTick=(id,s,events)=>{
       if(this.finished||s.arrival)return;
       this.pilot=s;
       if(this.ticks>=this.chainUntil)this.chain=0;
       for(const d of events.deaths){
+        this.pilots.delete(d.id);
         const prime=this.primes.delete(d.id);
         if(d.killer!==id)continue;
         this.kills++;
@@ -112,7 +103,7 @@ export class SurvivalRun {
       }
       if(this.ticks>=this.nextRaid){
         this.nextRaid=this.ticks+Math.round((8.8-.32*n)*hz);
-        // Alternate pursuit, pincer and surrounding formations. The last wave closes in.
+        // Alternate fly-by, pincer and surrounding formations. The last wave closes in.
         const ring=n===20 || (n>=4&&n%4===0);
         const pincer=!ring&&n>=3&&n%3===0;
         const count=Math.min(this.limit-r.tutorialBots.length,ring?6:pincer?2:1+Math.floor(n/6));
@@ -121,7 +112,9 @@ export class SurvivalRun {
           const a=angle+(ring?j*Math.PI*2/count:pincer?j*Math.PI:(j-(count-1)/2)*.58);
           const elite=this.primeDue;
           this.primeDue=false;
-          const bot=r.addTutorialBot('noob',s.x+590*Math.cos(a),s.y+590*Math.sin(a),elite?'Veyr Prime':'Veyr');
+          const kind=elite?'Prime':flights[this.nextPattern++%flights.length];
+          const bot=r.addTutorialBot('noob',s.x+780*Math.cos(a),s.y+780*Math.sin(a),'Veyr '+kind);
+          this.pilots.set(bot,new VeyrRun(kind,bot));
           if(elite)this.primes.add(bot);
           const b=w.ships.get(bot)!;
           w.clanOf.set(bot,2);
