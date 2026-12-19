@@ -24,7 +24,7 @@ export interface Save {
   /** Phone FIRE button (owner, 6 December 2026): hold (default), toggle on/off, or auto when aim help has a target. */
   fireMode?: 'hold' | 'toggle' | 'auto';
   /** Gamepad layout in flight (owner, 17 December 2026): tank (default), racing or twin. */
-  padLayout?: 'tank' | 'racing' | 'twin';
+  padLayout?: 'direct' | 'tank' | 'racing' | 'twin';
   /** PC key hints in the bottom-left corner during flight (default on). */
   keyHints?: boolean;
   /** Objective tags during flight (owner, 17 December 2026): what to do on this planet or mode. Default on. */

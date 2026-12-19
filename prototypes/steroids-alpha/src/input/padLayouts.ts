@@ -1,13 +1,14 @@
-// Gamepad layouts in flight (owner, 17 December 2026): the right hand only shoots, speed control sits
-// on the left. Tank is the default; Racing and Twin-stick are picked in Settings > Controls (menu or
-// the in-flight menu). Pure mapping, so node tests can check it without a browser.
+// Gamepad layouts in flight. Owner, 19 December 2026 (player feedback): two layouts, Directional by
+// default (the left stick points the ship, like the phone stick) and Tank (the stick turns and
+// throttles), picked in Settings > Controls (menu or the in-flight menu). Racing and Twin-stick were
+// dropped; saves that chose them fly Directional. Pure mapping, so node tests can check it.
 
-export type PadLayout = 'tank' | 'racing' | 'twin';
-export const PAD_LAYOUTS: readonly PadLayout[] = ['tank', 'racing', 'twin'];
-export const DEFAULT_PAD_LAYOUT: PadLayout = 'tank';
+export type PadLayout = 'direct' | 'tank';
+export const PAD_LAYOUTS: readonly PadLayout[] = ['direct', 'tank'];
+export const DEFAULT_PAD_LAYOUT: PadLayout = 'direct';
 
 export function padLayoutOf(v: unknown): PadLayout {
-  return v === 'racing' || v === 'twin' || v === 'tank' ? v : DEFAULT_PAD_LAYOUT;
+  return v === 'tank' ? 'tank' : DEFAULT_PAD_LAYOUT;
 }
 
 /** What a layout's buttons are called, for prompts, key hints and lessons. */
@@ -26,9 +27,8 @@ export interface PadNames {
 }
 
 export const PAD_NAMES: Record<PadLayout, PadNames> = {
-  tank: { name: 'TANK', steer: 'L-STICK ◀▶', faster: 'L-STICK ▲', brake: 'L-STICK ▼', fire: 'RT', missile: 'RB', dash: 'A', mine: 'B', warp: 'Y', summary: 'Left stick: left and right turn, up speeds up, down brakes. RT fire, RB missile.' },
-  racing: { name: 'RACING', steer: 'L-STICK ◀▶', faster: 'LT', brake: 'LB', fire: 'RT', missile: 'RB', dash: 'A', mine: 'B', warp: 'Y', summary: 'Left stick turns. LT speeds up, LB brakes. RT fire, RB missile.' },
-  twin: { name: 'TWIN-STICK', steer: 'L-STICK', faster: 'LT', brake: 'LB', fire: 'RT', missile: 'RB', dash: 'A', mine: 'B', warp: 'Y', summary: 'Left stick points the ship, right stick aims the nose (and guns). LT boost, LB brake. RT fire, RB missile.' },
+  direct: { name: 'DIRECTIONAL', steer: 'L-STICK', faster: 'LT', brake: 'LB', fire: 'RT', missile: 'RB', dash: 'A', mine: 'B', warp: 'Y', summary: 'Push the left stick the way you want to fly, like the phone stick. LT boost, LB docks on a pad. RT fire, RB missile.' },
+  tank: { name: 'TANK', steer: 'L-STICK ◀▶', faster: 'L-STICK ▲', brake: 'L-STICK ▼', fire: 'RT', missile: 'RB', dash: 'A', mine: 'B', warp: 'Y', summary: 'Left stick: left and right turn, up speeds up, down docks on a pad. RT fire, RB missile.' },
 };
 
 /** One frame of the gamepad, already deadzoned by the caller where noted. */
@@ -76,12 +76,7 @@ export function padFlight(layout: PadLayout, f: PadFrame, dead: number, triggerT
     // Craft-relative: the stick's sideways part turns, its forward part is the throttle.
     return { turn: axis(f.lx, dead), aim: NaN, thrust: clamp(axis(-f.ly, dead)), fire, missile: f.rb || f.x || f.lt > triggerThreshold };
   }
-  if (layout === 'racing') {
-    const gas = f.lt > triggerThreshold ? Math.min(1, (f.lt - triggerThreshold) / (1 - triggerThreshold)) : 0;
-    return { turn: axis(f.lx, dead), aim: NaN, thrust: clamp(gas - (f.lb ? 1 : 0)), fire, missile: f.rb || f.x };
-  }
-  // Twin-stick: the guns face the nose, so the right stick, when pushed, points the nose; else the left.
-  const l = stick(f.lx, f.ly, dead), r = stick(f.rx, f.ry, dead);
-  const s = r.m > 0 ? r : l;
-  return { turn: 0, aim: s.m > 0 ? Math.atan2(s.y, s.x) : NaN, thrust: (f.lt > triggerThreshold ? 1 : 0) - (f.lb ? 1 : 0), fire, missile: f.rb || f.x };
+  // Directional: the ship turns to face where the left stick points; LT boosts, LB brakes (docking).
+  const l = stick(f.lx, f.ly, dead);
+  return { turn: 0, aim: l.m > 0 ? Math.atan2(l.y, l.x) : NaN, thrust: (f.lt > triggerThreshold ? 1 : 0) - (f.lb ? 1 : 0), fire, missile: f.rb || f.x };
 }

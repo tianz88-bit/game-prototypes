@@ -16,14 +16,15 @@
 // Shift or K dash (with S for a 180, A or D for 90 degrees), Space or J fire, Q missile, E mine, C quick chat, 1-5 buy turret/shield/guns/missile/mine). Touch: floating stick on the left half, in the scheme
 // chosen with the on-screen STEER button (remembered per browser), plus fire and dash buttons.
 // Gamepad (owner, 17 December 2026): standard mapping. In flight the layout picked in Settings >
-// Controls (padLayouts.ts): Tank by default (left stick turns and throttles), Racing or Twin-stick. RT
+// Controls (padLayouts.ts): Directional by default (the left stick points the ship), or Tank. RT
 // fires, RB (or X) missile, A dash, B mine, Y warp, D-pad left/up/right pick level cards 1-3, VIEW
 // pilots, MENU opens the in-flight menu, left stick click shows controls, right stick click quick chat.
 // In menus and on the end-of-run screens a cursor snaps between the buttons with either stick or the
 // D-pad (scenes list them with setFocus) and A clicks under it; B is back, MENU confirms, Y warps.
 // Last input wins (owner, 17 December 2026): the device used last (keyboard and mouse, touch, or a
 // gamepad) decides which controls work and which buttons and prompts the UI shows. Scenes that lay
-// out once listen for onDeviceChange.
+// out once listen for onDeviceChange. Except a controller (owner, 19 December 2026): once it is used
+// it keeps the controls until it is unplugged or Settings > Controls hands them back (useDeviceInput).
 import { clientTune } from '../clientTune';
 import { TUNE } from '../../sim/tune';
 import { loadSave, writeSave } from '../save';
@@ -95,11 +96,6 @@ export class Intents {
     else if (was === 'touch') this.scheme = loadSave().steer === 'craft' ? 'craft' : 'marker';
     // Nothing the old device was holding stays held.
     if (was === 'pad') this.releasePad();
-    // A tap on the phone's screen (a level card, a button) must not leave a pad held stick and trigger
-    // dead until they are let go and pressed again (owner, 18 December 2026: a Battlecruiser that would
-    // not turn after its evolve card was tapped). Anything the pad still holds counts as fresh, so it
-    // takes the ship back on the next poll.
-    if (was === 'pad' && d === 'touch') { this.padWas = []; this.padAxisWas = []; }
     if (was === 'touch') { this.endStick(); this.firePointer = this.missilePointer = null; this.fireLatched = false; this.throttlePointers.clear(); }
     if (was === 'kbm') { this.mouseFire = null; this.mouseButtons = 0; }
     if (d === 'pad') this.cursor ??= this.mouse ? { ...this.mouse } : { x: logicalSize().w / 2, y: logicalSize().h / 2 };
@@ -276,10 +272,17 @@ export class Intents {
   /** When the pad last had a fresh press or push (performance.now); main.ts tries to start sound then. */
   padPressAt = -Infinity;
   private mouseMovedAt = -Infinity;
-  /** When the pad last had a stick pushed or a button down (performance.now). */
-  private padBusyAt = -Infinity;
   /** When the gamepad list first came back empty while the pad was in use (a Bluetooth drop). */
   private padLostAt: number | null = null;
+
+  /**
+   * Settings > Controls: hand the controls back from the controller to this device's own input (touch
+   * on a phone, else keyboard and mouse). Pressing the controller again takes them back.
+   */
+  useDeviceInput(): void {
+    if (!this.pad) return;
+    this.setDevice(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm');
+  }
 
   private releasePad(): void {
     this.padFire = this.padMissile = this.padHelp = false;
@@ -326,9 +329,6 @@ export class Intents {
     const fresh = now.some((b, i) => b && !this.padWas[i]) || axisNow.some((a, i) => a && !this.padAxisWas[i]);
     this.padWas = now;
     this.padAxisWas = axisNow;
-    // Held means in use: a stick past the dead zone or any button down keeps the pad from being swapped
-    // out by a stray mouse move.
-    if (now.some(Boolean) || pad.axes.some((a) => Math.abs(a) > t.deadZone)) this.padBusyAt = performance.now();
     if (fresh) this.padPressAt = performance.now();
     const picked = fresh && !this.pad;
     if (fresh) this.setDevice('pad');
@@ -384,7 +384,7 @@ export class Intents {
       return;
     }
 
-    // Flight: the chosen layout (padLayouts.ts; owner, 17 December 2026: Tank by default, right hand only shoots).
+    // Flight: the chosen layout (padLayouts.ts; owner, 19 December 2026: Directional by default, or Tank).
     const val = (i: number): number => pad!.buttons[i]?.value ?? 0;
     const fly = padFlight(this.padLayout, { lx: pad.axes[0] ?? 0, ly: pad.axes[1] ?? 0, rx: pad.axes[2] ?? 0, ry: pad.axes[3] ?? 0, lt: Math.max(val(PAD.lt), now[PAD.lt] ? 1 : 0), rt: Math.max(val(PAD.rt), now[PAD.rt] ? 1 : 0), lb: !!now[PAD.lb], rb: !!now[PAD.rb], x: !!now[PAD.x] }, t.deadZone, t.triggerThreshold);
     this.padTurn = fly.turn;
@@ -437,6 +437,14 @@ export class Intents {
     // Typing into the pilot-name field or the feedback box is text, not flying.
     if (e.target instanceof HTMLInputElement || (typeof HTMLTextAreaElement !== 'undefined' && e.target instanceof HTMLTextAreaElement)) return;
     const k = e.key.toLowerCase();
+    // A controller in use keeps the controls (owner, 19 December 2026): stray keys do nothing, and only
+    // unplugging it or Settings > Controls hands them back.
+    if (this.pad) {
+      if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'tab'].includes(k)) e.preventDefault();
+      // A key let go still counts, so one held before the pad took over is not stuck down afterwards.
+      if (!down) { this.held.delete(k); this.refreshTurn(); }
+      return;
+    }
     if (down && isTypingKey(k)) this.setDevice('kbm');
     if (down && !this.held.has(k)) {
       if (k === ' ' || k === 'j') this.presses.add('primary');
@@ -514,14 +522,19 @@ export class Intents {
   }
 
   private onDown(e: PointerEvent): void {
-    if (e.pointerType === 'touch') this.setDevice('touch');
-    else if (e.pointerType === 'mouse') this.setDevice('kbm');
+    // With a controller in use, a click or tap still presses menu buttons (so Settings can hand the
+    // controls back), but it does not take over or fly the ship.
+    if (!this.pad) {
+      if (e.pointerType === 'touch') this.setDevice('touch');
+      else if (e.pointerType === 'mouse') this.setDevice('kbm');
+    }
     const { x, y } = toLogical(e.clientX, e.clientY);
     this.taps.push({ x, y });
     const hit = (z: Zone | null): boolean => !!z && Math.abs(x - z.x) <= z.hw && Math.abs(y - z.y) <= z.hh;
     if (hit(this.copyZone?.zone ?? null)) this.copyPointer = e.pointerId;
     // The text field sits over its box and takes its own taps; a tap anywhere else closes the keyboard.
     if (this.textBox && !hit(this.textBox.zone)) this.textBox.field.blur();
+    if (this.pad) return;
     for (const s of this.shopZones) {
       if (hit(s.zone)) {
         this.buys.push(s.item);
@@ -575,9 +588,10 @@ export class Intents {
       // not a pixel at a time over minutes, and never while the pad is being held (owner, 19 December
       // 2026: the controls fought each other and a held stick went dead).
       const t = clientTune.pad, at = performance.now();
+      // A controller in use keeps the controls: the mouse neither takes over nor moves the cursor.
+      if (this.pad) { this.mouseTravel = 0; return; }
       if (at - this.mouseMovedAt > t.mouseSwitchWindowMs) this.mouseTravel = 0;
       this.mouseMovedAt = at;
-      if (this.pad && at - this.padBusyAt < t.padKeepMs) { this.mouseTravel = 0; return; }
       this.mouseTravel += Math.hypot(e.movementX || 0, e.movementY || 0);
       if (this.mouseTravel < t.mouseSwitchPx) return;
       this.setDevice('kbm');

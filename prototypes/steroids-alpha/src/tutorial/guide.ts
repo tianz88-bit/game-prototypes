@@ -38,7 +38,7 @@ function controls() {
  if (intents.touch) return { steer: 'Drag the stick to steer', brake: 'pull the stick back over a pad to dock', fire: 'Hold FIRE', dash: 'tap DASH', mine: 'tap MINE', buy: 'Tap a level card', warp: 'Tap WARP' };
  if (intents.pad) {
   const n = intents.padNames, tank = intents.padLayout === 'tank';
-  return { steer: tank ? 'Push the left stick left or right to turn' : intents.padLayout === 'racing' ? 'Steer with the left stick, LT for speed' : 'Point the left stick to steer', brake: tank ? 'pull the left stick back over a pad to dock' : `hold ${n.brake} over a pad to dock`, fire: `Hold ${n.fire}`, dash: `${n.dash} to dash`, mine: `${n.mine} drops a mine`, buy: 'Pick a level card with the D-pad', warp: `Press ${n.warp}` };
+  return { steer: tank ? 'Push the left stick left or right to turn' : 'Push the left stick the way you want to fly', brake: tank ? 'pull the left stick back over a pad to dock' : `hold ${n.brake} over a pad to dock`, fire: `Hold ${n.fire}`, dash: `${n.dash} to dash`, mine: `${n.mine} drops a mine`, buy: 'Pick a level card with the D-pad', warp: `Press ${n.warp}` };
  }
  const marker = intents.scheme === 'marker';
  return { steer: marker ? 'Point the mouse to steer' : 'Use A/D to steer', brake: 'hold S over a pad to dock', fire: 'Hold SPACE or left click', dash: 'SHIFT to dash', mine: 'E drops a mine', buy: 'Click a level card, or press 1–3', warp: 'Press R' };
