@@ -1400,6 +1400,30 @@ assert.equal(S.cleanName(null), '');
   assert(room.join(a2, 'A', token), 'the new tab resumes the same ship');
   assert.equal(a.code, S.CLOSE.SUPERSEDED, 'the old tab hears the run continued elsewhere');
   assert.equal([...room.players.values()].length, 1, 'still one ship');
+  // The new tab counts its inputs from 1 again; the room must fly on them, not wait for the old count
+  // (owner, 19 December 2026: the ship locked in a tiny rotation for a while).
+  const input = (seq, turn) => a2.dispatchEvent(new MessageEvent('message', { data: S.encodeInput({ seq, turn, aim: NaN, thrust: 0, dash: false, fire: false, missile: false, mine: false, warp: false }) }));
+  pa.last = { ...pa.last, seq: 5000 };
+  for (let i = 1; i <= 4; i++) input(i, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  steps(3);
+  assert(pa.last.seq >= 1 && pa.last.seq <= 4 && pa.last.turn === 1, 'a resumed tab counting from 1 is flown, not ignored');
+  input(2, -1); await new Promise((r) => setTimeout(r, 0));
+  assert(!pa.queue.some((q) => q.turn === -1), 'replays are still ignored after the fresh start');
+  // A stalled upload that flushes its backlog in one burst is not closed: the extra frames are dropped.
+  for (let i = 5; i < 205; i++) input(i, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(a2.code, 0, 'a burst after a stall does not close the socket');
+  assert(pa.queue.length <= tune.net.maxQueuedInputs, 'the burst stays inside the input queue limit');
+  // One message that throws must not stop the inputs after it.
+  const real = room.handleBuffer; let thrown = false;
+  room.handleBuffer = function (...args) { if (!thrown) { thrown = true; throw new Error('boom'); } return real.apply(this, args); };
+  pa.budgetAt = Date.now(); pa.packets = 0;
+  const before = pa.queue.length ? pa.queue.at(-1).seq : pa.last.seq;
+  input(before + 1, 0); input(before + 2, 0);
+  await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+  room.handleBuffer = real;
+  assert((pa.queue.at(-1)?.seq ?? pa.last.seq) === before + 2, 'inputs after a failed message are still read');
   // A second connection on the same account (a client that did not hand over) retires the older one.
   const b = new Sock(), c = new Sock(), secret = 'k'.repeat(48);
   room.join(b, 'B'); room.join(c, 'C'); steps(1);

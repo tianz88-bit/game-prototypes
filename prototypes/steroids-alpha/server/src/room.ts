@@ -73,6 +73,8 @@ interface Player {
   chatTicks?: number[];
   reportTicks?: number[];
   packets:number;
+  /** Set on reconnect: the next input's seq starts the count afresh (a new tab counts from 1). */
+  reseq?: boolean;
   /** Shown under the ship and on the leaderboard. */
   name: string;
   /** Ships this player has destroyed since they last dropped in. Resets on death (a new life). */
@@ -883,6 +885,7 @@ export class Room {
     player.droppedAt = -1;
     player.ship.arrival = 0; // back at the controls: the disconnect safety ends at once
     player.queue = [];
+    player.reseq = true;
     player.deficit = 0;
     player.deficitTicks = 0;
     player.started = false;
@@ -968,7 +971,10 @@ export class Room {
 
   private onMessage(player: Player, data: unknown): void {
     if(Date.now()-player.budgetAt>=1000){player.budgetAt=Date.now();player.packets=0;}
-    if(++player.packets>120){player.ws.close(1008,'input rate exceeded');return;}
+    // A stalled upload flushes its backlog all at once when it recovers: that burst is ignored, not
+    // punished (owner, 19 December 2026: one network hiccup closed the socket and booted the pilot).
+    // Only a flood no honest client can send closes it.
+    if(++player.packets>120){if(player.packets>1000)player.ws.close(1008,'input rate exceeded');return;}
     // Chat text frames (owner, 18 December 2026): {type:'say', text} and {type:'report', mid, reason}.
     if (typeof data === 'string' && data.length <= 800 && (data.includes('"say"') || data.includes('"report"'))) {
       try {
@@ -1028,10 +1034,11 @@ export class Room {
     // binaryType is set to arraybuffer on accept. If a runtime still hands over a Blob, read it
     // asynchronously but in arrival order, so inputs are never reordered.
     if (typeof (data as Blob).arrayBuffer === 'function' && !(data as ArrayBuffer).byteLength) {
-      player.reading = player.reading.then(async () => this.handleBuffer(player, await (data as Blob).arrayBuffer()));
+      player.reading = player.reading.then(async () => { try { this.handleBuffer(player, await (data as Blob).arrayBuffer()); } catch { /* dropped */ } });
       return;
     }
-    player.reading = player.reading.then(() => this.handleBuffer(player, data as ArrayBuffer));
+    // One message that fails must not leave the chain rejected: every later input would be skipped.
+    player.reading = player.reading.then(() => { try { this.handleBuffer(player, data as ArrayBuffer); } catch { /* dropped */ } });
   }
 
   private handleBuffer(player: Player, buf: ArrayBuffer): void {
@@ -1063,6 +1070,10 @@ export class Room {
       if (this.buys.length < 64) this.buys.push({ id: player.id, item: msg.item, tier: msg.tier });
       return;
     }
+    // After a reconnect the sender may be a fresh page (another tab took the run over) whose inputs
+    // count from 1 again: take its first input as the new start, or every input below the old count
+    // would be ignored and the ship fly on hands-off for minutes.
+    if (player.reseq) { player.reseq = false; player.queue = []; player.last = { ...player.last, seq: msg.input.seq - 1 }; }
     // Ignore replays and out-of-order inputs.
     const newest = player.queue.length ? player.queue[player.queue.length - 1].seq : player.last.seq;
     if (msg.input.seq <= newest || msg.input.seq > newest + 512) return;

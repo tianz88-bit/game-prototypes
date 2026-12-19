@@ -81,7 +81,8 @@ room.applyConfig(active);assert.equal(player.queue.length,0);assert.equal(player
 {const updated=structuredClone(active);updated.version='c'.repeat(64);updated.data.tune.ship.maxHp=60;
  Object.assign(player.ship,{hullMax:base.tune.ship.maxHp+37.5,hp:35,chassis:2,shield:90});
  room.applyConfig(updated);assert.equal(player.ship.hullMax,97.5);assert.equal(player.ship.hp,35);assert.equal(player.ship.shield,90);}
-for(let i=0;i<60;i++)room.onMessage(player,S.encodePing(S.MSG.PING,1));assert.equal(socket.closed,1008,'Excess packet rate rejected');
+for(let i=0;i<60;i++)room.onMessage(player,S.encodePing(S.MSG.PING,1));assert.notEqual(socket.closed,1008,'A burst over the per-second budget is dropped, not closed (owner, 19 December 2026)');
+for(let i=0;i<1000;i++)room.onMessage(player,S.encodePing(S.MSG.PING,1));assert.equal(socket.closed,1008,'A flood no honest client sends is closed');
 const otherRoom=new S.Room(),bad=new Socket();otherRoom.join(bad);otherRoom.stop();const p=[...otherRoom.players.values()][0];otherRoom.onMessage(p,new ArrayBuffer(100000));assert.equal(bad.closed,S.CLOSE.BAD_PROTOCOL);
 const legacy=S.defaultConfig();legacy.tune.ship.maxHp+=legacy.tune.ship.maxShield;delete legacy.tune.ship.maxShield;
 const legacyRecord={...S.bundledRecord(),version:'a'.repeat(64),data:legacy};let savedRecords=[];
