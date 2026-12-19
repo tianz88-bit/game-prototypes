@@ -31,16 +31,17 @@ for(const [rawW,rawH,turned] of [[344,848,true],[412,915,true],[500,880,false],[
   const controls=Object.values(flightControls(w,h,m,dr,fr)),strip=levelStrip(w,h,true,controls);
   const last=strip.x+strip.width;
   assert(strip.cardWidth>=44&&strip.cardHeight>=44,'cards have room to tap');
-  assert(strip.x>=12&&last<=w-12&&strip.y+strip.cardHeight<=h-12,'bottom row stays on screen');
-  assert(strip.top>h*.5,'cards sit at the bottom');
+  assert(strip.x>=12&&last<=w-12&&strip.y>=0&&strip.y+strip.cardHeight<=h-12,'row stays on screen');
+  // Owner, 19 December 2026: above the right-hand controls, near half height.
+  assert(strip.y+strip.cardHeight/2<=h/2+1,'cards sit no lower than half height');
+  assert(strip.x+strip.width/2>w/2,'cards sit on the right-hand side');
   for(const b of controls){
    assert(b.x-b.hw>=0&&b.x+b.hw<=w&&b.y-b.hh>=0&&b.y+b.hh<=h);
-   assert(b.x-b.hw>=last||b.y+b.hh<=strip.top||b.y-b.hh>=strip.y+strip.cardHeight,'combat controls clear all cards');
+   assert(b.x-b.hw>=last||b.x+b.hw<=strip.x||b.y+b.hh<=strip.y||b.y-b.hh>=strip.y+strip.cardHeight,'combat controls clear all cards');
   }
-  if(w>=840&&h<500)assert(Math.abs(strip.x+strip.width/2-w/2)<1,'landscape phones keep the row centred');
  }
  if(!turned&&h>w*1.08)assert(landingLayout(w,h,true).stack);
 }
-// Desktop: one centred row just above the key-help line.
-for(const [w,h] of [[1440,810],[1280,720],[848,344]]){const s=levelStrip(w,h,false);assert(Math.abs(s.x+s.width/2-w/2)<1);assert(s.y+s.cardHeight<=h-30);assert(s.cardWidth>=100);}
+// Desktop: one centred row, its middle at 75% of the height (owner, 19 December 2026).
+for(const [w,h] of [[1440,810],[1280,720],[848,344]]){const s=levelStrip(w,h,false);assert(Math.abs(s.x+s.width/2-w/2)<1);assert(Math.abs(s.y+s.cardHeight/2-h*.75)<1,'desktop row centred at 75% height');assert(s.y+s.cardHeight<=h-30);assert(s.cardWidth>=100);}
 console.log('Landing/HUD layout: desktop, cover and unfolded displays, touch targets and card spacing pass.');

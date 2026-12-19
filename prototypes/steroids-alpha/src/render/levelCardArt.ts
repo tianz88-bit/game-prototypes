@@ -7,8 +7,6 @@ import { SLOTS, WEAPON_CARD, isEvolveCard, isWeaponCard } from '../../sim/weapon
 
 const steel = 0x9caab5;
 const gold = 0xeac47b;
-/** Arrival: slide up this far (px) over SLIDE_MS, then breathe slowly. */
-const SLIDE_PX = 36, SLIDE_MS = 260;
 const evolutionArt = [
   partKey('chassis', 'human-nomad-battlecruiser-v3'),
   partKey('chassis', 'human-nomad-missile-cruiser-v1'),
@@ -22,6 +20,7 @@ export class LevelCardArt {
   private readonly ready: Phaser.GameObjects.Text;
   private readonly tags: Phaser.GameObjects.Text[];
   private opening = -Infinity;
+  private closing = -Infinity;
   private showing = false;
   /** 0..1, the slow pulse shared by the tray and its cards (set in tray()). */
   private breath = 0;
@@ -33,10 +32,26 @@ export class LevelCardArt {
     this.tags = Array.from({ length: 3 }, () => text(scene, 0, 0, 'SWAP +1', 8, '#10141a').setOrigin(.5).setDepth(955).setVisible(false));
   }
 
-  /** Vertical offset (px) of the row while it slides in; 0 once it has arrived. */
-  slide(now: number): number {
-    const t = Math.max(0, Math.min(1, (now - this.opening) / SLIDE_MS));
-    return SLIDE_PX * (1 - t) * (1 - t);
+  /**
+   * Slide in and out (owner, 19 December 2026: "Both upgrade panels slide in and out when appearing to
+   * attract attention"): how far the row is off its place, 0 (in place) to 1 (off screen). It arrives
+   * with a small overshoot over levelNudge.slideInMs and leaves over slideOutMs. null once it has left.
+   */
+  away(now: number): number | null {
+    const t = clientTune.levelNudge;
+    if (this.showing) {
+      const k = Math.max(0, Math.min(1, (now - this.opening) / Math.max(1, t.slideInMs))), c = 1.6;
+      // Ease out with overshoot (back): passes its place a little, then settles.
+      return 1 - (1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2));
+    }
+    const k = (now - this.closing) / Math.max(1, t.slideOutMs);
+    return k >= 1 ? null : Math.max(0, k * k * k);
+  }
+
+  /** Each card's bob (px), a wave running across the three (owner, 19 December 2026: "a wavey animation"). */
+  wave(slot: number, now: number): number {
+    const t = clientTune.levelNudge;
+    return t.wavePx * Math.sin(now * 2 * Math.PI / (Math.max(.2, t.waveSeconds) * 1000) - slot * t.wavePhase);
   }
 
   /** Width of a card's square icon well. */
@@ -47,6 +62,7 @@ export class LevelCardArt {
 
   begin(now: number, visible: boolean, newPick = false) {
     if (visible && (!this.showing || newPick)) this.opening = now;
+    if (!visible && this.showing) this.closing = now;
     this.showing = visible;
     this.icons.forEach(icon => icon.setVisible(false));
     this.ready.setVisible(false);

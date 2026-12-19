@@ -166,6 +166,8 @@ if (DEBUG) {
       shipArt: () => shipArtStatus,
       /** Debug-only visual compatibility switch; server gameplay remains authoritative. */
       renderTune: () => clientTune.render,
+      /** Debug only: level card timings, so a check can slow the slide and wave. */
+      levelTune: () => clientTune.levelNudge,
       /** Debug only: net smoothing settings, so a check can compare the old fixed delay with the adaptive one. */
       netTune: () => clientTune.net,
       scheme: () => intents.scheme,

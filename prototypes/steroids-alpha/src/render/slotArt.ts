@@ -66,7 +66,8 @@ export function emblem(g:G,id:SymbolId,x:number,y:number,r:number,colour:number,
   }
 }
 
-export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:boolean,ready:boolean,progress=1,label=false){
+/** mark: a notch on the progress ring at that share (the dash threshold, owner 19 December 2026), or -1. */
+export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:boolean,ready:boolean,progress=1,label=false,mark=-1){
   const colour=ready?c:0x677687, sink=pressed?2:-1;
   if(pressed)g.fillStyle(c,.22).fillCircle(x,y,r+5);
   g.fillStyle(ink,.92).fillCircle(x,y+2,r+1);
@@ -86,6 +87,11 @@ export function pad(g:G,id:SymbolId,x:number,y:number,r:number,c:number,pressed:
   if(progress<1){
     g.lineStyle(4,ink,.84).beginPath().arc(x,y,r-4,-Math.PI/2+tau*Math.max(.001,progress),Math.PI*1.5).strokePath();
     g.lineStyle(2.6,c,1).beginPath().arc(x,y,r-4,-Math.PI/2,-Math.PI/2+tau*Math.max(.001,progress)).strokePath();
+  }
+  if(mark>0&&mark<1){
+    const a=-Math.PI/2+tau*mark,cx=Math.cos(a),sy=Math.sin(a);
+    g.lineStyle(4,ink,.9).lineBetween(x+cx*(r-9),y+sy*(r-9),x+cx*(r+1),y+sy*(r+1));
+    g.lineStyle(2,progress>=mark?c:white,progress>=mark?1:.75).lineBetween(x+cx*(r-8),y+sy*(r-8),x+cx*r,y+sy*r);
   }
   if (ready && progress>=1) {
     // Twin enamel grips. Only the cooldown gets a full sweep.

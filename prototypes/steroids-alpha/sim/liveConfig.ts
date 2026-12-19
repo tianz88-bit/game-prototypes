@@ -175,12 +175,16 @@ export function validateConfig(input: unknown): ConfigData {
   const s = value.tune.ship, w = value.tune.weapon;
   { const g=value.tune.grip;
     if(![0,1].includes(g.enabled)||[g.slowTau,g.cruiseTau,g.fastTau,g.dashTau,g.brakeTau].some(v=>!(v>0&&v<=1))||g.maxSlipDeg>45||g.decelerationEpsilon>5)fail('Grip: enabled 0/1, response times above 0 up to 1s, slip 0–45 degrees, deceleration epsilon 0–5');
+    if(!(g.driftTau>0&&g.driftTau<=1)||!(g.driftMaxSlipDeg>=0&&g.driftMaxSlipDeg<=80))fail('Drift window: response time above 0 up to 1s, slip 0–80 degrees');
   }
   if(!(s.shieldRegenCapPerSecond>0&&s.shieldRegenCapPerSecond<=1000))fail('Shield regen cap must be above 0 up to 1000 per second');
   { const p=value.tune.sparrow;
     if (!Number.isInteger(p.fireIntervalSteps) || p.fireIntervalSteps <= w.fireIntervalSteps || p.fireIntervalSteps >= w.fireIntervalSteps * 2 || p.fireIntervalSteps > 255 || w.coolPerSecond * p.fireIntervalSteps / value.tune.net.tickHz >= 1 || !(p.ammoRatio > 0 && p.ammoRatio <= 1) || p.driftDeg > 8 || p.muzzleForward < 1 || p.muzzleForward > 80) fail('Sparrow: cadence between one Falcon gun and both, ammo ratio 0..1, drift 0..8 degrees, muzzle 1..80');
   }
   if (!(s.turnAtMinSpeed > 0 && s.turnAtMinSpeed <= 1) || !(s.turnAtMaxSpeed > 0 && s.turnAtMaxSpeed <= 1) || !(s.dashSteerFactor >= 0 && s.dashSteerFactor <= 1) || !(s.dashRamHullFraction >= 0 && s.dashRamHullFraction <= 1)) fail('Corner speed, dash steering and ram share must be 0–1');
+  if (!(s.driftTurnFactor >= 1 && s.driftTurnFactor <= 3)) fail('Drift window turn must be 1–3 times the cruise turn');
+  if (!(s.boostSpeedFactor >= 1 && s.boostSpeedFactor <= 2) || !(s.boostDrainSeconds >= 0 && s.boostDrainSeconds <= 60) || !(s.dashMeterCost > 0 && s.dashMeterCost <= 1)) fail('Boost: speed 1-2x top speed, drain 0-60 s for a full dash meter (0 = free), dash cost above 0 up to the whole meter');
+  if (!(s.driftCoastSeconds >= 0 && s.driftCoastSeconds <= 10)) fail('Drift coast must be 0–10 seconds (0 drops straight back to cruise)');
   const warp = value.tune.warp;
   if (warp.arrivalSeconds < 2 || warp.arrivalSeconds > 8 || warp.departureSeconds < .5 || warp.departureSeconds > 8 || warp.remoteArrivalSeconds < .2 || warp.remoteArrivalSeconds > warp.arrivalSeconds) fail('Warp presentation timing out of range');
   if (!(s.minSpeed <= s.cruiseSpeed && s.cruiseSpeed <= s.maxSpeed && s.maxSpeed > 0)) fail('Keep minimum ≤ cruise ≤ maximum speed');

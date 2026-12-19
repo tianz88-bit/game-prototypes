@@ -53,7 +53,12 @@
   },
   "levelNudge": {
     "textPulseSeconds": 1.2,
-    "trayPulseSeconds": 2.5
+    "trayPulseSeconds": 2.5,
+    "slideInMs": 420,
+    "slideOutMs": 260,
+    "wavePx": 4,
+    "waveSeconds": 1.6,
+    "wavePhase": 0.9
   },
   "camera": {
     "lookAhead": 110,
@@ -155,6 +160,12 @@
     "hudMeterHoldMs": 1500,
     "hudMeterFadeMs": 400,
     "xpBarEase": 6,
+    "meterGrowHoldMs": 350,
+    "meterGrowMs": 700,
+    "meterGrowGlowMs": 500,
+    "meterPopScale": 0.25,
+    "meterPopMs": 450,
+    "meterPopQuietMs": 1200,
     "outlineStrength": 3,
     "outlineDistance": 3,
     "outlineOwn": 13629439,

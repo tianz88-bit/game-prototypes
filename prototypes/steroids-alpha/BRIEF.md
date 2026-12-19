@@ -337,6 +337,15 @@ then the playable planet (both done, 16 November 2026).
   turn from their own muzzles to where it will be when the shot arrives, so both
   streams land (up to weapon.assistConvergeMaxDeg 20 off each gun's resting line).
   Bots do not get this assist; they aim for themselves.
+- Boost and the dash meter (owner, 19 December 2026: "make boost speed faster and drain the dash
+  meter. New dash only consumes 75% of the dash meter and can only be used when the meter is above
+  75% (make a segment on the UI), subjected to balancing in the future"). Holding thrust flies up
+  to 1.25 times the ship's top speed (`ship.boostSpeedFactor`); cruise, dash and warp speeds are
+  unchanged. Boosting drains the dash meter (a full meter lasts 4 s, `ship.boostDrainSeconds`) and
+  the meter refills only while not boosting (full in `ship.dashCooldown`, 8 s); with it empty,
+  thrust does nothing and the ship coasts back to cruise. A dash needs at least 75% of the meter
+  and uses 75% (`ship.dashMeterCost`), replacing the 8 s cooldown; a notch marks 75% on the dash
+  arc and the phone dash button. Starting values, to be balanced later.
 - Dash (owner design, Thunderdogs reference, 12 November): press dash to
   start a 0.4 s charge (owner, 15 November: was 0.8 s) during which the ship cannot steer;
   when it completes the ship boosts straight ahead (owner, 15 November: no
@@ -421,6 +430,18 @@ then the playable planet (both done, 16 November 2026).
   faster: 70% of the turn rate at minimum speed (`ship.turnAtMinSpeed`) and 85% at the ship's own
   top speed (`ship.turnAtMaxSpeed`). Slowing right down no longer wins a turn fight, which breaks
   up circling stalemates.
+- Drift window (owner, 19 December 2026: "I also prefer some drifting and momentum. So between
+  cruise and boost speed there is a window of super sharp turning"). Between a ship's own cruise
+  and top speed the nose turns sharper, peaking at 1.5 times the cruise turn rate halfway between
+  the two (`ship.driftTurnFactor`) and easing back to the corner-speed values at either end. In
+  the same window the ship slides: the nose and guns swing round while the ship keeps moving
+  along its old line and then catches up (`grip.driftTau`, `grip.driftMaxSlipDeg`), so a pilot at
+  speed can aim back at a chaser while sliding. Holding speed above cruise is the cost; dash
+  boost is above the window and keeps its own steering.
+  Momentum: thrust reaches top speed in a fraction of a second, so on letting go a ship coasts
+  from top speed down to cruise over `ship.driftCoastSeconds` (1.5 s) instead of dropping straight
+  back, which is when it is in the window. Boost, let go, and drift. (Claude's reading of
+  "momentum"; owner to confirm.)
 - Repair pods (owner, 16 November): drawn near their collection size (`render.healDropScale` of
   the pickup radius) so they read clearly.
 - Hull damage feedback (owner, 16 November): a subtle red flash at the screen edges when your hull
@@ -1032,3 +1053,13 @@ Keep mineral prices unchanged. Owner chose reducing both permanent evolution unl
 
 ### 19 November 2026 — separate resource pickups
 Owner requests readable mineral/salvage/fuel icons and gentle magnetism; explicitly chooses separate mineral and cargo objects. Use painted gold crystals, purple salvage cargo case and cyan fuel canister; preserve green repair. Candidate protocol33 tested; not released. See art/resource-pickups-v1 and lab/resource-pickups-proof.json.
+
+### Meter pop and level card placement (owner, 19 December 2026)
+
+"Make the meters scale 25% when it's interacted, then lerp to 100% then fade out. For the upgrade cards, make them occupy 75% height from the top so they are closer to the ship and further from the bottom, and give the 3 cards a wavey animation to attract attention. This is for PC and for mobile, the 3 buttons appear above the right hand side controls, near the 50% screen height. Both upgrade panels slide in and out when appearing to attract attention."
+
+- The ring meters around the ship (shield and hull, gun heat, dash) jump to 125% size when used after a quiet spell (a hit, firing, a dash or boost), ease back to normal size, then fade as before once full.
+- PC: the card row is centred, its middle at 75% of the screen height. It slides up from below the screen when cards arrive and slides back down after the last pick.
+- Phones: the row sits on the right, just above the right-hand controls, its middle at half height or higher where the controls reach above that. On short screens with every weapon pad it sits at half height just left of the pads. It slides in from the right edge and back out.
+- The three cards bob in a wave running across the row. Tap targets stay still.
+- Timings are in `client.tune.json` (render.meterPop*, levelNudge.slideInMs, slideOutMs, wavePx, waveSeconds, wavePhase).

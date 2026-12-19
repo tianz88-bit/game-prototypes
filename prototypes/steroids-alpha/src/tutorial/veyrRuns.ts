@@ -1,4 +1,5 @@
 import type { ShipInput, ShipState } from '../../sim/ship';
+import { canDash, dashMeter } from '../../sim/ship';
 import { TUNE } from '../../sim/tune';
 import { angleDelta, wrapDelta } from '../../sim/wrap';
 
@@ -27,8 +28,13 @@ export class VeyrRun {
     this.side = id % 2 ? 1 : -1;
   }
 
+  private resting = false;
   step(b: ShipState, pilot: ShipState): ShipInput {
-    const input: ShipInput = {seq:0, turn:0, aim:b.heading, thrust:1, fire:false,
+    // Boost drains the dash meter (owner, 19 December 2026): on an empty meter the bot lets go of
+    // thrust until it is back to half, as a pilot would, instead of holding it and never refilling.
+    const meter = dashMeter(b,TUNE);
+    if (meter <= 0) this.resting = true; else if (meter >= .5) this.resting = false;
+    const input: ShipInput = {seq:0, turn:0, aim:b.heading, thrust:this.resting ? 0 : 1, fire:false,
       dash:false, missile:false, mine:false, warp:false};
     if (b.arrival) return input;
     const plan = plans[this.kind];
@@ -53,7 +59,7 @@ export class VeyrRun {
       // If the pilot crosses behind during the turn, fly clear instead of orbiting them.
       const closing = TUNE.ship.maxSpeed-pilot.speed*Math.cos(travel-bearing);
       // A distant chase is just a reposition. Boost down the lane without firing.
-      if (distance > 680 && closing < 160 && Math.abs(angleDelta(bearing,b.heading)) < .16 && !b.dashCd)
+      if (distance > 680 && closing < 160 && Math.abs(angleDelta(bearing,b.heading)) < .16 && canDash(b,TUNE))
         input.dash = true;
       if (b.dashTime>0 || b.dashCharge>0 || input.dash) return input;
       this.age = distance < 360 ? this.age + 1 : 0;
