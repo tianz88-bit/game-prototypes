@@ -20,7 +20,7 @@ import { quickText } from './quickChat';
 //             tune.json quickChat.cooldownSeconds per pilot.
 // Server -> client
 //   WELCOME   u8 type, u16 yourId, u32 tick
-//   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, u16 guessed, u8 replay (v40), one full SHIP (the receiver's own), then count-1 compact
+//   SNAPSHOT  u8 type, u32 tick, u32 ackSeq, u16 count, u16 guessed, u8 replay (v40), u8 queued (v41), one full SHIP (the receiver's own), then count-1 compact
 //             quantized records for other ships (COMPACT below). Full SHIP:
 //             SHIP = u16 id, f32 x, f32 y, f32 heading, f32 speed, f32 dashTime, f32 dashCd,
 //                    f32 hp, f32 shield, f32 kx, f32 ky, u8 fireCd, u16 shots, f32 heat, u8 overheated, u8 turrets, u8 shieldTier, u8 damageTier, f32 dashCharge, f32 hullMax,
@@ -38,9 +38,9 @@ import type { ShipInput, ShipState } from './ship';
 import type { Asteroid } from './asteroids';
 import type { ShotEvent } from './world';
 
-export const PROTOCOL_VERSION = 40;
+export const PROTOCOL_VERSION = 41;
 /** Snapshot header bytes before the first ship. */
-const SNAPSHOT_HEAD = 14;
+const SNAPSHOT_HEAD = 15;
 
 export const MSG = {
   INPUT: 1,
@@ -121,7 +121,7 @@ export interface GoneAsteroid {
 
 export type ServerMessage =
   | { type: typeof MSG.WELCOME; id: number; tick: number }
-  | { type: typeof MSG.SNAPSHOT; tick: number; ackSeq: number; guessed: number; replay: boolean; ships: SnapshotShip[] }
+  | { type: typeof MSG.SNAPSHOT; tick: number; ackSeq: number; guessed: number; replay: boolean; queued: number; ships: SnapshotShip[] }
   | { type: typeof MSG.PONG; clientTime: number }
   | { type: typeof MSG.ASTEROIDS; asteroids: Asteroid[] }
   | { type: typeof MSG.GONE; gone: GoneAsteroid[] }
@@ -260,9 +260,10 @@ function readCompact(v: DataView, o: number): SnapshotShip {
 
 /**
  * guessed: of the acknowledged steps, how many the server flew on a guess because our inputs had not
- * arrived. replay: whether it will still fly them again with those inputs when they come.
+ * arrived. replay: whether it will still fly them again with those inputs when they come. queued: the
+ * fewest of our inputs the server had waiting at a step since its last snapshot (its jitter cushion).
  */
-export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip[], guessed = 0, replay = false): ArrayBuffer {
+export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip[], guessed = 0, replay = false, queued = 0): ArrayBuffer {
   const buf = new ArrayBuffer(SNAPSHOT_HEAD + (ships.length ? SHIP_BYTES + (ships.length - 1) * COMPACT_SHIP_BYTES : 0));
   const v = new DataView(buf);
   v.setUint8(0, MSG.SNAPSHOT);
@@ -271,6 +272,7 @@ export function encodeSnapshot(tick: number, ackSeq: number, ships: SnapshotShip
   v.setUint16(9, ships.length, true);
   v.setUint16(11, Math.min(0xffff, Math.max(0, Math.round(guessed))), true);
   v.setUint8(13, replay ? 1 : 0);
+  v.setUint8(14, Math.min(0xff, Math.max(0, Math.round(queued))));
   let o = SNAPSHOT_HEAD;
   for (const s of ships) {
     v.setUint16(o, s.id, true);
@@ -488,7 +490,7 @@ export function decodeServer(buf: ArrayBuffer): ServerMessage | null {
       o += SHIP_BYTES;
     }
     for (let i = 1; i < count; i++) { ships.push(readCompact(v, o)); o += COMPACT_SHIP_BYTES; }
-    return { type, tick: v.getUint32(1, true), ackSeq: v.getUint32(5, true), guessed: v.getUint16(11, true), replay: v.getUint8(13) === 1, ships };
+    return { type, tick: v.getUint32(1, true), ackSeq: v.getUint32(5, true), guessed: v.getUint16(11, true), replay: v.getUint8(13) === 1, queued: v.getUint8(14), ships };
   }
   if (type === MSG.ASTEROIDS && v.byteLength >= 3) {
     const count = v.getUint16(1, true);

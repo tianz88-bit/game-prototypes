@@ -312,6 +312,14 @@ export class NetClient {
    */
   serverGuessed = 0;
   serverReplay = false;
+  /**
+   * Buffer refill (Overwatch, GDC 2017): the server reports the fewest of our inputs it had waiting at a
+   * step. If it ran dry within the last clientTune.net.bufferWindowSnapshots snapshots, our input clock
+   * runs bufferCatchUp faster until the cushion is back; if it always held more than net.inputBufferSteps,
+   * bufferEaseOff slower, trimming the extra delay. clockRate scales the step period (1 = normal).
+   */
+  clockRate = 1;
+  private queuedSamples: number[] = [];
   private lastWatchAt = 0;
   private connectedAt = 0;
   private statsSent = false;
@@ -389,6 +397,8 @@ export class NetClient {
       this.lastHeardAt = this.lastWatchAt = performance.now();
       this.serverGuessed = 0;
       this.serverReplay = false;
+      this.clockRate = 1;
+      this.queuedSamples = [];
       if (this.planet !== TUTORIAL) this.watchTimer ??= setInterval(() => this.watch(), 250);
       this.statsTimer ??= setInterval(() => this.reportStats(), 120000);
     });
@@ -757,6 +767,7 @@ export class NetClient {
     this.lastAck = msg.ackSeq;
     this.serverGuessed = msg.guessed;
     this.serverReplay = msg.replay;
+    this.noteQueued(msg.queued);
     const serverMs = msg.tick * STEP_MS;
     // The smallest observed (server - local) is the least delayed sample; drift slowly toward newer ones.
     const sample = serverMs - now;
@@ -770,6 +781,17 @@ export class NetClient {
       if (s.id === this.myId) this.reconcile(s, msg.ackSeq);
       else this.bufferRemote(s, serverMs, now);
     }
+  }
+
+  private noteQueued(queued: number): void {
+    const t = clientTune.net, window = Math.max(1, Math.round(t.bufferWindowSnapshots));
+    this.queuedSamples.push(queued);
+    while (this.queuedSamples.length > window) this.queuedSamples.shift();
+    // Mid-stall the reading says nothing about the cushion (nothing is arriving), and running fast then
+    // would only pile inputs up for the moment the link comes back: hold the normal rate.
+    if (this.queuedSamples.length < window || this.serverGuessed > TUNE.net.maxQueuedInputs) { this.clockRate = 1; return; }
+    const low = Math.min(...this.queuedSamples);
+    this.clockRate = low < 1 ? 1 - t.bufferCatchUp : low > TUNE.net.inputBufferSteps ? 1 + t.bufferEaseOff : 1;
   }
 
   private reconcile(auth: SnapshotShip, ackSeq: number): void {
@@ -872,8 +894,9 @@ export class NetClient {
     this.warpQueued ||= input.warp;
     if (this.predicted && this.status === 'open' && !this.death && !this.extracted) {
       this.accumulator += Math.min(deltaMs, 250);
-      while (this.accumulator >= STEP_MS) {
-        this.accumulator -= STEP_MS;
+      const period = STEP_MS * this.clockRate;
+      while (this.accumulator >= period) {
+        this.accumulator -= period;
         // Round to the 32-bit floats that go on the wire, so prediction uses exactly what the server gets.
         const cmd: ShipInput = { seq: ++this.seq, turn: Math.fround(input.turn), aim: Math.fround(input.aim), thrust: Math.fround(input.thrust), dash: this.dashQueued, fire: input.fire, missile: this.missileQueued, mine: this.mineQueued, warp: this.warpQueued };
         this.dashQueued = false;
@@ -1048,7 +1071,7 @@ export class NetClient {
   /** Share of a fixed step since the last one (0 just after a step, nearly 1 just before the next). */
   private stepShare(): number {
     if (!this.predicted || this.status !== 'open' || this.death || this.extracted) return 0;
-    return Math.max(0, Math.min(1, this.accumulator / STEP_MS));
+    return Math.max(0, Math.min(1, this.accumulator / (STEP_MS * this.clockRate)));
   }
 
   /** Own ship as it should be drawn: prediction, carried on into the current step, plus the decaying correction. */

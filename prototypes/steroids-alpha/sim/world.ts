@@ -595,6 +595,27 @@ export class World {
     }
   }
 
+  /**
+   * A gun shot the pilot fired in a step the server flew on a guess (their input arrived late): `at`
+   * is the ship as it really was at that step, `stepsAgo` how many steps have run since. The volley
+   * leaves from there and is moved on by those steps, so it is where the pilot's own screen shows
+   * it. The same rules as a live shot keep it from firing where guns are held.
+   */
+  fireLate(id: number, at: ShipState, stepsAgo: number): void {
+    const s = this.ships.get(id);
+    if (!s || s.hp <= 0 || this.peaceful || (s.arrival ?? 0) > 0) return;
+    if (this.atWar && this.layout && (this.clanOf.get(id) ?? 0) === this.layout.clan && this.siege!.shield > 0 && insideDome(this.layout, at.x, at.y, this.tune)) return;
+    const life = this.tune.weapon.bulletLifeSteps - stepsAgo;
+    if (life <= 0) return;
+    const W = this.tune.world.width, H = this.tune.world.height, dt = this.dt * stepsAgo;
+    const damage = this.tune.weapon.damage * primaryDamageScale(s, this.tune) * primaryShotFactor(s, this.tune);
+    for (const shot of muzzleVolley(at, this.tune, this.assistTargets(id))) {
+      const x = wrap(shot.x + shot.vx * dt, W), y = wrap(shot.y + shot.vy * dt, H);
+      this.bullets.push({ owner: id, damage, x, y, vx: shot.vx, vy: shot.vy, life, aimed: true });
+      this.events.shots.push({ owner: id, ...shot, x, y });
+    }
+  }
+
   /** The speed floor stepShip uses for ship id at state s (over its own clan's pad it can stop to dock). */
   motionFloor(id: number, s: ShipState): number {
     return speedFloor(this.layout, this.clanOf.get(id) ?? 0, s, this.tune);

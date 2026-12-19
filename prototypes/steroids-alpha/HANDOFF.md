@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/gifted-edison-cjlt3m netcode follow-ups
+DID: Owner: roll out netcode optimisations and buffer refill. Snapshot reports queued (fewest inputs waiting at a step since the last snapshot); client scales its step period (clockRate) to keep it at net.inputBufferSteps. rewind() fires late gun shots (World.fireLate) and carries heat; guesses become the real inputs after each rewind (fixes double-applied trickle fills). Message cap is a token bucket (120/s, burst 240; close only over 1000 in a second).
+FILES: server/src/room.ts, sim/{protocol,world}.ts, src/net/client.ts, client.tune.json, scripts/test-steroids-alpha-sim.mjs.
+SEAM: protocol 41 (snapshot header 15 bytes, +u8 queued); server and client must ship together. client.tune.json net gains bufferCatchUp, bufferEaseOff, bufferWindowSnapshots (locked to deploys).
+CROSS: none.
+FOR codex: none.
+
 ## 2026-12-19 claude claude/steroids-stall-rewind stall netcode
 DID: Owner: no twitch or snap on upload stalls. Server GuessRun replays late inputs within net.rewindSteps (1.5 s) by difference; acks count every guessed step; client keeps its own path inside the window and flies hands-off like the server past it.
 FILES: server/src/room.ts, sim/{protocol,world}.ts, src/net/client.ts, tune.json, scripts/test-steroids-{alpha-sim,capital-evolution}.mjs.
@@ -99,9 +106,3 @@ SEAM: Resume token is `<instance>.<uuid>`; an unknown token from another instanc
 CROSS: flight.ts (shared).
 FOR codex: The hangar notice is a plain banner at the top centre (drawNotice in menu.ts); restyle freely.
 
-## 2026-12-17 claude proto/steroids-alpha/pad-presets-flight-menu (PR)
-DID: Own ship drawn every frame (carried on along its last 30 Hz step), fixing the HUD lag on its position. Gamepad layouts Tank (default), Racing and Twin-stick in Settings > Controls. In-flight menu (Esc, Start or header MENU) with Controls, Sound, Resume and Leave in lessons and Arena. Gamepad cursor snaps between buttons on every screen. Kill feed (killer, weapon icon, victim) on every planet. Closed board peeks open around our row on our kill and shows the climb.
-FILES: src/net/client.ts, src/input/{intents,padLayouts,padFocus}.ts, src/scenes/{flight,flightMenu,settingsPanel,menu,hangar,lessons,arenaLobby,rigReview,padCursor}.ts, src/render/{killFeed,stellarMap,hudLayout}.ts, src/main.ts, src/save.ts (padLayout), sim/{world,killWeapons,protocol}.ts, scripts/test-steroids-input-devices.mjs.
-SEAM: Deaths carry optional `by` (weapon); older clients ignore it, older servers send none. ownRender extrapolates by stepShare. Scenes list buttons each frame with intents.setFocus; none listed keeps the free cursor. Esc in the Arena opens the menu (its Leave asks twice). No tune change.
-CROSS: src/render/{killFeed,hudLayout,stellarMap}.ts are in the render lane (owner asked for the feed in this PR).
-FOR codex: Kill feed icons and row look are a first pass in killFeed.ts; restyle freely, keep the row height and the right-edge anchor.
