@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-hud-motion meter pop, card placement and motion
+DID: Owner: ring meters pop to 125% on a fresh use and ease back (CombatHud popScale, per group); level cards on PC centred at 75% height, on phones right-aligned above the right-hand pads near half height; the row slides in and out (LevelCardArt.away; up from below on PC, from the right edge on phones) and the three cards bob in a wave (LevelCardArt.wave). Hit zones stay still.
+FILES: src/render/{combatHud,levelCardArt,hudLayout}.ts, src/scenes/flight.ts, src/main.ts, client.tune.json, BRIEF.md, scripts/test-steroids-landing-layout.mjs.
+SEAM: client only; no sim or protocol change. client.tune.json render gains meterPopScale, meterPopMs, meterPopQuietMs; levelNudge gains slideInMs, slideOutMs, wavePx, waveSeconds, wavePhase. flight.cardRowTop is now set only for the PC row; use cardsShowing to ask whether cards are up. Debug hook __steroids.levelTune().
+CROSS: render lane (owner request): combatHud meter scale, levelCardArt slide/wave (SLIDE_PX and slide() removed), hudLayout.levelStrip placement.
+FOR codex: restyle the slide easing and wave freely; keep timings in client.tune.json.
+
 ## 2026-12-19 claude claude/steroids-boost-meter boost and dash meter
 DID: Owner: boost faster and drains the dash meter; a dash costs 75% and needs 75%. boostSpeed() = top x ship.boostSpeedFactor; dashCd is the meter (dashMeter(), canDash()); boosting fills dashCd over ship.boostDrainSeconds, empty means no boost and no refill while thrust is held. Bots and VeyrRuns use canDash. PC dash arc dims below the threshold with a notch at ship.dashMeterCost; phone dash pad ring gets the same notch.
 FILES: sim/{ship,liveConfig,bots}.ts, tune.json, src/render/{combatHud,slotArt}.ts, src/scenes/flight.ts, src/tutorial/veyrRuns.ts, BRIEF.md, scripts/test-steroids-{alpha-sim,live-grip,survival}.mjs.
@@ -98,10 +105,3 @@ FILES: sim/{quickChat,protocol,liveConfig}.ts, tune.json (quickChat), server/src
 SEAM: Protocol 39: client QUICK frame (u8 type 4, u8 entry); server text frame {type:'quick', id, entry}. Old servers close a 2-byte frame, so client and Worker must deploy together (the protocol bump makes an old client show outdated). flightHeader().chat. net.quickChats, net.sendQuick(entry). New tune.json quickChat {cooldownSeconds 2, bubbleSeconds 4, feedSeconds 6, feedRows 4}, validated in liveConfig.
 CROSS: src/render/quickChat.ts and hudLayout.ts are in the render lane (owner asked).
 FOR codex: Panel, bubble and feed looks are placeholders; restyle freely, keep the pick hit boxes and the header slot.
-
-## 2026-12-18 claude claude/gifted-edison-cjlt3m
-DID: Planet ground lights up from combat after dusk: blasts, warp, missiles, rams, deaths, heals, sparks, muzzle flashes and bullets; heavy blasts, deaths and warp also send a ripple through the ground. Automatic quality tiers: after about 3 s of slow frames the game drops to a low tier (3 ground lights, no ripples) and climbs back after a healthy stretch. In-game feedback: Settings and the in-flight menu have a Feedback tab; pilots write a bug, idea or other note and it is stored in D1 with version, scene, planet, device and fps. Owner reads them at /manage/feedback (Cloudflare Access).
-FILES: src/render/{quality,planetGround}.ts, src/scenes/{flight,flightMenu,menu,settingsPanel,feedback}.ts, src/net/{feedback,errorReport}.ts, src/input/intents.ts, src/main.ts, client.tune.json (render), sim/liveConfig.ts, server/src/{feedback,admin,index}.ts, server/migrations/0005_feedback.sql, scripts/test-steroids-feedback.mjs, .github/workflows/deploy-steroids-alpha-worker.yml.
-SEAM: New render keys autoQuality, qualitySlowFrameMs, qualitySlowSeconds, qualityRecoverySeconds, groundLights, groundLightsMax, groundLightStrength, groundRipples, groundRippleAmp (validated in liveConfig). ?quality=low|high pins the tier. Public POST /feedback (204; 6 per hour per daily IP hash; no account id or address stored). Migration 0005 applies on Worker deploy. intents.textBox accepts a textarea. No tune.json or protocol change.
-CROSS: planetGround.ts and quality.ts are in the render lane (owner asked for fidelity updates).
-FOR codex: Restyle the feedback dialog freely (keep the see-through textarea over the box). Ground light colours, radii and strength are first guesses in feedGround (flight.ts) and client.tune.json.
