@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 codex codex/steroids-combat-lighting
+DID: Shield hits travel across cached facets. Main fire has a tapered plasma wake, boosted flames have shock diamonds and explosions have lit lobes with swept embers.
+FILES: src/render/{celFx,energyFx,laserArt,shipView}.ts, src/scenes/flight.ts, BUILD_STATUS.md.
+SEAM: None. Existing hit and exhaust inputs, shared particle budget and quality switch.
+CROSS: Flight draws the high-tier fighter blast ring and tapers existing spark trails. No changes to sim, network or tuning.
+FOR claude: Keep in draft for owner review. Tested in headless Brave with WebGL, baked masks and low-tier Canvas.
+
 ## 2026-12-19 claude claude/steroids-tavern-art-179760541222277 (PR 831) phone CHAT pad, ring kept
 DID: Took Codex's touch CHAT pad (dd2503f from PR 832): round speech-bubble pad at the left edge, unread lamp, open state. Owner preferred the ring station, so Codex's station redesign (6d6a599) was left out. Also on this PR: the station stays steady through the warp sweep (a50aac0) and phone CHAT moved to the left edge (fe9c41a).
 FILES: src/scenes/flight.ts, src/render/slotArt.ts (chat symbol).
@@ -97,10 +104,3 @@ FILES: tune.json (battlecruiser.hull, missileCruiser.hull, ship.evolveGraceSecon
 SEAM: hullCapacity() now depends on chassis. No protocol change. Old live records get the bundled defaults.
 CROSS: none
 FOR codex: HUD hull arc already reads hullCapacity, nothing to do.
-
-## 2026-12-17 claude/steroids-gamepad-auto-input (PR)
-DID: Gamepad support (standard mapping) and "last input wins": the most recent keyboard/mouse, touch or gamepad input picks the controls, layout and button prompts. Menus get a stick cursor (A = tap). Flight: stick aims, RT fire, LT/X missile, RB/LB throttle, A dash, B mine, Y warp, D-pad level cards. In menus A also opens the name field and copies the share link; end, lost and stuck screens get the cursor too.
-FILES: src/input/intents.ts, src/scenes/padCursor.ts (new), src/main.ts, src/scenes/{menu,hangar,lessons,arenaLobby,flight}.ts, src/tutorial/{guide,contextTips}.ts, src/render/runResults.ts, client.tune.json (new pad section), scripts/test-steroids-input-devices.mjs.
-SEAM: intents.touch is now a getter of intents.device ('kbm'|'touch'|'pad'). New intents.pad, label(kbm, pad, touch), onDeviceChange, padMenu, cursor. Game event 'inputdevice' (emitted in POST_STEP) rebuilds laid-out menus like 'dpr'. No sim, protocol or tune.json change.
-CROSS: src/render/runResults.ts gains optional RunSummary.backKey. Typecheck, build, sim, live-config, landing layout and the new input-device test pass. No browser run here (no Playwright browser).
-FOR codex: Cursor look in padCursor.ts is a placeholder with fixed colours. Please check the D-pad glyphs on level cards render in DeckText, and whether itch's iframe passes gamepad events in Firefox before release.

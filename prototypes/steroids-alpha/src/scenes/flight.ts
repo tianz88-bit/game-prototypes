@@ -2908,8 +2908,8 @@ export class FlightScene extends Phaser.Scene {
       const at = this.toScreen(x.x, x.y);
       if (!at.visible) continue;
       const t = x.age / x.life;
-      if (!this.celFx.enabled || x.capital)
-        this.energyFx.burst(at.x, at.y, (x.capital?178:148) * at.scale * x.scale, t, 0xff733c);
+      if (!this.celFx.enabled || x.capital || quality.tier === 'high')
+        this.energyFx.burst(at.x, at.y, (x.capital ? 178 : this.celFx.enabled ? 209 : 148) * at.scale * x.scale, t, 0xff733c);
       if (!this.celFx.enabled || x.capital) {
         g.lineStyle(Math.max(1,1.6*at.scale),0xffd18b,Math.max(0,.45-t));
         for(let i=0;i<6;i++){g.beginPath();g.arc(at.x,at.y,(20+220*t)*at.scale*x.scale,i*Math.PI/3,i*Math.PI/3+.5);g.strokePath();}
@@ -2922,7 +2922,12 @@ export class FlightScene extends Phaser.Scene {
         if(s.hot){
           const behind=this.toScreen(x.x+s.x-s.vx*.066*a,x.y+s.y-s.vy*.066*a);
           if(behind.visible){
-            g.lineStyle(Math.max(1,s.w*p.scale*.85),s.colour,a*.90).lineBetween(p.x,p.y,behind.x,behind.y);
+            // A swept ember narrows into the wake. Reuse the existing spark trajectory.
+            const dx=p.x-behind.x,dy=p.y-behind.y;
+            const width=Math.max(.65,s.w*p.scale*.38*a);
+            const side=width/Math.max(.01,Math.hypot(dx,dy));
+            g.fillStyle(s.colour,a*.94).fillTriangle(behind.x,behind.y,
+              p.x-dy*side,p.y+dx*side,p.x+dy*side,p.y-dx*side);
             g.fillStyle(0xfff4d8,a*.94).fillCircle(p.x,p.y,Math.max(.8,s.w*p.scale*.22));
           }
           continue;

@@ -12,14 +12,15 @@ export function drawLaserPulse(g: Phaser.GameObjects.Graphics,head:{x:number;y:n
   const colour=own?(look===1?0xb6a6ff:0x6edaff):0xff9a71;
   const penumbra=own?(look===1?0x504aa1:0x245d93):0x903e38;
   const core=own?0xf1ffff:0xfff3d8;
-  const wake=[p(-length*1.52,0),p(-length*.40,-half*.69),p(-length*.24,half*.69)];
+  const wake=[p(-length*1.95,0),p(-length*.40,-half*.88),p(-length*.24,half*.88)];
   g.fillStyle(penumbra,.55).fillPoints(wake,true);
   const pulse=[p(-length*.94,0),p(-length*.50,-half*.69),p(-half*1.45,-half),p(0,-half*.38),p(0,half*.38),p(-half*1.45,half),p(-length*.50,half*.69)];
   g.fillStyle(0x0b1722,.93).fillPoints(pulse,true);
   g.lineStyle(Math.max(1,k),colour,.97).strokePoints(pulse,true);
-  g.fillStyle(core,1).fillPoints([p(-length*.64,0),p(-half*1.45,-half*.45),p(-.25,0),p(-half*1.45,half*.45)],true);
+  g.fillStyle(colour,.9).fillPoints([p(-length*1.39,0),p(-half*1.5,-half*.78),p(0,0),p(-half*1.5,half*.78)],true);
+  g.fillStyle(core,1).fillPoints([p(-length*.82,0),p(-half*1.45,-half*.45),p(-.25,0),p(-half*1.45,half*.45)],true);
   for(const sign of [-1,1]){
-    const start=p(-length*.54,sign*half*1.3),end=p(-length*.89,sign*half*1.65);
+    const start=p(-length*.48,sign*half*1.24),end=p(-length*1.29,sign*half*1.86);
     g.lineStyle(Math.max(.65,k*.62),colour,.52).lineBetween(start.x,start.y,end.x,end.y);
   }
 }

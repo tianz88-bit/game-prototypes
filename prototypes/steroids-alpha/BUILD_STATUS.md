@@ -1,5 +1,7 @@
 ## Current milestone
 
+Combat lighting draft for visual review on top of the merged Tavern update (#831). No live release.
+
 Tavern art and chat restyle (Codex, 18 December 2026, branch proto/steroids-alpha/tavern-art, merged into claude/gifted-edison-cjlt3m for a draft PR, not deployed): restyled chat log, typing box, MUTE/REPORT, Settings chat switch, quick picks, bubbles and feed; amber approach lights on the station's docking arms (part of the model, so they roll with it); a painted station marker on the Warp map where 3D cannot run; no aiming or weapon prediction on the client in the Tavern. See HANDOFF 2026-12-18 codex tavern-art.
 
 Text chat and Space Tavern (owner, 18 December 2026, PR 827, merged and deployed 18 December): typed chat in the Space Tavern and on the clan home planets, on by default with an off switch in Settings > Chat; mute and report from the open chat panel, reports at /manage/chat. The Space Tavern is a seventh Warp map stop with no combat. Its only feature is a scrappy 3D station built in code that takes the planet's place: no planet surface, the station centred and planet-sized, rolling under the pilot as they fly like a globe would. On the Warp map it floats still in place of a globe. See HANDOFF 2026-12-18 text chat and Space Tavern, Tavern 3D station, and Tavern station as the planet.
@@ -95,6 +97,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## What was implemented
 
+- Shield energy travels from the point of contact across the dome. Boosted flames show compression diamonds. Plasma rounds taper behind the leading bead. Explosions have curling fire, pointed embers and a brief high-quality pressure ring.
+
 - Tavern art (Codex): src/render/quickChat.ts restyle (CHAT_FACE, CHAT_GOLD, chatButtonFace shared with the Settings Chat tab), src/render/tavernMapMarker.ts (flat Warp map marker), approach lights in stationModel(), flight.ts suppresses local fire/missile/mine in the Tavern and fits the feed under the objective on narrow screens, Enter ignored while an IME is composing.
 - Phone CHAT pad (Codex, PR #832, 19 December 2026): on touch, CHAT at the left edge, mid-height, is a round pad drawn like Dash and Boost (pad(), slotArt 'chat' speech-bubble symbol), with an amber unread lamp and a highlighted open state; 48 x 44 tap zone kept clear of the joystick. Desktop keeps the header button. Codex also proposed a new non-ring station; the owner preferred the ring, so that commit was not taken.
 - Text chat: sim/chat.ts (clean, word filter, ChatLine), room say/report with sliding-window limits and a 30-line history sent on join, server/src/chatReports.ts with migration 0006 and /manage/chat; client typing box (see-through input over the panel box), merged feed, bubbles, MUTE/REPORT popup, Settings > Chat tab. scripts/test-steroids-chat.mjs runs in the Worker deploy workflow.
@@ -138,6 +142,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Preview map uses the spinning terrain globes and a neutral selection ring. Warp In and selecting the same globe again both enter through the existing warp action. The detail pane shows player count, danger, and the current mineral banking rules.
 
 ## Key technical decisions
+
+- Reuse the existing local shader quads and painted animation frames. The shield shares a unit mesh across ships. The low tier omits the extra fighter shock front and rim glints. No extra framebuffer or network events.
 
 - Ground lights live in the existing ground shader instead of a camera post pass, because three.js shares Phaser's WebGL context and a post pipeline would break the 3D rocks and buildings.
 - Feedback is stored in D1, not R2: the Worker has no R2 binding, the art bucket is public, and D1 gives rate limits and filters with no new secret. It stores no account id or address; a daily-salted IP hash is kept only for the 6-per-hour limit.
@@ -221,6 +227,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Known issues
 
+- Desktop and phone viewport checks used headless Brave. Physical phone thermals and sustained frame rates still need a playtest.
+
 - The rolling station (as the planet) was checked in headless Chromium at 1280x720 and 740x360 while flying: orientation changes with movement, no console errors other than art files blocked here. Not flown by hand.
 - The 3D station was checked in headless Chromium at 1280x720 and 740x360 in flight, and on the Warp map at 1280x720 (2x), 740x360 and 390x844; no console errors. Its frame-rate cost on a real phone is not measured (about 2,200 triangles, 3 draw calls).
 - Text chat and the Tavern checked with headless pilots on a local Worker at 1280x720 and 740x360 (typing, sending, hearing, the report popup, phone typing via the box) and the map at 1280x720, 740x360 and 390x844; no console errors. Not checked on a real phone keyboard or by hand with a gamepad.
@@ -263,5 +271,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Compare the same volley on bright terrain and in shade. Review at phone scale before approving the draft. Keep the current game live until approval.
 
 Playtest on 19 December 2026 with the ring station, Tavern art, chat restyle and phone CHAT pad (merged, client only). Set up Cloudflare Access for /manage. Then squads and friends in the Tavern, after Google sign-in.
