@@ -1,4 +1,14 @@
 ## Current milestone
+Latest (19 Dec 2026, owner: "Stop the idle redraws when nothing changed"): landing redraws
+only on a change. Client only.
+- Measured first: in a fight none of 187 HUD redraws in 20 s was identical to the one before (the
+  clock, cooldowns, ability pulse and blinking points change at the idle rate), so the battle HUD
+  keeps its 12-a-second idle redraw. On the landing menu 215 of 216 were identical.
+- The landing pages now redraw only when something they show changes (page, hover, lobby, room
+  code, status, settings, XP, notices) or while an animation runs; idle, they do no redraws at all.
+- Fixed with it: the menu fade-in only asked for redraws once partly open, so a fade starting on a
+  frame with no elapsed time stalled (it had been rescued by the idle redraw).
+
 Latest (19 Dec 2026, owner: "Why can't the UI just draw on top of the game and only update on
 change", then "Override the rule is allowed if it's a better solution"): HUD moved to its own
 layer. Client only.
@@ -1260,6 +1270,10 @@ Brief history kept from the owner's notes:
     updated for the sixth row.
 
 ## Key technical decisions
+- (19 Dec) Idle redraws are skipped only on the landing, not in battle: measured, every battle
+  redraw changed pixels, so skipping there would freeze the clock and cooldowns. Anything new shown
+  on a landing page that changes over time must set `busy` or join the landing key in `draw`.
+
 - (19 Dec) HUD as a DOM 2D canvas (owner allowed overriding the WebGL-only UI rule for a better
   solution): the browser composites it, so a redraw costs only the drawing, with no texture copy.
   Things that must be above the HUD and move every frame went to a second 2D layer rather than a

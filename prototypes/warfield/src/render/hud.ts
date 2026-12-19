@@ -373,16 +373,21 @@ export class Hud {
     const landing = this.startOpen && (!!st || this.startPage === 'lobby');
     if (landing) this.drawGpuLayer(null, null); else this.drawGpuLayer(st, snap);
     // Redraw the canvas only when due (see IDLE_HZ).
-    const kind = this.startOpen ? `s${this.startPage}${this.pageAt}${this.startPage === 'lobby' ? JSON.stringify(this.lobby) : ''}` : this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
-    const phase = st || kind ? `${st?.phase}:${st?.me.vehicle}:${kind}:${this.tutorial ? this.tutorial.step + this.tutorial.text : ''}` : '';
+    // The landing's pages show nothing that changes on its own (their animations set busy), so
+    // they redraw only on a change: this key holds everything else they show that can change.
+    const kind = this.startOpen ? `s${this.startPage}${this.pageAt}${this.startPage === 'lobby' ? JSON.stringify(this.lobby) : ''}|${this.codeEntry}|${this.room}|${this.status}|${this.online}|${this.roomBots}|${this.settings.sound}${this.settings.quality}|${this.progress?.xp}|${this.toasts.length}` : this.commanderOpen ? 'c' : this.loadoutOpen ? 'l' : this.menuOpen ? (this.helpOpen ? 'h' : 'm') : '';
+    const phase = st || kind ? `${st?.phase}:${st?.me.vehicle}:${map ? map.w : 0}:${kind}:${this.tutorial ? this.tutorial.step + this.tutorial.text : ''}` : '';
     const ptr = pointer ? `${Math.round(pointer.x)},${Math.round(pointer.y)}` : '';
     const hoverMatters = !!kind || (!!st && !st.me.vehicle);
     if (phase !== this.lastPhase || (hoverMatters && ptr !== this.lastPointer)) this.dirty = true;
     this.lastPhase = phase;
     this.lastPointer = ptr;
-    // State changes redraw at once; animations at BUSY_HZ, so a busy fight does not re-upload the
-    // whole HUD canvas every frame; otherwise at IDLE_HZ.
-    const wait = this.dirty ? 0 : this.busy || this.pressed ? 1000 / BUSY_HZ : 1000 / IDLE_HZ;
+    // State changes redraw at once; animations at BUSY_HZ, so a busy fight does not redraw the
+    // whole HUD every frame; otherwise at IDLE_HZ (the battle HUD's clock, cooldowns, pulses).
+    // The landing has no such idle changes, so it waits for one (measured: 215 of 216 idle
+    // redraws there were identical).
+    const idle = landing ? Infinity : 1000 / IDLE_HZ;
+    const wait = this.dirty ? 0 : this.busy || this.pressed ? 1000 / BUSY_HZ : idle;
     if (now - this.lastDraw < wait - 1) return;
     this.lastDraw = now;
     this.redraws++;
@@ -750,7 +755,8 @@ export class Hud {
     const kind: Overlay = this.startOpen ? 'start' : this.commanderOpen ? 'commander' : this.loadoutOpen ? 'loadout' : this.menuOpen ? (this.helpOpen ? 'help' : 'menu') : '';
     if (kind && kind !== this.ov.kind) { this.ov.a = this.ov.kind ? Math.min(this.ov.a, 0.55) : this.ov.a; this.ov.kind = kind; }
     this.ov.a = clamp01(this.ov.a + (kind ? this.dt / 0.2 : -this.dt / 0.14));
-    if (this.ov.a > 0 && this.ov.a < 1) this.busy = true;
+    // Still fading in or out (a fade can start at 0 on a frame with no elapsed time).
+    if (kind ? this.ov.a < 1 : this.ov.a > 0) this.busy = true;
     if (this.ov.a <= 0) { this.ov.kind = ''; return; }
     const c = this.ctx, W = this.w, H = this.h;
     const open = !!kind, e = easeOut(this.ov.a);
