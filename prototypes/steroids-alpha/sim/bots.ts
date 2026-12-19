@@ -9,7 +9,7 @@
 // that respect overheat; a badly hurt bot runs.
 import type { Tune } from './tune';
 import type { ShipInput, ShipState } from './ship';
-import { topSpeed, shipVelocity, hullCapacity, mineralBalance } from './ship';
+import { topSpeed, shipVelocity, hullCapacity, mineralBalance, canDash } from './ship';
 import { asteroidPos, asteroidRadius } from './asteroids';
 import type { World } from './world';
 import type { BaseLayout } from './clanBase';
@@ -174,7 +174,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
     input.aim = away;
     input.thrust = 1;
     // Dashes go straight ahead, so only once it faces away.
-    if (s.dashCd <= 0 && Math.abs(angleDelta(away, s.heading)) < 0.4 && rng() < 0.05) input.dash = true;
+    if (canDash(s, tune) && Math.abs(angleDelta(away, s.heading)) < 0.4 && rng() < 0.05) input.dash = true;
     // Mines behind it for whoever is chasing.
     input.mine = s.mineCharges > 0 && enemy.d < 400 && rng() < 0.05;
     return { input, buy };
@@ -199,7 +199,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
       const side = Math.atan2(-seen.dy, -seen.dx) + ((huntSlot ?? 0) - (world.botThreat.gang - 1) / 2) * ((Math.PI * 2) / Math.max(1, world.botThreat.gang));
       input.aim = Math.atan2(seen.dy + Math.sin(side) * T.flankRadius, seen.dx + Math.cos(side) * T.flankRadius);
       input.thrust = 1;
-      if (s.dashCd <= 0 && Math.abs(angleDelta(input.aim, s.heading)) < 0.3 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;
+      if (canDash(s, tune) && Math.abs(angleDelta(input.aim, s.heading)) < 0.3 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;
       return { input, buy };
     }
     if (!war && threat <= T.peelBelow && enemy.d < t.preferredRange + 40) {
@@ -215,7 +215,7 @@ export function botThink(id: number, s: ShipState, world: World, brain: BotBrain
     // A missile when the target is in the lock cone.
     input.missile = s.missileCharges > 0 && off < (tune.missile.lockConeDeg * Math.PI) / 360 && enemy.d < tune.missile.lockRange && rng() < ease(0.04, T.missileChanceMax);
     // A dash to close in (or ram) when lined up at middle range.
-    if (s.dashCd <= 0 && off < 0.3 && enemy.d > 250 && enemy.d < 600 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;
+    if (canDash(s, tune) && off < 0.3 && enemy.d > 250 && enemy.d < 600 && rng() < ease(0.03, T.dashChanceMax)) input.dash = true;
     return { input, buy };
   }
 

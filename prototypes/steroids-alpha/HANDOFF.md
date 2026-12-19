@@ -1,5 +1,12 @@
 # HANDOFF (newest first, max 15; format in COLLAB.md)
 
+## 2026-12-19 claude claude/steroids-boost-meter boost and dash meter
+DID: Owner: boost faster and drains the dash meter; a dash costs 75% and needs 75%. boostSpeed() = top x ship.boostSpeedFactor; dashCd is the meter (dashMeter(), canDash()); boosting fills dashCd over ship.boostDrainSeconds, empty means no boost and no refill while thrust is held. Bots and VeyrRuns use canDash. PC dash arc dims below the threshold with a notch at ship.dashMeterCost; phone dash pad ring gets the same notch.
+FILES: sim/{ship,liveConfig,bots}.ts, tune.json, src/render/{combatHud,slotArt}.ts, src/scenes/flight.ts, src/tutorial/veyrRuns.ts, BRIEF.md, scripts/test-steroids-{alpha-sim,live-grip,survival}.mjs.
+SEAM: sim change on server and client alike; no protocol change (dashCd keeps its field, now a meter). New tune keys ship.boostSpeedFactor, ship.boostDrainSeconds, ship.dashMeterCost (validated, upgraded into live records). Anything checking dashCd <= 0 for dash readiness must use canDash().
+CROSS: render lane (owner request): combatHud dash arc colour and notch; slotArt pad() gains an optional mark argument for a ring notch.
+FOR codex: restyle the threshold notch and dim colour freely.
+
 ## 2026-12-19 claude claude/gifted-edison-cjlt3m drift, turrets, growing meters
 DID: Owner: drift window between cruise and top speed (cornerFactor peaks at ship.driftTurnFactor halfway; gripHeading slides up to grip.driftMaxSlipDeg with grip.driftTau; coasting there keeps the slide); letting go at top coasts to cruise over ship.driftCoastSeconds. Turrets stronger (tune.json turret, ciws). Drone shot flash, recoil and eye glow (drawDrone sinceFire); brighter turret tracers. CombatHud shield and heat arcs grow on capacity increases (heat gains a notch per shot).
 FILES: sim/{ship,liveConfig}.ts, tune.json, client.tune.json, src/render/{combatHud,worldArt,energyFx}.ts, src/scenes/flight.ts, src/tutorial/guide.ts, BRIEF.md, scripts/test-steroids-{live-grip,capital-evolution}.mjs.
@@ -98,11 +105,3 @@ FILES: src/render/{quality,planetGround}.ts, src/scenes/{flight,flightMenu,menu,
 SEAM: New render keys autoQuality, qualitySlowFrameMs, qualitySlowSeconds, qualityRecoverySeconds, groundLights, groundLightsMax, groundLightStrength, groundRipples, groundRippleAmp (validated in liveConfig). ?quality=low|high pins the tier. Public POST /feedback (204; 6 per hour per daily IP hash; no account id or address stored). Migration 0005 applies on Worker deploy. intents.textBox accepts a textarea. No tune.json or protocol change.
 CROSS: planetGround.ts and quality.ts are in the render lane (owner asked for fidelity updates).
 FOR codex: Restyle the feedback dialog freely (keep the see-through textarea over the box). Ground light colours, radii and strength are first guesses in feedGround (flight.ts) and client.tune.json.
-
-## 2026-12-18 claude proto/steroids-alpha/battlecruiser-turn-barrels (PR 826)
-DID: A held gamepad on a phone keeps flying after a screen tap (an evolved Battlecruiser could not turn). Save status: results show Saving, then Progress saved (or Saves on warp out after a defeat); the EXTRACTED line says Saved; purchases say Saved. Account panel explains what the account holds, shows credits and unlocks, puts the recovery code in a tap-to-copy box, and recovery has its own explained step with red errors. Drone turret bulletSpeed 750 to 1100 (owner asked for more hits). Hangar layout uses coarse pointer, not last input (foldable relayout after gamepad play). Defeat results light the Hangar button. Kill feed drawn above the leaderboard; the board eases below it.
-FILES: src/input/intents.ts, src/render/{runResults,killFeed}.ts, src/scenes/{flight,menu,hangar}.ts, tune.json (turret.bulletSpeed), scripts/test-steroids-input-devices.mjs.
-SEAM: RunSummary.saved {text, ok}. killFeed.height(). FlightScene.boardShift eases the board top. landingLayout gets touchScreen() (pointer: coarse). tune.json change redeploys the Worker; a published live config would still hold 750.
-CROSS: killFeed.ts and runResults.ts are in the render lane (owner asked).
-FOR codex: nothing.
-

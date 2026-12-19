@@ -337,6 +337,15 @@ then the playable planet (both done, 16 November 2026).
   turn from their own muzzles to where it will be when the shot arrives, so both
   streams land (up to weapon.assistConvergeMaxDeg 20 off each gun's resting line).
   Bots do not get this assist; they aim for themselves.
+- Boost and the dash meter (owner, 19 December 2026: "make boost speed faster and drain the dash
+  meter. New dash only consumes 75% of the dash meter and can only be used when the meter is above
+  75% (make a segment on the UI), subjected to balancing in the future"). Holding thrust flies up
+  to 1.25 times the ship's top speed (`ship.boostSpeedFactor`); cruise, dash and warp speeds are
+  unchanged. Boosting drains the dash meter (a full meter lasts 4 s, `ship.boostDrainSeconds`) and
+  the meter refills only while not boosting (full in `ship.dashCooldown`, 8 s); with it empty,
+  thrust does nothing and the ship coasts back to cruise. A dash needs at least 75% of the meter
+  and uses 75% (`ship.dashMeterCost`), replacing the 8 s cooldown; a notch marks 75% on the dash
+  arc and the phone dash button. Starting values, to be balanced later.
 - Dash (owner design, Thunderdogs reference, 12 November): press dash to
   start a 0.4 s charge (owner, 15 November: was 0.8 s) during which the ship cannot steer;
   when it completes the ship boosts straight ahead (owner, 15 November: no

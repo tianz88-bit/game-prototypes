@@ -39,7 +39,7 @@ import { ContextTips } from '../tutorial/contextTips';
 import { SurvivalRun, clockText } from '../tutorial/survival';
 import { veyrProfile } from '../render/veyr';
 import { localTransport } from '../tutorial/localServer';
-import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick, mineralBalance } from '../../sim/ship';
+import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick, mineralBalance, dashMeter, canDash } from '../../sim/ship';
 import { TURRET_MOUNTS, turretCount } from '../../sim/turrets';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, TURRET_MOUNTS_BY_CHASSIS, chassisStats, upgradeTotal,GUNS } from '../../sim/chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier } from '../../sim/shop';
@@ -2495,11 +2495,13 @@ export class FlightScene extends Phaser.Scene {
       pad(g,pilot&&weaponIn(pilot,0)?'spread':'primary',fb.x,fb.y,fr,slotColour(0),firing,!pilot?.overheated);
       if(pilot?.overheated)g.lineStyle(3,0xff6545,.9).strokeCircle(fb.x,fb.y,fr-4);
     }
-    const cd=pilot?.dashCd??0;
-    pad(g,'dash',b.x,b.y,r,0x6ee9ff,(pilot?.dashTime??0)>0,cd<=0,1-cd/TUNE.ship.dashCooldown);
+    // One dash meter (owner, 19 December 2026): a dash needs and takes ship.dashMeterCost of it (the
+    // notch), and boost drains it, so an empty meter greys the boost button too.
+    const meter=pilot?dashMeter(pilot,TUNE):1;
+    pad(g,'dash',b.x,b.y,r,0x6ee9ff,(pilot?.dashTime??0)>0,!pilot||canDash(pilot,TUNE),meter,false,TUNE.ship.dashMeterCost);
     const mx=controls.boost,held=intents.heldThrottle>0;
     intents.throttleButtons=[{thrust:1,x:mx.x,y:mx.y,hw:mx.hw,hh:mx.hh}];
-    pad(g,'boost',mx.x,mx.y,mx.r,0x94baff,held,true);
+    pad(g,'boost',mx.x,mx.y,mx.r,0x94baff,held&&meter>0,meter>0);
     const st = intents.stick;
     if (st) {
       g.lineStyle(2, 0xffffff, 0.35);

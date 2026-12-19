@@ -25,7 +25,7 @@ for(const [kind,rounds] of Object.entries({Dart:3,Fan:3,Hook:4,Prime:6})){
     for(let i=0;i<12*TUNE.net.tickHz;i++){
       if(dodge&&i===2)target.y+=420;
       const input=ai.step(ship,target),before=ship.shots;
-      assert(input.thrust===1&&!(input.dash&&input.fire));
+      assert(input.thrust>=0&&!(input.dash&&input.fire)); // lets go of thrust to refill its dash meter (owner, 19 December 2026)
       if(ai.phase==='bank')assert(!input.fire);
       stepShip(ship,input,1/TUNE.net.tickHz,TUNE);
       if(before!==ship.shots)shots.push([i,ship.heading]);
@@ -44,7 +44,7 @@ for(const [kind,rounds] of Object.entries({Dart:3,Fan:3,Hook:4,Prime:6})){
   for(let i=0;i<30*TUNE.net.tickHz;i++){
     const cmd=ai.step(bot,moving);
     if(cmd.fire && (!passes.length||i-passes.at(-1)>2*TUNE.net.tickHz))passes.push(i);
-    assert(cmd.thrust>0 && !(cmd.fire && (cmd.dash||bot.arrival||bot.dashTime>0)));
+    assert(cmd.thrust>=0 && !(cmd.fire && (cmd.dash||bot.arrival||bot.dashTime>0)));
     stepShip(bot,cmd,1/TUNE.net.tickHz,TUNE);
     moving.x=(moving.x+moving.speed/TUNE.net.tickHz)%TUNE.world.width;
   }

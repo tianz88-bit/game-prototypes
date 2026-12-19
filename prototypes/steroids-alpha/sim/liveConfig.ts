@@ -183,6 +183,7 @@ export function validateConfig(input: unknown): ConfigData {
   }
   if (!(s.turnAtMinSpeed > 0 && s.turnAtMinSpeed <= 1) || !(s.turnAtMaxSpeed > 0 && s.turnAtMaxSpeed <= 1) || !(s.dashSteerFactor >= 0 && s.dashSteerFactor <= 1) || !(s.dashRamHullFraction >= 0 && s.dashRamHullFraction <= 1)) fail('Corner speed, dash steering and ram share must be 0–1');
   if (!(s.driftTurnFactor >= 1 && s.driftTurnFactor <= 3)) fail('Drift window turn must be 1–3 times the cruise turn');
+  if (!(s.boostSpeedFactor >= 1 && s.boostSpeedFactor <= 2) || !(s.boostDrainSeconds >= 0 && s.boostDrainSeconds <= 60) || !(s.dashMeterCost > 0 && s.dashMeterCost <= 1)) fail('Boost: speed 1-2x top speed, drain 0-60 s for a full dash meter (0 = free), dash cost above 0 up to the whole meter');
   if (!(s.driftCoastSeconds >= 0 && s.driftCoastSeconds <= 10)) fail('Drift coast must be 0–10 seconds (0 drops straight back to cruise)');
   const warp = value.tune.warp;
   if (warp.arrivalSeconds < 2 || warp.arrivalSeconds > 8 || warp.departureSeconds < .5 || warp.departureSeconds > 8 || warp.remoteArrivalSeconds < .2 || warp.remoteArrivalSeconds > warp.arrivalSeconds) fail('Warp presentation timing out of range');
