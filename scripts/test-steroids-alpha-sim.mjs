@@ -39,6 +39,11 @@ const tune = JSON.parse(readFileSync(path.join(root, 'prototypes/steroids-alpha/
 // the game ships with tune.ship.flightBrake 0); the default is checked separately.
 assert.equal(tune.ship.flightBrake, 0, 'flight braking is off by default');
 tune.ship.flightBrake = 1;
+// Likewise the movement checks below predate boost and the dash meter (owner, 19 December 2026): they
+// run with boost at top speed, free and a dash costing the whole meter, which is exactly the old rule.
+// The live values are checked in "Boost and the dash meter" below.
+const liveShip = { ...tune.ship };
+Object.assign(tune.ship, { boostSpeedFactor: 1, boostDrainSeconds: 0, dashMeterCost: 1 });
 // Cell broad phase must never omit a neighbour or duplicate it across wrapped seams.
 {
   const grid = new S.MapCells(4000,3200,12);
@@ -95,6 +100,42 @@ const near = (a, b, eps, what) => assert(Math.abs(a - b) <= eps, `${what}: ${a} 
   assert.deepEqual(S.rankPilots(rows.values()).map(r => r.id), [4, 5, 1, 2, 9, 8], 'level, kills, minerals, stable id');
   assert.deepEqual(rows.map(r => r.id), original, 'ranking never mutates the source roster');
   assert.equal(S.mineralCount(rows[0]), 999, 'mineral balance uses authoritative existing hull currency');
+}
+
+// --- Boost and the dash meter (owner, 19 December 2026): thrust flies faster but drains the dash meter;
+// a dash needs and takes dashMeterCost of it. ---
+{
+  const t = structuredClone(tune); Object.assign(t.ship, liveShip);
+  const fresh = () => Object.assign(S.newShip(1000, 1000, 0, S.topSpeed(t.ship.maxHp, t)), { hp: t.ship.maxHp, hullMax: t.ship.maxHp });
+  const go = (s, input, n) => { for (let i = 0; i < n; i++) S.stepShip(s, { ...idle, ...input }, dt, t); };
+  const s = fresh();
+  go(s, { thrust: 1 }, 15);
+  near(s.speed, S.topSpeed(s.hullMax, t) * t.ship.boostSpeedFactor, 1e-6, 'boost flies at boostSpeedFactor x top speed');
+  const drained = 15 * dt / t.ship.boostDrainSeconds;
+  near(S.dashMeter(s, t), 1 - drained, 1e-6, 'boosting drains the meter');
+  go(s, { thrust: 1 }, Math.ceil(t.ship.boostDrainSeconds / dt));
+  assert.equal(S.dashMeter(s, t), 0, `a long boost empties it (${s.dashCd} of ${t.ship.dashCooldown}, drain ${t.ship.boostDrainSeconds}, chassis ${s.chassis})`);
+  go(s, { thrust: 1 }, 45);
+  near(s.speed, Math.max(S.shipMotion(0, t).minSpeed, S.topSpeed(s.hullMax, t) * S.shipMotion(0, t).cruiseSpeed / S.shipMotion(0, t).maxSpeed), 1e-6, 'with the meter empty, thrust does nothing and the ship coasts to cruise');
+  assert.equal(S.dashMeter(s, t), 0, 'and it does not refill while thrust is held');
+  go(s, {}, 30);
+  near(S.dashMeter(s, t), 1 / t.ship.dashCooldown, 1e-6, 'it refills over dashCooldown when not boosting');
+  // Dash: needs dashMeterCost, takes dashMeterCost.
+  const d = fresh();
+  go(d, { dash: true }, 1);
+  assert(d.dashCharge > 0, 'a full meter dashes');
+  near(S.dashMeter(d, t), 1 - t.ship.dashMeterCost + dt / t.ship.dashCooldown, 1e-6, 'and the dash takes dashMeterCost of it (that step still refills)');
+  go(d, {}, Math.round((t.ship.dashChargeSeconds + t.ship.dashDuration) / dt) + 2);
+  assert.equal(S.canDash(d, t), false, 'below the threshold it cannot dash');
+  go(d, { dash: true }, 1);
+  assert.equal(d.dashCharge, 0, 'so a press does nothing');
+  d.dashCd = t.ship.dashCooldown * (1 - t.ship.dashMeterCost);
+  assert.equal(S.canDash(d, t), true, 'at exactly the threshold it can');
+  // Arrival forces thrust but neither boosts nor drains.
+  const a = Object.assign(fresh(), { arrival: 1 });
+  go(a, {}, 10);
+  near(a.speed, S.topSpeed(a.hullMax, t), 1e-6, 'arrival holds normal top speed');
+  assert.equal(S.dashMeter(a, t), 1, 'and costs no dash meter');
 }
 
 // --- Server-synchronized arrival: all damage is blocked, attacks suppressed, release is automatic. ---

@@ -2,7 +2,7 @@ import {RESOURCE_ART,resourceGlyph} from './resources';
 import type {PickupKind} from '../../sim/pickups';
 import type Phaser from 'phaser';
 import type { ShipState } from '../../sim/ship';
-import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext, shotHeat } from '../../sim/ship';
+import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext, shotHeat, dashMeter, canDash } from '../../sim/ship';
 import { levelsEarned, xpForLevel, pendingPicks } from '../../sim/levels';
 import { TUNE } from '../../sim/tune';
 import { text } from '../scenes/common';
@@ -130,10 +130,18 @@ export class CombatHud {
       meter(weaponRadius,rightStart,weaponEnd,1-clamp(p.heat),weaponColour,2.3*k,true,shots<=30?shots:0,heatGrow,1);
       baseSymbol(weaponRadius,weaponEnd+.08,weaponColour,'weapon');
       const charging=p.dashCharge>0,active=p.dashTime>0;
-      const dash=charging?1-p.dashCharge/TUNE.ship.dashChargeSeconds:active?1:1-p.dashCd/TUNE.ship.dashCooldown;
-      const dashColour=charging?0xffdfaa:active?0xedfff2:0x83d6cf;
+      const dash=charging?1-p.dashCharge/TUNE.ship.dashChargeSeconds:active?1:dashMeter(p,TUNE);
+      // Dash meter (owner, 19 December 2026): boost drains it and a dash needs ship.dashMeterCost of it;
+      // below that the arc is dim, and a bright notch marks the threshold.
+      const cost=TUNE.ship.dashMeterCost,ready=charging||active||canDash(p,TUNE);
+      const dashColour=charging?0xffdfaa:active?0xedfff2:ready?0x83d6cf:0x4d7f86;
       fade=fades.dash;
       meter(dashRadius,rightStart,rightEnd,dash,dashColour,2.3*k,true);
+      if(cost>0&&cost<1&&fade>.001){
+        const angle=rightEnd-(rightEnd-rightStart)*cost,c=Math.cos(angle),sn=Math.sin(angle),w=2.3*k;
+        g.lineStyle(2.4*k,0x071321,.9*fade);g.lineBetween(x+c*(dashRadius-w*1.3),y+sn*(dashRadius-w*1.3),x+c*(dashRadius+w*1.3),y+sn*(dashRadius+w*1.3));
+        g.lineStyle(1.1*k,ready?0xf2fff9:0xa9c4c6,fade);g.lineBetween(x+c*(dashRadius-w*1.1),y+sn*(dashRadius-w*1.1),x+c*(dashRadius+w*1.1),y+sn*(dashRadius+w*1.1));
+      }
       baseSymbol(dashRadius,rightEnd+.08,dashColour,'dash');
       fade=fades.heat;
       if(p.overheated){arc(weaponRadius+2*k,rightStart,weaponEnd,.8*k,0xffb183,.3+.2*Math.sin(now/180));}

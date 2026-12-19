@@ -1,5 +1,7 @@
 ## Current milestone
 
+Boost and the dash meter (owner, 19 December 2026: "make boost speed faster and drain the dash meter. New dash only consumes 75% of the dash meter and can only be used when the meter is above 75% (make a segment on the UI), subjected to balancing in the future"; branch claude/steroids-boost-meter, stacked on the drift draft, draft PR, not live). Boost now flies at 1.25 times top speed (arrival over your own pad still caps at normal top). Holding boost drains the dash meter, empty after 4 s; an empty meter means no boost, so the ship coasts back to cruise, and the meter refills only once thrust is let go (8 s from empty to full). A dash takes 75% of the meter and is allowed only with at least 75% in it. The PC dash arc is dim below the threshold and bright above it, with a notch at 75%; the phone dash pad ring has the same notch. No protocol change: the meter is the existing dashCd field.
+
 Drift, turrets and growing meters (owner, 19 December 2026, branch claude/gifted-edison-cjlt3m, draft PR for visual review, not live). Drift window: between cruise and top speed the nose turns up to 1.5 times sharper (peaking halfway) while the ship slides on its old line, up to 45 degrees off it. Letting go of thrust at top speed now coasts back to cruise over 1.5 s, which is when a ship is in the window: boost, let go, drift. Turrets hit harder and fire faster: fighter drones 2 damage every 9 steps (was 1.2 every 12, about 2.2 times the damage per second), capital CIWS 3.5 damage a round with a 0.8 s pause (was 2.5 and 1.15 s, about 1.8 times). Drones kick back, flare a muzzle burst and light their eye on each shot, and all turret tracers are longer, thicker and brighter. On a level-up the shield arc and the gun heat arc (now with a notch per shot) show, drop to the old capacity as a shorter arc and grow back out, the new part glowing.
 
 Netcode follow-ups after the playtest (owner, 19 December 2026: "Let's go roll out the optimisations for netcode and buffer change"; PR 843, merged and deployed 19 December, version 191226r0183). Buffer refill (Overwatch): the server tells each client how many of its inputs were waiting, and the client runs its input clock 8% fast when the server ran dry, or 4% slow when it always held more than 2, so after a stall the cushion comes back instead of the server guessing every step. Late shot replay: gun shots fired during a stall are fired when the backlog arrives, from where the ship really was and already flown on, and the guns' heat counts them. A fix: a backlog arriving in pieces moved the ship by earlier pieces again (a 520 px jump in a test). The server's message cap is now a token bucket (120 a second on average, 240 at once), so a stall's backlog no longer drops the fresh inputs behind it. Protocol 41.
@@ -209,6 +211,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Boost and the dash meter: the owner gave the rule but no numbers. Claude chose boost 1.25x top speed, a 4 s drain and 0.75 cost (ship.boostSpeedFactor, ship.boostDrainSeconds, ship.dashMeterCost, live-tunable); without boosting a dash comes back about every 6 s. Claude also decided that the meter does not refill while thrust is held at empty (otherwise it flickers on and off). Pilots on the Tank layout boost whenever they push the stick forward, so they drain it too; owner to judge. BRIEF.md now has a "Boost and the dash meter" bullet.
 - Drift: the owner asked for a sharp-turning window between cruise and boost speed. Ships only passed through that band (about 0.2 s), so Claude added a 1.5 s coast from top speed down to cruise on letting go of thrust (ship.driftCoastSeconds). BRIEF.md now says so; owner to confirm that reading of "momentum".
 - Turret strength: the owner asked for harder-hitting, faster turrets without numbers; Claude chose about 2x. The progression balance index rose from 2.0 to 2.36 (the test allows up to 2.4). Owner to judge in play; all are in tune.json (turret, ciws) and live-tunable.
 
@@ -334,6 +337,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Owner reviews the boost and dash meter draft on top of the drift draft; merge and deploy both on the owner's word. Then the speed check (profile a phone-size fight, guard repeated setText, prewarm shaders) on its own branch.
 
 Owner reviews the drift, turret and growing-meter draft (fly it: boost, let go and turn); merge and deploy on the owner's word. Then the counterplay discussion (lock-on telegraph, asteroid line of sight, flares).
 

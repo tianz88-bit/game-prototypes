@@ -125,6 +125,29 @@ export function topSpeed(hp: number, tune: Tune, chassis = SCRAPPY): number {
   return Math.max(m.minSpeed, m.maxSpeed * (1 - tune.ship.speedPenaltyAtCap * powerLevel(hp, tune)));
 }
 
+/**
+ * Boost (owner, 19 December 2026: "make boost speed faster and drain the dash meter"): holding thrust
+ * flies up to ship.boostSpeedFactor times the ship's top speed, paid from the dash meter. Cruise, dash
+ * and warp speeds still come from topSpeed.
+ */
+export function boostSpeed(hp: number, tune: Tune, chassis = SCRAPPY): number {
+  return topSpeed(hp, tune, chassis) * (tune.ship.boostSpeedFactor ?? 1);
+}
+
+/**
+ * The dash meter, 0 empty to 1 full. It is stored as dashCd, the seconds of refill still owed (a full
+ * meter refills over ship.dashCooldown), so the wire format is unchanged.
+ */
+export function dashMeter(s: Pick<ShipState, 'dashCd'>, tune: Tune): number {
+  return Math.max(0, Math.min(1, 1 - s.dashCd / Math.max(1e-6, tune.ship.dashCooldown)));
+}
+
+/** A dash costs ship.dashMeterCost of the meter and needs at least that much in it. */
+export function canDash(s: Pick<ShipState, 'dashCd' | 'dashCharge' | 'dashTime'>, tune: Tune): boolean {
+  return s.dashCharge <= 0 && s.dashTime <= 0 && s.dashCd <= tune.ship.dashCooldown * (1 - dashCost(tune)) + 1e-9;
+}
+const dashCost = (tune: Tune): number => Math.max(0, Math.min(1, tune.ship.dashMeterCost ?? 1));
+
 /** Dash boost speed: dashSpeedFactor times this ship's top speed. */
 export function dashSpeed(hp: number, tune: Tune, chassis = SCRAPPY): number {
   return topSpeed(hp, tune, chassis) * tune.ship.dashSpeedFactor;
@@ -241,7 +264,7 @@ export function shipVelocity(s: ShipState): {vx:number;vy:number} {
 export function gripHeading(s:ShipState,previousSpeed:number,dt:number,tune:Tune,aligned=false):number{
   const g=tune.grip;
   if(!g.enabled||aligned||s.speed<=0)return s.heading;
-  const m=shipMotion(s.chassis,tune),top=topSpeed(s.hullMax,tune,s.chassis),cruise=Math.max(m.minSpeed,top*m.cruiseSpeed/m.maxSpeed);
+  const m=shipMotion(s.chassis,tune),cruise=Math.max(m.minSpeed,topSpeed(s.hullMax,tune,s.chassis)*m.cruiseSpeed/m.maxSpeed),top=boostSpeed(s.hullMax,tune,s.chassis);
   const clamp=(n:number)=>Math.max(0,Math.min(1,n)),mix=(a:number,b:number,f:number)=>a+(b-a)*clamp(f);
   const fast=clamp((s.speed-cruise)/Math.max(1,top-cruise));
   let tau=s.speed<=cruise?mix(g.slowTau,g.cruiseTau,(s.speed-m.minSpeed)/Math.max(1,cruise-m.minSpeed)):mix(g.cruiseTau,g.fastTau,fast);
@@ -283,8 +306,9 @@ export function copyShip(s: ShipState): ShipState {
 export function cornerFactor(s: ShipState, tune: Tune): number {
   // The best-turning point is a share of this ship's own top speed (owner, 16 November 2026): its
   // cruise/top ratio, applied to its current top speed (power lowers it).
-  const t = tune.ship, m = shipMotion(s.chassis, tune), top = topSpeed(s.hullMax, tune, s.chassis), v = s.speed;
-  const cruise = Math.max(m.minSpeed, top * (m.cruiseSpeed / m.maxSpeed));
+  const t = tune.ship, m = shipMotion(s.chassis, tune), v = s.speed;
+  const cruise = Math.max(m.minSpeed, topSpeed(s.hullMax, tune, s.chassis) * (m.cruiseSpeed / m.maxSpeed));
+  const top = boostSpeed(s.hullMax, tune, s.chassis);
   if (v <= cruise) {
     const span = Math.max(1, cruise - m.minSpeed);
     return t.turnAtMinSpeed + (1 - t.turnAtMinSpeed) * Math.max(0, Math.min(1, (v - m.minSpeed) / span));
@@ -344,9 +368,10 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
   // charges steering is locked; when it completes the ship boosts straight ahead (owner, 15 November
   // 2026: no direction picking) at dashSpeedFactor x top speed for dashDuration, ignoring the brake. Afterwards the extra
   // speed bleeds off at the braking rate back to top speed.
-  if (input.dash && s.dashCd <= 0 && s.dashCharge <= 0 && s.dashTime <= 0) {
+  // A dash takes ship.dashMeterCost of the dash meter and needs that much in it (owner, 19 December 2026).
+  if (input.dash && canDash(s, tune)) {
     s.dashCharge = tune.ship.dashChargeSeconds;
-    s.dashCd = tune.ship.dashCooldown;
+    s.dashCd = Math.min(tune.ship.dashCooldown, s.dashCd + tune.ship.dashCooldown * dashCost(tune));
   }
   if (s.dashCharge > 0) {
     s.dashCharge = Math.max(0, s.dashCharge - dt);
@@ -355,8 +380,10 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
       s.dashTime = tune.ship.dashDuration;
     }
   }
-  // Power makes a ship slower: both caps come down as it grows.
-  const top = topSpeed(s.hullMax, tune, s.chassis);
+  // Power makes a ship slower: both caps come down as it grows. Thrust flies up to boost speed.
+  // Arrival holds normal top speed (it forces thrust on without boosting).
+  const normalTop = topSpeed(s.hullMax, tune, s.chassis), top = arriving ? normalTop : boostSpeed(s.hullMax, tune, s.chassis);
+  let holding = false, boosting = false;
   if (s.dashTime > 0) s.speed = Math.max(s.speed, dashSpeed(s.hullMax, tune, s.chassis));
   else if (s.warping) {
     // Warp ignores the throttle: it accelerates to warp speed and holds it.
@@ -367,10 +394,14 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
     // Braking only works over one's own landing pad (floor 0), to dock; elsewhere it holds cruise.
     // tune.ship.flightBrake 1 brings flight braking back.
     const asked = Math.max(-1, Math.min(1, input.thrust));
-    const thrust = asked < 0 && floor > 0 && !tune.ship.flightBrake ? 0 : asked;
+    // Boost drains the dash meter (a full one lasts ship.boostDrainSeconds); with it empty, thrust does nothing.
+    const empty = dashMeter(s, tune) <= 1e-6 && (tune.ship.boostDrainSeconds ?? 0) > 0;
+    const thrust = (asked < 0 && floor > 0 && !tune.ship.flightBrake) || (asked > 0 && empty) ? 0 : asked;
+    holding = asked > 0 && !arriving && (tune.ship.boostDrainSeconds ?? 0) > 0;
+    boosting = holding && thrust > 0;
     if (s.speed > top) s.speed = Math.max(top, s.speed - motion.braking * dt + Math.min(0, thrust) * motion.braking * dt);
     else if(thrust===0){
-      const cruise=Math.max(motion.minSpeed,top*motion.cruiseSpeed/motion.maxSpeed);
+      const cruise=Math.max(motion.minSpeed,normalTop*motion.cruiseSpeed/motion.maxSpeed);
       // Above cruise the ship coasts down through the drift window instead of dropping straight back
       // (owner, 19 December 2026: "drifting and momentum"): top to cruise takes ship.driftCoastSeconds.
       const coast=tune.ship.driftCoastSeconds>0?(top-cruise)/tune.ship.driftCoastSeconds:motion.braking;
@@ -380,7 +411,13 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
   const speed = s.speed;
   if (s.warping) s.warpDist += speed * dt;
   s.dashTime = Math.max(0, s.dashTime - dt);
-  s.dashCd = Math.max(0, s.dashCd - dt);
+  // The dash meter refills over ship.dashCooldown, but not while thrust is held: boosting drains it,
+  // and holding thrust on an empty meter just keeps it empty (no flicker of boost and refill).
+  if (boosting) {
+    s.dashCd += dt * tune.ship.dashCooldown / tune.ship.boostDrainSeconds;
+    if (s.dashCd >= tune.ship.dashCooldown - 1e-6) s.dashCd = tune.ship.dashCooldown; // empty, not a float hair above it
+  }
+  else if (!holding) s.dashCd = Math.max(0, s.dashCd - dt);
 
   s.travelHeading=gripHeading(s,previousSpeed,dt,tune,arriving||s.warping||floor===0);
   s.x = wrap(s.x + (Math.cos(s.travelHeading) * speed + s.kx) * dt, tune.world.width);
