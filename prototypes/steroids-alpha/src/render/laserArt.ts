@@ -1,15 +1,26 @@
 import type Phaser from 'phaser';
 
+// Keep friendly and hostile fire in distinct colour families at every level.
+const pilot=[0x64dcff,0x4ebaff,0x838fff,0xb778ff,0xf488ff];
+const enemy=[0xffab6a,0xff9053,0xff7048,0xff5053,0xff345d];
+const scatter=[0xffab38,0xffb943,0xffca50,0xffdc62,0xffec86];
+export function gunTint(b:{mine:boolean;tier?:number;spread?:boolean;tower?:unknown;small?:boolean}){
+  if(b.tower)return 0xffae6d;
+  if(b.small)return b.mine?0x54cdff:0xff745d;
+  return (b.mine?(b.spread?scatter:pilot):enemy)[Math.min(4,b.tier??0)];
+}
+export const gunScale=(tier=0)=>1+Math.min(4,tier)*.125;
+
 export const classicLaser = new URLSearchParams(location.search).get('laser') === 'classic';
 
 /** A compressed pulse with a short ion wake. The centreline ends at the projected shot head. */
-export function drawLaserPulse(g: Phaser.GameObjects.Graphics,head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,look:number):void {
+export function drawLaserPulse(g: Phaser.GameObjects.Graphics,head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,look:number,tint?:number):void {
   const dx=head.x-tail.x,dy=head.y-tail.y,travel=Math.hypot(dx,dy);
   if(travel<.01)return;
   const tx=dx/travel,ty=dy/travel,sx=-ty,sy=tx;
   const k=head.scale,half=Math.max(1.6,2.45*k),length=Math.max(8,travel*1.13);
   const p=(u:number,v:number)=>({x:head.x+tx*u+sx*v,y:head.y+ty*u+sy*v});
-  const colour=own?(look===1?0xb6a6ff:0x6edaff):0xff9a71;
+  const colour=tint??(own?(look===1?0xb6a6ff:0x6edaff):0xff9a71);
   const penumbra=own?(look===1?0x504aa1:0x245d93):0x903e38;
   const core=own?0xf1ffff:0xfff3d8;
   const wake=[p(-length*1.95,0),p(-length*.40,-half*.88),p(-length*.24,half*.88)];

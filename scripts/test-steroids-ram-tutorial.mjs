@@ -95,8 +95,15 @@ assert.equal(model.update({...state,missileTier:1},10000,false),'missile');
 const restored=new S.tips.TipState([...model.seen]);assert.equal(restored.update({...state,overheated:true,missileTier:1},0,false),null,'seen hints stay quiet across runs');
 const calls=[],g=new Proxy({},{get:(_,name)=>(...args)=>{calls.push({name,args});return g}});
 S.effects.drawRamAttack(g,{x:0,y:0,scale:1},0,100,25,0);
-assert(calls.filter(c=>c.name==='fillPoints').length>=20,'thick pressure ribbons and swept fragments');
-assert(!calls.some(c=>c.name==='fillTriangle'||c.name==='lineBetween'),'ram VFX has no HUD arrow or chevron');
+// Check shape and attack state, independent of the graphics primitive used for the strips.
+const triangles=()=>calls.filter(c=>c.name==='fillTriangle').map(c=>c.args);
+const hot=()=>calls.some(c=>c.name==='fillStyle'&&c.args[0]===0xff5914);
+const wake=()=>triangles().some(([x,y,,y2,tail])=>x<0&&tail<-100&&Math.abs(y-y2)<20);
+assert(hot()&&wake(),'armed ram has a hot edge and long rear speed trails');
+assert(triangles().every(([x,y,x2,y2,tail])=>x===x2&&tail<x&&Math.abs(y-y2)<20),'individual streaks taper aft, no forward arrow');
+calls.length=0;
+S.effects.drawRamAttack(g,{x:0,y:0,scale:1},0,100,25,200,.55,false);
+assert(!hot()&&wake(),'after impact only the speed effect remains');
 for(const [w,h] of [[844,390],[640,360],[568,320],[480,600]]){
  const controls=S.layout.flightControls(w,h,34,46,46),boxes=Object.values(controls);
  for(const b of boxes){assert(b.hw*2>=44&&b.hh*2>=44);assert(b.x-b.hw>=0&&b.x+b.hw<=w&&b.y-b.hh>=0&&b.y+b.hh<=h);}

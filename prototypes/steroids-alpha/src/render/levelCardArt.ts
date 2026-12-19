@@ -10,6 +10,7 @@ const gold = 0xeac47b;
 const evolutionArt = [
   partKey('chassis', 'human-nomad-battlecruiser-v3'),
   partKey('chassis', 'human-nomad-missile-cruiser-v1'),
+  partKey('armour','carrier'),
 ];
 
 export type CardFace = { x: number; y: number; w: number; h: number };
@@ -108,7 +109,7 @@ export class LevelCardArt {
     const { x, y, w, h } = face;
     const evolve = isEvolveCard(card), weapon = isWeaponCard(card);
     // Slot colour (owner, 13 December 2026): Primary orange, Alt purple, Defense blue, Deploy green.
-    const slotIndex = weapon ? card - WEAPON_CARD : SLOTS.findIndex(sl => sl.track === card), slotColour = SLOTS[slotIndex]?.colour;
+    const slotIndex = weapon ? (card - WEAPON_CARD)%4 : SLOTS.findIndex(sl => sl.track === card), slotColour = SLOTS[slotIndex]?.colour;
     const colour = evolve ? gold : slotColour ?? steel, box = this.iconBox(face);
     g.fillStyle(0x040915).fillRoundedRect(x,y+3,w,h,6);
     g.fillStyle(evolve?0x30291e:0x1b2025).fillRoundedRect(x,y,w,h-2,4);

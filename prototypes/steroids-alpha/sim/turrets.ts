@@ -21,10 +21,16 @@ export const TURRET_MOUNTS: readonly { forward: number; right: number }[] = [
 
 /** Turret shots travel with side = TURRET_SIDE + turret index (main guns use -1 and 1). */
 export const TURRET_SIDE = 10;
+// Keep wing guns out of the host turret recoil channels.
+export const ESCORT_SIDE = 20;
+
+export function turretMount(s:ShipState,i:number){
+  return (TURRET_MOUNTS_BY_CHASSIS[s.chassis]??TURRET_MOUNTS)[i];
+}
 
 /** World position of turret i on ship s. Mounts move out as the ship grows. */
 export function turretPosition(s: ShipState, i: number, tune: Tune): { x: number; y: number } {
-  const m = (TURRET_MOUNTS_BY_CHASSIS[s.chassis] ?? TURRET_MOUNTS)[i];
+  const m = turretMount(s,i);
   const grow = powerGrowth(s.hullMax, tune);
   const c = Math.cos(s.heading);
   const sn = Math.sin(s.heading);
@@ -36,5 +42,5 @@ export function turretPosition(s: ShipState, i: number, tune: Tune): { x: number
 
 /** Turrets a ship fires with: those bought, or the ship's own escorts if it has more (Battlecruiser). */
 export function turretCount(s: ShipState, tune: Tune): number {
-  return Math.min(4, Math.max(s.turrets, chassisStats(s.chassis, tune).baseTurrets));
+  return Math.min(TURRET_MOUNTS_BY_CHASSIS[s.chassis]?.length??4, Math.max(s.turrets, chassisStats(s.chassis, tune).baseTurrets));
 }

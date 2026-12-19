@@ -51,9 +51,9 @@ export function drawPickup(g: Phaser.GameObjects.Graphics, at: {x: number; y: nu
 }
 
 /** Projected streaks. CIWS is narrow, ship bolts have a tapered core, and towers fire broad lances. */
-export function drawBullet(g:Phaser.GameObjects.Graphics,head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,small:boolean,look:number,tower=false):void {
+export function drawBullet(g:Phaser.GameObjects.Graphics,head:{x:number;y:number;scale:number},tail:{x:number;y:number},own:boolean,small:boolean,look:number,tower=false,tint?:number):void {
   const dx=head.x-tail.x,dy=head.y-tail.y,n=Math.max(.001,Math.hypot(dx,dy)),sx=-dy/n,sy=dx/n;
-  const colour=own?0x79e2ff:0xffad79,k=head.scale,w=Math.max(1,(small?1.6:3)*k);
+  const colour=tint??(own?0x79e2ff:0xffad79),k=head.scale,w=Math.max(1,(small?1.6:3)*k);
   g.lineStyle(w+2*k,colour,.16);g.lineBetween(head.x,head.y,tail.x,tail.y);
   if(tower){
     const rearX=head.x-dx*1.65,rearY=head.y-dy*1.65,frontX=head.x+dx*.27,frontY=head.y+dy*.27;

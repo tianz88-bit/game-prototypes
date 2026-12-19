@@ -19,7 +19,7 @@ export function survivalBest(){
 
 // One fresh in-memory room per attempt. Never contacts a bank or the multiplayer server.
 export class SurvivalRun {
-  readonly room=new Room();
+  readonly room:Room;
   ticks=0;
   kills=0;
   rocks=0;
@@ -33,6 +33,8 @@ export class SurvivalRun {
   private nextPattern=0;
   private primes=new Set<number>();
   private primeDue=false;
+  private hiveId=0;
+  get hive(){return this.room.sim.ships.get(this.hiveId);}
   private chainUntil=0;
   chain=0;
   bonus=0;
@@ -47,12 +49,14 @@ export class SurvivalRun {
   private finish(){
     if(this.finished)return;
     this.finished=true;
+    if(this.trial){this.saved=false;return;}
     this.record=Math.max(survivalBest(),this.score);
     try{localStorage.setItem(key,String(this.record));}catch{this.saved=false;}
   }
 
   readonly biome:Biome=(['ocean','ember','ice'] as const)[Math.floor(Math.random()*3)];
-  constructor(){
+  constructor(readonly owned:readonly string[]=[],readonly trial?:'carrier'|'kestrel'|'puffin'|'spread'|'missiles'){
+    this.room=new Room(undefined,undefined,undefined,async()=>[...owned]);
     const r=this.room,w=r.sim;
     r.setPlanet(TUTORIAL);
     r.setLockstep(true);r.setManualBots(true);
@@ -64,6 +68,22 @@ export class SurvivalRun {
     r.localPilot=(id,b)=>this.pilots.get(id)!.step(b,this.pilot!);
     r.onTutorialTick=(id,s,events)=>{
       if(this.finished||s.arrival)return;
+      if(this.trial&&!this.pilot){
+        if(this.trial==='missiles')Object.assign(s,{chassis:4,loadout:0,missileTier:4,missileCharges:8});
+        else if(this.trial==='spread')Object.assign(s,{chassis:0,loadout:1});
+        else if(this.trial==='puffin'){
+          Object.assign(s,{chassis:8,loadout:0});
+          this.nextRaid=20*hz;
+          for(const distance of [290,590,920,1300]){
+            const rock=w.spawnAsteroid(1,wrap(s.x+distance*Math.cos(s.heading),TUNE.world.width),wrap(s.y+distance*Math.sin(s.heading),TUNE.world.height));
+            Object.assign(w.asteroids.get(rock)!,{vx:0,vy:0});
+          }
+        }else this.ticks=9*60*hz-1;
+        if(this.trial==='kestrel')Object.assign(s,{chassis:5,loadout:0});
+        else if(this.trial==='carrier')Object.assign(s,{chassis:6,loadout:0,turrets:4,mineTier:2,mineCharges:2,damageTier:2});
+        s.hp=hullCapacity(s,TUNE);
+        s.shield=maxShield(s,TUNE);
+      }
       this.pilot=s;
       if(this.ticks>=this.chainUntil)this.chain=0;
       for(const d of events.deaths){
@@ -85,6 +105,8 @@ export class SurvivalRun {
       if(this.wave!==n){
         s.hp=Math.min(hullCapacity(s,TUNE),s.hp+12);
         s.shield=maxShield(s,TUNE);
+        // The preview starts damaged so repair craft deploy on the first pass.
+        if(this.trial==='carrier'&&this.ticks===9*60*hz){s.hp-=12;s.shield*=.65;}
         this.nextRaid=this.ticks;
         if(this.wave%5===0)this.primeDue=true;
       }
@@ -107,12 +129,12 @@ export class SurvivalRun {
         const ring=n===20 || (n>=4&&n%4===0);
         const pincer=!ring&&n>=3&&n%3===0;
         const count=Math.min(this.limit-r.tutorialBots.length,ring?6:pincer?2:1+Math.floor(n/6));
-        const angle=s.heading+(Math.random()-.5)*(n<4?1.6:4);
+        const angle=s.heading+(this.primeDue?.42:(Math.random()-.5)*(n<4?1.6:4));
         for(let j=0;j<count;j++){
           const a=angle+(ring?j*Math.PI*2/count:pincer?j*Math.PI:(j-(count-1)/2)*.58);
           const elite=this.primeDue;
           this.primeDue=false;
-          const kind=elite?'Prime':flights[this.nextPattern++%flights.length];
+          const kind=elite?(this.wave%10===0?'Hive':'Prime'):flights[this.nextPattern++%flights.length];
           const bot=r.addTutorialBot('noob',s.x+780*Math.cos(a),s.y+780*Math.sin(a),'Veyr '+kind);
           this.pilots.set(bot,new VeyrRun(kind,bot));
           if(elite)this.primes.add(bot);
@@ -123,6 +145,7 @@ export class SurvivalRun {
           b.shield=elite?60:6+n*2;
           b.hp=Math.min(b.hp,elite?50:19+n*2);
           b.damageTier=elite?2:n>=12?1:0;
+          if(kind==='Hive'){this.hiveId=bot;b.chassis=7;b.hp=220;b.shield=110;b.turrets=2;}
         }
       }
     };

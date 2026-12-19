@@ -1,5 +1,7 @@
 ## Current milestone
 
+Fleet release on top of #846. The online room sends nearby Carrier escort state. Kestrel, Puffin, Carrier, new weapons, Veyr Survival enemies and flight effects are integrated. The standalone Google test wallet stays local.
+
 Speed check (owner, 19 December 2026; PR 846, merged and deployed 19 December). A phone-size profile found the HUD re-drawing and re-uploading about 8 text labels every frame because their colour, alignment or wrap width was set again with the same value. A guard now skips those, so uploads went from 8.4 to 1.2 a frame (98 KB to 24 KB) while flying. Shaders do not compile mid-play, so no prewarm was needed. Nothing looks different.
 
 Meter pop and level card motion (owner, 19 December 2026; PR 847, merged and deployed 19 December). The ring meters around the ship pop to 125% when used after a quiet spell and ease back, then fade as before. PC level cards sit with their middle at 75% of the screen height. On phones the cards sit on the right above the right-hand buttons, near half height. The row slides in (up from below on PC, in from the right on phones) and out after the last pick, and the three cards bob in a wave.

@@ -33,7 +33,7 @@ import { quickText } from './quickChat';
 //             New asteroids, or ones whose hp changed. Sent in full to a client when it joins.
 //   GONE      u8 type, u16 count, count x (u16 id, f32 x, f32 y)   asteroids destroyed, and where
 //   SHOTS     u8 type, u32 tick, u16 count, count x (u16 owner, f32 x, f32 y, f32 vx, f32 vy, i8 side)
-//             side: 0 Sparrow centre, -1/1 twin guns, -2/2 capital outer guns, 10+i turret i (sim/turrets.ts)
+//             side: 0 Sparrow centre, -1/1 twin guns, -2/2 capital outer guns, 10+i turret i, 20+i escort i (sim/turrets.ts)
 import type { ShipInput, ShipState } from './ship';
 import type { Asteroid } from './asteroids';
 import type { ShotEvent } from './world';
@@ -54,6 +54,7 @@ export const MSG = {
   GONE: 14,
   SHOTS: 15,
   ORDNANCE: 16,
+  WINGS: 17, // optional nearby craft, decoded separately by wingFrame
 } as const;
 
 /** WebSocket close codes the room uses. */
@@ -234,7 +235,9 @@ export { SHIP_BYTES as FULL_SHIP_BYTES };
 
 function writeCompact(v: DataView, o: number, s: SnapshotShip): void {
   for (const [key, q, scale] of COMPACT) {
-    const raw = key === 'flags' ? (s.overheated ? 1 : 0) | (s.warping ? 2 : 0) : Number((s as unknown as Record<string, unknown>)[key] ?? (key === 'travelHeading' ? s.heading : 0));
+    const raw = key === 'flags' ? (s.overheated ? 1 : 0) | (s.warping ? 2 : 0)
+      // Remote primary and drone visuals need both variants. Reuse spare bits.
+      | (((s.loadout??0)&5)<<2) | (((s.loadout??0)&80)<<1) : Number((s as unknown as Record<string, unknown>)[key] ?? (key === 'travelHeading' ? s.heading : 0));
     if (q === 'ang') v.setInt16(o, Math.round((Math.atan2(Math.sin(raw), Math.cos(raw)) / Math.PI) * 32767), true);
     else {
       const n = Math.round(raw * scale);
@@ -250,11 +253,11 @@ function readCompact(v: DataView, o: number): SnapshotShip {
   const out: Record<string, unknown> = {};
   for (const [key, q, scale] of COMPACT) {
     const n = q === 'u8' ? v.getUint8(o) : q === 'u16' ? v.getUint16(o, true) : v.getInt16(o, true);
-    if (key === 'flags') { out.overheated = (n & 1) === 1; out.warping = (n & 2) === 2; }
+    if (key === 'flags') { out.overheated = (n & 1) === 1; out.warping = (n & 2) === 2; out.loadout=((n>>2)&5)|((n>>1)&80); }
     else out[key] = q === 'ang' ? (n / 32767) * Math.PI : n / scale;
     o += Q_BYTES[q];
   }
-  out.chassis = Math.min(4, out.chassis as number);
+  out.chassis = Math.min(8, out.chassis as number);
   return out as unknown as SnapshotShip;
 }
 
@@ -477,7 +480,7 @@ export function decodeServer(buf: ArrayBuffer): ServerMessage | null {
         warping: v.getUint8(o + 81) === 1,
         warpDist: v.getFloat32(o + 82, true),
         salvage: v.getFloat32(o + 86, true),
-        chassis: Math.min(4, v.getUint8(o + 90)),
+        chassis: Math.min(8, v.getUint8(o + 90)),
         shieldCd: v.getFloat32(o + 91, true),
         fuel: v.getFloat32(o + 95, true),
         arrival: v.getFloat32(o + 99, true),

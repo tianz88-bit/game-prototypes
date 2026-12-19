@@ -25,7 +25,7 @@ import { buyUnlock, ensureAccount } from '../net/account';
  */
 const TABS: { label: string; subs: { label: string; items: string[] }[] }[] = [
   { label: 'SHIPS', subs: [
-    { label: 'FIGHTERS', items: ['ship.sparrow', 'ship.scrappy', 'ship.interceptor'] },
+    { label: 'FIGHTERS', items: ['ship.sparrow', 'ship.scrappy', 'ship.interceptor','ship.kestrel','ship.puffin'] },
     { label: 'EVOLUTIONS', items: [] },
   ] },
   { label: 'STYLE', subs: [
@@ -162,7 +162,8 @@ export class HangarScene extends Phaser.Scene {
     const look=loadSave().look??{},artH=Math.max(38,ph-187);
     shopArt(this,u,x,top+61+artH/2,pw-42,artH,selectedFighter(look,this.unlocks).index!,Number((look.palette??'palette.0').split('.')[1]),loadSave().name??'',this.effects);
     const detail=after===null?'Reconnect to check your balance':after<0&&premium?cr(-after)+' more crystals required':after<0?'Earn '+cr(-after)+' more credits by banking minerals':price===0?'Exchange your legacy tint':u.slot==='qol'?'Keep your last 10 runs':u.slot==='ship'&&price===TUNE.unlockPrices.firstShip?'First ship price · Equipped after purchase':'Permanent unlock · Equipped after purchase';
-    text(this,x,bottom-108,detail,12,'#b7c8d1').setOrigin(.5);
+    const role=u.id==='ship.puffin'?'90 hull  ·  Short cutters  ·  +50% mined minerals':u.id==='ship.kestrel'?'Siege guns  ·  54 damage every 0.4s':null;
+    text(this,x,bottom-108,canBuy&&role?role:detail,12,'#b7c8d1').setOrigin(.5);
     const line=after===null?'—':after<0?cr(funds!)+' available   /   '+cr(price)+' required':cr(funds!)+'   −   '+cr(price)+'   =   '+cr(after)+' left';
     const amount=text(this,x+12,bottom-79,line,18).setOrigin(.5);
     amount.setScale(Math.min(1,(pw-65)/amount.width));
@@ -272,7 +273,7 @@ export class HangarScene extends Phaser.Scene {
     });
     const firstShip=shipTab&&TUNE.unlockPrices.firstShip<TUNE.unlockPrices.ship&&
       this.cards.some(c=>!this.owned(c.u.id)&&this.priceOf(c.u)===TUNE.unlockPrices.firstShip);
-    const hint = firstShip ? 'First fighter '+cr(TUNE.unlockPrices.firstShip)+' credits · Next fighter '+cr(TUNE.unlockPrices.ship) : shipTab ? 'Bank minerals on warp out to earn credits.' : openTab === 1 ? 'Cosmetic only · Select an item to buy or equip' : 'Review your last 10 runs.';
+    const hint = firstShip ? 'First fighter '+cr(TUNE.unlockPrices.firstShip)+'  /  Next '+cr(TUNE.unlockPrices.ship)+'  ·  Puffin mines +50%' : shipTab ? 'Puffin  ·  +50% mined minerals  /  90 hull  /  Short-range cutters' : openTab === 1 ? 'Cosmetic only · Select an item to buy or equip' : 'Review your last 10 runs.';
     if (this.note) text(this, w / 2, h - 16, this.note, 12, '#dfe4e9').setOrigin(0.5);
     else if (hint) text(this, w / 2, h - 16, hint, w<650?10:11, '#acbdce').setOrigin(0.5);
     if (this.showRuns) this.drawRuns(w, h);
@@ -281,23 +282,23 @@ export class HangarScene extends Phaser.Scene {
   }
 
   private drawEvolution(w:number,h:number,top=104):void{
-    const gap=14,cw=Math.min(410,(w-40-gap)/2),ch=Math.min(510,h-top-(h<300?24:50)),y=top+ch/2;
+    const gap=14,cw=Math.min(410,(w-40-2*gap)/3),ch=Math.min(510,h-top-(h<300?24:50)),y=top+ch/2;
     const equipped=equippedBuilds(this.unlocks,loadSave().disabledEvolutions);
-    for(const build of[0,1] as const){
+    for(const build of[0,1,2] as const){
       const u=UNLOCKS.find(u=>u.slot==='evolution'&&u.index===build)!,owned=this.owned(u.id),armed=this.armed===u.id;
-      const x=w/2+(build===0?-1:1)*(cw+gap)/2;
+      const x=w/2+(build-1)*(cw+gap);
       const active=equipped.includes(build);
       const price=owned?null:this.priceOf(u);
       const status=owned?(active?'EQUIPPED  ·  TAP TO REMOVE':'+   EQUIP'):'BUY';
       evolutionCard(this,build,u.name,status,active,x,y,cw,ch,Number((loadSave().look?.palette??'palette.0').split('.')[1]),price,price!==null&&this.credits!==null&&price>this.credits);
       this.builds.push({u,x,y,w:cw,h:ch});
     }
-    if(!this.note&&h>=300)text(this,w/2,y+ch/2+28,'Equip either or both. Meet the requirements to draw a gold card.\nEvolution keeps slot levels and replaces fighter weapons with a fixed kit.',w<650?9:11,metal.muted).setOrigin(.5).setAlign('center');
+    if(!this.note&&h>=300)text(this,w/2,y+ch/2+28,'Equip any combination. Meet the requirements to draw a gold card.\nEvolution keeps slot levels and replaces fighter weapons with a fixed kit.',w<650?9:11,metal.muted).setOrigin(.5).setAlign('center');
   }
 
   private drawShipStats(chassis:number,name:string,x:number,y:number,w:number,h:number,palette:number):void{
     // Short, wide cards (phones in landscape): art on the left, stats on the right, so the ship stays big.
-    if(h<300&&w>=175){this.drawShipStatsSide(chassis,name,x,y,w,h,palette);return;}
+    if(h<300&&w>=149){this.drawShipStatsSide(chassis,name,x,y,w,h,palette);return;}
     const left=x-w/2+10,top=y-h/2,compact=h<160,row=compact?11:h<240?13:20,statsTop=top+h-(compact?26:30)-row*5,g=this.add.graphics(),small=w<160;
     titleType(text(this,x,top+(compact?11:15),name.toUpperCase(),compact?12:small?11:16,css(metal.light))).setOrigin(.5);
     const artH=Math.max(20,statsTop-top-(compact?30:40));
@@ -321,11 +322,11 @@ export class HangarScene extends Phaser.Scene {
     titleType(text(this,x,top+13,name.toUpperCase(),13,css(metal.light))).setOrigin(.5);
     turntable(g,left,artTop,artW,artH);
     shipPreview(this,chassis,palette,left+artW/2,artTop+artH/2,artW-6,artH-6,{spin:true,relative:true,relativeFloor:.83});
-    const sx=left+artW+8,sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=w<230?36:44,valueW=w<230?28:34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
+    const sx=left+artW+(w<175?1:8),sw=x+w/2-10-sx,rows=shipStatBars(chassis,TUNE),row=Math.min(20,artH/rows.length),labelW=w<175?32:w<230?36:44,valueW=w<175?23:w<230?28:34,barW=Math.max(8,sw-labelW-valueW),y0=artTop+(artH-row*rows.length)/2;
     rows.forEach((stat,i)=>{
       const sy=y0+i*row+row/2;
-      text(this,sx,sy,stat.label,10,'#9fb7c8').setOrigin(0,.5);
-      text(this,x+w/2-10,sy,stat.display,10,css(metal.light)).setOrigin(1,.5);
+      text(this,sx,sy,w<175?stat.label.replace('GUN DPS','DPS'):stat.label,w<175?9:10,'#9fb7c8').setOrigin(0,.5);
+      text(this,x+w/2-10,sy,stat.display,w<175?9:10,css(metal.light)).setOrigin(1,.5);
       g.fillStyle(metal.seam,.9).fillRect(sx+labelW,sy-1.5,barW,3);
       g.fillStyle(metal.steel,.85).fillRect(sx+labelW,sy-1.5,barW*stat.fill,3);
     });

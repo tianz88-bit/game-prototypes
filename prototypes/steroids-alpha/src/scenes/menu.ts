@@ -124,7 +124,12 @@ export class MenuScene extends Phaser.Scene {
     super('menu');
   }
 
+  private reviewRigs?: (time:number)=>void;
   create(): void {
+    if(import.meta.env.VITE_FLEET_LAB==='1'&&['rigs','formation','wing'].includes(new URLSearchParams(location.search).get('trial')??'')){
+      void import('./capitalLab').then(({capitalLab})=>{if(this.scene.isActive())this.reviewRigs=capitalLab(this);});
+      return;
+    }
     // What's new (owner, 6 December 2026): shown once per update, over the menu; any tap outside closes it.
     this.utility=loadSave().newsSeen===NEWS_ID?null:'news';this.codeMode=false;
     if(this.utility==='news')writeSave({newsSeen:NEWS_ID});
@@ -154,6 +159,11 @@ export class MenuScene extends Phaser.Scene {
       nameField().blur();
     };
     intents.drainTaps();
+    const trial=new URLSearchParams(location.search).get('trial');
+    if(import.meta.env.VITE_FLEET_LAB==='1'&&(trial==='carrier'||trial==='kestrel'||trial==='puffin'||trial==='spread'||trial==='missiles')){
+      history.replaceState(null,'',location.pathname);
+      this.scene.start('flight',{planet:'alpha',survival:true,trial});return;
+    }
     void this.refreshAccount();
   }
 
@@ -485,6 +495,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   update(time: number): void {
+    if(this.reviewRigs){this.reviewRigs(time);return;}
     if(this.noticeObjs.length&&this.notice&&performance.now()>this.notice.until){this.noticeObjs.forEach(o=>o.destroy());this.noticeObjs=[];this.notice=null;}
     intents.consume('shop');intents.consume('board');
     if(this.scene.isActive('feedback'))return; // the feedback form has the input
@@ -554,7 +565,7 @@ export class MenuScene extends Phaser.Scene {
         const action = this.stellarMap.tap(t.x, t.y);
         if (action?.kind === 'close') { this.mapOpen = false;this.notifyWar=false; this.layout();revealMenuScreen(this); return; }
         if(action?.kind==='inspectSurvival'){this.selectedPlanet='survival';this.notifyWar=false;this.stellarMap.notify=false;continue;}
-        if(action?.kind==='survival'){writeSave({name});goImmersive(intents.touch);this.scene.start('flight',{planet:'alpha',survival:true});return;}
+        if(action?.kind==='survival'){writeSave({name});goImmersive(intents.touch);this.scene.start('flight',{planet:'alpha',survival:true,owned:this.unlocks});return;}
         if (action?.kind === 'select'){this.selectedPlanet=action.planet;if(action.planet!=='warzone'){this.notifyWar=false;this.stellarMap.notify=false;}}
         if(action?.kind==='chooseSide'){writeSave({name,clan:action.clan});this.layout();return;}
         if (action?.kind === 'joinAs') {

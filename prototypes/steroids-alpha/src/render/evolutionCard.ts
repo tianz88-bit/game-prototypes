@@ -15,7 +15,10 @@ function bonus(factor:number){
 }
 
 // Both the offer and the hangar describe the fixed kit, independent of fighter variants.
-export function cruiserTraits(missiles:boolean){
+export function cruiserTraits(missiles:boolean,carrier=false){
+  if(carrier)return {title:'CARRIER WINGS',role:'ESCORT',slot:2,
+    lines:['4 fighters + 4 repair drones','40° bow lock directs attacks','Safe return halves cooldown'],
+    offer:'4 + 4 craft\nLock to focus',requirements:[[2,4],[3,2]]};
   const m=TUNE.missileCruiser,b=TUNE.battlecruiser;
   const guns=GUNS[BATTLECRUISER].length;
   const refill=missileRefillSeconds({chassis:MISSILE_CRUISER,missileTier:m.minMissiles},TUNE);
@@ -35,9 +38,9 @@ export function cruiserTraits(missiles:boolean){
   };
 }
 
-export function evolutionCard(scene:Phaser.Scene,build:0|1,name:string,status:string,active:boolean,
+export function evolutionCard(scene:Phaser.Scene,build:0|1|2,name:string,status:string,active:boolean,
     x:number,y:number,w:number,h:number,palette:number,price:number|null,short:boolean){
-  const missile=build===1,trait=cruiserTraits(missile),slot=SLOTS[trait.slot];
+  const missile=build===1,trait=cruiserTraits(missile,build===2),slot=SLOTS[trait.slot];
   const g=scene.add.graphics(),left=x-w/2,top=y-h/2,bottom=top+h;
   const compact=h<330,small=h<165,accent=slot.colour;
   const label=(cx:number,cy:number,value:string,size:number,colour:string,width:number,display=false)=>{
@@ -59,7 +62,7 @@ export function evolutionCard(scene:Phaser.Scene,build:0|1,name:string,status:st
     const a=dir===1?0:Math.PI;
     g.lineStyle(2,accent,.76).beginPath().arc(cx,cy,Math.min(artW,artH)*.42,a-.52,a+.52).strokePath();
   }
-  shipPreview(scene,missile?MISSILE_CRUISER:BATTLECRUISER,palette,cx,cy,artW-5,artH-4,{spin:true});
+  shipPreview(scene,build===2?6:missile?MISSILE_CRUISER:BATTLECRUISER,palette,cx,cy,artW-5,artH-4,{spin:true});
   if(!compact){
     g.fillStyle(accent,.16).fillRect(ax+6,ay+7,82,21);
     label(ax+47,ay+17,trait.role,12,css(accent),76);
@@ -72,7 +75,7 @@ export function evolutionCard(scene:Phaser.Scene,build:0|1,name:string,status:st
   const band=step*1.4;
   g.fillStyle(accent,.13).fillRect(sx,headline-band/2,sw,band);
   g.fillStyle(accent).fillRect(sx,headline-band/2,3,band);
-  emblem(g,missile?'missile':'primary',sx+band*.66,headline,band*.45,accent);
+  emblem(g,build===2?'drone':missile?'missile':'primary',sx+band*.66,headline,band*.45,accent);
   label(sx+sw/2+band*.5,headline,trait.title,compact?14:20,css(accent),sw-band*1.4,true);
   if(tiny)label(sx+sw/2,mid+step*.69,trait.lines[1],10,css(metal.light),sw-4);
   else trait.lines.forEach((line,i)=>label(sx+sw/2,mid+step*(i-.13),line,compact?(small?11:13):16,

@@ -3,6 +3,10 @@
 // The trimmed region is then resampled once to at most render.partTextureMax px on its long side,
 // as the kit's own renderer does (256 px), because parts draw at a small fraction of source size.
 // Source files are never modified. If any part fails to load, ships fall back to placeholder shapes.
+import {flagship} from './flagships';
+export const escorts={dartlet:flagship('dartlet'),medic:flagship('medic')};
+import {fleetPanel,fleetProfile} from './fleetArt';
+const fleet=new Map<number,ShipProfile>();
 import Phaser from 'phaser';
 import { checkCalibration } from './shipRig';
 import type { Calibration } from './shipRig';
@@ -38,6 +42,7 @@ export function queueShipArt(scene: Phaser.Scene): void {
 
 /** The profile a ship type draws with: its own, or the starter's while its art is missing. */
 export function profileFor(chassis: number): ShipProfile {
+  if(fleet.has(chassis))return fleet.get(chassis)!;
   return ready[chassis] ? SHIP_PROFILES[chassis] : SHIP_PROFILES[0];
 }
 
@@ -88,6 +93,16 @@ export function prepareShipArt(scene: Phaser.Scene): ShipArtStatus {
   });
   if (ready[0]) {
     buildShadow(scene);
+    for(const i of [5,6,8,'dartlet','medic'] as const){
+      const p=typeof i==='number'?fleetProfile(i===6,i===8):escorts[i];
+      if(typeof i==='number')fleet.set(i,p);
+      for(const a of p.assets){
+        const panel=fleetPanel(a,i===6,i===8,typeof i==='number'?undefined:i);
+        base.set(p.shipId+':'+a,panel);
+        scene.textures.addCanvas(partKey(a,p.shipId),panel);
+      }
+      buildShadowFor(scene,p);
+    }
     shipArtStatus = 'ready';
   } else {
     console.warn('Starter ship art unavailable, using placeholder shapes');

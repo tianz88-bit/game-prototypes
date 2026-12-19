@@ -4,6 +4,7 @@ import { classicLaser, drawLaserPulse, drawPulseContact } from '../render/laserA
 import { missileRefillSeconds, mineRefillSeconds } from '../../sim/ship';
 import {resourceGlyph,RESOURCE_ART} from '../render/resources';
 import { rankPilots, mineralCount } from '../../sim/leaderboard';
+import { MissileWake } from '../render/missileWake';
 import { drawCombatImpact, drawShieldShatter,drawRamAttack,drawOrdnanceBlast,drawShotFizzle } from '../render/combatEffects';
 import { EnergyFx } from '../render/energyFx';
 import { CelFx } from '../render/celFx';
@@ -36,12 +37,13 @@ import { CLOSE } from '../../sim/protocol';
 import { engineSound, flightMusic, isMuted, play, setMuted, spatial } from '../audio/sfx';
 import { guide } from '../tutorial/guide';
 import { ContextTips } from '../tutorial/contextTips';
+import { primaryLife } from '../../sim/ship';
 import { SurvivalRun, clockText } from '../tutorial/survival';
 import { veyrProfile } from '../render/veyr';
 import { localTransport } from '../tutorial/localServer';
 import { maxShield, hullCapacity, shipRadius, powerGrowth, topSpeed, haulBonus, shipVelocity, assistPick, mineralBalance, dashMeter, canDash } from '../../sim/ship';
-import { TURRET_MOUNTS, turretCount } from '../../sim/turrets';
-import { BATTLECRUISER, MISSILE_CRUISER, isCapital, TURRET_MOUNTS_BY_CHASSIS, chassisStats, upgradeTotal,GUNS } from '../../sim/chassis';
+import { turretMount, turretCount } from '../../sim/turrets';
+import { BATTLECRUISER, MISSILE_CRUISER, CARRIER, isCapital, chassisStats, upgradeTotal,GUNS } from '../../sim/chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier } from '../../sim/shop';
 import { LevelCardArt } from '../render/levelCardArt';
 import type { CardFace } from '../render/levelCardArt';
@@ -50,7 +52,7 @@ import { RunResults, runBests } from '../render/runResults';
 import type { RunSummary, ResultsButton } from '../render/runResults';
 import { ensureAccount } from '../net/account';
 import { cruiserTraits } from '../render/evolutionCard';
-import { SLOTS, isEvolveCard, weaponIn } from '../../sim/weapons';
+import { SLOTS, isEvolveCard, weaponIn, offeredVariant } from '../../sim/weapons';
 import { nextUnlock } from '../../sim/unlocks';
 import type { ShipState } from '../../sim/ship';
 import { wrap, wrapDelta, angleDelta } from '../../sim/wrap';
@@ -64,7 +66,8 @@ import { CLANS, clanName, planetClan, isWarPlanet, isArenaPlanet, isTeamPlanet }
 import { isDocked, padUnder, insideDome } from '../../sim/clanBase';
 import { fitCamera, text, versionStamp } from './common';
 import { ShipView } from '../render/shipView';
-import { shipArtStatus,buildShadow,CALIBRATION,SHADOW_ANCHOR } from '../render/shipArt';
+import {gunTint,gunScale} from '../render/laserArt';
+import { escorts,shipArtStatus,buildShadow,CALIBRATION,SHADOW_ANCHOR } from '../render/shipArt';
 import { horizonDistance, lightingRadius, planetFrame, projectOffset, shipShadow, sunState } from '../render/planet';
 import type { PlanetFrame } from '../render/planet';
 import { PlanetGround, type GroundLight, type GroundRing } from '../render/planetGround';
@@ -165,6 +168,7 @@ export class FlightScene extends Phaser.Scene {
   private view = { cx: 0, cy: 0, w: 1, h: 1, k: 1 };
   private rotationDeg = 0;
   private overlay!: Phaser.GameObjects.Graphics;
+  private strikeViews=new Map<number,{view:ShipView,shots:number}>();
   private ships = new Map<number, DrawnShip>();
   private status!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
@@ -179,7 +183,7 @@ export class FlightScene extends Phaser.Scene {
   private rocks!: PixelRocks | PaintedRocks | Rocks3D | ProjectedRocks;
   private hullBorder!: Phaser.GameObjects.Graphics;
   private hullHitAt=-1e9;
-  private missileTrails = new Map<number, {x:number;y:number;at:number}[]>();
+  private missileTrails = new Map<number,MissileWake>();
   private mineMotion = new Map<number,{x:number;y:number;movedAt:number}>();
   /** Ground light and ripple lists, rebuilt every frame (feedGround). */
   private readonly groundLights: GroundLight[] = [];
@@ -191,6 +195,7 @@ export class FlightScene extends Phaser.Scene {
   private dyingShips=new Map<number,{ship:DrawnShip;state:ShipState;at:number;blasts:number;killer:number;x:number;y:number;vx:number;vy:number;crash:DeathCrash}>();
   private deathSeen=new Map<number,number>();
   shipDeathSmall=0;shipDeathFinals=0;ramAttackFrames=0;
+  private spentRams=new Set<number>();
   /** Where each ship was last drawn (world), to aim shield hits. */
   private shipAt = new Map<number, { x: number; y: number; chassis: number }>();
   /** Shield hits shown so far (test hook). */
@@ -334,9 +339,10 @@ export class FlightScene extends Phaser.Scene {
   private displayBearing = 0;
   /** A run handed over from another tab of this browser (src/net/tabRun.ts). */
   private takeOverToken: string | null = null;
-  init(data: { planet: PlanetId; survival?:boolean; match?: string; ticket?: string; side?: number; resume?: string; launch?: number }): void {
+  init(data: { planet: PlanetId; survival?:boolean; trial?:'carrier'|'kestrel'|'puffin'|'spread'|'missiles'; owned?:string[]; match?: string; ticket?: string; side?: number; resume?: string; launch?: number }): void {
     this.planet = data.planet;
-    this.survival=data.survival ? new SurvivalRun() : undefined;
+    this.missileTrails.clear();
+    this.survival=data.survival ? new SurvivalRun(data.owned,import.meta.env.VITE_FLEET_LAB==='1'?data.trial:undefined) : undefined;
     this.chatReadAt = -Infinity;
     this.chatUnread = false;
     this.launchHeading = typeof data.launch === 'number' && Number.isFinite(data.launch) ? data.launch : null;
@@ -401,6 +407,7 @@ export class FlightScene extends Phaser.Scene {
       if(this.rocks instanceof Rocks3D || this.rocks instanceof ProjectedRocks)this.rocks.destroy();
       for(const d of this.dyingShips.values())d.ship.destroy();this.dyingShips.clear();
       for(const ship of this.ships.values())ship.destroy();
+      this.clearStrikeViews();
       this.ships.clear();this.orbitalUi.clear();
       intents.dashButton = null;
       intents.schemeButton = null;
@@ -416,6 +423,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private build(): void {
+    this.clearStrikeViews();
     const falling=[...this.dyingShips.entries()];
     this.combatSprites?.destroy();
     this.crystalChips?.destroy();
@@ -666,13 +674,17 @@ export class FlightScene extends Phaser.Scene {
       alive.add(r.id);
       this.placeShip(r.id, r.s, false);
     }
+    if(this.survival||this.net.wings.size||this.strikeViews.size){
+      if(!dead&&this.orbit.phase==='flight')this.drawStrikeWings();
+      else if(this.strikeViews.size)this.clearStrikeViews();
+    }
     const fx=this.net.drainFx();
     for(const f of fx)if(f.kind==='explosion')this.startShipDeath(f);
     if((dead||this.net.warDown)&&this.lastOwn&&!this.deathSeen.has(this.net.myId))this.startShipDeath({kind:'explosion',id:this.net.myId,ship:this.lastOwn,x:this.lastOwn.x,y:this.lastOwn.y,killer:0});
     for (const [id, ship] of this.ships) {
       if (!alive.has(id)) {
         ship.destroy();
-        this.ships.delete(id);
+        this.ships.delete(id); this.spentRams.delete(id);
         this.tags.get(id)?.destroy();
         this.tags.delete(id);
         this.turretAim.delete(id);
@@ -726,7 +738,7 @@ export class FlightScene extends Phaser.Scene {
       } else if(f.kind==='fizzle'){
         // Shot out of range: a small disintegration in the bolt's own colour (owner, 17 Dec 2026).
         const colour=f.spread?(f.mine?0xff992d:0xff475d):f.mine?(f.look===1?0xa7a0ff:0x54cdff):(f.tower?0xffae6d:0xff745d);
-        if(this.toScreen(f.x,f.y).visible)this.effects.push({x:f.x,y:f.y,at:this.time.now,r:8,ms:f.small?200:280,colour,fizzle:{angle:f.angle,colour,small:f.small}});
+        if(this.toScreen(f.x,f.y).visible)this.effects.push({x:f.x,y:f.y,at:this.time.now,r:8,ms:f.spread?105:f.small?200:280,colour,fizzle:{angle:f.angle,colour,small:f.small||f.spread}});
       } else if(f.kind==='spark')this.effects.push({x:f.x,y:f.y,at:this.time.now,r:24,ms:190,colour:0xffdfa3,sparkAngle:f.angle??0});
       else if (f.kind === 'explosion') {
         continue; // Staged collapse owns the small blasts and final explosion.
@@ -765,6 +777,7 @@ export class FlightScene extends Phaser.Scene {
             for(const cam of this.cameras.cameras)cam.shake(rt.deathShakeMs*.6,rt.deathShakeIntensity*(mine?.45:.3));
         }
       } else if (f.kind === 'ram') {
+        this.spentRams.add(f.id);
         this.ramCount++;
         this.effects.push({ x:f.x,y:f.y,at:this.time.now,r:100,ms:440,colour:0xffa04a,combat:'ram' });
       } else if (f.kind === 'mineral') this.effects.push({ x: f.x, y: f.y, at: this.time.now, r: 24, ms: 420, colour: 0xffc14a, chips: 8 });
@@ -788,10 +801,11 @@ export class FlightScene extends Phaser.Scene {
     this.drawStatus(own);
     if(!this.survival)this.drawBoard(w);
     if(this.survival&&!dead&&this.orbit.phase==='flight'){
-      const run=this.survival;
+      const run=this.survival,hive=run.hive;
+      const info=hive&&hive.hp>0?'HIVE  '+Math.ceil(hive.hp)+' HP':run.trial?'PRACTICE':run.chain>1?'CHAIN '+run.chain:'BEST '+Math.max(run.score,run.record);
       this.status.setVisible(true).setOrigin(.5,0).setPosition(w/2,52).setFontSize(intents.touch?12:15)
         .setBackgroundColor('#101527').setPadding(8,3)
-        .setText(this.net.shownCards.length?'PAUSED  ·  CHOOSE AN UPGRADE':'W'+run.wave+' / 20    '+clockText(run.seconds)+'    '+run.score+' PTS    '+(run.chain>1?'CHAIN '+run.chain:'BEST '+Math.max(run.score,run.record)));
+        .setText(this.net.shownCards.length?'PAUSED  ·  CHOOSE AN UPGRADE':'W'+run.wave+' / 20    '+clockText(run.seconds)+'    '+run.score+' PTS    '+info);
     }
     // A refused or closed connection (planet full, war lockdown) must show its message, never an endless hyperspace.
     const refused=this.net.status==='closed'||this.net.status==='full'||this.net.status==='lost';
@@ -809,7 +823,7 @@ export class FlightScene extends Phaser.Scene {
         const hit = btns.find((b) => Math.abs(t.x - b.x) <= bw / 2 && Math.abs(t.y - by) <= 20);
         if (!hit) continue;
         this.net.close();
-        if (hit.id === 'retry') this.scene.restart({ planet: this.planet, survival:!!this.survival });
+        if (hit.id === 'retry') this.scene.restart({ planet: this.planet, survival:!!this.survival,owned:this.survival?.owned,trial:this.survival?.trial });
         else this.scene.start(this.planet === TUTORIAL ? 'lessons' : 'menu');
         return;
       }
@@ -825,7 +839,7 @@ export class FlightScene extends Phaser.Scene {
       if (intents.consume('primary') || intents.consume('warp') || intents.drainTaps().length) {
         // An Arena seat is single use: a lost Arena ship goes back to the lobby instead.
         if (isArenaPlanet(this.planet)) this.scene.start('arena-lobby');
-        else this.scene.restart({ planet: this.planet, survival:!!this.survival });
+        else this.scene.restart({ planet: this.planet, survival:!!this.survival,owned:this.survival?.owned,trial:this.survival?.trial });
         return;
       }
     } else if (isArenaPlanet(this.planet) && (this.net.status === 'closed' || this.net.status === 'full')) {
@@ -990,9 +1004,10 @@ export class FlightScene extends Phaser.Scene {
     }
     intents.autoFireReady = false;
     if (!alive || !own) return;
-    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * TUNE.weapon.bulletLifeSteps) / TUNE.net.tickHz;
+    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * primaryLife(own.chassis,TUNE)) / TUNE.net.tickHz;
     // Phone auto-fire: whatever the aim help would lock onto (ships first, then rocks).
-    intents.autoFireReady = !!assistPick(own.x, own.y, own.heading, [...enemies.map((r) => ({ x: r.s.x, y: r.s.y, ship: true })), ...this.net.asteroidRender({x:own.x,y:own.y,radius:TUNE.weapon.assistRange}).map((r) => ({ x: r.x, y: r.y, ship: false }))], TUNE);
+    const aimRange=own.chassis===CARRIER?840:own.chassis===8?180:TUNE.weapon.assistRange;
+    intents.autoFireReady = !!assistPick(own.x, own.y, own.heading, [...enemies.map((r) => ({ x: r.s.x, y: r.s.y, ship: true })), ...this.net.asteroidRender({x:own.x,y:own.y,radius:aimRange}).map((r) => ({ x: r.x, y: r.y, ship: false }))], TUNE,aimRange,own.chassis===CARRIER?20:undefined);
     // Lead marker: where to aim at the nearest enemy ahead, inside gun range.
     if (d.leadPip) {
       let best: { s: ShipState; id: number; dist: number } | null = null;
@@ -1108,7 +1123,7 @@ export class FlightScene extends Phaser.Scene {
     // volleys, missiles, mines, rams and towers still ring. Servers without dmg keep the old behaviour.
     let ownShield = 0, landedShield = 0;
     for (const f of fx) {
-      if (f.kind === 'shot') { if (f.id === me) play(this.net.predicted && weaponIn(this.net.predicted,0)?'spread':'shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
+      if (f.kind === 'shot') { if (f.id === me) play(this.net.predicted && weaponIn(this.net.predicted,0)===1?'spread':'shot'); else { const p = this.shipAt.get(f.id); if (p) play('shot', at(p.x, p.y)); } }
       else if (f.kind === 'turret') {
         const own = f.id === me;
         const ship = own ? this.net.predicted : this.shipAt.get(f.id);
@@ -1132,8 +1147,8 @@ export class FlightScene extends Phaser.Scene {
     const s = this.net.predicted, prev = this.soundPrev;
     if (s && s.hp > 0) {
       if (s.dashTime > 0 && prev.dash <= 0) play('dash');
-      if (prev.missiles >= 0 && s.missileShots > prev.missiles) { this.lastCast[0]=this.time.now; play(weaponIn(s,1)?'chain':'missile'); }
-      if (prev.mines >= 0 && s.mineShots > prev.mines) { this.lastCast[1]=this.time.now; play(weaponIn(s,3)?'gravity':'mine'); }
+      if (prev.missiles >= 0 && s.missileShots > prev.missiles) { this.lastCast[0]=this.time.now; play(weaponIn(s,1)===1?'chain':'missile'); }
+      if (prev.mines >= 0 && s.mineShots > prev.mines) { this.lastCast[1]=this.time.now; play(weaponIn(s,3)===1?'gravity':'mine'); }
       prev.dash = s.dashTime; prev.missiles = s.missileShots; prev.mines = s.mineShots;
     } else { prev.dash = 0; prev.missiles = -1; prev.mines = -1; }
     const cards = this.net.cards.length;
@@ -1318,6 +1333,11 @@ export class FlightScene extends Phaser.Scene {
 
   /** Arrival warning (owner): what kind of planet this is and what to expect. */
   private arrivalNote(): string {
+    if(this.survival?.trial==='missiles')return 'MISSILE TRIAL  ·  NO RECORD\nHold Q or the missile button.';
+    if(this.survival?.trial==='spread')return 'SPREAD SHOT  ·  NO RECORD\nDash to ram while the nose glows.';
+    if(this.survival?.trial==='puffin')return 'PUFFIN TRIAL  ·  NO RECORD\nCut up close for +50% minerals.';
+    if(this.survival?.trial==='kestrel')return 'KESTREL TRIAL  ·  NO RECORD\nHeavy rounds. Time your shots.';
+    if(this.survival?.trial)return 'CARRIER TRIAL  ·  NO RECORD\nFire within 40° to direct interceptors.';
     if(this.survival)return 'SURVIVAL · '+this.survival.biome.toUpperCase()+'\nSurvive 20 minutes. Aim to auto-fire.';
     const home = planetClan(this.planet);
     if (this.planet === TUTORIAL) return '';
@@ -1546,9 +1566,9 @@ export class FlightScene extends Phaser.Scene {
       let bolts = 0;
       for (const b of this.net.bullets) {
         if (bolts >= 24) break;
-        const colour = b.spread ? (b.mine ? 0xff992d : 0xff475d) : b.mine ? (b.look === 1 ? 0xa7a0ff : 0x54cdff) : (b.tower ? 0xffae6d : 0xff745d);
+        const colour = gunTint(b);
         const before = lights.length;
-        light(b.x, b.y, 38 * rt.bulletScale * (b.tower ? .6 : 1), .3, colour);
+        light(b.x, b.y, 38 * rt.bulletScale * gunScale(b.tier) * (b.spread ? .38 : b.tower ? .6 : 1), b.spread ? .12 : .3, colour);
         if (lights.length > before) bolts++;
       }
       lights.sort((a, b) => b.strength * b.radius - a.strength * a.radius);
@@ -1569,7 +1589,7 @@ export class FlightScene extends Phaser.Scene {
   }
 
   private makeShip(id:number,mine:boolean,chassis:number,palette:number):DrawnShip {
-    if(this.survival&&!mine) return new RigShip(this,false,chassis,palette,veyrProfile(this,this.net.roster.get(id)?.name==='Veyr Prime'));
+    if(this.survival&&!mine) return new RigShip(this,false,chassis,palette,veyrProfile(this,this.net.roster.get(id)?.name??''));
     return shipArtStatus==='ready'?new RigShip(this,mine,chassis,palette):new PlaceholderShip(this,mine,chassis,palette);
   }
 
@@ -1674,7 +1694,7 @@ export class FlightScene extends Phaser.Scene {
     if(ship && ship.chassis!==s.chassis && isCapital(s.chassis))this.effects.push({x:s.x,y:s.y,at:this.time.now,r:shipRadius(s.hullMax,TUNE,s.chassis),ms:EVOLVE_ART_MS,colour:0,progression:'evolve',palette,followId:id});
     if (ship && (ship.chassis !== s.chassis || ship.palette !== palette)) {
       ship.destroy();
-      this.ships.delete(id);
+      this.ships.delete(id); this.spentRams.delete(id);
       ship = undefined;
     }
     if (!ship) {
@@ -1753,10 +1773,20 @@ export class FlightScene extends Phaser.Scene {
       warpDrive:orbital?(this.orbit.phase==='exit'?1:1-this.orbit.groundAlpha):s.warping?Math.min(1,s.warpDist/TUNE.warp.distance):0,flash:!mine&&this.shipFlash.has(id),
       orbitalLift:0,orbitalGroundAlpha:orbital?this.orbit.groundAlpha:opacity }, orbital?{...s,speed:topSpeed(s.hullMax,TUNE,s.chassis)}:s, this.time.now, orbital?{thrust:1,turn:0,aim:s.heading}:control);
     if(orbital || (s.arrival??0)>0)return;
+    if(s.dashTime<=0)this.spentRams.delete(id);
     if(s.dashTime>0&&at.visible){
       const q=this.toScreen(s.x+Math.cos(s.heading)*30,s.y+Math.sin(s.heading)*30),angle=Math.atan2(q.y-at.y,q.x-at.x);
-      const guns=GUNS[s.chassis],reach=guns?Math.max(...guns.map(g=>g.forward)):TUNE.weapon.muzzleForward;
-      drawRamAttack(this.turretGfx,at,angle,reach+12,chassisStats(s.chassis,TUNE).radius*.95,this.time.now);this.ramAttackFrames++;
+      const guns=GUNS[s.chassis],reach=s.chassis===CARRIER?78:guns?Math.max(...guns.map(g=>g.forward)):TUNE.weapon.muzzleForward;
+      drawRamAttack(this.turretGfx,at,angle,reach+12,chassisStats(s.chassis,TUNE).radius*.95,this.time.now,
+        Math.max(0,1-s.dashTime/TUNE.ship.dashDuration),!this.spentRams.has(id));this.ramAttackFrames++;
+    }
+    if(at.visible && this.survival && s.chassis===7){
+      // Segmented amber wake distinguishes the Hive against either biome.
+      const g=this.turretGfx,phase=this.time.now*.0012;
+      for(let i=0;i<6;i++){
+        const a=phase+i*Math.PI/3;
+        g.lineStyle(2.2,0xff8850,.72).beginPath().arc(at.x,at.y,86*at.scale,a,a+.38).strokePath();
+      }
     }
     this.drawTurrets(id, s, at);
     if (s.dashCharge > 0) this.drawDashCharge(s, at, mine);
@@ -1791,18 +1821,102 @@ export class FlightScene extends Phaser.Scene {
     if(mine){const x=at.x+c*(r+13*k),y=at.y+sn*(r+13*k);g.lineStyle(Math.max(1,3*k),0xe4faff,.9);g.lineBetween(x-c*7*k-sn*6*k,y-sn*7*k+c*6*k,x,y);g.lineBetween(x,y,x-c*7*k+sn*6*k,y-sn*7*k-c*6*k);}
   }
 
-  /**
-   * Earned turrets: capital heads use their deck rig; fighters retain carrier-coloured drones. Each points where it last
-   * fired and, after a quiet second, swings back to face forward. A short flash marks each shot.
-   */
+  private clearStrikeViews(){
+    for(const entry of this.strikeViews.values())entry.view.destroy();
+    this.strikeViews.clear();
+  }
+
+  // Survival can read its room directly. Online pilots use nearby wing frames.
+  private drawStrikeWings(){
+    const wings=this.survival?.room.sim.wings??this.net.wings;
+    for(const [key,entry] of this.strikeViews){
+      const fighter=wings.get(Math.floor(key/8))?.fighters[key%8];
+      if(!fighter||fighter.phase==='deck'){
+        entry.view.destroy();this.strikeViews.delete(key);
+      }
+    }
+    for(const [owner,wing] of wings){
+      const enemy=owner!==this.net.myId;
+      if(wing.fighters.length===8&&shipArtStatus!=='ready')continue;
+      const palette=this.ships.get(owner)?.palette??0;
+      this.drawStrikeWing(owner,wing,enemy,palette);
+    }
+  }
+
+  private drawStrikeWing(owner:number,wing:import('../../sim/strikeWing').StrikeWing,enemy:boolean,palette:number){
+    const world=this.survival?.room.sim;
+    const hive=wing.fighters.length===2;
+    const now=this.time.now,g=this.turretGfx;
+    for(const f of wing.fighters){
+      if(f.phase==='deck')continue;
+      const key=owner*8+f.index;
+      let entry=this.strikeViews.get(key);
+      if(!entry){
+        const profile=hive?veyrProfile(this,'Veyr Sting'):f.support?escorts.medic:escorts.dartlet;
+        entry={view:new ShipView(this,false,3,palette,profile),shots:0};
+        this.strikeViews.set(key,entry);
+      }
+      const p=this.toScreen(f.x,f.y);
+      const launch=f.phase==='launch'?Math.min(1,(.42-f.timer)*6):1;
+      if(f.shots!==entry.shots){entry.view.fire(0);entry.shots=f.shots;}
+      entry.view.update({...p,scale:p.scale*(intents.touch?.65:.55),brightness:this.objectLight(clientTune.render.nightShipDim),
+        opacity:launch,wingman:true,shadowAlpha:0,shadowX:p.x,shadowY:p.y},f.heading,now,f.speed,f.phase==='launch','observed',530);
+      if(p.visible){
+        const c=Math.cos(f.heading),sn=Math.sin(f.heading),k=p.scale;
+        const length=(f.phase==='launch'?68:f.phase==='break'?49:32)*k;
+        const tail=hive?(intents.touch?20:17):13;
+        const x=p.x-c*tail*k,y=p.y-sn*tail*k;
+        const tint=enemy?0xff526f:f.support?0x40ffb2:wing.focus&&f.target===wing.focus?0xffc454:0x70eaff;
+        g.lineStyle(Math.max(1.5,5*k),tint,.38*launch).lineBetween(x,y,x-c*length,y-sn*length);
+        g.lineStyle(Math.max(1,2*k),0xf1ffff,.94*launch).lineBetween(x,y,x-c*length*.55,y-sn*length*.55);
+      }
+      if(p.visible&&!enemy){
+        const w=Math.max(13,24*p.scale),x=p.x-w/2,y=p.y+w*.82;
+        g.fillStyle(0x081328,.86).fillRoundedRect(x-1,y-1,w+2,4,2);
+        g.fillStyle(f.fuel<.22?0xff9843:0xffdf76,.9).fillRect(x,y,w*f.fuel,2);
+        if(f.shield<10||f.hp<18){
+          g.fillStyle(0x10162c,.9).fillRect(x,y+3,w,4);
+          g.fillStyle(0x60ddff).fillRect(x,y+3,w*f.shield/10,2);
+          g.fillStyle(0x72ffc9).fillRect(x,y+5,w*f.hp/18,2);
+        }
+        if(f.repairing){
+          const host=world?.ships.get(owner)??this.net.predicted;
+          if(!host)continue;
+          const centre=this.toScreen(host.x,host.y);
+          const dx=centre.x-p.x,dy=centre.y-p.y;
+          if(centre.visible){
+            const pulse=(now/520+f.index*.23)%1;
+            g.lineStyle(3,0x28efab,.22).lineBetween(p.x,p.y,centre.x,centre.y);
+            g.fillStyle(0x95ffda,.93).fillCircle(p.x+dx*pulse,p.y+dy*pulse,2);
+          }
+        }
+      }
+      if(p.visible&&f.phase==='launch'){
+        g.fillStyle(enemy?0xff5872:0x81efff,.35*f.timer/.42).fillCircle(p.x,p.y,18*p.scale);
+      }
+    }
+    if(enemy)return;
+    const target=wing.focus?(world?.ships.get(wing.focus)??this.net.remoteRender().find(r=>r.id===wing.focus)?.s):undefined;
+    if(!target||target.hp<=0)return;
+    const shown=this.shipAt.get(wing.focus)??target;
+    const p=this.toScreen(shown.x,shown.y);
+    if(!p.visible)return;
+    const r=Math.max(16,(shipRadius(target.hullMax,TUNE,target.chassis)+14)*p.scale);
+    for(let j=0;j<4;j++){
+      const a=j*Math.PI/2+Math.PI/4;
+      g.lineStyle(2.2,0xffcc61,1).beginPath().arc(p.x,p.y,r,a-.19,a+.19).strokePath();
+    }
+    g.lineStyle(2,0xffcc61,.9).lineBetween(p.x-15,p.y+r,p.x-15+10*wing.remaining,p.y+r);
+  }
+
   private drawTurrets(id: number, s: ShipState, at: { x: number; y: number; scale: number; visible: boolean }): void {
+    if(this.survival&&s.chassis===7)return;
     const n = turretCount(s, TUNE);
-    const mounts = TURRET_MOUNTS_BY_CHASSIS[s.chassis] ?? TURRET_MOUNTS;
     if (!n || !at.visible) return;
     let aim = this.turretAim.get(id);
     if (!aim) this.turretAim.set(id, (aim = { angle: [], firedAt: [] }));
     const now = this.time.now;
-    const mounted = isCapital(s.chassis) && !!this.ships.get(id)?.setTurrets?.(n, aim.angle, aim.firedAt);
+    const mounted = s.chassis!==7&&isCapital(s.chassis) && !!this.ships.get(id)?.setTurrets?.(n, aim.angle, aim.firedAt);
     const g = this.turretGfx;
     const light = this.objectLight(clientTune.render.nightShipDim);
     const c = Math.cos(s.heading);
@@ -1810,7 +1924,7 @@ export class FlightScene extends Phaser.Scene {
     // at.scale already includes the ship's growth; mounts are in base-size ship units.
     const k = at.scale;
     for (let i = 0; i < n; i++) {
-      const m = mounts[i];
+      const m = turretMount(s,i);
       const x = at.x + (c * m.forward - sn * m.right) * k;
       const y = at.y + (sn * m.forward + c * m.right) * k;
       const quiet = now - (aim.firedAt[i] ?? -1e9) > 1000;
@@ -1820,7 +1934,11 @@ export class FlightScene extends Phaser.Scene {
       const a = prev + d * 0.15;
       aim.angle[i] = a;
       if (!mounted && weaponIn(s,2) && !isCapital(s.chassis)) {
-        repair(g,x,y,at,k,now+173*i,!s.warping && !s.arrival && s.hp<hullCapacity(s,TUNE));
+        if(weaponIn(s,2)===2){
+          g.lineStyle(2,0x68d9ff,.6+.22*Math.sin(now*.006+i)).strokeCircle(x,y,9*k);
+          g.lineStyle(1,0x6ce7ff,.48).lineBetween(x,y,at.x,at.y);
+          drawDrone(g,x,y,k,a,now,id+i,light,false,0);
+        }else repair(g,x,y,at,k,now+173*i,!s.warping && !s.arrival && s.hp<hullCapacity(s,TUNE));
         continue;
       }
       const since=now-(aim.firedAt[i]??-1e9),palette=unlockById(this.net.roster.get(id)?.look?.palette)?.index??0;
@@ -2219,7 +2337,7 @@ export class FlightScene extends Phaser.Scene {
         this.cardFaces.push(face);
         const c = cardText(card, p, TUNE), track = SHOP_ITEMS[c.weapon ? SLOTS[c.slot].track : card], narrow = cardWidth < 97;
         const tier = track ? shopTier(p, track) + 1 : 0;
-        const variant=c.slot<0?0:weaponIn(p,c.slot) ^ Number(c.weapon);
+        const variant=c.slot<0?0:c.weapon?offeredVariant(card,weaponIn(p,c.slot)):weaponIn(p,c.slot);
         this.levelCardArt.draw(g,i,card,face,tier,SHOP_TIERS,now,variant);
         const box=this.levelCardArt.iconBox(face),tx=face.x+box+(box?10:5),space=face.x+face.w-tx-5;
         const title=c.title.replace('TWIN GUNS','GUNS').replace(/ \d+\/\d+$/, '');
@@ -2504,13 +2622,13 @@ export class FlightScene extends Phaser.Scene {
     else{
       intents.fireButton={x:fb.x,y:fb.y,hw:fb.hw,hh:fb.hh};
       const firing=intents.fire||fm==='toggle'&&intents.fireLatched||fm==='auto'&&intents.autoFireReady;
-      pad(g,pilot&&weaponIn(pilot,0)?'spread':'primary',fb.x,fb.y,fr,slotColour(0),firing,!pilot?.overheated);
+      pad(g,pilot?mark(0,weaponIn(pilot,0)):'primary',fb.x,fb.y,fr,slotColour(0),firing,!pilot?.overheated);
       if(pilot?.overheated)g.lineStyle(3,0xff6545,.9).strokeCircle(fb.x,fb.y,fr-4);
     }
     // One dash meter (owner, 19 December 2026): a dash needs and takes ship.dashMeterCost of it (the
     // notch), and boost drains it, so an empty meter greys the boost button too.
     const meter=pilot?dashMeter(pilot,TUNE):1;
-    pad(g,'dash',b.x,b.y,r,0x6ee9ff,(pilot?.dashTime??0)>0,!pilot||canDash(pilot,TUNE),meter,false,TUNE.ship.dashMeterCost);
+    pad(g,'dash',b.x,b.y,r,0xff983e,(pilot?.dashTime??0)>0,!pilot||canDash(pilot,TUNE),meter,false,TUNE.ship.dashMeterCost);
     const mx=controls.boost,held=intents.heldThrottle>0;
     intents.throttleButtons=[{thrust:1,x:mx.x,y:mx.y,hw:mx.hw,hh:mx.hh}];
     pad(g,'boost',mx.x,mx.y,mx.r,0x94baff,held&&meter>0,meter>0);
@@ -2809,7 +2927,7 @@ export class FlightScene extends Phaser.Scene {
     if (ready && (intents.consume('primary') || intents.consume('warp'))) choice = extracted ? 'menu' : 'respawn';
     if (ready && intents.consume('pause')) choice = 'menu';
     if (choice === 'respawn') {
-      this.scene.restart({ planet: this.planet, survival:!!this.survival });
+      this.scene.restart({ planet: this.planet, survival:!!this.survival,owned:this.survival?.owned,trial:this.survival?.trial });
       return true;
     }
     if (choice === 'menu') {
@@ -2894,7 +3012,7 @@ export class FlightScene extends Phaser.Scene {
     if (!ready) for (const p of ['primary', 'warp', 'pause'] as const) intents.consume(p);
     if (ready && (intents.consume('primary') || intents.consume('warp'))) choice = 'respawn';
     if (ready && intents.consume('pause')) choice = 'menu';
-    if (choice === 'respawn') { this.scene.restart({ planet: this.planet, survival:!!this.survival }); return true; }
+    if (choice === 'respawn') { this.scene.restart({ planet: this.planet, survival:!!this.survival,owned:this.survival?.owned,trial:this.survival?.trial }); return true; }
     if (choice === 'menu') { this.scene.start('menu'); return true; }
     return false;
   }
@@ -3085,7 +3203,7 @@ export class FlightScene extends Phaser.Scene {
     // Drawn bulletScale times bigger (owner); the hit radius is the server's and does not change.
     const bulletScale = clientTune.render.bulletScale;
     for (const b of this.net.bullets) {
-      const size=bulletScale*(b.tower?.45:1);
+      const size=bulletScale*(b.tower?.45:gunScale(b.tier));
       const len = (b.tower?.006:b.small ? 0.02 : 0.018) * size;
       const head = this.toScreen(b.x, b.y);
       const tail = this.toScreen(b.x - b.vx * len, b.y - b.vy * len);
@@ -3104,16 +3222,21 @@ export class FlightScene extends Phaser.Scene {
         }
       }
       const bolt={...head,scale:head.scale*size};
-      const light=b.mine?(b.look===1?0xa7a0ff:0x54cdff):(b.tower?0xffae6d:0xff745d);
-      if(b.spread){
-        this.energyFx.bolt(bolt,tail,b.mine?0xff992d:0xff475d,false,false,.22);
-        spreadBolt(g,bolt,tail,b.mine,bolt.scale);
+      const light=gunTint(b);
+      if(b.rail){
+        const tint=light;
+        this.energyFx.bolt(bolt,tail,tint,false,false,.55);
+        g.lineStyle(6*bolt.scale,tint,.38).lineBetween(tail.x,tail.y,bolt.x,bolt.y);
+        g.lineStyle(2*bolt.scale,0xffffff,.98).lineBetween(tail.x,tail.y,bolt.x,bolt.y);
+        g.fillStyle(0xffffff,.95).fillCircle(bolt.x,bolt.y,3*bolt.scale);
+      }else if(b.spread){
+        spreadBolt(g,bolt,tail,b.mine,bolt.scale,light);
       }else if(!classicLaser && !b.small && !b.tower){
         this.energyFx.bolt(bolt,tail,light,false,false,.24);
-        drawLaserPulse(g,bolt,tail,b.mine,b.look??0);
+        drawLaserPulse(g,bolt,tail,b.mine,b.look??0,light);
       }else{
         this.energyFx.bolt(bolt,tail,light,!!b.small,!!b.tower,this.celFx.enabled?.42:1);
-        drawBullet(g,bolt,tail,b.mine,!!b.small,b.look??0,!!b.tower);
+        drawBullet(g,bolt,tail,b.mine,!!b.small,b.look??0,!!b.tower,light);
       }
     }
     // Missiles and mines. Missiles are carried forward from the last snapshot so they fly smoothly.
@@ -3124,13 +3247,8 @@ export class FlightScene extends Phaser.Scene {
       if (!at.visible) continue;
       if(o.kind!==1){
         let trail=this.missileTrails.get(o.id);
-        if(!trail)this.missileTrails.set(o.id,trail=[]);
-        if(!trail.length || now-trail[trail.length-1].at>40)trail.push({x:o.x,y:o.y,at:now});
-        while(trail.length>8 || (trail.length && now-trail[0].at>360))trail.shift();
-        for(let i=0;i<trail.length;i++){const q=this.toScreen(trail[i].x,trail[i].y);if(!q.visible)continue;
-          const age=(now-trail[i].at)/360,pr=(2+age*8)*q.scale;
-          g.fillStyle(0x283648,(1-age)*.38);g.fillCircle(q.x,q.y+pr*.25,pr);
-          g.fillStyle(0xa4acb6,(1-age)*.18);g.fillCircle(q.x-pr*.2,q.y-pr*.3,pr*.7);}
+        if(!trail)this.missileTrails.set(o.id,trail=new MissileWake(o.owner===this.net.myId,o.kind===2));
+        trail.sample(o,ahead,now);
       }
       const painted=this.combatSprites.ordnance(o,at);
       let seeking=false;
@@ -3142,7 +3260,10 @@ export class FlightScene extends Phaser.Scene {
       drawOrdnance(this.ordnanceCues,o,at,o.owner===this.net.myId,now,TUNE.mine.triggerRadius,painted,seeking);
     }
     this.combatSprites.end();
-    for(const id of this.missileTrails.keys())if(!this.net.ordnance.has(id))this.missileTrails.delete(id);
+    if(this.missileTrails.size){
+      const project=(x:number,y:number)=>this.toScreen(x,y);
+      for(const [id,wake] of this.missileTrails)if(!wake.draw(g,now,project))this.missileTrails.delete(id);
+    }
     for(const id of this.mineMotion.keys())if(!this.net.ordnance.has(id))this.mineMotion.delete(id);
 
     // Follow the same smoothed position as the ship, including network corrections.
@@ -3161,7 +3282,7 @@ export class FlightScene extends Phaser.Scene {
     }
     // Missile lock: brackets on the ship a missile would lock onto now.
     const me = this.net.predicted;
-    if (me && me.missileCharges > 0 && !this.net.death && !weaponIn(me, 1)) {
+    if (me && me.missileCharges > 0 && !this.net.death && weaponIn(me, 1)!==1) {
       const ships = this.net.remoteRender().map((r) => [r.id, r.s] as [number, ShipState]);
       const lock = missileLock(this.net.myId, me, ships, TUNE);
       const structure=this.net.layout&&this.net.clan!==this.net.layout.clan?missileStructureLock(me,this.net.layout,this.net.siege?{...this.net.siege,turretHp:this.net.siege.turrets}:null,TUNE):undefined;

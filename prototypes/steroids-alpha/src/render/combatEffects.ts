@@ -92,9 +92,15 @@ export function drawShieldShatter(g:Phaser.GameObjects.Graphics,at:At,t:number,r
 export function drawOrdnanceCue(g:Phaser.GameObjects.Graphics,o:OrdnanceView,at:At,own:boolean,now:number,triggerRadius:number,seeking=false):void {
   const {x,y}=at,k=at.scale,signal=own?0x78e7ff:0xff8969,c=Math.cos(o.heading),s=Math.sin(o.heading);
   if(o.kind!==1){
-    const len=(12+3*Math.sin(now/35+o.id))*k,px=x-c*14*k,py=y-s*14*k;
-    g.fillStyle(0xffa756,.8);g.fillTriangle(px-s*3*k,py+c*3*k,px+s*3*k,py-c*3*k,px-c*len,py-s*len);
-    g.fillStyle(0xd3f9ff,1);g.fillTriangle(px-s*1.6*k,py+c*1.6*k,px+s*1.6*k,py-c*1.6*k,px-c*len*.6,py-s*len*.6);
+    const motor=k*(o.kind===2?1.45:1),px=x-c*12*motor,py=y-s*12*motor;
+    const jet=(w:number,len:number,tint:number,alpha:number)=>{
+      const r=w*motor,d=len*motor;
+      g.fillStyle(tint,alpha).fillTriangle(px-s*r,py+c*r,px+s*r,py-c*r,px-c*d,py-s*d);
+    };
+    const pulse=3*Math.sin(now/31+o.id);
+    jet(7,36+pulse,signal,.32);jet(4,26+pulse,own?0x22dfff:0xff611e,1);
+    jet(2.5,18+pulse,0xfffbd9,1);
+    g.fillStyle(0xffffff).fillCircle(px,py,2.4*motor);
     if(o.target){g.lineStyle(Math.max(.8,k),signal,.8);g.strokeCircle(x+c*10*k,y+s*10*k,3*k);}
   }else{
     const sweep=now/(seeking?160:o.armed?450:1000)+o.id;
@@ -107,19 +113,50 @@ export function drawOrdnanceCue(g:Phaser.GameObjects.Graphics,o:OrdnanceView,at:
   if(o.hp<1){g.fillStyle(0x071425,.9);g.fillRect(x-12*k,y-23*k,24*k,4*k);g.fillStyle(signal,.9);g.fillRect(x-12*k,y-23*k,24*k*Math.max(0,o.hp),4*k);}
 }
 
-/** Turbulent pressure bow and swept hot debris: active ram attack frames, not a HUD pointer. */
-export function drawRamAttack(g:Phaser.GameObjects.Graphics,at:At,angle:number,reach:number,width:number,now:number):void{
- const k=at.scale,c=Math.cos(angle),s=Math.sin(angle),nose={x:at.x+c*reach*k,y:at.y+s*reach*k};
- const point=(f:number,l:number)=>({x:nose.x+(c*f-s*l)*k,y:nose.y+(s*f+c*l)*k});
- const ribbon=(size:number,thick:number,colour:number,alpha:number)=>{
-  const outer=[],inner=[];
-  for(let i=0;i<=18;i++){const a=-Math.PI/2+i*Math.PI/18,jitter=1.5*Math.sin(i*2.3+now/24);outer.push(point(Math.cos(a)*(22+size+jitter)-12,Math.sin(a)*(width+size)));inner.unshift(point(Math.cos(a)*(22+size-thick)-12,Math.sin(a)*Math.max(4,width+size-thick*.5)));}
-  g.fillStyle(colour,alpha).fillPoints([...outer,...inner],true);
+// Cold slipstreams track velocity throughout the dash. The hot edge spends on first contact.
+export function drawRamAttack(g:Phaser.GameObjects.Graphics,at:At,angle:number,reach:number,width:number,now:number,progress=.5,armed=true):void{
+ const k=at.scale,c=Math.cos(angle)*k,s=Math.sin(angle)*k;
+ const streak=(x:number,y:number,len:number,endY:number,r:number,tint:number,alpha:number)=>{
+  g.fillStyle(tint,alpha).fillTriangle(at.x+c*x-s*(y-r),at.y+s*x+c*(y-r),
+    at.x+c*x-s*(y+r),at.y+s*x+c*(y+r),at.x+c*(x-len)-s*endY,at.y+s*(x-len)+c*endY);
  };
- ribbon(13,16,0xff702b,.18);ribbon(5,12,0xf97830,.65);ribbon(0,6,0xffb65f,.95);ribbon(-2,2,0xfff2c9,.95);
- for(let i=0;i<18;i++){
-  const t=(now/(110+i*9)+i*.37)%1,f=5-t*(50+width),l=Math.sin(i*7.1)*width*(.7+t*.6),length=(5+i%4*3)*(1-t*.5),half=(1+i%3*.5);
-  g.fillStyle(i%3===0?0xfff5d2:i%2?0xffbd6b:0xef7136,(1-t)*.85).fillPoints([point(f,l-half),point(f-length,l-half),point(f-length,l+half),point(f,l+half)],true);
+ const kick=Math.max(0,1-progress*3.6);
+ const flow=Math.min(1,.55+progress*10,(1-progress)*10),span=Math.max(19,width);
+ // A compression wave peels off the ship at ignition, even from full throttle.
+ if(kick>0){
+  const d=(1-kick)*125,r=span*(1.05+(1-kick)*1.55);
+  g.save();g.translateCanvas(at.x-c*d,at.y-s*d);g.rotateCanvas(angle);
+  g.lineStyle(Math.max(1,k*6),0x389eff,.49*kick).strokeEllipse(0,0,r*k*.82,r*k*2);
+  g.lineStyle(Math.max(1,k*2.4),0xd4ffff,kick).strokeEllipse(0,0,r*k*.78,r*k*1.9);
+  g.restore();
+ }
+ for(const side of [-1,1]){
+  const y=side*span*.88,len=(245+span*2.1)*(1+kick*.34)*flow;
+  streak(-6,y,len,y*1.68,9.5,0x207fff,.62*flow);
+  streak(-6,y,len*.91,y*1.62,5,0x39deff,.93*flow);
+  streak(-6,y,len*.78,y*1.54,2.1,0xecffff,flow);
+  for(let i=0;i<8;i++){
+   const p=(now/(100+i*11)+i*.36+side*.17+1)%1,lane=side*(span*1.14+5+i*6);
+   streak(reach-p*len,lane,36+len*.38,lane,1.9,i%3?0x79dfff:0xffffff,flow*(1-p)*.94);
+  }
+ }
+ if(!armed)return;
+ const flare=Math.max(0,1-progress*5),tip=reach+6+flare*8;
+ // Sweep both shoulders back behind the nose, keeping the cockpit clear.
+ for(const side of [-1,1]){
+  for(let i=0;i<12;i++){
+   const t=i/12,y=side*t*span*1.2,x=tip-t*t*(reach*.86+8);
+   const flicker=Math.sin(now*.038+i*4+side);
+   const r=Math.min(4,span*.088+1.45);
+   streak(x+4,y,24+flicker*6,y*1.37,r*2.4,0xff4514,.34);
+   streak(x,y,17+t*39+flicker*7,y*1.45,r*1.52,0xff5914,.98);
+   streak(x,y,12+t*24,y*1.22,r,0xffb42c,1);
+   streak(x-1,y,7+t*4,y*1.13,r*.75,0xfffee1,1);
+  }
+  for(let i=0;i<7;i++){
+   const t=(now/(122+i*9)+i*.43)%1,y=side*span*(.85+t*.64+i*.035);
+   streak(tip*.64-t*87,y,6+i*2,y+side*3,1.6,i%2?0xff7825:0xffef99,1-t);
+  }
  }
 }
 

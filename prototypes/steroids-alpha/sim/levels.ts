@@ -8,7 +8,7 @@ import type { ShipState } from './ship';
 import { hullCapacity, levelsFromXp } from './ship';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, upgradeTotal } from './chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier, evolvedHealth } from './shop';
-import { SLOTS, WEAPON_CARD, isWeaponCard, isEvolveCard, weaponIn, slotOfTrack, canSwap, swapWeapon } from './weapons';
+import { SLOTS, cardSlot, offeredVariant, WEAPON_CARD, isWeaponCard, isEvolveCard, weaponIn, slotOfTrack, canSwap, swapWeapon } from './weapons';
 
 /** Perk cards: 0-4 the upgrade tracks (SHOP_ITEMS order), EVOLVE_CARD + build an evolution. */
 export const EVOLVE_CARD = 10;
@@ -43,6 +43,7 @@ function evolutionTune(build: number, tune: Tune) {
 /** Whether evolution build's requirements are met (owning it is checked by the caller). */
 export function evolutionReady(s: ShipState, build: number, tune: Tune): boolean {
   if (isCapital(s.chassis) || s.hp <= 0) return false;
+  if(build===2)return s.turrets>=4 && s.mineTier>=2;
   const b = evolutionTune(build, tune);
   if (upgradeTotal(s) < b.minUpgrades) return false;
   return build === 1 ? s.missileTier >= tune.missileCruiser.minMissiles && s.mineTier >= tune.missileCruiser.minMines : s.turrets >= b.minTurrets && s.damageTier >= b.minGuns;
@@ -53,7 +54,10 @@ function wantedTracks(s: ShipState, owned: readonly number[], tune: Tune): Set<n
   const want = new Set<number>();
   if (isCapital(s.chassis)) return want;
   for (const build of owned) {
-    if (build === 1) {
+    if(build===2){
+      if(s.turrets<4)want.add(0);
+      if(s.mineTier<2)want.add(4);
+    } else if (build === 1) {
       if (s.missileTier < tune.missileCruiser.minMissiles) want.add(3);
       if (s.mineTier < tune.missileCruiser.minMines) want.add(4);
     } else {
@@ -76,7 +80,10 @@ export function drawCards(s: ShipState, owned: readonly number[], tune: Tune, rn
   const every = Math.max(1, Math.round(tune.shop.weaponCardEvery ?? 0));
   if (weapons && tune.shop.weaponCardEvery > 0 && (s.picks + 1) % every === 0 && cards.length < CARDS_PER_LEVEL) {
     const open = SLOTS.map((_, i) => i).filter((i) => canSwap(s, i));
-    if (open.length) cards.push(WEAPON_CARD + open[Math.floor(rng() * open.length) % open.length]);
+    if(open.length){
+      const slot=open[Math.floor(rng()*open.length)%open.length];
+      cards.push(WEAPON_CARD+slot+(rng()<.5?0:4));
+    }
   }
   const want = wantedTracks(s, owned, tune);
   // Shield is passive per level now (owner, 21 November 2026), so it is never a card while that is on.
@@ -94,9 +101,9 @@ export function drawCards(s: ShipState, owned: readonly number[], tune: Tune, rn
 /** Apply a picked card. Returns false if it cannot apply (maxed track, evolution not ready). */
 export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
   if (isWeaponCard(card)) {
-    const slot = card - WEAPON_CARD;
+    const slot = cardSlot(card);
     if (!canSwap(s, slot)) return false;
-    swapWeapon(s, slot);
+    swapWeapon(s, slot,card);
     // The swap still adds a slot level (when not maxed), so switching never costs power.
     const name = SHOP_ITEMS[SLOTS[slot].track];
     if (name && shopTier(s, name) < SHOP_TIERS) applyCard(s, SLOTS[slot].track, tune);
@@ -109,7 +116,7 @@ export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
     s.loadout = 0;
     s.missileFireCd = 0;
     const hullBefore = hullCapacity(s, tune);
-    s.chassis = build === 1 ? MISSILE_CRUISER : BATTLECRUISER;
+    s.chassis = build===2 ? 6 : build === 1 ? MISSILE_CRUISER : BATTLECRUISER;
     if (build === 1) s.missileCharges = tune.missileCruiser.capacity;
     evolvedHealth(s, hullBefore, tune);
     s.heat = 0;
@@ -129,12 +136,12 @@ export function applyCard(s: ShipState, card: number, tune: Tune): boolean {
 /** What a card shows: a short title and what it gives (values from tune, so they stay in step). */
 export function cardText(card: number, s: ShipState, tune: Tune): { title: string; sub: string; evolve: boolean; slot: number; weapon: boolean } {
   if (isWeaponCard(card)) {
-    const slot = card - WEAPON_CARD, now = weaponIn(s, slot), sl = SLOTS[slot];
+    const slot = cardSlot(card), now = weaponIn(s, slot), sl = SLOTS[slot];
     // Short names so the line fits a phone card; the level pips show the +1.
-    const short: Record<string, string> = { 'TWIN GUNS': 'twin guns', 'SPREAD SHOT': 'spread', 'MISSILES': 'missiles', 'CHAIN LIGHTNING': 'lightning', 'GUN DRONES': 'gun drones', 'REPAIR DRONES': 'repair', 'MINES': 'mines', 'GRAVITY WELL': 'well' };
-    return { title: sl.weapons[now ? 0 : 1], sub: `Replaces ${short[sl.weapons[now]] ?? sl.weapons[now].toLowerCase()}`, evolve: false, slot, weapon: true };
+    const variant=offeredVariant(card,now);
+    return {title:sl.weapons[variant],sub:sl.blurbs[variant],evolve:false,slot,weapon:true};
   }
-  if (isEvolveCard(card)) return { title: card - EVOLVE_CARD === 1 ? 'MISSILE CRUISER' : 'BATTLECRUISER', sub: 'EVOLVE NOW', evolve: true, slot: -1, weapon: false };
+  if (isEvolveCard(card)) return { title: card===12?'CARRIER':card - EVOLVE_CARD === 1 ? 'MISSILE CRUISER' : 'BATTLECRUISER', sub: 'EVOLVE NOW', evolve: true, slot: -1, weapon: false };
   const name = SHOP_ITEMS[card], next = (name ? shopTier(s, name) : 0) + 1;
   const sub: Record<string, string> = {
     turret: '+1 auto drone',
@@ -146,7 +153,7 @@ export function cardText(card: number, s: ShipState, tune: Tune): { title: strin
   const title: Record<string, string> = { turret: 'DRONE', shield: 'SHIELD', damage: 'GUNS', missile: 'MISSILES', mine: 'MINES' };
   // Track cards name the weapon now in their slot (e.g. CHAIN LIGHTNING 3/4 once swapped).
   const slot = slotOfTrack(card), weapon = slot >= 0 ? SLOTS[slot].weapons[weaponIn(s, slot)] : '';
-  const altSub: Record<string, string> = { 'SPREAD SHOT': sub.damage, 'CHAIN LIGHTNING': '+1 · more arcs', 'REPAIR DRONES': '+1 repair drone', 'GRAVITY WELL': '+1 · longer pull' };
-  const named = slot >= 0 && weaponIn(s, slot) === 1;
+  const altSub: Record<string, string> = { 'SPREAD SHOT': sub.damage, 'CHAIN LIGHTNING': '+1 · more arcs', 'REPAIR DRONES': '+1 repair drone', 'GRAVITY WELL': '+1 · longer pull','RAIL LANCE':sub.damage,'TORPEDO':'+1 torpedo','AEGIS':'+1 shield drone','MINE FAN':'+1 cluster' };
+  const named = slot >= 0 && weaponIn(s, slot) !== 0;
   return { title: `${named ? weapon : title[name] ?? '?'} ${next}/${SHOP_TIERS}`, sub: named ? altSub[weapon] ?? sub[name] ?? '' : sub[name] ?? '', evolve: false, slot, weapon: false };
 }

@@ -12,6 +12,7 @@ import type { BaseLayout } from '../../sim/clanBase';
 //    one was late), and a ship whose next snapshot is overdue keeps moving for a moment.
 import { TUNE, stepSeconds } from '../../sim/tune';
 import { copyShip, stepShip, shipVelocity } from '../../sim/ship';
+import { primaryLife } from '../../sim/ship';
 import { muzzleVolley, weaponIn } from '../../sim/weapons';
 import { MapCells } from '../../sim/mapCells';
 import { asteroidPos, asteroidRadius } from '../../sim/asteroids';
@@ -31,7 +32,8 @@ import type { OrdnanceView, RosterEntry, ServerMessage, SnapshotShip } from '../
 import { angleDelta, wrap, wrapDelta } from '../../sim/wrap';
 import { KILL_WEAPONS } from '../../sim/killWeapons';
 import type { KillWeapon } from '../../sim/killWeapons';
-import { TURRET_SIDE } from '../../sim/turrets';
+import { readWings } from '../../sim/wingFrame';
+import { ESCORT_SIDE, TURRET_SIDE } from '../../sim/turrets';
 import type { PlanetId } from '../../sim/planets';
 import { clientTune } from '../clientTune';
 import { SIM_LAG_MS, serverOrigin } from '../base';
@@ -103,7 +105,9 @@ export function closeReason(code: number, reason: string): string {
 
 /** A bullet as drawn. Damage is decided by the server; this is only what the player sees. */
 export interface VisualBullet {
+  tier?: number;
   spread?: boolean;
+  rail?: boolean;
   /** Visual-only tower origin/parity: never changes the server projectile. */
   tower?:{x:number;y:number;lateral:number;duration:number};
   x: number;
@@ -132,7 +136,7 @@ export type NetFx =
   | { kind: 'explosion'; id:number;ship?:ShipState;x: number; y: number; killer: number }
   | { kind: 'heal'; x: number; y: number }
   /** A dash ram landed here. */
-  | { kind: 'ram'; x: number; y: number }
+  | { kind: 'ram'; id:number; x: number; y: number }
   /** A missile or mine went off (r = blast radius); shot: it was shot down. */
   | { kind: 'warpout'; x: number; y: number }
   | { kind: 'gold'; x: number; y: number }
@@ -178,6 +182,7 @@ const shotLook = (damageTier: number): number => (damageTier >= clientTune.rende
 export class NetClient {
   status: NetStatus = 'connecting';
   myId = 0;
+  wings:ReadonlyMap<number,import('../../sim/strikeWing').StrikeWing>=new Map();
   /** Predicted own ship (simulation state). */
   predicted: ShipState | null = null;
   /** Visual-only offset that decays to zero, hiding reconciliation corrections. */
@@ -672,7 +677,7 @@ export class NetClient {
         this.quickChats = [...this.quickChats, { id: q.id, name, entry: q.entry, at: performance.now() }].slice(-12);
       }
     } else if (msg.type === 'rams' && Array.isArray(msg.rams)) {
-      for (const r of msg.rams) this.fx.push({ kind: 'ram', x: r.x, y: r.y });
+      for (const r of msg.rams) this.fx.push({ kind: 'ram', id:r.id, x: r.x, y: r.y });
     } else if (msg.type === 'pickups') {
       for (const k of msg.add ?? []) this.pickups.set(k.id, k);
       for(const m of msg.move??[]){const k=this.pickups.get(m.id);if(!k)continue;const now=performance.now(),p=this.pickupPosition(k,now);k.fromX=p.x;k.fromY=p.y;k.movedAt=now;k.x=m.x;k.y=m.y;k.value=m.value;}
@@ -687,6 +692,9 @@ export class NetClient {
 
   private receive(data: ArrayBuffer): void {
     this.bytesIn += data.byteLength;
+    if(data.byteLength&&new DataView(data).getUint8(0)===MSG.WINGS){
+      this.wings=readWings(data,this.wings);return;
+    }
     const msg = decodeServer(data);
     if (msg) this.handle(msg);
   }
@@ -737,12 +745,12 @@ export class NetClient {
         if (s.side >= TURRET_SIDE) {
           const life = ((Math.max(TUNE.turret.range,TUNE.ciws.range)+60)/Math.max(1,Math.hypot(s.vx,s.vy))) * 1000;
           this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life, mine: s.owner === this.myId, small: true });
-          this.fx.push({ kind: 'turret', id: s.owner, index: s.side - TURRET_SIDE, angle: Math.atan2(s.vy, s.vx) });
+          if(s.side<ESCORT_SIDE)this.fx.push({ kind: 'turret', id: s.owner, index: s.side - TURRET_SIDE, angle: Math.atan2(s.vy, s.vx) });
           continue;
         }
         const buf = this.remotes.get(s.owner)?.buf;
         const shooter = buf && buf.length ? buf[buf.length - 1].s : null;
-        this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: false, spread: !!shooter && !!weaponIn(shooter, 0), look: shotLook(shooter?.damageTier ?? 0) });
+        this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life: primaryLife(shooter?.chassis,TUNE) * STEP_MS, mine: false, spread: !!shooter && weaponIn(shooter, 0)===1,rail:!!shooter&&weaponIn(shooter,0)===2, tier:shooter?.damageTier, look: shotLook(shooter?.damageTier ?? 0) });
         this.fx.push({ kind: 'shot', id: s.owner, side: s.side });
       }
       return;
@@ -750,6 +758,7 @@ export class NetClient {
     if (msg.type === MSG.WELCOME) {
       if (this.resuming && msg.id === this.myId) this.resumes++;
       this.resuming = false;
+      this.wings=new Map();
       this.myId = msg.id;
       return;
     }
@@ -926,7 +935,7 @@ export class NetClient {
           ];
           // Spread shot (Primary slot weapon) predicts its whole fan, as the server fires it.
           const volley = muzzleVolley(this.predicted, TUNE, targets);
-          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: TUNE.weapon.bulletLifeSteps * STEP_MS, mine: true, spread: volley.length > 1, look: shotLook(this.predicted.damageTier) });
+          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: primaryLife(this.predicted.chassis,TUNE) * STEP_MS, mine: true, spread: volley.length > 1,rail:weaponIn(this.predicted,0)===2, tier:this.predicted.damageTier, look: shotLook(this.predicted.damageTier) });
           this.fx.push({ kind: 'shot', id: this.myId, side: volley[0].side });
         }
       }

@@ -64,11 +64,11 @@ export function repair(g:G,x:number,y:number,target:Point,k:number,time:number,w
   g.fillStyle(0xe0ffff).fillRect(x-r*.68,y-1,r*1.36,2).fillRect(x-1,y-r*.68,2,r*1.36);
 }
 
-export function spreadBolt(g:G,head:Point,tail:Point,own:boolean,k:number){
+export function spreadBolt(g:G,head:Point,tail:Point,own:boolean,k:number,tint=own?0xffb449:0xff5361){
   const dx=head.x-tail.x,dy=head.y-tail.y,d=Math.hypot(dx,dy)||1;
-  const scale=Math.max(.7,Math.min(1.45,k)),ux=dx/d*scale,uy=dy/d*scale;
-  const x=head.x,y=head.y;
-  for(const [w,l,c,alpha] of [[4,18,own?0xff8c20:0xf52952,.38],[2.6,13,own?0xffaf47:0xff5252,1],[1.3,8,0xfffbea,1]]){
-    g.fillStyle(c,alpha).fillTriangle(x-uy*w,y+ux*w,x+uy*w,y-ux*w,x-ux*l,y-uy*l).fillCircle(x,y,w*scale);
-  }
+  const r=Math.max(1.25,Math.min(2.85,2*k)),x=head.x,y=head.y;
+  g.lineStyle(r,tint,.66).lineBetween(x,y,x-dx/d*r*2.4,y-dy/d*r*2.4);
+  g.fillStyle(0x391c26,.86).fillCircle(x,y,r+.8);
+  g.fillStyle(tint).fillCircle(x,y,r);
+  g.fillStyle(own?0xffefa7:0xffc6a4).fillCircle(x-r*.22,y-r*.25,r*.48);
 }

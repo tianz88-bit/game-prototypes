@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Steroids α • Fleet Lab</title>
+<style>
+*{box-sizing:border-box}body{background:radial-gradient(ellipse at 10% 0,#193953,transparent 66%),#090f19;color:#f4f7ff;display:grid;place-items:center;min-height:100svh;margin:0;font:16px/1.5 system-ui}main{padding:clamp(18px,5vw,54px);max-width:660px}header{color:#76d8ff;font:bold 14px monospace;letter-spacing:3px}h1{font:italic 900 clamp(36px,8vw,66px) system-ui;letter-spacing:-3px;margin:8px 0}b{color:#ffb661}p{color:#c6d2e2}[hidden]{display:none}a,button{display:inline-block;border:1px solid #668399;background:#192839;border-radius:6px;padding:11px 15px;color:white;text-decoration:none;font:bold 15px system-ui;margin:4px 4px 4px 0;cursor:pointer}a:first-of-type{background:#94e5ff;color:#071527}a:hover,button:hover{border-color:white}section{border-top:1px solid #385069;margin-top:18px;padding-top:10px;font-size:14px}small{display:block;margin:8px 0;color:#9faec0}</style>
+<main><header>STEROIDS α / LOCAL LAB</header><h1>Fleet trials</h1>
+<p>Spend <b>20,000 test credits</b> in the Hangar. Puffin mines 50% more minerals. Kestrel fires 54 damage per shot. Carrier gun hits direct the wing for 3 seconds. For Carrier, reach <b>4 drones + 2 mines</b>, then pick its gold card.</p>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html">Open game</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=rigs">Capital rig viewer</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=formation">Fighter comparison</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=missiles">Missile trails</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=carrier">Carrier vs Hive</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=kestrel">Kestrel vs Hive</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=puffin">Puffin mining run</a>
+<a href="/game-prototypes/prototypes/steroids-alpha/index.html?trial=spread">Spread + ram</a>
+<small>Single player only • Warp → ? → Survival • Live saves are separate.</small>
+<section><strong id="identity">Local guest</strong><p>Google opens a separate lab wallet on this PC. Signing in again replaces its previous device key and recovery code. Guest progress stays separate.</p>
+<div id="gis"></div><button hidden id="guest">Return to guest</button><small role="status" id="status"></small></section></main>
+<script type="module">
+const key='steroids-alpha:save:v1',guest='fleet:guest',status=document.querySelector('#status'),back=document.querySelector('#guest');
+if(localStorage.getItem(guest)!==null){
+ document.querySelector('#identity').textContent='Google lab wallet selected';back.hidden=false;
+ back.onclick=()=>{localStorage.setItem(key,localStorage.getItem(guest));localStorage.removeItem(guest);location.reload()};
+}else{
+ const call=async body=>{
+ const r=await fetch('/account/google',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok)throw Error('Unable to sign in. Reload and try again.');return r.json()};
+ const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';
+ script.onerror=()=>status.textContent='Google unavailable. Guest play is available.';
+ script.onload=async()=>{
+ try{
+ const {nonce,client}=await call({});
+ setTimeout(()=>{document.querySelector('#gis').replaceChildren();status.textContent='Sign-in window expired. ';const a=document.createElement('a');a.href='/';a.textContent='Refresh sign-in';status.append(a)},178000);
+ google.accounts.id.initialize({client_id:client,nonce,auto_select:false,callback:async({credential})=>{
+ try{
+ const {secret,recovery}=await call({nonce,credential});
+ localStorage.setItem(guest,localStorage.getItem(key)??'{}');
+ localStorage.setItem(key,JSON.stringify({account:{secret,recovery}}));location.reload();
+ }catch(e){status.textContent=e.message}
+ }});
+ google.accounts.id.renderButton(document.querySelector('#gis'),{theme:'filled_blue',size:'large'});
+ }catch(e){status.textContent=e.message}
+ };document.head.append(script);
+}
+</script></html>

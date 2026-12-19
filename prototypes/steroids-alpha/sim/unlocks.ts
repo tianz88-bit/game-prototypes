@@ -35,6 +35,9 @@ export const UNLOCKS: readonly Unlock[] = [
   { id: 'ship.sparrow', slot: 'ship', name: 'Sparrow', index: 3, free: true },
   { id: 'ship.scrappy', slot: 'ship', name: 'Falcon', index: 0 },
   { id: 'ship.interceptor', slot: 'ship', name: 'Bat', index: 1 },
+  {id:'ship.puffin',slot:'ship',name:'Puffin',index:8},
+  {id:'ship.kestrel',slot:'ship',name:'Kestrel',index:5},
+  {id:'evolution.carrier',slot:'evolution',name:'Carrier',index:2},
   {id:'evolution.battlecruiser',slot:'evolution',name:'Battlecruiser',index:0},
   {id:'evolution.missile-cruiser',slot:'evolution',name:'Missile Cruiser',index:1},
   // Palettes (owner art, tools/ship-rig/human-nomad-ships-v2/palettes.json): repaint hull, trim and glass.

@@ -25,6 +25,8 @@ export class ContextTips {
   const chain=weaponIn(s,1)===1,well=weaponIn(s,3)===1;
   const missile=intents.touch?(chain?'LIGHTNING':'MISSILE'):intents.pad?intents.padNames.missile:intents.scheme==='marker'?'RIGHT CLICK / Q':'Q',mine=intents.touch?(well?'WELL':'MINE'):intents.pad?'B':'E';
   const messages:Record<TipId,string>={hull:'Hull damaged: collect a green repair pod.',overheat:'Guns overheated: release fire to cool.',shield:'Avoid hits to recharge shields; the thin arc is hull.',missile:chain?`${missile}: chain lightning arcs to the nearest enemy and jumps on.`:`${missile}: face a target until it locks, then launch.`,mine:well?`${mine}: a gravity well pulls minerals to you from far away.`:`${mine}: drop a mine for enemies on your tail.`,evolve:'Evolution ready: pick its gold card when you level up.'};
+  if(weaponIn(s,1)===2)messages.missile='Torpedoes turn slowly. Fire straight at large targets.';
+  if(weaponIn(s,3)===2)messages.mine='Mine Fan drops three mines across your wake for one charge.';
   const message=messages[id];if(inline)return message;
   const touch=intents.touch,box=hintBox(w,h,touch,rowTop),pw=box.w;
   this.label.setFontSize(touch?10:12).setWordWrapWidth(pw-20).setText(message).setVisible(true);
