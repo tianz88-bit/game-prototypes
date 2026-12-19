@@ -19,6 +19,10 @@ const area = () => ({ style: {}, select() {}, setSelectionRange() {}, remove() {
 globalThis.document = { activeElement: null, createElement: area, body: { appendChild() {} }, execCommand: () => true };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 let pads = [];
+// A clock the test moves: each poll advances it by its dt.
+let clock = 1e6;
+performance.now = () => clock;
+const later = (ms) => { clock += ms; };
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
 
 const r = await build({ stdin: { contents: "export { intents } from './prototypes/steroids-alpha/src/input/intents';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
@@ -35,7 +39,7 @@ const pad = (pressed = [], axes = [0, 0, 0, 0], values = {}) => ({
   index: 0, connected: true, mapping: 'standard', axes,
   buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: values[i] ?? (pressed.includes(i) ? 1 : 0) })),
 });
-const poll = (state, dt = 16) => { pads = state ? [state] : []; intents.pollPads(dt); };
+const poll = (state, dt = 16) => { clock += dt; pads = state ? [state] : []; intents.pollPads(dt); };
 let changes = 0;
 intents.onDeviceChange(() => changes++);
 
@@ -168,19 +172,29 @@ assert.deepEqual(intents.consumeBuys(), [0, 1, 2], 'D-pad left, up, right pick l
 poll(pad([7], [0, -1, 0, 0]));
 assert.equal(intents.fire, true);
 
-// Mouse: a nudge does not take over, real movement does, and the pad lets go of everything.
+// Mouse: a nudge does not take over, and nothing does while the pad is held (owner, 19 December 2026:
+// the controls fought each other and a held stick went dead).
 pointer('pointermove', { pointerType: 'mouse', movementX: 3, movementY: 2 });
 assert.equal(intents.device, 'pad', 'a nudged mouse does not take over');
 pointer('pointermove', { pointerType: 'mouse', movementX: 15, movementY: 0 });
-assert.equal(intents.device, 'kbm', 'a moved mouse takes over');
-assert.equal(intents.fire, false, 'the held trigger no longer fires');
-assert(Number.isNaN(intents.flight(300).aim) || intents.flight(300).aim !== -Math.PI / 2, 'the stick no longer steers');
-// The pad is still held exactly as it was: no fresh press, so it does not pull back.
-for (let i = 0; i < 5; i++) poll(pad([7], [0, -1, 0, 0]));
-assert.equal(intents.device, 'kbm', 'a pad held still does not take back over');
-poll(pad([7], [0, 0, 0, 0]));
+assert.equal(intents.device, 'pad', 'a moved mouse does not take over while the pad is held');
+poll(pad([7], [0, -1, 0, 0]));
+assert.equal(intents.fire, true, 'the held trigger still fires');
+// Let go, then a slow drift of a pixel at a time over minutes does not add up to a switch.
+poll(pad());
+later(2000);
+for (let i = 0; i < 40; i++) { later(1000); pointer('pointermove', { pointerType: 'mouse', movementX: 1, movementY: 0 }); }
+assert.equal(intents.device, 'pad', 'a slow mouse drift does not take over');
+// Real movement in one go, with the pad at rest, does, and the pad lets go of everything.
+pointer('pointermove', { pointerType: 'mouse', movementX: 15, movementY: 0 });
+assert.equal(intents.device, 'kbm', 'a moved mouse takes over from a resting pad');
+assert.equal(intents.fire, false);
+// A pad at rest does not pull back; a fresh push does.
+for (let i = 0; i < 5; i++) poll(pad());
+assert.equal(intents.device, 'kbm', 'a pad at rest does not take back over');
 poll(pad([7], [0, -1, 0, 0]));
 assert.equal(intents.device, 'pad', 'a fresh push takes over again');
+poll(pad());
 
 // A key switches back too; typing into the name field does not.
 key('w');
@@ -234,8 +248,27 @@ poll(pad());
 assert.equal(intents.device, 'kbm', 'letting go of a button is not picking up the pad');
 poll(pad([0]));
 assert.equal(intents.device, 'pad');
+// A short drop (a wireless pad losing the browser for a moment) lets go of what it held but keeps the
+// pad; when it comes back still held, it carries on.
+intents.padMenu = false;
+poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
 poll(null);
+assert.equal(intents.device, 'pad', 'a short drop keeps the pad');
+assert.equal(intents.fire, false, 'a dropped pad does not keep firing');
+assert.equal(intents.flight(187, 140).turn, 0, 'a dropped pad does not keep turning');
+poll(null, 500);
+poll(pad([], [-1, 0, 0, 0], { 7: 1 }));
+assert.equal(intents.device, 'pad');
+assert.equal(intents.flight(187, 140).turn, -1, 'the stick steers again after the drop');
+assert.equal(intents.fire, true, 'the trigger fires again after the drop');
+poll(pad());
+intents.padMenu = true;
+// Gone for good: back to this device's own input.
+poll(null);
+poll(null, 100);
+poll(null, 100);
+poll(null, 1500);
 assert.equal(intents.device, 'kbm', 'unplugged: keyboard and mouse again');
 assert.equal(intents.fire, false);
 
-console.log('PASS input devices: gamepad menu cursor, button snap, Tank, Racing and Twin-stick layouts, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, held pad after a screen tap, unplug fallback');
+console.log('PASS input devices: gamepad menu cursor, button snap, Tank, Racing and Twin-stick layouts, dead zones, edge presses, last-input switching between keyboard/mouse, touch and gamepad, held pad after a screen tap and a stray mouse, slow mouse drift, short pad drops, unplug fallback');

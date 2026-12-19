@@ -1,5 +1,7 @@
 ## Current milestone
 
+Controller hold fix (owner, 19 December 2026, playtest day): the gamepad no longer loses the ship to a stray mouse move or a short wireless drop. Client only, on its own PR.
+
 Combat lighting draft for visual review on top of the merged Tavern update (#831). No live release.
 
 Tavern art and chat restyle (Codex, 18 December 2026, branch proto/steroids-alpha/tavern-art, merged into claude/gifted-edison-cjlt3m for a draft PR, not deployed): restyled chat log, typing box, MUTE/REPORT, Settings chat switch, quick picks, bubbles and feed; amber approach lights on the station's docking arms (part of the model, so they roll with it); a painted station marker on the Warp map where 3D cannot run; no aiming or weapon prediction on the client in the Tavern. See HANDOFF 2026-12-18 codex tavern-art.
@@ -96,6 +98,7 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+- Controller hold (src/input/intents.ts, client.tune.json pad): while the pad has a stick past the dead zone or a button down, and for padKeepMs (1500) after, mouse movement cannot switch to keyboard and mouse. A mouse click or a typed key still switches. Mouse travel must reach mouseSwitchPx (12, unchanged) within mouseSwitchWindowMs (400) instead of adding up over minutes. An empty gamepad list releases what the pad held at once but keeps pad mode for padLostMs (1500), so a brief wireless drop resumes with the stick still held. Covered by scripts/test-steroids-input-devices.mjs.
 
 - Shield energy travels from the point of contact across the dome. Boosted flames show compression diamonds. Plasma rounds taper behind the leading bead. Explosions have curling fire, pointed embers and a brief high-quality pressure ring.
 
@@ -226,6 +229,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - BRIEF.md needs a section on the run economy and levels (owner-written brief, not edited by Claude).
 
 ## Known issues
+- Controller freezes: the cause found in code was a mouse switch (12 px of mouse travel added up over any length of time) leaving a held stick dead until let go. Fixed and checked in Node and headless Chromium with a scripted pad. Not checked with a real controller. If it still freezes, the browser itself may be stalling the pad's data, which the game cannot see.
 
 - Desktop and phone viewport checks used headless Brave. Physical phone thermals and sustained frame rates still need a playtest.
 
