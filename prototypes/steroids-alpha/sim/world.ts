@@ -92,6 +92,8 @@ export interface Ordnance {
   damage: number;
   /** Blast radius (mines). */
   blast: number;
+  /** Seek range (mines; undefined: mine.seekRange). Mine Fan mines see less far. */
+  seek?: number;
   /** Turn rate, radians a second (missiles). */
   turn: number;
 }
@@ -602,7 +604,7 @@ export class World {
           if(!wing)this.wings.set(id,wing=new StrikeWing());
           wing.designate(shot.focus);
         }
-        this.bullets.push({ owner: id, damage, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: primaryLife(s.chassis,this.tune), aimed: true,designator:s.chassis===CARRIER&&shot.focus===undefined });
+        this.bullets.push({ owner: id, damage, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: primaryLife(s.chassis,this.tune,s.loadout), aimed: true,designator:s.chassis===CARRIER&&shot.focus===undefined });
         this.events.shots.push({ owner: id, ...shot });
       }
     }
@@ -618,7 +620,7 @@ export class World {
     const s = this.ships.get(id);
     if (!s || s.hp <= 0 || this.peaceful || (s.arrival ?? 0) > 0) return;
     if (this.atWar && this.layout && (this.clanOf.get(id) ?? 0) === this.layout.clan && this.siege!.shield > 0 && insideDome(this.layout, at.x, at.y, this.tune)) return;
-    const life = this.tune.weapon.bulletLifeSteps - stepsAgo;
+    const life = primaryLife(s.chassis, this.tune, s.loadout) - stepsAgo;
     if (life <= 0) return;
     const W = this.tune.world.width, H = this.tune.world.height, dt = this.dt * stepsAgo;
     const damage = this.tune.weapon.damage * primaryDamageScale(s, this.tune) * primaryShotFactor(s, this.tune);
@@ -920,7 +922,7 @@ export class World {
       }
       // Repair drones (Defense slot weapon, never on capitals): they mend the hull instead of shooting.
       if (weaponIn(s, 2) && !isCapital(s.chassis)) {
-        if(weaponIn(s,2)===2)s.shield=Math.min(maxShield(s,t),s.shield+2.5*n*this.dt);
+        if(weaponIn(s,2)===2)s.shield=Math.min(maxShield(s,t),s.shield+t.weapons.aegisShieldPerSecond*n*this.dt);
         else s.hp = Math.min(hullCapacity(s, t), s.hp + t.weapons.repairPerDronePerSecond * n * this.dt);
         this.turrets.delete(id);
         continue;
@@ -1153,13 +1155,16 @@ export class World {
 
   /** A mine dropped behind ship id; it arms after armSeconds. Oldest goes when over maxActive. */
   private dropMine(id: number, s: ShipState,fan?:number): void {
-    const lateral=(fan??0)*60;
+    // Mine Fan (weapons.fan*): three mines side by side, each weaker, smaller, shorter-sighted and
+    // shorter-lived than a mine (owner, 19 December 2026: balance its utility, not just its damage).
+    const w = this.tune.weapons, isFan = fan !== undefined;
+    const lateral=(fan??0)*w.fanSpacing;
     const t = this.tune;
     const mn = t.mine;
     const tier = Math.max(1, s.mineTier);
     const mine = [...this.ordnance.values()].filter((o) => o.owner === id && o.kind === 'mine');
     // Live mines are capped at the mine tier (owner, 21 November 2026): one more removes the oldest.
-    const cap = Math.min(mn.maxActive, Math.max(1, s.mineTier))*(fan===undefined?1:3);
+    const cap = Math.min(mn.maxActive, Math.max(1, s.mineTier))*(isFan?Math.max(1,Math.round(w.fanCapFactor)):1);
     while (mine.length >= cap) this.ordnance.delete(mine.shift()!.id);
     const r = shipRadius(s.hullMax, t, s.chassis) + mn.radius + 6;
     const o: Ordnance = {
@@ -1171,11 +1176,12 @@ export class World {
       heading: s.heading,
       speed: 0,
       hp: mn.hp,
-      life: Math.round(mn.lifeSeconds * t.net.tickHz),
+      life: Math.round(mn.lifeSeconds * (isFan ? w.fanLifeFactor : 1) * t.net.tickHz),
       armAt: this.tick + Math.round(mn.armSeconds * t.net.tickHz),
       target: 0,
-      damage: (mn.damage + mn.damagePerTier * (tier - 1))*(fan===undefined?1:.52),
-      blast: mn.blastRadius + mn.blastPerTier * (tier - 1),
+      damage: (mn.damage + mn.damagePerTier * (tier - 1))*(isFan?w.fanDamageFactor:1),
+      blast: (mn.blastRadius + mn.blastPerTier * (tier - 1))*(isFan?w.fanBlastFactor:1),
+      seek: isFan ? mn.seekRange * w.fanSeekFactor : undefined,
       turn: 0,
     };
     this.ordnance.set(o.id, o);
@@ -1286,7 +1292,7 @@ export class World {
       for (const [sid, s] of this.ships) {
         if (sid === o.owner || s.hp <= 0 || (s.arrival ?? 0) > 0 || this.allies(o.owner, sid)) continue;
         const r = rel(o, s.x, s.y);
-        if (r.d <= t.mine.seekRange && (!near || r.d < near.d)) near = { s, ...r };
+        if (r.d <= (o.seek ?? t.mine.seekRange) && (!near || r.d < near.d)) near = { s, ...r };
       }
       if (!near) continue;
       if (near.d <= t.mine.triggerRadius + shipRadius(near.s.hullMax, t, near.s.chassis)) {

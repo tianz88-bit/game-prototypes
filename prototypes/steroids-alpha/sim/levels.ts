@@ -8,7 +8,7 @@ import type { ShipState } from './ship';
 import { hullCapacity, levelsFromXp } from './ship';
 import { BATTLECRUISER, MISSILE_CRUISER, isCapital, upgradeTotal } from './chassis';
 import { SHOP_ITEMS, SHOP_TIERS, shopTier, evolvedHealth } from './shop';
-import { SLOTS, cardSlot, offeredVariant, WEAPON_CARD, isWeaponCard, isEvolveCard, weaponIn, slotOfTrack, canSwap, swapWeapon } from './weapons';
+import { SLOTS, cardSlot, offeredVariant, WEAPON_CARD, isWeaponCard, isEvolveCard, weaponIn, slotOfTrack, canSwap, swapWeapon, weaponCardsFor } from './weapons';
 
 /** Perk cards: 0-4 the upgrade tracks (SHOP_ITEMS order), EVOLVE_CARD + build an evolution. */
 export const EVOLVE_CARD = 10;
@@ -79,11 +79,9 @@ export function drawCards(s: ShipState, owned: readonly number[], tune: Tune, rn
   // Every shop.weaponCardEvery levels one card swaps a slot to its other weapon (owner, 13 December 2026).
   const every = Math.max(1, Math.round(tune.shop.weaponCardEvery ?? 0));
   if (weapons && tune.shop.weaponCardEvery > 0 && (s.picks + 1) % every === 0 && cards.length < CARDS_PER_LEVEL) {
-    const open = SLOTS.map((_, i) => i).filter((i) => canSwap(s, i));
-    if(open.length){
-      const slot=open[Math.floor(rng()*open.length)%open.length];
-      cards.push(WEAPON_CARD+slot+(rng()<.5?0:4));
-    }
+    // Only the fighter's own weapons (FIGHTER_WEAPONS, owner 19 December 2026).
+    const open = weaponCardsFor(s);
+    if (open.length) cards.push(open[Math.floor(rng() * open.length) % open.length]);
   }
   const want = wantedTracks(s, owned, tune);
   // Shield is passive per level now (owner, 21 November 2026), so it is never a card while that is on.

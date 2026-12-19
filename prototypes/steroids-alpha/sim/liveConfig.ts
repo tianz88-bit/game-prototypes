@@ -114,6 +114,13 @@ export function upgradeConfig(input: unknown): unknown {
   if(value.tune?.bots&&value.tune.bots.behaviourVersion===undefined){const b=defaultConfig().tune.bots;Object.assign(value.tune.bots,{behaviourVersion:b.behaviourVersion,aimErrorDeg:b.aimErrorDeg,perceptionSeconds:b.perceptionSeconds,reactionSeconds:b.reactionSeconds});}
   // Physical cargo doubles the default pool once; keep later owner settings and reward amounts.
   if(value.tune?.asteroid&&value.tune.asteroid.pickupVersion===undefined){const a=value.tune.asteroid,b=defaultConfig().tune.asteroid;Object.assign(a,{pickupVersion:1,pickupMagnetReach:b.pickupMagnetReach,pickupMagnetSpeed:b.pickupMagnetSpeed,pickupsMax:typeof a.pickupsMax==='number'?a.pickupsMax*2:b.pickupsMax});}
+  // Capital durability epoch (owner, 19 December 2026: capitals were shredded by two fighters): records
+  // from before battlecruiser.durabilityVersion take the new capital hull and shield once.
+  if(value.tune?.battlecruiser&&typeof value.tune.battlecruiser==='object'&&value.tune.battlecruiser.durabilityVersion===undefined){
+    const d=defaultConfig().tune;
+    for(const key of ['battlecruiser','missileCruiser'] as const)if(value.tune[key]&&typeof value.tune[key]==='object'){value.tune[key].hull=d[key].hull;value.tune[key].shieldFactor=d[key].shieldFactor;}
+    value.tune.battlecruiser.durabilityVersion=d.battlecruiser.durabilityVersion;
+  }
   // Apply the artillery handling update once to existing live records.
   const artillery = value.tune?.missileCruiser;
   if (artillery && typeof artillery === 'object' && artillery.missileRefillFactor === undefined) {
@@ -183,6 +190,9 @@ export function validateConfig(input: unknown): ConfigData {
   }
   if (!(s.turnAtMinSpeed > 0 && s.turnAtMinSpeed <= 1) || !(s.turnAtMaxSpeed > 0 && s.turnAtMaxSpeed <= 1) || !(s.dashSteerFactor >= 0 && s.dashSteerFactor <= 1) || !(s.dashRamHullFraction >= 0 && s.dashRamHullFraction <= 1)) fail('Corner speed, dash steering and ram share must be 0–1');
   if (!(s.driftTurnFactor >= 1 && s.driftTurnFactor <= 3)) fail('Drift window turn must be 1–3 times the cruise turn');
+  for (const [ship, v] of Object.entries(s.boostDrainByShip ?? {})) if (!(typeof v === 'number' && v >= 0 && v <= 60)) fail(`Boost gauge for ${ship}: 0-60 s (0 = free)`);
+  { const w = value.tune.weapons; if (!(w.spreadRangeFactor > 0 && w.spreadRangeFactor <= 2) || !(w.spreadFireFactor >= .25 && w.spreadFireFactor <= 4) || [w.fanDamageFactor, w.fanBlastFactor, w.fanSeekFactor, w.fanLifeFactor].some((f) => !(f > 0 && f <= 2)) || !(w.fanSpacing >= 0 && w.fanSpacing <= 300) || !(Number.isInteger(w.fanCapFactor) && w.fanCapFactor >= 1 && w.fanCapFactor <= 4) || !(w.aegisShieldPerSecond >= 0 && w.aegisShieldPerSecond <= 50)) fail('Side grades: spread range 0-2x and fire 0.25-4x; Mine Fan damage, blast, seek and life 0-2x, spacing 0-300, live mines 1-4x; Aegis 0-50 shield a second'); }
+  for (const key of ['battlecruiser', 'missileCruiser', 'carrier', 'hive'] as const) { const c = value.tune[key]; if (!(c.hull >= 20 && c.hull <= 5000) || !(c.shieldFactor > 0 && c.shieldFactor <= 20)) fail(`${key}: hull 20-5000, shield factor above 0 up to 20`); }
   if (!(s.boostSpeedFactor >= 1 && s.boostSpeedFactor <= 2) || !(s.boostDrainSeconds >= 0 && s.boostDrainSeconds <= 60) || !(s.dashMeterCost > 0 && s.dashMeterCost <= 1)) fail('Boost: speed 1-2x top speed, drain 0-60 s for a full dash meter (0 = free), dash cost above 0 up to the whole meter');
   if (!(s.driftCoastSeconds >= 0 && s.driftCoastSeconds <= 10)) fail('Drift coast must be 0–10 seconds (0 drops straight back to cruise)');
   const warp = value.tune.warp;

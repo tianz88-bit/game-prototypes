@@ -2,7 +2,7 @@
 // ship and the server runs it as the authority, so both must call it the same way.
 import type { Tune } from './tune';
 import { angleDelta, wrap, wrapDelta } from './wrap';
-import { CARRIER, PUFFIN, KESTREL, GUNS, MISSILE_CRUISER_GUN, SCRAPPY, SPARROW, MISSILE_CRUISER, BATTLECRUISER, chassisStats, isCapital, shipMotion } from './chassis';
+import { CHASSIS, CARRIER, PUFFIN, KESTREL, GUNS, MISSILE_CRUISER_GUN, SCRAPPY, SPARROW, MISSILE_CRUISER, BATTLECRUISER, chassisStats, isCapital, shipMotion } from './chassis';
 
 export interface ShipState {
   /** Server-authoritative arrival time remaining. Absent only in older local visual fixtures. */
@@ -142,6 +142,15 @@ export function dashMeter(s: Pick<ShipState, 'dashCd'>, tune: Tune): number {
   return Math.max(0, Math.min(1, 1 - s.dashCd / Math.max(1e-6, tune.ship.dashCooldown)));
 }
 
+/**
+ * Seconds of boost a full dash meter holds, per ship (owner, 19 December 2026: "Different ships can
+ * have different boost gauge amount"): ship.boostDrainByShip, else ship.boostDrainSeconds. 0 is free.
+ */
+export function boostDrain(chassis: number, tune: Tune): number {
+  const by = (tune.ship.boostDrainByShip ?? {}) as Record<string, number>, own = by[CHASSIS[chassis] ?? ''];
+  return typeof own === 'number' ? own : tune.ship.boostDrainSeconds ?? 0;
+}
+
 /** A dash costs ship.dashMeterCost of the meter and needs at least that much in it. */
 export function canDash(s: Pick<ShipState, 'dashCd' | 'dashCharge' | 'dashTime'>, tune: Tune): boolean {
   return s.dashCharge <= 0 && s.dashTime <= 0 && s.dashCd <= tune.ship.dashCooldown * (1 - dashCost(tune)) + 1e-9;
@@ -240,7 +249,7 @@ export function bankedMinerals(s:Pick<ShipState,'hullMax'>,tune:Tune,home:boolea
  * (owner, 17 December 2026: evolutions were too fragile on the fighter's ship.maxHp).
  */
 export function hullCapacity(s:Pick<ShipState,'chassis'>,tune:Tune):number{
-  return s.chassis===PUFFIN?90:s.chassis===6?110:s.chassis===7?220:s.chassis===5?70:s.chassis===BATTLECRUISER?tune.battlecruiser.hull:s.chassis===MISSILE_CRUISER?tune.missileCruiser.hull:tune.ship.maxHp;
+  return s.chassis===PUFFIN?90:s.chassis===6?tune.carrier.hull:s.chassis===7?tune.hive.hull:s.chassis===5?70:s.chassis===BATTLECRUISER?tune.battlecruiser.hull:s.chassis===MISSILE_CRUISER?tune.missileCruiser.hull:tune.ship.maxHp;
 }
 
 export function maxShield(s: ShipState, tune: Tune): number {
@@ -401,9 +410,10 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
     // tune.ship.flightBrake 1 brings flight braking back.
     const asked = Math.max(-1, Math.min(1, input.thrust));
     // Boost drains the dash meter (a full one lasts ship.boostDrainSeconds); with it empty, thrust does nothing.
-    const empty = dashMeter(s, tune) <= 1e-6 && (tune.ship.boostDrainSeconds ?? 0) > 0;
+    const drain = boostDrain(s.chassis, tune);
+    const empty = dashMeter(s, tune) <= 1e-6 && drain > 0;
     const thrust = (asked < 0 && floor > 0 && !tune.ship.flightBrake) || (asked > 0 && empty) ? 0 : asked;
-    holding = asked > 0 && !arriving && (tune.ship.boostDrainSeconds ?? 0) > 0;
+    holding = asked > 0 && !arriving && drain > 0;
     boosting = holding && thrust > 0;
     if (s.speed > top) s.speed = Math.max(top, s.speed - motion.braking * dt + Math.min(0, thrust) * motion.braking * dt);
     else if(thrust===0){
@@ -422,7 +432,7 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
   // The dash meter refills over ship.dashCooldown, but not while thrust is held: boosting drains it,
   // and holding thrust on an empty meter just keeps it empty (no flicker of boost and refill).
   if (boosting) {
-    s.dashCd += dt * tune.ship.dashCooldown / tune.ship.boostDrainSeconds;
+    s.dashCd += dt * tune.ship.dashCooldown / boostDrain(s.chassis, tune);
     if (s.dashCd >= tune.ship.dashCooldown - 1e-6) s.dashCd = tune.ship.dashCooldown; // empty, not a float hair above it
   }
   else if (!holding && !inDash) s.dashCd = Math.max(0, s.dashCd - dt);
@@ -469,13 +479,45 @@ export function stepShip(s: ShipState, input: ShipInput, dt: number, tune: Tune,
     s.mineShots = (s.mineShots + 1) & 0xffff;
   }
   if (input.fire && s.fireCd === 0 && !s.overheated) {
-    s.fireCd = chassisStats(s.chassis, tune).fireIntervalSteps;
+    s.fireCd = fireInterval(s, tune);
     s.shots = (s.shots + 1) & 0xffff;
     s.heat = Math.min(1, s.heat + shotHeat(s, tune));
     // Exact-capacity shots must not gain a bonus round from floating-point cooling residue.
     if (s.heat >= 1 - 1e-10) { s.heat = 1; s.overheated = true; }
   }
   return s;
+}
+
+/**
+ * Steps between gun shots. Spread Shot fires weapons.spreadFireFactor times slower (owner, 19 December
+ * 2026: more damage, but shorter range and attack speed).
+ */
+export function fireInterval(s: ShipState, tune: Tune): number {
+  const base = chassisStats(s.chassis, tune).fireIntervalSteps;
+  return (s.loadout ?? 0) & 1 && !((s.loadout ?? 0) & 16) ? Math.max(1, Math.round(base * (tune.weapons.spreadFireFactor ?? 1))) : base;
+}
+
+/**
+ * Gun shots left before the guns lock, counted with the real heat rules (each shot adds shotHeat,
+ * the guns cool every step between shots at the fire interval). The heat gauge shows these as
+ * segments (owner, 19 December 2026: "notches to match the number of shots left"). 0 while locked.
+ */
+export function shotsLeft(s: ShipState, tune: Tune, fromHeat = s.heat): number {
+  if (s.overheated && fromHeat === s.heat) return 0;
+  const step = tune.weapon.coolPerSecond / tune.net.tickHz, per = shotHeat(s, tune), cool = step * fireInterval(s, tune);
+  // The guns cool for the steps left on the fire cooldown before the next shot can go.
+  let h = fromHeat === s.heat ? Math.max(0, fromHeat - step * Math.max(0, s.fireCd)) : fromHeat, n = 0;
+  while (n < 500) {
+    h = Math.min(1, h + per); n++;
+    if (h >= 1 - 1e-10) break;
+    h = Math.max(0, h - cool);
+  }
+  return n;
+}
+
+/** Shots in a full, cold magazine (the heat gauge's segment count). */
+export function magazine(s: ShipState, tune: Tune): number {
+  return shotsLeft({ ...s, overheated: false }, tune, 0);
 }
 
 /** Heat cost matches the requested cold-to-lock shot count despite cooling and a slower cadence.
@@ -578,8 +620,10 @@ export function assistDirection(x: number, y: number, dir: number, targets: read
   return best ? dir + Math.max(-maxBend, Math.min(maxBend, best.off)) : dir;
 }
 
-export function primaryLife(chassis:number|undefined,tune:Tune){
-  return chassis===PUFFIN?4:tune.weapon.bulletLifeSteps;
+/** Gun bullet life in steps. Spread Shot pellets fly weapons.spreadRangeFactor as far (shorter range). */
+export function primaryLife(chassis:number|undefined,tune:Tune,loadout=0){
+  const base=chassis===PUFFIN?4:tune.weapon.bulletLifeSteps;
+  return loadout&1&&!(loadout&16)?Math.max(1,Math.round(base*(tune.weapons.spreadRangeFactor??1))):base;
 }
 
 export function muzzleShot(s: ShipState, tune: Tune, targets: readonly AssistTarget[] = []): Shot {

@@ -1072,3 +1072,13 @@ Owner requests readable mineral/salvage/fuel icons and gentle magnetism; explici
 - The dash meter does not refill during a dash, its charge included.
 - Phones: the level card row sits just above the tallest right-hand button.
 - Each card shows a line of at most 5 words under its title.
+
+### Gun notches, side-grades and capital durability (owner, 19 December 2026)
+
+"The weapon CD gauge notches to match the number of shots left in the main gun. Different ships can have different boost gauge amount, adds differentiation between Sparrow and falcon. Mines gravity radius and lifetime can be parameters to balance the mine and mine fan, not just damage but utility. Same as spread shot can do more damage but shorter range and attack speed. Capital ships needs to be more durable as it's shredded by 2 fighters now. Calculate how much a full volley damage is of a fresh fighter vs the full hull and shields. A healthy balance would be at least 2.5x to 3x?"
+
+- The heat gauge shows one notch per shot a cold gun can fire before locking. It counts down per shot; while locked it shows the cool-down.
+- Each fighter holds its own seconds of boost in the dash meter (`ship.boostDrainByShip`, by chassis name; others use `ship.boostDrainSeconds`).
+- Spread Shot pellets fly `weapons.spreadRangeFactor` as far and fire `weapons.spreadFireFactor` times slower.
+- Mine Fan mines carry their own damage, blast, seek-range and lifetime factors, spacing and live-mine cap (`weapons.fan*`).
+- Capital hull and shield go up so that one fresh fighter's full gun volley is at most 1/2.5 of an evolved (level 6) capital's hull plus shield. Carrier and Hive get their own `hull` and `shieldFactor` in tune.json.

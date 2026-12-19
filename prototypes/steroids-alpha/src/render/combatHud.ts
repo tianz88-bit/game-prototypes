@@ -2,7 +2,7 @@ import {RESOURCE_ART,resourceGlyph} from './resources';
 import type {PickupKind} from '../../sim/pickups';
 import type Phaser from 'phaser';
 import type { ShipState } from '../../sim/ship';
-import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext, shotHeat, dashMeter, canDash } from '../../sim/ship';
+import { maxShield, hullCapacity, mineralBalance, walletCap, haulBonus, haulBonusNext, dashMeter, canDash, magazine, shotsLeft } from '../../sim/ship';
 import { levelsEarned, xpForLevel, pendingPicks } from '../../sim/levels';
 import { TUNE } from '../../sim/tune';
 import { text } from '../scenes/common';
@@ -79,7 +79,8 @@ export class CombatHud {
       const down=p.shield<=.001,critical=hull<=.5,flash=critical&&Math.sin(now/140)>0;
       // Group fade, set before each instrument is drawn.
       let fade=1;
-      const shots=Math.max(1,Math.round(1/Math.max(1e-6,shotHeat(p,TUNE))));
+      // One notch per real shot (owner, 19 December 2026): the magazine and shots left follow the heat rules.
+      const shots=magazine(p,TUNE),left=shotsLeft(p,TUNE);
       const shieldGrow=this.growth('shield',maxShield(p,TUNE),now),heatGrow=this.growth('heat',shots,now);
       const busyHull=p.shield<maxShield(p,TUNE)-.01||p.hp<hullCapacity(p,TUNE)-.01||p.shieldCd>0||shieldGrow.active;
       const busyHeat=p.heat>.005||p.overheated||heatGrow.active;
@@ -134,7 +135,9 @@ export class CombatHud {
       const leftBase=Math.PI/2+gap,leftStart=leftBase+.15,leftEnd=Math.PI*1.5-gap;
       const shieldColour=down?(critical?(flash?0xff4a3d:0xf17d68):0xf2bc6c):0x61d7ed;
       fade=fades.hull;sc=pops.hull;
-      meter(r,leftStart,leftEnd,down?hull:shield,shieldColour,4.5*k,false,down?hullCapacity(p,TUNE):maxShield(p,TUNE),down?undefined:shieldGrow);
+      const shieldCap=down?hullCapacity(p,TUNE):maxShield(p,TUNE);
+      // Capital shields and hulls are big: a notch per 25 there, per 10 on fighters.
+      meter(r,leftStart,leftEnd,down?hull:shield,shieldColour,4.5*k,false,shieldCap,down?undefined:shieldGrow,shieldCap>150?25:10);
       const hullColour=critical?(flash?0xff4a3d:0xf17d68):0xf2bc6c;
       meter(r-4.8*k,leftStart,leftEnd,hull,hullColour,1.15*k);
       baseSymbol(r,leftBase+.07,shieldColour,'shield');
@@ -147,7 +150,7 @@ export class CombatHud {
       const dashRadius=r,weaponRadius=r+2.3*k,weaponEnd=rightEnd-.24;
       const weaponColour=p.overheated?0xf18d73:classicCombatHud?0xf2bc6c:0xe3e9ef;
       fade=fades.heat;sc=pops.heat;
-      meter(weaponRadius,rightStart,weaponEnd,1-clamp(p.heat),weaponColour,2.3*k,true,shots<=30?shots:0,heatGrow,1);
+      meter(weaponRadius,rightStart,weaponEnd,p.overheated?1-clamp(p.heat):left/Math.max(1,shots),weaponColour,2.3*k,true,shots<=48?shots:0,heatGrow,1);
       baseSymbol(weaponRadius,weaponEnd+.08,weaponColour,'weapon');
       const charging=p.dashCharge>0,active=p.dashTime>0;
       const dash=charging?1-p.dashCharge/TUNE.ship.dashChargeSeconds:active?1:dashMeter(p,TUNE);

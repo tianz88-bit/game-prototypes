@@ -43,7 +43,7 @@ tune.ship.flightBrake = 1;
 // run with boost at top speed, free and a dash costing the whole meter, which is exactly the old rule.
 // The live values are checked in "Boost and the dash meter" below.
 const liveShip = { ...tune.ship };
-Object.assign(tune.ship, { boostSpeedFactor: 1, boostDrainSeconds: 0, dashMeterCost: 1 });
+Object.assign(tune.ship, { boostSpeedFactor: 1, boostDrainSeconds: 0, boostDrainByShip: {}, dashMeterCost: 1 });
 // Cell broad phase must never omit a neighbour or duplicate it across wrapped seams.
 {
   const grid = new S.MapCells(4000,3200,12);
@@ -111,10 +111,10 @@ const near = (a, b, eps, what) => assert(Math.abs(a - b) <= eps, `${what}: ${a} 
   const s = fresh();
   go(s, { thrust: 1 }, 15);
   near(s.speed, S.topSpeed(s.hullMax, t) * t.ship.boostSpeedFactor, 1e-6, 'boost flies at boostSpeedFactor x top speed');
-  const drained = 15 * dt / t.ship.boostDrainSeconds;
+  const drained = 15 * dt / S.boostDrain(s.chassis, t);
   near(S.dashMeter(s, t), 1 - drained, 1e-6, 'boosting drains the meter');
-  go(s, { thrust: 1 }, Math.ceil(t.ship.boostDrainSeconds / dt));
-  assert.equal(S.dashMeter(s, t), 0, `a long boost empties it (${s.dashCd} of ${t.ship.dashCooldown}, drain ${t.ship.boostDrainSeconds}, chassis ${s.chassis})`);
+  go(s, { thrust: 1 }, Math.ceil(S.boostDrain(s.chassis, t) / dt));
+  assert.equal(S.dashMeter(s, t), 0, `a long boost empties it (${s.dashCd} of ${t.ship.dashCooldown}, drain ${S.boostDrain(s.chassis, t)}, chassis ${s.chassis})`);
   go(s, { thrust: 1 }, 45);
   near(s.speed, Math.max(S.shipMotion(0, t).minSpeed, S.topSpeed(s.hullMax, t) * S.shipMotion(0, t).cruiseSpeed / S.shipMotion(0, t).maxSpeed), 1e-6, 'with the meter empty, thrust does nothing and the ship coasts to cruise');
   assert.equal(S.dashMeter(s, t), 0, 'and it does not refill while thrust is held');
@@ -1464,6 +1464,74 @@ assert.equal(S.cleanName(null), '');
     const angles = shots.map((x) => Math.atan2(x.vy, x.vx));
     assert(Math.max(...angles) - Math.min(...angles) > 0.2, 'fanned out');
     assert(w.bullets.filter((b) => b.owner === 1).every((b) => Math.abs(b.damage - tune.weapon.damage * tune.weapons.spreadDamageFactor * S.primaryDamageScale(s, tune)) < 1e-9), 'each weaker');
+  }
+  // Side-grades and gauges (owner, 19 December 2026).
+  {
+    const t = structuredClone(tune); Object.assign(t.ship, liveShip);
+    // Mine Fan: three mines, each weaker, smaller, shorter-sighted and shorter-lived; more may live.
+    const w=new S.World(base(),rng(83)),s=placeShip(w,1,1000,1000,0);
+    Object.assign(s,{chassis:1,hp:70,shield:0});
+    assert(Lv.applyCard(s,27,w.tune)); assert.equal(Wp.weaponIn(s,3),2);
+    w.stepShip(1,{...idle,mine:true});
+    const fans=[...w.ordnance.values()].filter(o=>o.kind==='mine'), mn=w.tune.mine, wp=w.tune.weapons, tier=Math.max(1,s.mineTier);
+    assert.equal(fans.length,3,'a fan is three mines');
+    for(const o of fans){
+      near(o.damage,(mn.damage+mn.damagePerTier*(tier-1))*wp.fanDamageFactor,1e-9,'fan mine damage');
+      near(o.blast,(mn.blastRadius+mn.blastPerTier*(tier-1))*wp.fanBlastFactor,1e-9,'fan mine blast');
+      near(o.seek,mn.seekRange*wp.fanSeekFactor,1e-9,'fan mine seek range');
+      assert.equal(o.life,Math.round(mn.lifeSeconds*wp.fanLifeFactor*w.tune.net.tickHz),'fan mine life');
+    }
+    // Spread Shot: shorter range, slower fire.
+    const sp = Object.assign(S.newShip(0,0,0,1),{chassis:3,loadout:0});
+    const twin = S.fireInterval(sp,t), life = S.primaryLife(3,t,0);
+    sp.loadout = 1;
+    assert.equal(S.fireInterval(sp,t),Math.round(twin*t.weapons.spreadFireFactor),'spread fires slower');
+    assert.equal(S.primaryLife(3,t,1),Math.round(life*t.weapons.spreadRangeFactor),'spread flies shorter');
+    assert(t.weapons.spreadFireFactor>1 && t.weapons.spreadRangeFactor<1);
+    // Per-ship boost: Sparrow and Falcon hold different amounts.
+    assert.equal(S.boostDrain(3,t),t.ship.boostDrainByShip.sparrow);
+    assert.equal(S.boostDrain(0,t),t.ship.boostDrainByShip.scrappy);
+    assert.notEqual(S.boostDrain(3,t),S.boostDrain(0,t),'Sparrow and Falcon boost differ');
+    assert.equal(S.boostDrain(2,t),t.ship.boostDrainSeconds,'ships without an entry use the default');
+    // Heat gauge segments: magazine equals the shots a cold gun really fires before locking.
+    for (const chassis of [0,1,3,5,8]) {
+      const g = Object.assign(S.newShip(0,0,0,1),{chassis,heat:0,overheated:false,fireCd:0});
+      const mag = S.magazine(g,t); let n=0;
+      for (let i=0;i<4000&&!g.overheated;i++){ const before=g.shots; S.stepShip(g,{...idle,fire:true},dt,t); if(g.shots!==before){ n++; if(!g.overheated) assert.equal(S.shotsLeft(g,t),mag-n,`shots left after ${n} (chassis ${chassis})`);} }
+      assert.equal(n,mag,`magazine matches shots fired (chassis ${chassis})`);
+      assert.equal(S.shotsLeft(g,t),0,'locked guns have no shots');
+    }
+    // Weapon cards follow the fighter.
+    for (const [chassis, pairs] of Object.entries(Wp.FIGHTER_WEAPONS)) {
+      const f = Object.assign(S.newShip(0,0,0,1),{chassis:+chassis,loadout:0});
+      const cards = Wp.weaponCardsFor(f);
+      assert.deepEqual(cards.sort(),pairs.map(([slot,want])=>want===2?24+slot:20+slot).sort(),`fighter ${chassis} cards`);
+    }
+    // Capitals take at least 2.5 full fresh-gun volleys from any fighter at evolution (owner,
+    // 19 December 2026: "shredded by 2 fighters now ... at least 2.5x to 3x").
+    const T = S.liveConfig.defaultConfig().tune;
+    const volley = (c) => {
+      const g = Object.assign(S.newShip(0,0,0,1),{chassis:c,heat:0,overheated:false,fireCd:0});
+      const bullets = Wp.muzzleVolley(g,T,[]).length, per = T.weapon.damage*S.primaryDamageScale(g,T)*Wp.primaryShotFactor(g,T);
+      return S.magazine(g,T)*bullets*per;
+    };
+    const worst = Math.max(...[0,1,3,5,8].map(volley));
+    for (const c of [2,4,6,7]) {
+      const cap = Object.assign(S.newShip(0,0,0,1),{chassis:c,xp:Lv.xpForLevel(6,T)});
+      const ehp = S.hullCapacity(cap,T)+S.maxShield(cap,T);
+      assert(ehp >= 2.5*worst, `capital ${c} holds ${(ehp/worst).toFixed(2)} volleys (${ehp.toFixed(0)} vs ${worst.toFixed(0)})`);
+    }
+    // Old live configs take the new capital durability once.
+    {
+      const C = S.liveConfig, d = C.defaultConfig(), old = structuredClone(d);
+      delete old.tune.battlecruiser.durabilityVersion;
+      Object.assign(old.tune.battlecruiser,{hull:180,shieldFactor:2}); Object.assign(old.tune.missileCruiser,{hull:170,shieldFactor:2});
+      const up = C.upgradeConfig(old);
+      assert.equal(up.tune.battlecruiser.hull,d.tune.battlecruiser.hull); assert.equal(up.tune.missileCruiser.shieldFactor,d.tune.missileCruiser.shieldFactor);
+      assert.equal(up.tune.battlecruiser.durabilityVersion,d.tune.battlecruiser.durabilityVersion);
+      const kept = structuredClone(d); kept.tune.battlecruiser.hull = 700;
+      assert.equal(C.upgradeConfig(kept).tune.battlecruiser.hull,700,'a tuned live value after the upgrade stays');
+    }
   }
   // Chain lightning hits the nearest enemy, then jumps to the next.
   {

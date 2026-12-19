@@ -750,7 +750,7 @@ export class NetClient {
         }
         const buf = this.remotes.get(s.owner)?.buf;
         const shooter = buf && buf.length ? buf[buf.length - 1].s : null;
-        this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life: primaryLife(shooter?.chassis,TUNE) * STEP_MS, mine: false, spread: !!shooter && weaponIn(shooter, 0)===1,rail:!!shooter&&weaponIn(shooter,0)===2, tier:shooter?.damageTier, look: shotLook(shooter?.damageTier ?? 0) });
+        this.bullets.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, life: primaryLife(shooter?.chassis,TUNE,shooter?.loadout ?? 0) * STEP_MS, mine: false, spread: !!shooter && weaponIn(shooter, 0)===1,rail:!!shooter&&weaponIn(shooter,0)===2, tier:shooter?.damageTier, look: shotLook(shooter?.damageTier ?? 0) });
         this.fx.push({ kind: 'shot', id: s.owner, side: s.side });
       }
       return;
@@ -935,7 +935,7 @@ export class NetClient {
           ];
           // Spread shot (Primary slot weapon) predicts its whole fan, as the server fires it.
           const volley = muzzleVolley(this.predicted, TUNE, targets);
-          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: primaryLife(this.predicted.chassis,TUNE) * STEP_MS, mine: true, spread: volley.length > 1,rail:weaponIn(this.predicted,0)===2, tier:this.predicted.damageTier, look: shotLook(this.predicted.damageTier) });
+          for (const shot of volley) this.bullets.push({ x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, life: primaryLife(this.predicted.chassis,TUNE,this.predicted.loadout ?? 0) * STEP_MS, mine: true, spread: volley.length > 1,rail:weaponIn(this.predicted,0)===2, tier:this.predicted.damageTier, look: shotLook(this.predicted.damageTier) });
           this.fx.push({ kind: 'shot', id: this.myId, side: volley[0].side });
         }
       }

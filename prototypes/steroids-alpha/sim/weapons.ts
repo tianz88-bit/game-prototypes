@@ -6,7 +6,7 @@
 import type { Tune } from './tune';
 import type { ShipState, Shot, AssistTarget } from './ship';
 import { muzzleShot } from './ship';
-import { isCapital } from './chassis';
+import { isCapital, SPARROW, FALCON, BAT, KESTREL, PUFFIN } from './chassis';
 
 export interface Slot {
   key: 'primary' | 'alt' | 'defense' | 'deploy';
@@ -46,6 +46,36 @@ export function offeredVariant(card:number,active:number):0|1|2{
 /** Slot index whose level is this track, or -1 (shield has no slot: it grows passively). */
 export function slotOfTrack(track: number): number {
   return SLOTS.findIndex((s) => s.track === track);
+}
+
+/**
+ * Weapon cards by fighter (owner, 19 December 2026: "peg card drops to fighter types to give more
+ * variety"): each fighter is offered only its own two alternate weapons, as [slot, weapon] pairs
+ * (weapon 1 or 2 of SLOTS[slot].weapons). Picking the fighter shapes the run.
+ */
+export const FIGHTER_WEAPONS: Readonly<Record<number, readonly (readonly [number, 1 | 2])[]>> = {
+  [SPARROW]: [[0, 1], [3, 1]], // Spread Shot, Gravity Well
+  [FALCON]: [[2, 1], [2, 2]], // Repair Drones, Aegis
+  [BAT]: [[1, 1], [3, 2]], // Chain Lightning, Mine Fan
+  [KESTREL]: [[0, 2], [1, 2]], // Rail Lance, Torpedo
+  [PUFFIN]: [[0, 1], [1, 1]], // Spread Shot, Chain Lightning
+};
+
+/**
+ * The weapon cards this ship can be offered now: for each of its fighter's weapons not already in its
+ * slot, the card that swaps to it; and back to the slot's first weapon from weapon 1 (cards 20+slot
+ * swap 0 and 1, cards 24+slot reach weapon 2; see offeredVariant).
+ */
+export function weaponCardsFor(s: ShipState): number[] {
+  const out: number[] = [];
+  for (const [slot, want] of FIGHTER_WEAPONS[s.chassis] ?? []) {
+    if (!canSwap(s, slot)) continue;
+    const now = weaponIn(s, slot);
+    if (now === want) { if (now === 1 && !out.includes(WEAPON_CARD + slot)) out.push(WEAPON_CARD + slot); continue; }
+    const card = want === 2 ? WEAPON_CARD + slot + 4 : now === 0 ? WEAPON_CARD + slot : WEAPON_CARD + slot + 4;
+    if (!out.includes(card)) out.push(card);
+  }
+  return out;
 }
 
 /** Whether the slot's weapon can be swapped: only fighters can change weapons. */

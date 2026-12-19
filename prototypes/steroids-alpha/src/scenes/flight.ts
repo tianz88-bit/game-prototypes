@@ -1004,7 +1004,7 @@ export class FlightScene extends Phaser.Scene {
     }
     intents.autoFireReady = false;
     if (!alive || !own) return;
-    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * primaryLife(own.chassis,TUNE)) / TUNE.net.tickHz;
+    const me2 = this.toScreen(own.x, own.y), range = (TUNE.weapon.bulletSpeed * primaryLife(own.chassis,TUNE,own.loadout ?? 0)) / TUNE.net.tickHz;
     // Phone auto-fire: whatever the aim help would lock onto (ships first, then rocks).
     const aimRange=own.chassis===CARRIER?840:own.chassis===8?180:TUNE.weapon.assistRange;
     intents.autoFireReady = !!assistPick(own.x, own.y, own.heading, [...enemies.map((r) => ({ x: r.s.x, y: r.s.y, ship: true })), ...this.net.asteroidRender({x:own.x,y:own.y,radius:aimRange}).map((r) => ({ x: r.x, y: r.y, ship: false }))], TUNE,aimRange,own.chassis===CARRIER?20:undefined);
