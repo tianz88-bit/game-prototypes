@@ -1053,3 +1053,13 @@ Keep mineral prices unchanged. Owner chose reducing both permanent evolution unl
 
 ### 19 November 2026 — separate resource pickups
 Owner requests readable mineral/salvage/fuel icons and gentle magnetism; explicitly chooses separate mineral and cargo objects. Use painted gold crystals, purple salvage cargo case and cyan fuel canister; preserve green repair. Candidate protocol33 tested; not released. See art/resource-pickups-v1 and lab/resource-pickups-proof.json.
+
+### Meter pop and level card placement (owner, 19 December 2026)
+
+"Make the meters scale 25% when it's interacted, then lerp to 100% then fade out. For the upgrade cards, make them occupy 75% height from the top so they are closer to the ship and further from the bottom, and give the 3 cards a wavey animation to attract attention. This is for PC and for mobile, the 3 buttons appear above the right hand side controls, near the 50% screen height. Both upgrade panels slide in and out when appearing to attract attention."
+
+- The ring meters around the ship (shield and hull, gun heat, dash) jump to 125% size when used after a quiet spell (a hit, firing, a dash or boost), ease back to normal size, then fade as before once full.
+- PC: the card row is centred, its middle at 75% of the screen height. It slides up from below the screen when cards arrive and slides back down after the last pick.
+- Phones: the row sits on the right, just above the right-hand controls, its middle at half height or higher where the controls reach above that. On short screens with every weapon pad it sits at half height just left of the pads. It slides in from the right edge and back out.
+- The three cards bob in a wave running across the row. Tap targets stay still.
+- Timings are in `client.tune.json` (render.meterPop*, levelNudge.slideInMs, slideOutMs, wavePx, waveSeconds, wavePhase).

@@ -27,19 +27,29 @@ export function flightControls(w:number,h:number,m:number,dr:number,fr:number){
 }
 
 /**
- * Level cards sit in one row at bottom-centre on every device (owner, 10 December 2026): close to the
- * ship for mouse aim, between both thumbs on phones. The row stays centred, shrinking on narrow phones
- * so it clears the combat controls (and never slides under the steering thumb); only when even that is
- * too narrow does it move left. top is the tray's top edge, for hints that must sit above it.
+ * Level cards (owner, 19 December 2026: "make them occupy 75% height from the top so they are closer to
+ * the ship and further from the bottom ... for mobile, the 3 buttons appear above the right hand side
+ * controls, near the 50% screen height"). PC: one row centred, its middle at 75% of the screen height.
+ * Touch: one row right-aligned over the right-hand controls, its middle at half height unless the
+ * controls reach higher, then just above them (never under the header buttons). controls: the
+ * right-hand pads on screen. top is the tray's top edge, for anything that must sit above it.
  */
 export function levelStrip(w: number, h: number, touch: boolean, controls: readonly { x: number; y: number; hw: number; hh: number }[] = []) {
- const cardHeight = touch ? 52 : 60, gap = 8, header = 23, bottom = touch ? h - 12 : h - 30;
- const y = bottom - cardHeight - 4, top = y - header;
- const clearRight = Math.min(w - 12, ...controls.filter(c => c.y + c.hh > top && c.y - c.hh < bottom).map(c => c.x - c.hw - 14));
- const half = Math.max(0, Math.min((touch ? 400 : 552) / 2, w / 2 - 12, clearRight - w / 2));
- const width = Math.min(touch ? 400 : 552, clearRight-12, Math.max(touch?310:390,half*2));
- const x = Math.min((w-width)/2,clearRight-width);
- return { x, y, top, width, cardWidth: (width - gap * 2) / 3, cardHeight, gap };
+ const cardHeight = touch ? 52 : 60, gap = 8, header = 23;
+ if (!touch) {
+  const width = Math.min(552, w - 24), y = Math.round(h * .75 - cardHeight / 2);
+  return { x: (w - width) / 2, y, top: y - header, width, cardWidth: (width - gap * 2) / 3, cardHeight, gap };
+ }
+ const right = controls.filter(c => c.x > w / 2);
+ const padTop = Math.min(h, ...right.map(c => c.y - c.hh)), edge = Math.min(w - 12, Math.max(0, ...right.map(c => c.x + c.hw)) || w - 12);
+ const width = Math.min(330, w * .46, edge - 12);
+ const floor = flightHeader(w, true).warp.y + 34, lowest = Math.min(h / 2 + cardHeight / 2, padTop - 12);
+ if (lowest - cardHeight >= floor) return { x: edge - width, y: lowest - cardHeight, top: lowest - cardHeight - header, width, cardWidth: (width - gap * 2) / 3, cardHeight, gap };
+ // No room above the pads (short screens with every weapon): at half height, just left of the pads beside it.
+ const y = Math.max(floor, Math.round(h / 2 - cardHeight / 2));
+ const clear = Math.min(edge, ...right.filter(c => c.y + c.hh > y - 11 && c.y - c.hh < y + cardHeight + 5).map(c => c.x - c.hw - 10));
+ const w2 = Math.max(150, Math.min(width, clear - 12));
+ return { x: clear - w2, y, top: y - header, width: w2, cardWidth: (w2 - gap * 2) / 3, cardHeight, gap };
 }
 
 /** Bottom hints and banners sit above the level-card row while it shows (rowTop), else at the screen bottom. */

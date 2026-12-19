@@ -1,5 +1,7 @@
 ## Current milestone
 
+Meter pop and level card motion (owner, 19 December 2026; branch claude/steroids-hud-motion, stacked on the boost and drift drafts, draft PR, not live). The ring meters around the ship pop to 125% when used after a quiet spell and ease back, then fade as before. PC level cards sit with their middle at 75% of the screen height. On phones the cards sit on the right above the right-hand buttons, near half height. The row slides in (up from below on PC, in from the right on phones) and out after the last pick, and the three cards bob in a wave.
+
 Boost and the dash meter (owner, 19 December 2026: "make boost speed faster and drain the dash meter. New dash only consumes 75% of the dash meter and can only be used when the meter is above 75% (make a segment on the UI), subjected to balancing in the future"; branch claude/steroids-boost-meter, stacked on the drift draft, draft PR, not live). Boost now flies at 1.25 times top speed (arrival over your own pad still caps at normal top). Holding boost drains the dash meter, empty after 4 s; an empty meter means no boost, so the ship coasts back to cruise, and the meter refills only once thrust is let go (8 s from empty to full). A dash takes 75% of the meter and is allowed only with at least 75% in it. The PC dash arc is dim below the threshold and bright above it, with a notch at 75%; the phone dash pad ring has the same notch. No protocol change: the meter is the existing dashCd field.
 
 Drift, turrets and growing meters (owner, 19 December 2026, branch claude/gifted-edison-cjlt3m, draft PR for visual review, not live). Drift window: between cruise and top speed the nose turns up to 1.5 times sharper (peaking halfway) while the ship slides on its old line, up to 45 degrees off it. Letting go of thrust at top speed now coasts back to cruise over 1.5 s, which is when a ship is in the window: boost, let go, drift. Turrets hit harder and fire faster: fighter drones 2 damage every 9 steps (was 1.2 every 12, about 2.2 times the damage per second), capital CIWS 3.5 damage a round with a 0.8 s pause (was 2.5 and 1.15 s, about 1.8 times). Drones kick back, flare a muzzle burst and light their eye on each shot, and all turret tracers are longer, thicker and brighter. On a level-up the shield arc and the gun heat arc (now with a notch per shot) show, drop to the old capacity as a shorter arc and grow back out, the new part glowing.
@@ -211,6 +213,7 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 
 ## Open questions
 
+- Meter pop: Claude read "scale 25%" as growing to 125%, and "when it's interacted" as a fresh use after 1.2 s of quiet (render.meterPopQuietMs), so steady firing does not keep it popped. On short phones (iPhone landscape) the boost button reaches above half height, so the card row sits higher, at about 30% of the height. BRIEF.md now has a "Meter pop and level card placement" section; owner to confirm both readings.
 - Boost and the dash meter: the owner gave the rule but no numbers. Claude chose boost 1.25x top speed, a 4 s drain and 0.75 cost (ship.boostSpeedFactor, ship.boostDrainSeconds, ship.dashMeterCost, live-tunable); without boosting a dash comes back about every 6 s. Claude also decided that the meter does not refill while thrust is held at empty (otherwise it flickers on and off). Pilots on the Tank layout boost whenever they push the stick forward, so they drain it too; owner to judge. BRIEF.md now has a "Boost and the dash meter" bullet.
 - Drift: the owner asked for a sharp-turning window between cruise and boost speed. Ships only passed through that band (about 0.2 s), so Claude added a 1.5 s coast from top speed down to cruise on letting go of thrust (ship.driftCoastSeconds). BRIEF.md now says so; owner to confirm that reading of "momentum".
 - Turret strength: the owner asked for harder-hitting, faster turrets without numbers; Claude chose about 2x. The progression balance index rose from 2.0 to 2.36 (the test allows up to 2.4). Owner to judge in play; all are in tune.json (turret, ciws) and live-tunable.
@@ -337,6 +340,8 @@ Local preview of graphite main menu, Hangar, and Warp map for owner review. Live
 - Local browser checks staged the card offer client-side. The real server pick path is covered by the bank and sim gates.
 
 ## Next proposed step
+
+Owner reviews the stacked drafts in order (drift and turrets #844, boost #845, HUD motion), and the speed fix #846 from main; merge and deploy on the owner's word.
 
 Owner reviews the boost and dash meter draft on top of the drift draft; merge and deploy both on the owner's word. Then the speed check (profile a phone-size fight, guard repeated setText, prewarm shaders) on its own branch.
 
