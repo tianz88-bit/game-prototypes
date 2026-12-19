@@ -296,6 +296,18 @@ export class NetClient {
   /** Anonymous connection health for /netstats (not the in-page tutorial). */
   private readonly stats = new NetStats();
   private statsTimer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * Link watchdog (owner, 19 December 2026: "the server froze again on laggy internet"). A mobile
+   * link can stall with the socket still open, so nothing says it is gone for a long time: the
+   * world stops while our ship flies on alone. When nothing has arrived for net.weakLinkMs the
+   * flight scene shows a weak-connection pill; after net.deadLinkMs the socket is dropped here and
+   * the ship is taken back on a fresh one (the server retires the stalled socket).
+   */
+  private watchTimer: ReturnType<typeof setInterval> | null = null;
+  private lastHeardAt = 0;
+  private lastAckAt = 0;
+  private lastWatchAt = 0;
+  private connectedAt = 0;
   private statsSent = false;
 
   /** Report this run's connection health (partial every 2 minutes, final when the run ends). */
@@ -346,6 +358,7 @@ export class NetClient {
   connect(resume = false): void {
     const url = `${serverOrigin()}/ws/${this.planet}?v=${PROTOCOL_VERSION}${this.name ? `&name=${encodeURIComponent(this.name)}` : ''}${resume && this.resumeToken ? `&resume=${encodeURIComponent(this.resumeToken)}` : ''}${this.clan ? `&clan=${this.clan}` : ''}${this.seat ? `&match=${encodeURIComponent(this.seat.match)}&ticket=${encodeURIComponent(this.seat.ticket)}` : ''}`;
     const ws = this.transport(url);
+    this.connectedAt = performance.now();
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     let opened = false;
@@ -367,9 +380,14 @@ export class NetClient {
       }
       this.ping();
       this.pingTimer = setInterval(() => this.ping(), clientTune.net.pingIntervalMs);
+      this.lastHeardAt = this.lastAckAt = this.lastWatchAt = performance.now();
+      if (this.planet !== TUTORIAL) this.watchTimer ??= setInterval(() => this.watch(), 250);
       this.statsTimer ??= setInterval(() => this.reportStats(), 120000);
     });
     ws.addEventListener('message', (e) => {
+      // A stalled socket we already gave up on can still deliver late; only the current one counts.
+      if (this.ws !== ws) return;
+      this.lastHeardAt = performance.now();
       const data=e.data;
       const receive=():void=>{
         if(typeof data==='string'){
@@ -403,17 +421,58 @@ export class NetClient {
         this.reportStats(true);
         return;
       }
-      this.stats.drops++;
-      this.stats.resetGap();
-      // Dropped: try to take the ship back until the room's grace period runs out.
-      if (this.status !== 'reconnecting') this.resumeDeadline = now + this.graceSeconds * 1000;
-      if (now >= this.resumeDeadline) {
-        this.status = 'closed';
-        return;
-      }
-      this.status = 'reconnecting';
-      setTimeout(() => { if (!this.leaving && this.status === 'reconnecting') this.connect(true); }, 1000);
+      this.retake(1000);
     });
+  }
+
+  /** Dropped: try to take the ship back until the room's grace period runs out. */
+  private retake(afterMs: number): void {
+    const now = performance.now();
+    this.stats.drops++;
+    this.stats.resetGap();
+    if (this.status !== 'reconnecting') this.resumeDeadline = now + this.graceSeconds * 1000;
+    if (now >= this.resumeDeadline) {
+      this.status = 'closed';
+      return;
+    }
+    this.status = 'reconnecting';
+    setTimeout(() => { if (!this.leaving && this.status === 'reconnecting') this.connect(true); }, afterMs);
+  }
+
+  /** Watchdog tick (see watchTimer): give up on a socket that has gone silent. */
+  private watch(): void {
+    const now = performance.now();
+    // A throttled or frozen page (background tab, a long hitch) runs this late: queued messages have
+    // not been read yet, so the silence is ours, not the link's. Start counting again.
+    if (now - this.lastWatchAt > 1000) this.lastHeardAt = Math.max(this.lastHeardAt, now - 250);
+    this.lastWatchAt = now;
+    const ws = this.ws, dead = clientTune.net.deadLinkMs;
+    if (!ws || this.leaving || !this.resumeToken) return;
+    // A retake that hangs while connecting (the link is still down) is tried again, not waited on.
+    const hung = this.status === 'reconnecting' && ws.readyState === WebSocket.CONNECTING && now - this.connectedAt > dead;
+    // Silent both ways, or only our way: snapshots still come but none of our inputs has been taken.
+    const silent = now - this.lastHeardAt >= dead || (this.unacked && now - this.lastAckAt >= dead);
+    if (!hung && (this.status !== 'open' || !silent)) return;
+    this.ws = null;
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    try { ws.close(1000, 'link stalled'); } catch { /* already closing */ }
+    this.retake(0);
+  }
+
+  /**
+   * Whether the link looks stalled right now: nothing heard from the server for net.weakLinkMs, or
+   * the server has not taken one of our inputs for that long while we keep sending them.
+   */
+  get weakLink(): boolean {
+    if (this.status !== 'open' || this.planet === TUTORIAL || this.lastHeardAt === 0) return false;
+    const now = performance.now(), weak = clientTune.net.weakLinkMs;
+    return now - this.lastHeardAt > weak || (this.unacked && now - this.lastAckAt > weak);
+  }
+
+  /** We are well ahead of the server's last acknowledged input (more than a round trip plus net.weakLinkMs). */
+  private get unacked(): boolean {
+    return this.seq > this.lastAck + Math.ceil((this.rttSmooth + clientTune.net.weakLinkMs) / STEP_MS);
   }
 
   /** Ask the server which protocol it speaks; a different one means this page is out of date. */
@@ -447,6 +506,8 @@ export class NetClient {
     this.leaving = true;
     endRun(this.resumeToken);
     if (this.pingTimer) clearInterval(this.pingTimer);
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchTimer = null;
     this.ws?.close();
   }
 
@@ -677,8 +738,9 @@ export class NetClient {
     this.snapshots++;
     this.stats.addSnapshot(performance.now());
     this.serverTick = msg.tick;
-    this.lastAck = msg.ackSeq;
     const now = performance.now();
+    if (msg.ackSeq > this.lastAck) this.lastAckAt = now;
+    this.lastAck = msg.ackSeq;
     const serverMs = msg.tick * STEP_MS;
     // The smallest observed (server - local) is the least delayed sample; drift slowly toward newer ones.
     const sample = serverMs - now;

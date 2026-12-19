@@ -17,7 +17,9 @@
     "snapCorrectionAbove": 250,
     "remoteTimeoutMs": 1500,
     "deadIgnoreMs": 2000,
-    "planetCountRefreshMs": 5000
+    "planetCountRefreshMs": 5000,
+    "weakLinkMs": 800,
+    "deadLinkMs": 5000
   },
   "touch": {
     "joystickRadius": 64,
@@ -47,8 +49,8 @@
     "padLostMs": 1500
   },
   "levelNudge": {
-    "firstPicks": 3,
-    "ignoredSeconds": 8
+    "textPulseSeconds": 1.2,
+    "trayPulseSeconds": 2.5
   },
   "camera": {
     "lookAhead": 110,

@@ -284,6 +284,10 @@ then the playable planet (both done, 16 November 2026).
   speed.
 - A ship cannot stop or hover (braking drops to the minimum speed), and
   there is no drift: it moves where the nose points (owner decision).
+- No braking in open flight (owner, 19 December 2026: players kept slowing
+  down to circle each other). Brake input only works over your own landing
+  pad, to dock; elsewhere the ship holds cruise speed. The tutorial teaches
+  turning early instead.
 - Primary fire from equipped weapon(s), fixed forward. Default (confirm):
   wing guns are angled slightly inward so the two streams cross ahead of the
   nose, instead of passing either side of a target dead ahead.

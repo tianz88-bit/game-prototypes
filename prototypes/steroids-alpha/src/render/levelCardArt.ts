@@ -2,12 +2,13 @@ import { emblem, mark } from './slotArt';
 import type Phaser from 'phaser';
 import { partKey } from './shipArt';
 import { text } from '../scenes/common';
+import { clientTune } from '../clientTune';
 import { SLOTS, WEAPON_CARD, isEvolveCard, isWeaponCard } from '../../sim/weapons';
 
 const steel = 0x9caab5;
 const gold = 0xeac47b;
-/** Arrival: slide up this far (px) over SLIDE_MS, then glow strongly for CALM_MS before settling to a slow pulse. */
-const SLIDE_PX = 36, SLIDE_MS = 260, CALM_MS = 800;
+/** Arrival: slide up this far (px) over SLIDE_MS, then breathe slowly. */
+const SLIDE_PX = 36, SLIDE_MS = 260;
 const evolutionArt = [
   partKey('chassis', 'human-nomad-battlecruiser-v3'),
   partKey('chassis', 'human-nomad-missile-cruiser-v1'),
@@ -22,6 +23,8 @@ export class LevelCardArt {
   private readonly tags: Phaser.GameObjects.Text[];
   private opening = -Infinity;
   private showing = false;
+  /** 0..1, the slow pulse shared by the tray and its cards (set in tray()). */
+  private breath = 0;
   private picked: { face: CardFace; at: number; evolution: boolean } | null = null;
 
   constructor(scene: Phaser.Scene) {
@@ -55,20 +58,22 @@ export class LevelCardArt {
   }
 
   tray(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, waiting: number, now: number) {
+    // One slow breath for the whole menu (owner, 19 December 2026): the halo swells and the cards
+    // brighten together, once per levelNudge.trayPulseSeconds, after a short bright flash as the row arrives.
     const age = now - this.opening;
-    const pulse = age < CALM_MS ? .8 + .2 * Math.cos(age / 100) : .72 + .2 * Math.cos(age / 335);
-    const glow = pulse + Math.max(0, 1-age/650);
-    g.lineStyle(12,0x39caff,.09*glow).strokeRoundedRect(x,y,w,h,8);
-    g.lineStyle(6,0x54dcff,.23*glow).strokeRoundedRect(x,y,w,h,8);
+    this.breath = .5 - .5 * Math.cos(age * 2 * Math.PI / (Math.max(.2, clientTune.levelNudge.trayPulseSeconds) * 1000));
+    const glow = .55 + .9 * this.breath + Math.max(0, 1-age/650);
+    g.lineStyle(18,0x39caff,.06*glow).strokeRoundedRect(x-3,y-3,w+6,h+6,10);
+    g.lineStyle(10,0x39caff,.1*glow).strokeRoundedRect(x,y,w,h,8);
+    g.lineStyle(5,0x54dcff,.22*glow).strokeRoundedRect(x,y,w,h,8);
     g.fillStyle(0x070f1b,.94).fillRoundedRect(x,y,w,h,8);
-    g.lineStyle(1.8,0x99f3ff,pulse).strokeRoundedRect(x,y,w,h,8);
-    g.fillStyle(0x8df0ff,.9).fillRect(x+8,y+6,3,9);
+    g.lineStyle(1.8,0x99f3ff,.6+.4*this.breath).strokeRoundedRect(x,y,w,h,8);
     if (waiting > 1) {
-      // Count pill on the tray itself, right end of the header line.
+      // Count pill straddling the tray's top edge, right end.
       this.ready.setVisible(true).setText(`${waiting} READY`);
       const pw = this.ready.width + 12, px = x + w - 6 - pw;
-      g.fillStyle(0x9cefff, .95).fillRoundedRect(px, y + 3, pw, 14, 7);
-      this.ready.setPosition(px + pw / 2, y + 10);
+      g.fillStyle(0x9cefff, .95).fillRoundedRect(px, y - 7, pw, 14, 7);
+      this.ready.setPosition(px + pw / 2, y);
     }
   }
 
@@ -92,6 +97,8 @@ export class LevelCardArt {
     g.fillStyle(0x040915).fillRoundedRect(x,y+3,w,h,6);
     g.fillStyle(evolve?0x30291e:0x1b2025).fillRoundedRect(x,y,w,h-2,4);
     g.lineStyle(1.6,colour,.94).strokeRoundedRect(x,y,w,h-2,4);
+    g.fillStyle(colour,.05+.07*this.breath).fillRoundedRect(x,y,w,h-2,4);
+    g.lineStyle(4,colour,.08+.16*this.breath).strokeRoundedRect(x-1,y-1,w+2,h,5);
     g.lineStyle(1,0xffffff,.17).lineBetween(x+7,y+2,x+w-7,y+2);
     const cx=x+5+box/2,cy=y+h/2-1;
     if(box){
@@ -99,11 +106,11 @@ export class LevelCardArt {
       g.lineStyle(1,colour,.85).strokeRoundedRect(x+4,cy-box/2,box+2,box,5);
       g.fillStyle(colour,.15).fillTriangle(x+5,cy-box/2+3,x+box+4,cy-box/2+3,x+5,cy+box/2);
     }
-    if(weapon || evolve || slotIndex>=0){
-      const tag=this.tags[slot],tw=weapon?Math.min(w-9,75):48;
+    if(weapon || evolve){
+      // Only the tags that change what a pick means (a weapon swap, an evolution); colour already names the slot.
+      const tag=this.tags[slot],tw=weapon?(tier>slots?36:48):48;
       g.fillStyle(colour).fillRoundedRect(x+5,y-6,tw,12,3);
-      const name=SLOTS[slotIndex]?.label;
-      const label=weapon?(w>83?name+' ':'')+(tier>slots?'SWAP':'SWAP +1'):evolve?'EVOLVE':name;
+      const label=weapon?(tier>slots?'SWAP':'SWAP +1'):'EVOLVE';
       tag.setText(label).setScale(1).setColor('#09111b').setFontStyle('bold').setVisible(true).setPosition(x+5+tw/2,y);
       tag.setScale(Math.min(1,(tw-4)/tag.width),1);
     }

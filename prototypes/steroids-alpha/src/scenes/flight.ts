@@ -1,4 +1,4 @@
-import { chargePlate, mark, pad, slotColour } from '../render/slotArt';
+import { ammoPips, mark, pad, slotColour } from '../render/slotArt';
 import { discharge, gravity, repair, spreadBolt } from '../render/slotEffects';
 import { classicLaser, drawLaserPulse, drawPulseContact } from '../render/laserArt';
 import { missileRefillSeconds, mineRefillSeconds } from '../../sim/ship';
@@ -13,7 +13,7 @@ import type { CombatImpact } from '../render/combatEffects';
 import {drawEvolve,drawWarpCharge,drawWarpLaunch,drawCapitalEscort,shipTagClearance,EVOLVE_ART_MS,WARP_LAUNCH_ART_MS} from '../render/progressionArt';
 import { CombatHud, classicCombatHud } from '../render/combatHud';
 import type { CombatHudAnchor } from '../render/combatHud';
-import { drawTargetMeter, drawNoseMarker, drawSalvageZoneRing, drawConnectionBanner } from '../render/flightIndicators';
+import { drawTargetMeter, drawNoseMarker, drawSalvageZoneRing, drawConnectionBanner, drawWeakLink } from '../render/flightIndicators';
 import { CombatSprites } from '../render/combatSprites';
 import { CrystalChips } from '../render/crystalChips';
 import { BuildingRigs } from '../render/buildingRig';
@@ -168,6 +168,7 @@ export class FlightScene extends Phaser.Scene {
   private ships = new Map<number, DrawnShip>();
   private status!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
+  private linkText!: Phaser.GameObjects.Text;
   private coords!: Phaser.GameObjects.Text;
   private schemeLabel!: Phaser.GameObjects.Text;
   private world!: Phaser.GameObjects.Graphics;
@@ -266,7 +267,6 @@ export class FlightScene extends Phaser.Scene {
   private mobileNavLabels: Phaser.GameObjects.Text[] = [];
   /** Charge counts on the missile and mine buttons. */
   private lastCast = [-Infinity, -Infinity];
-  private weaponTexts: Phaser.GameObjects.Text[] = [];
   /** The key or button for each weapon slot, on its own cap above the slot so it never reads as part of the count. */
   private weaponKeys: Phaser.GameObjects.Text[] = [];
   /** Bounty label: over the holder's ship, at the edge tracker, or "BOUNTY ON YOU". */
@@ -298,9 +298,7 @@ export class FlightScene extends Phaser.Scene {
   private cardRowTop: number | null = null;
   private lastCardPick = -1;
   /** When the level cards last appeared (scene time), for the level-up nudge. */
-  private cardsShownAt: number | null = null;
   private nudgeTitle!: Phaser.GameObjects.Text;
-  private nudgeHint!: Phaser.GameObjects.Text;
   private pendingCardFace: { face: CardFace; pick: number; evolution: boolean } | null = null;
   private shopTexts: { title: Phaser.GameObjects.Text; sub: Phaser.GameObjects.Text }[] = [];
   /** Turrets, drawn over the ships. Aim per ship and turret comes from the shots the server reports. */
@@ -464,6 +462,7 @@ export class FlightScene extends Phaser.Scene {
     this.coords = text(this, 8, 16, '', 10, '#7d8db0').setDepth(950).setVisible(DEBUG);
     this.schemeLabel = text(this, 0, 0, '', 11, '#dfe8ff').setOrigin(0.5).setDepth(951).setVisible(false);
     this.message = text(this, w / 2, logicalSize().h * 0.3, '', 18, '#ffffff').setOrigin(0.5).setDepth(950);
+    this.linkText = text(this, 0, 0, 'WEAK CONNECTION', 12, '#ffd9a0').setFontStyle('bold').setOrigin(0, .5).setDepth(950).setVisible(false);
     // Clan planets v0 labels: treasury, gate, and the arrival / docking banner.
     this.treasuryText = text(this, 0, 0, '', 12, '#ffe7b0').setOrigin(0.5).setDepth(31).setAlign('center').setVisible(false);
     this.gateText = text(this, 0, 0, 'GATE', 12, '#ffb4a2').setOrigin(0.5).setDepth(31).setVisible(false);
@@ -488,11 +487,9 @@ export class FlightScene extends Phaser.Scene {
     this.warpText = text(this, 0, 0, '', 12, '#ffffff').setOrigin(0.5).setDepth(953).setVisible(false);
     this.bountyText = text(this, 0, 0, '', 11, '#ffd23a').setOrigin(0.5).setDepth(953).setVisible(false);
     this.lockText = text(this, 0, 0, 'INCOMING MISSILE', 12, '#ff5a3a').setOrigin(0.5).setDepth(953).setVisible(false);
-    this.weaponTexts = [0, 1].map(() => text(this, 0, 0, '', 12, '#ffffff').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.weaponKeys = [0, 1].map(() => text(this, 0, 0, '', 11, '#cfdbe6').setFontStyle('bold').setOrigin(0.5).setDepth(952).setVisible(false));
     this.shopHeader=text(this,0,0,'',11,'#dfe8ff').setDepth(954).setVisible(false);
-    this.nudgeTitle=text(this,0,0,'LEVEL UP · PICK AN UPGRADE',15,'#fff1b8').setFontStyle('bold').setOrigin(.5).setDepth(954).setVisible(false);
-    this.nudgeHint=text(this,0,0,'',12,'#d7f6ff').setFontStyle('bold').setOrigin(.5).setDepth(954).setVisible(false);
+    this.nudgeTitle=text(this,0,0,'LEVEL UP',17,'#ffe08a').setFontStyle('bold').setStroke('#1a1206',4).setOrigin(.5).setDepth(954).setVisible(false);
     this.combatState=text(this,0,0,'',11,'#ffb28c').setOrigin(.5).setDepth(956).setVisible(false);
     this.combatHud = new CombatHud(this);
     this.contextTips=new ContextTips(this,this.contextTips?.model);
@@ -968,7 +965,8 @@ export class FlightScene extends Phaser.Scene {
     const g = this.overlay, now = performance.now(), d = clientTune.dogfight, me = this.net.myId;
     if (!this.killText) this.killText = text(this, 0, 0, '', 13, '#ffd98a').setOrigin(0.5).setDepth(957).setStroke('#081426', 4);
     this.killText.setVisible(false);
-    const own = this.net.predicted, alive = !!own && own.hp > 0 && !this.net.death && !this.net.extracted && this.net.status === 'open' && !this.net.warDown;
+    // Drawn position, not the raw 30 Hz step: marks on our ship must move with the ship as drawn.
+    const own = this.net.ownRender() ?? this.net.predicted, alive = !!own && own.hp > 0 && !this.net.death && !this.net.extracted && this.net.status === 'open' && !this.net.warDown;
     const enemies = this.net.remoteRender().filter((r) => r.s.hp > 0 && this.warSide(r.id) !== 'ally');
     const sizeOf = (s: ShipState) => chassisStats(s.chassis ?? 0, TUNE).radius / TUNE.ship.radius;
     const ringR = (s: ShipState, scale: number) => Math.max(clientTune.render.shipRingRadius * clientTune.render.shipScale, 28) * sizeOf(s) * scale;
@@ -2125,7 +2123,6 @@ export class FlightScene extends Phaser.Scene {
     intents.missileButton = null;
     intents.mineButton = null;
     const show = !!p && !this.net.death && !this.net.extracted && !isTavern(this.planet);
-    this.weaponTexts.forEach((t) => t.setVisible(false));
     this.weaponKeys.forEach((t) => t.setVisible(false));
     if (!p || !show) return;
     const touch = intents.touch;
@@ -2148,12 +2145,9 @@ export class FlightScene extends Phaser.Scene {
         ? 1-p.missileFireCd/Math.max(1,Math.ceil(TUNE.missileCruiser.repeatSeconds*TUNE.net.tickHz))
         : sl.charges < sl.tier && sl.cd > 0 ? 1-sl.cd/sl.refill : 1;
       pad(g,mark(slot,weaponIn(p,slot)),x,y,r,colour,this.time.now-this.lastCast[i]<135,ready,progress);
-      const label=chargePlate(g,x,y,r,ready?colour:0x697884,touch);
-      this.weaponTexts[i].setVisible(true).setFontSize(touch?14:16)
-        .setOrigin(.5).setPosition(label.x,label.y).setText(touch?String(sl.charges):`${sl.charges}/${sl.tier}`)
-        .setColor(ready?'#ffffff':'#9aabba');
-      // Ammo is a plain number; the key that fires it sits on a small cap above the slot (owner,
-      // 19 December 2026: "Q 3" in one plate read as a code, not a count).
+      // Ammo as pips, the next one filling as it reloads (slotArt.ts ammoPips); the key that fires it
+      // sits on a small cap above the slot (owner, 19 December 2026: "Q 3" read as a code, not a count).
+      ammoPips(g,x,y,r,sl.tier,sl.charges,sl.charges<sl.tier&&sl.cd>0?1-sl.cd/sl.refill:0,colour,ready,touch);
       if (!touch && sl.key) {
         const cap = this.weaponKeys[i].setVisible(true).setText(sl.key).setPosition(x, y-r-12);
         const cw = Math.max(20, cap.width+10);
@@ -2175,7 +2169,7 @@ export class FlightScene extends Phaser.Scene {
     const g = this.levelCardGraphics.clear();
     const cards = this.net.shownCards;
     const show = !!p && p.hp > 0 && !this.net.death && !this.net.extracted && cards.length > 0 && (this.planet!==TUTORIAL||guide.policy.shop);
-    this.shopHeader.setVisible(show);
+    this.shopHeader.setVisible(false);
     for (const t of this.shopTexts) {
       t.title.setVisible(false);
       t.sub.setVisible(false);
@@ -2191,7 +2185,6 @@ export class FlightScene extends Phaser.Scene {
       this.pendingCardFace = null;
     }
     if (picks < this.lastCardPick) this.pendingCardFace = null;
-    if (picks > this.lastCardPick && this.lastCardPick >= 0) writeSave({ levelPicks: (loadSave().levelPicks ?? 0) + 1 });
     this.levelCardArt.begin(now, show, picks !== this.lastCardPick);
     this.lastCardPick = picks;
     this.cardRowTop = null;
@@ -2203,10 +2196,10 @@ export class FlightScene extends Phaser.Scene {
       const zoneY = strip.y, y = strip.y + this.levelCardArt.slide(now);
       this.cardRowTop = strip.top;
       const waiting = pendingPicks(p, TUNE);
-      this.levelCardArt.tray(g, x - 4, y - 23, width + 8, cardHeight + 28, waiting, now);
-      this.shopHeader.setPosition(x + 12, y - 21).setColor('#d7f6ff').setFontStyle('bold')
-        .setText(`LEVEL ${p.picks + 1} · PICK ONE`);
-      intents.uiZones.push({ x: x + width / 2, y: zoneY - 23 + (cardHeight + 28) / 2, hw: (width + 8) / 2, hh: (cardHeight + 28) / 2 });
+      // Glance-first tray (owner, 19 December 2026): no header line, just the cards, breathing slowly.
+      this.shopHeader.setVisible(false);
+      this.levelCardArt.tray(g, x - 4, y - 11, width + 8, cardHeight + 16, waiting, now);
+      intents.uiZones.push({ x: x + width / 2, y: zoneY - 11 + (cardHeight + 16) / 2, hw: (width + 8) / 2, hh: (cardHeight + 16) / 2 });
       cards.slice(0, 3).forEach((card, i) => {
         const face = { x: x + i * (cardWidth + gap), y, w: cardWidth, h: cardHeight };
         this.cardFaces.push(face);
@@ -2224,10 +2217,8 @@ export class FlightScene extends Phaser.Scene {
           label.setScale(Math.min(1,room/Math.max(1,label.width)),1);
         };
         const short:Record<string,string>={'CHAIN LIGHTNING':'LIGHTNING','REPAIR DRONES':'REPAIR','GRAVITY WELL':'GRAVITY','SPREAD SHOT':'SPREAD','MISSILE CRUISER':'MISSILE CR.','BATTLECRUISER':'BATTLE CR.'};
-        fit(t.title,(space<93?short[title]:null)??title,narrow?10:mobile?11:12,y+cardHeight*.31,c.evolve?'#ffe2a1':c.weapon?css(SLOTS[c.slot].colour):'#ffffff',space-(mobile?0:20));
-        const effect=c.evolve ? cruiserTraits(card===11).offer :
-          c.weapon ? c.sub.replace('twin guns','guns') : c.sub.replace(' auto drone',' drone');
-        fit(t.sub,effect,narrow?9:mobile?10:11,y+cardHeight*(c.evolve?.65:.6),c.evolve?'#ffe2a1':'#d1deea',space);
+        // Title only: what the card is reads at a glance; the tier bar shows how far along it is.
+        fit(t.title,(space<93?short[title]:null)??title,narrow?12:mobile?13:15,y+cardHeight*.44,c.evolve?'#ffe2a1':c.weapon?css(SLOTS[c.slot].colour):'#ffffff',space-(mobile?0:22));
         if (!mobile) {
           // Large key badge: keyboard players learn they never need to click.
           const keyX = face.x + face.w - 14, keyY = y + 14;
@@ -2242,43 +2233,21 @@ export class FlightScene extends Phaser.Scene {
   }
 
   /**
-   * Level-up nudge (owner, 19 December 2026: "first time players just let it float"): a callout
-   * under the ship, where new pilots are looking, with an arrow bouncing down to the cards and how to
-   * pick. Shown for a browser's first levelNudge.firstPicks picks, and after that only when the
-   * cards have waited levelNudge.ignoredSeconds. It draws only and never takes input.
+   * Level-up nudge (owner, 19 December 2026: "just do a pulsing LEVEL UP text anchored to below the
+   * ship"): while level cards wait, LEVEL UP pulses under your ship, where new pilots are looking.
+   * It draws only and never takes input.
    */
   private drawLevelNudge(p: ShipState | null): void {
-    const top = this.cardRowTop, now = this.time.now, t = clientTune.levelNudge;
-    if (top === null) this.cardsShownAt = null;
-    else this.cardsShownAt ??= now;
-    const waited = this.cardsShownAt === null ? 0 : (now - this.cardsShownAt) / 1000;
-    const due = (loadSave().levelPicks ?? 0) < t.firstPicks || waited >= t.ignoredSeconds;
+    const top = this.cardRowTop, now = this.time.now;
     const at = p && top !== null ? this.toScreen(p.x, p.y) : null;
-    const show = !!at && at.visible && due && this.planet !== TUTORIAL && !this.chatOpen && !intents.helpHeld && !this.net.warDown;
+    const show = !!at && at.visible && this.planet !== TUTORIAL && !this.chatOpen && !intents.helpHeld && !this.net.warDown;
     this.nudgeTitle.setVisible(show);
-    this.nudgeHint.setVisible(show);
     if (!show || !at || top === null) return;
-    const g = this.overlay, pulse = .5 + .5 * Math.sin(now / 180), bob = 5 * Math.abs(Math.sin(now / 260));
-    const hint = intents.touch ? 'TAP A CARD' : intents.pad ? 'D-PAD ◀ ▲ ▶' : 'PRESS 1 · 2 · 3';
-    if (top - at.y < 150) {
-      // Short screens (phones): no room between the ship and the cards, so a slim tab sits on the tray.
-      const { w } = logicalSize(), ty = top - 34;
-      this.nudgeHint.setVisible(false);
-      this.nudgeTitle.setText(`▼  LEVEL UP · ${hint}  ▼`).setFontSize(13).setPosition(w / 2, ty).setAlpha(.8 + .2 * pulse);
-      const bw = this.nudgeTitle.width + 24;
-      g.fillStyle(0x070f1b, .86).fillRoundedRect(w / 2 - bw / 2, ty - 12, bw, 24, 12);
-      g.lineStyle(1.5, 0xffd66b, .55 + .45 * pulse).strokeRoundedRect(w / 2 - bw / 2, ty - 12, bw, 24, 12);
-      return;
-    }
-    const y = Math.min(at.y + 74, top - 74);
-    this.nudgeTitle.setText('LEVEL UP · PICK AN UPGRADE').setFontSize(15).setPosition(at.x, y).setAlpha(.8 + .2 * pulse);
-    this.nudgeHint.setText(hint).setPosition(at.x, y + 20);
-    const bw = Math.max(this.nudgeTitle.width, this.nudgeHint.width) + 28;
-    g.fillStyle(0x070f1b, .82).fillRoundedRect(at.x - bw / 2, y - 15, bw, 46, 8);
-    g.lineStyle(1.5, 0xffd66b, .55 + .45 * pulse).strokeRoundedRect(at.x - bw / 2, y - 15, bw, 46, 8);
-    // The arrow points from the callout down to the card row.
-    const ay = Math.min(y + 40 + bob, top - 18);
-    g.fillStyle(0xffd66b, .7 + .3 * pulse).fillTriangle(at.x - 11, ay, at.x + 11, ay, at.x, ay + 12);
+    const period = Math.max(.2, clientTune.levelNudge.textPulseSeconds) * 1000;
+    const pulse = .5 - .5 * Math.cos(now * 2 * Math.PI / period);
+    // Below the ship's shield ring, but never on the card tray (short phone screens).
+    const y = Math.min(at.y + 52, top - 24);
+    this.nudgeTitle.setPosition(at.x, y).setScale(1 + .12 * pulse).setAlpha(.7 + .3 * pulse);
   }
 
   /** Both devices can open the compact upgrade and scoreboard drawers. */
@@ -2454,7 +2423,10 @@ export class FlightScene extends Phaser.Scene {
     const g = this.overlay;
     g.clear();
     intents.uiZones = [];
-    const p = this.net.predicted;
+    // Anything pinned to our ship (LEVEL UP, bounty star, shield ring) follows the ship as drawn:
+    // interpolated between server steps and with corrections eased out. net.predicted moves in 30 Hz
+    // steps and snaps on a correction, which made the labels stutter against the ship.
+    const p = this.net.ownRender() ?? this.net.predicted;
     this.combatHud.draw(g, this.net.death || this.net.extracted ? null : p, w, h, intents.touch, this.time.now,this.hudAnchor, this.survival || this.planet === TUTORIAL || isTeamPlanet(this.planet) ? 'none' : !this.net.layout ? 'salvage' : this.net.clan === this.net.layout.clan ? 'fuel' : 'none', this.runSeconds());
     this.drawQuickChat(p, w, h);
     this.drawMobileNav(p,w,h);
@@ -2484,7 +2456,7 @@ export class FlightScene extends Phaser.Scene {
     else if(this.planet===TUTORIAL){
       const first=intents.shopZones[0];
       const header=flightHeader(w,intents.touch);
-      guide.update({myId:this.net.myId,predicted:this.net.predicted,g:this.overlay,w,h,toScreen:(x,y)=>this.toScreen(x,y),targets:{shop:null,upgrade:first?{x:first.zone.x-first.zone.hw-8,y:first.zone.y,dir:'right'}:null,warp:intents.warpButton}});
+      guide.update({myId:this.net.myId,predicted:p,g:this.overlay,w,h,toScreen:(x,y)=>this.toScreen(x,y),targets:{shop:null,upgrade:first?{x:first.zone.x-first.zone.hw-8,y:first.zone.y,dir:'right'}:null,warp:intents.warpButton}});
     }
     this.buildingRigs.begin();
     this.drawBase(p, w, h);
@@ -3196,7 +3168,7 @@ export class FlightScene extends Phaser.Scene {
       if (o.kind === 1 || !o.target) continue;
       if (o.target === this.net.myId && me && !this.net.death) {
         lockedOnMe = true;
-        const at = this.toScreen(me.x, me.y);
+        const drawn = this.net.ownRender() ?? me, at = this.toScreen(drawn.x, drawn.y);
         this.drawCrosshair(g, at.x, at.y, 40 * at.scale * shipRadius(me.hullMax, TUNE, me.chassis) / TUNE.ship.radius, now);
       } else if (o.owner === this.net.myId) {
         const tgt = this.net.remoteRender().find((r) => r.id === o.target)?.s;
@@ -3240,6 +3212,10 @@ export class FlightScene extends Phaser.Scene {
       const {w,h}=logicalSize();
       drawConnectionBanner(this.overlay,this.message,w,h,n.status,intents.touch);
     }
+    // Stalled link with the socket still open: say so, without stopping play (net/client.ts watch()).
+    const weak = !!own && n.weakLink;
+    this.linkText.setVisible(weak);
+    if (weak) drawWeakLink(this.overlay, this.linkText, logicalSize().w, this.time.now);
     if (DEBUG && own) {
       this.coords.setText(`x ${own.x.toFixed(0)}  y ${own.y.toFixed(0)}  pending ${n.pendingCount}  corr ${n.lastCorrection.toFixed(1)}`);
     }
