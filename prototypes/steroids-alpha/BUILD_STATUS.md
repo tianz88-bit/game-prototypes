@@ -1,6 +1,6 @@
 ## Current milestone
 
-Controller hold fix (owner, 19 December 2026, playtest day): the gamepad no longer loses the ship to a stray mouse move or a short wireless drop. Client only, on its own PR.
+Controller hold fix (owner, 19 December 2026, playtest day): the gamepad no longer loses the ship to a stray mouse move or a short wireless drop. Client only, on its own PR. Also: sound on a controller alone. Browsers start audio only after a click, tap or key, and a gamepad press is not one in most browsers, so controller-only players heard nothing; a pad press now tries to start sound, and a small hint (bottom centre, never takes input) says to click, tap or press a key once.
 
 Combat lighting draft for visual review on top of the merged Tavern update (#831). No live release.
 
@@ -98,6 +98,7 @@ Previously:
 Local preview of graphite main menu, Hangar, and Warp map for owner review. Live itch remains 201126r0113 from PR605, with Worker protocol 35.
 
 ## What was implemented
+- Controller sound (src/audio/sfx.ts unlockAudio/audioWaiting, src/main.ts, src/scenes/padCursor.ts): a fresh pad press calls unlockAudio(); while the pad is in use and sound is on but not started, the pad cursor scene shows 'Sound is off until you click, tap or press a key once'. Checked in headless Chromium with an AudioContext that refuses to start without a gesture.
 - Controller hold (src/input/intents.ts, client.tune.json pad): while the pad has a stick past the dead zone or a button down, and for padKeepMs (1500) after, mouse movement cannot switch to keyboard and mouse. A mouse click or a typed key still switches. Mouse travel must reach mouseSwitchPx (12, unchanged) within mouseSwitchWindowMs (400) instead of adding up over minutes. An empty gamepad list releases what the pad held at once but keeps pad mode for padLostMs (1500), so a brief wireless drop resumes with the stick still held. Covered by scripts/test-steroids-input-devices.mjs.
 
 - Shield energy travels from the point of contact across the dome. Boosted flames show compression diamonds. Plasma rounds taper behind the leading bead. Explosions have curling fire, pointed embers and a brief high-quality pressure ring.

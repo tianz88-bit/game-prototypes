@@ -79,13 +79,24 @@ function context(): AudioContext | null {
   return ctx;
 }
 
+/** Start (or resume) audio: on a tap, click or key, and on a gamepad press (main.ts). */
+export function unlockAudio(): void {
+  const c = context();
+  if (c && master && !muted) prepare(c, buses.music!);
+  if (c && !document.hidden && c.state !== 'running') void c.resume().catch(() => {});
+}
+
+/**
+ * Sound is on but the browser has not let it start. A gamepad press does not count as a gesture in
+ * most browsers, so a player on a controller alone hears nothing until one click, tap or key.
+ */
+export function audioWaiting(): boolean {
+  return !muted && (!ctx || ctx.state !== 'running');
+}
+
 /** Start (or resume) audio on the first tap, click or key: browsers block it before a gesture. */
 export function installAudioUnlock(): void {
-  const unlock = () => {
-    const c = context();
-    if (c && master && !muted) prepare(c, buses.music!);
-    if (c && !document.hidden && c.state !== 'running') void c.resume().catch(() => {});
-  };
+  const unlock = unlockAudio;
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return;
     if (document.hidden) void ctx.suspend().catch(() => {});

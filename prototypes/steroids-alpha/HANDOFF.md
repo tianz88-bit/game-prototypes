@@ -2,7 +2,7 @@
 
 ## 2026-12-19 claude claude/steroids-gamepad-freeze controller hold
 DID: Owner: the controller froze sometimes and the controls fought. A held pad now keeps the ship: mouse moves cannot switch away while it is held (padKeepMs), mouse travel only counts within mouseSwitchWindowMs, and a short gamepad drop keeps pad mode for padLostMs with held inputs released.
-FILES: src/input/intents.ts, client.tune.json (three new pad keys), scripts/test-steroids-input-devices.mjs.
+FILES: src/input/intents.ts, client.tune.json (three new pad keys), scripts/test-steroids-input-devices.mjs; sound: src/audio/sfx.ts, src/main.ts, src/scenes/padCursor.ts (pad press tries to start audio; hint to click once).
 SEAM: Client only. No sim, protocol, server or existing tune value change.
 CROSS: none.
 FOR codex: none.

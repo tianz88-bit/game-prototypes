@@ -273,6 +273,8 @@ export class Intents {
   private padAxisWas: boolean[] = [];
   private padIndex: number | null = null;
   private mouseTravel = 0;
+  /** When the pad last had a fresh press or push (performance.now); main.ts tries to start sound then. */
+  padPressAt = -Infinity;
   private mouseMovedAt = -Infinity;
   /** When the pad last had a stick pushed or a button down (performance.now). */
   private padBusyAt = -Infinity;
@@ -327,6 +329,7 @@ export class Intents {
     // Held means in use: a stick past the dead zone or any button down keeps the pad from being swapped
     // out by a stray mouse move.
     if (now.some(Boolean) || pad.axes.some((a) => Math.abs(a) > t.deadZone)) this.padBusyAt = performance.now();
+    if (fresh) this.padPressAt = performance.now();
     const picked = fresh && !this.pad;
     if (fresh) this.setDevice('pad');
     if (!this.pad) return;
